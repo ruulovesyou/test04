@@ -1,0 +1,11 @@
+{
+  "name": "SubUI",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "SubUI": {
+        "$path": "src"
+      }
+    }
+  }
+}

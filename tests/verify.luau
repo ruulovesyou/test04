@@ -1,0 +1,102 @@
+-- tests/verify.luau
+-- Unit test suite for FrameworkV18 pure modules (Signal, Registry, Themes)
+
+local function assertEq(actual, expected, msg)
+    if actual ~= expected then
+        error(string.format("Assertion failed: %s (got %s, expected %s)", msg or "", tostring(actual), tostring(expected)), 2)
+    end
+end
+
+print("[1/3] Testing Signal module...")
+local Signal = require("../src/utility/signal")
+local sig = Signal.new()
+local count = 0
+local conn = sig:Connect(function(val)
+    count = count + val
+end)
+
+sig:Fire(5)
+assertEq(count, 5, "Signal:Fire should invoke listener")
+
+conn:Disconnect()
+sig:Fire(10)
+assertEq(count, 5, "Disconnected signal should not fire")
+sig:Destroy()
+print("  ✓ Signal tests passed!")
+
+print("[2/3] Testing Themes module...")
+local original = require("../src/themes/original")
+local obsidian = require("../src/themes/obsidian")
+local midnight = require("../src/themes/midnight")
+local porcelain = require("../src/themes/porcelain")
+
+assertEq(original.name, "Original", "Original theme should be loaded")
+assertEq(obsidian.name, "Obsidian", "Obsidian theme should be loaded")
+assertEq(midnight.name, "Midnight", "Midnight theme should be loaded")
+assertEq(porcelain.name, "Porcelain", "Porcelain theme should be loaded")
+assertEq(porcelain.isLight, true, "Porcelain should be light theme")
+print("  ✓ Themes tests passed!")
+
+print("[3/3] Testing Registry module...")
+local Registry = require("../src/utility/registry")
+local reg = Registry.new()
+
+reg:register({
+    flag = "TestToggle",
+    type = "toggle",
+    default = false,
+})
+assertEq(reg:get("TestToggle"), false, "Default toggle value")
+
+reg:set("TestToggle", true)
+assertEq(reg:get("TestToggle"), true, "Updated toggle value")
+
+reg:register({
+    flag = "TestSlider",
+    type = "range",
+    default = 50,
+    min = 0,
+    max = 100,
+    step = 5,
+})
+reg:set("TestSlider", 42)
+assertEq(reg:get("TestSlider"), 40, "Slider stepping and clamping (42 -> 40)")
+
+local snap = reg:snapshot()
+assertEq(snap.TestToggle, true, "Snapshot state")
+assertEq(snap.TestSlider, 40, "Snapshot state")
+
+reg:reset("TestToggle")
+assertEq(reg:get("TestToggle"), false, "Reset default")
+
+reg:restore(snap)
+assertEq(reg:get("TestToggle"), true, "Restore snapshot")
+reg:destroy()
+print("  ✓ Registry tests passed!")
+
+print("[4/4] Testing Icons module...")
+local Icons = require("../src/utility/icons")
+assertEq(Icons.has("settings"), true, "settings icon exists")
+assertEq(Icons.has("ChevronDown"), true, "PascalCase icon normalization")
+assertEq(Icons.has("lucide-layout-grid"), true, "lucide- prefix normalization")
+assertEq(Icons.get("chevron-down"), Icons.get("ChevronDown"), "kebab and PascalCase resolve identically")
+assertEq(Icons.get("rbxassetid://123456"), "rbxassetid://123456", "raw rbxassetid passthrough")
+assertEq(Icons.get(987654), "rbxassetid://987654", "numeric asset id formatting")
+assertEq(Icons.get("non-existent-icon-xyz"), nil, "unknown icon returns nil")
+assert(#Icons.list() >= 800, "Expected 800+ Lucide icons")
+print(string.format("  ✓ Icons tests passed (%d icons loaded)!", #Icons.list()))
+
+print("[5/5] Testing bundled dist/SubUI.lua...")
+local SubUI = require("../dist/SubUI")
+assertEq(SubUI.Version, "18.0", "Bundle version")
+assertEq(typeof(SubUI.CreateWindow), "function", "CreateWindow exported")
+assertEq(typeof(SubUI.Notify), "function", "Notify exported")
+assertEq(typeof(SubUI.SetFlag), "function", "SetFlag exported")
+assertEq(typeof(SubUI.GetFlag), "function", "GetFlag exported")
+assertEq(typeof(SubUI.SaveConfig), "function", "SaveConfig exported")
+assertEq(typeof(SubUI.LoadConfig), "function", "LoadConfig exported")
+assertEq(SubUI.Themes.get("Porcelain").isLight, true, "Bundle themes resolved")
+assertEq(SubUI.Icons.has("sliders"), true, "Bundle icons resolved")
+print("  ✓ Bundled dist/SubUI.lua loaded and verified!")
+
+print("\nAll unit tests completed successfully!")
