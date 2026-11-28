@@ -1,9 +1,10 @@
 --!strict
 -- src/components/colorpicker.lua
--- ColorPicker element supporting Color3 and #rrggbb hex strings with HEX popover editor
+-- Exact HTML V18 ColorPicker: 28x21 swatch + unified Popover with 2D HSV picker, Hue bar, HEX & RGB inputs
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
+local runtime = require(utility.runtime)
 
 local colorpicker = {}
 colorpicker.__index = colorpicker
@@ -26,10 +27,11 @@ end
 
 function colorpicker.new(parentGroup: any, props: { [string]: any })
     local window = parentGroup._tab._window
-    local themeBinder = window._themeBinder
+    local tb = window._themeBinder
     local registry = window._registry
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "ColorPicker")
+    local titleText = props.Title or props.title or props.Name or props.name or "Display color"
     local defaultColor = toColor3(props.Default or props.default)
 
     registry:register({
@@ -40,142 +42,357 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 33),
-        BackgroundColor3 = Color3.fromRGB(44, 44, 44),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+        BackgroundColor3 = tb:get("row"),
         BorderSizePixel = 0,
         Parent = parentGroup._container,
-    })
+    }) :: Frame
     instance.corner(row, 4)
     instance.padding(row, 5, 7, 5, 7)
-    themeBinder:bind(row, "BackgroundColor3", "row")
+    tb:bind(row, "BackgroundColor3", "row")
 
     local label = instance.create("TextLabel", {
         Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Color Picker",
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        Font = Enum.Font.SourceSans,
-        TextSize = 13,
+        Text = titleText,
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -45, 1, 0),
+        Size = UDim2.new(1, -42, 1, 0),
         Parent = row,
     })
-    themeBinder:bind(label, "TextColor3", "text")
+    tb:bind(label, "TextColor3", "text")
 
     local swatch = instance.create("TextButton", {
         Name = "Swatch",
         Text = "",
+        AutoButtonColor = false,
         BackgroundColor3 = defaultColor,
-        Size = UDim2.fromOffset(28, 20),
+        Size = UDim2.fromOffset(28, 21),
         Position = UDim2.new(1, -28, 0.5, -10),
         Parent = row,
-    })
+    }) :: TextButton
     instance.corner(swatch, 3)
-    instance.stroke(swatch, Color3.fromRGB(153, 153, 153), 1)
-
-    local pop = instance.create("Frame", {
-        Name = flag .. "_ColorPop",
-        Size = UDim2.fromOffset(170, 62),
-        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
-        BorderSizePixel = 0,
-        Visible = false,
-        ZIndex = 42,
-        Parent = window._mainFrame,
-    })
-    instance.corner(pop, 4)
-    instance.padding(pop, 8, 8, 8, 8)
-    instance.stroke(pop, Color3.fromRGB(60, 60, 60), 1)
-    themeBinder:bind(pop, "BackgroundColor3", "pop")
-
-    local hexLabel = instance.create("TextLabel", {
-        Name = "HexLabel",
-        Text = "HEX",
-        Font = Enum.Font.SourceSansBold,
-        TextSize = 11,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(36, 22),
-        ZIndex = 43,
-        Parent = pop,
-    })
-    themeBinder:bind(hexLabel, "TextColor3", "muted")
-
-    local hexBox = instance.create("TextBox", {
-        Name = "HexInput",
-        Text = toHex(defaultColor),
-        Font = Enum.Font.SourceSansBold,
-        TextSize = 12,
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        BackgroundColor3 = Color3.fromRGB(29, 29, 29),
-        Size = UDim2.new(1, -40, 0, 22),
-        Position = UDim2.fromOffset(40, 0),
-        ZIndex = 43,
-        Parent = pop,
-    })
-    instance.corner(hexBox, 3)
-    themeBinder:bind(hexBox, "BackgroundColor3", "input")
-    themeBinder:bind(hexBox, "TextColor3", "text")
-
-    local presets = { "#dddddd", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6" }
-    local presetRow = instance.create("Frame", {
-        Name = "Presets",
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 28),
-        Size = UDim2.new(1, 0, 0, 18),
-        ZIndex = 43,
-        Parent = pop,
-    })
-    instance.list(presetRow, {
-        FillDirection = Enum.FillDirection.Horizontal,
-        Padding = UDim.new(0, 5),
-    })
-
-    for _, pHex in ipairs(presets) do
-        local pBtn = instance.create("TextButton", {
-            Name = "Preset_" .. pHex,
-            Text = "",
-            BackgroundColor3 = instance.hex(pHex),
-            Size = UDim2.fromOffset(20, 18),
-            ZIndex = 44,
-            Parent = presetRow,
-        })
-        instance.corner(pBtn, 3)
-        pBtn.MouseButton1Click:Connect(function()
-            registry:set(flag, instance.hex(pHex))
-        end)
-    end
-
-    swatch.MouseButton1Click:Connect(function()
-        pop.Visible = not pop.Visible
-        if pop.Visible then
-            local swAbs = swatch.AbsolutePosition
-            local mainAbs = window._mainFrame.AbsolutePosition
-            pop.Position = UDim2.fromOffset(swAbs.X - mainAbs.X - 142, swAbs.Y - mainAbs.Y + 24)
-        end
-    end)
-
-    hexBox.FocusLost:Connect(function()
-        local cleaned = hexBox.Text:gsub("%s+", "")
-        if cleaned:match("^#?%x%x%x%x%x%x$") then
-            registry:set(flag, instance.hex(cleaned))
-        else
-            hexBox.Text = toHex(registry:get(flag))
-        end
-    end)
+    local swStroke = instance.stroke(swatch, tb:get("muted"), 1, 0.2)
+    tb:bind(swStroke, "Color", "muted")
 
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _row = row,
         _swatch = swatch,
         _callback = props.Callback or props.callback or function() end,
     }, colorpicker)
 
+    swatch.MouseButton1Click:Connect(function()
+        local dragConns: { RBXScriptConnection } = {}
+        local function clearDrags()
+            for _, c in ipairs(dragConns) do c:Disconnect() end
+            table.clear(dragConns)
+        end
+
+        window._popover:Open(titleText, swatch, "color_" .. flag, 260, 264, function(body)
+            local curCol = toColor3(registry:get(flag))
+            local h, s, v = curCol:ToHSV()
+
+            -- 2D Saturation / Value square
+            local svBox = instance.create("TextButton", {
+                Name = "SVBox",
+                Text = "",
+                AutoButtonColor = false,
+                Size = UDim2.new(1, 0, 0, 108),
+                BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+                BorderSizePixel = 0,
+                LayoutOrder = 1,
+                ZIndex = 32,
+                Parent = body,
+            })
+            instance.corner(svBox, 4)
+
+            local satOverlay = instance.create("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                ZIndex = 33,
+                Parent = svBox,
+            })
+            instance.corner(satOverlay, 4)
+            instance.create("UIGradient", {
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 0),
+                    NumberSequenceKeypoint.new(1, 1),
+                }),
+                Parent = satOverlay,
+            })
+
+            local valOverlay = instance.create("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+                BorderSizePixel = 0,
+                ZIndex = 34,
+                Parent = svBox,
+            })
+            instance.corner(valOverlay, 4)
+            instance.create("UIGradient", {
+                Rotation = 90,
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 1),
+                    NumberSequenceKeypoint.new(1, 0),
+                }),
+                Parent = valOverlay,
+            })
+
+            local svKnob = instance.create("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(s, 1 - v),
+                Size = UDim2.fromOffset(10, 10),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BackgroundTransparency = 0.2,
+                BorderSizePixel = 0,
+                ZIndex = 35,
+                Parent = svBox,
+            })
+            instance.corner(svKnob, 5)
+            instance.stroke(svKnob, Color3.fromRGB(0, 0, 0), 1, 0)
+
+            -- Hue rainbow bar
+            local hueBar = instance.create("TextButton", {
+                Name = "HueBar",
+                Text = "",
+                AutoButtonColor = false,
+                Size = UDim2.new(1, 0, 0, 12),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                LayoutOrder = 2,
+                ZIndex = 32,
+                Parent = body,
+            })
+            instance.corner(hueBar, 3)
+            instance.create("UIGradient", {
+                Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0.00, Color3.fromHSV(0.00, 1, 1)),
+                    ColorSequenceKeypoint.new(0.17, Color3.fromHSV(0.17, 1, 1)),
+                    ColorSequenceKeypoint.new(0.33, Color3.fromHSV(0.33, 1, 1)),
+                    ColorSequenceKeypoint.new(0.50, Color3.fromHSV(0.50, 1, 1)),
+                    ColorSequenceKeypoint.new(0.67, Color3.fromHSV(0.67, 1, 1)),
+                    ColorSequenceKeypoint.new(0.83, Color3.fromHSV(0.83, 1, 1)),
+                    ColorSequenceKeypoint.new(1.00, Color3.fromHSV(1.00, 1, 1)),
+                }),
+                Parent = hueBar,
+            })
+
+            local hueKnob = instance.create("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(h, 0.5),
+                Size = UDim2.fromOffset(5, 14),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                ZIndex = 34,
+                Parent = hueBar,
+            })
+            instance.corner(hueKnob, 2)
+            instance.stroke(hueKnob, Color3.fromRGB(0, 0, 0), 1, 0.25)
+
+            -- HEX row
+            local hexRow = instance.create("Frame", {
+                Size = UDim2.new(1, 0, 0, 24),
+                BackgroundTransparency = 1,
+                LayoutOrder = 3,
+                ZIndex = 32,
+                Parent = body,
+            })
+            local hexLbl = instance.create("TextLabel", {
+                Text = "HEX",
+                Font = Enum.Font.GothamMedium,
+                TextSize = 10,
+                TextColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(40, 24),
+                ZIndex = 33,
+                Parent = hexRow,
+            })
+            tb:bind(hexLbl, "TextColor3", "muted")
+
+            local hexBox = instance.create("TextBox", {
+                Text = toHex(curCol),
+                Font = Enum.Font.GothamMedium,
+                TextSize = 10,
+                TextColor3 = tb:get("text"),
+                BackgroundColor3 = tb:get("input"),
+                ClearTextOnFocus = false,
+                Size = UDim2.fromOffset(95, 22),
+                Position = UDim2.new(1, -95, 0.5, -11),
+                ZIndex = 33,
+                Parent = hexRow,
+            }) :: TextBox
+            instance.corner(hexBox, 3)
+            tb:bind(hexBox, "BackgroundColor3", "input")
+            tb:bind(hexBox, "TextColor3", "text")
+
+            -- RGB row
+            local rgbRow = instance.create("Frame", {
+                Size = UDim2.new(1, 0, 0, 24),
+                BackgroundTransparency = 1,
+                LayoutOrder = 4,
+                ZIndex = 32,
+                Parent = body,
+            })
+            local rgbLbl = instance.create("TextLabel", {
+                Text = "RGB",
+                Font = Enum.Font.GothamMedium,
+                TextSize = 10,
+                TextColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(40, 24),
+                ZIndex = 33,
+                Parent = rgbRow,
+            })
+            tb:bind(rgbLbl, "TextColor3", "muted")
+
+            local rgbBoxes: { TextBox } = {}
+            local initRGB = {
+                math.round(curCol.R * 255),
+                math.round(curCol.G * 255),
+                math.round(curCol.B * 255),
+            }
+            for i = 1, 3 do
+                local box = instance.create("TextBox", {
+                    Text = tostring(initRGB[i]),
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 10,
+                    TextColor3 = tb:get("text"),
+                    BackgroundColor3 = tb:get("input"),
+                    ClearTextOnFocus = false,
+                    Size = UDim2.fromOffset(44, 22),
+                    Position = UDim2.new(1, -(140 - (i - 1) * 48), 0.5, -11),
+                    ZIndex = 33,
+                    Parent = rgbRow,
+                }) :: TextBox
+                instance.corner(box, 3)
+                tb:bind(box, "BackgroundColor3", "input")
+                tb:bind(box, "TextColor3", "text")
+                rgbBoxes[i] = box
+            end
+
+            local function syncInputs(col: Color3)
+                h, s, v = col:ToHSV()
+                svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                svKnob.Position = UDim2.fromScale(s, 1 - v)
+                hueKnob.Position = UDim2.fromScale(h, 0.5)
+                hexBox.Text = toHex(col)
+                rgbBoxes[1].Text = tostring(math.round(col.R * 255))
+                rgbBoxes[2].Text = tostring(math.round(col.G * 255))
+                rgbBoxes[3].Text = tostring(math.round(col.B * 255))
+            end
+
+            local dragMode: string? = nil
+            local function updateSV(x: number, y: number)
+                s = math.clamp((x - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
+                v = 1 - math.clamp((y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
+                local col = Color3.fromHSV(h, s, v)
+                registry:set(flag, col)
+                syncInputs(col)
+            end
+
+            local function updateHue(x: number)
+                h = math.clamp((x - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 0.9999)
+                local col = Color3.fromHSV(h, s, v)
+                registry:set(flag, col)
+                syncInputs(col)
+            end
+
+            svBox.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    dragMode = "sv"
+                    updateSV(input.Position.X, input.Position.Y)
+                end
+            end)
+
+            hueBar.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    dragMode = "hue"
+                    updateHue(input.Position.X)
+                end
+            end)
+
+            if runtime.UserInputService then
+                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        dragMode = nil
+                    end
+                end))
+                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(input)
+                    if dragMode and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                        if dragMode == "sv" then
+                            updateSV(input.Position.X, input.Position.Y)
+                        else
+                            updateHue(input.Position.X)
+                        end
+                    end
+                end))
+            end
+
+            hexBox.FocusLost:Connect(function()
+                local cleaned = hexBox.Text:gsub("%s+", "")
+                if cleaned:match("^#?%x%x%x%x%x%x$") then
+                    local col = instance.hex(cleaned)
+                    registry:set(flag, col)
+                    syncInputs(col)
+                else
+                    syncInputs(toColor3(registry:get(flag)))
+                    window:Notify("Enter a six-digit HEX color")
+                end
+            end)
+
+            for i = 1, 3 do
+                rgbBoxes[i].FocusLost:Connect(function()
+                    local r = math.clamp(math.round(tonumber(rgbBoxes[1].Text) or 0), 0, 255)
+                    local g = math.clamp(math.round(tonumber(rgbBoxes[2].Text) or 0), 0, 255)
+                    local b = math.clamp(math.round(tonumber(rgbBoxes[3].Text) or 0), 0, 255)
+                    local col = Color3.fromRGB(r, g, b)
+                    registry:set(flag, col)
+                    syncInputs(col)
+                end)
+            end
+
+            local foot = instance.create("Frame", {
+                Size = UDim2.new(1, 0, 0, 26),
+                BackgroundTransparency = 1,
+                LayoutOrder = 5,
+                ZIndex = 32,
+                Parent = body,
+            })
+            local doneBtn = instance.create("TextButton", {
+                Text = "Done",
+                Font = Enum.Font.GothamMedium,
+                TextSize = 10,
+                TextColor3 = tb:get("text"),
+                BackgroundColor3 = tb:get("input"),
+                Size = UDim2.fromOffset(52, 22),
+                Position = UDim2.new(1, -52, 0.5, -11),
+                ZIndex = 33,
+                Parent = foot,
+            })
+            instance.corner(doneBtn, 3)
+            instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+            doneBtn.MouseButton1Click:Connect(function()
+                window._popover:Close()
+            end)
+        end, clearDrags)
+    end)
+
     registry:on(flag, function(val, old)
         local col = toColor3(val)
         swatch.BackgroundColor3 = col
-        hexBox.Text = toHex(col)
         self._callback(col, old)
+    end)
+
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
     end)
 
     return self

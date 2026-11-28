@@ -1,31 +1,30 @@
 --[[
-    Sub UI / Rayfield V2 - Example Implementation
+    Sub UI / UI Framework V18 - Exact HTML Layout Showcase
     Place this file in your executor and run it.
 ]]
 
 local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test_subject03/main/dist/SubUI.lua"))()
 
--- 1. Create the main window
+-- 1. Create the main window (exact 920x590 V18 layout)
 local Window = SubUI:CreateWindow({
     Title = "UI Framework V18",
     Size = UDim2.fromOffset(920, 590),
+    Theme = "Original",
     ToggleKey = Enum.KeyCode.RightShift,
 })
 
--- 2. Create tabs
-local TabConfig = Window:CreateTab("Configuration", "sliders")
-local TabFeatures = Window:CreateTab("Additional features", "zap")
-local TabPrefs = Window:CreateTab("Preferences", "settings")
-local TabAdv = Window:CreateTab("Advanced", "wrench")
+-- 2. Create accordion sidebar categories (matches HTML sidebar)
+local CatFarming = Window:CreateCategory("Farming", "zap")
+local TabGeneral = CatFarming:CreateTab("General")
+local TabFeatures = CatFarming:CreateTab("Features")
+local TabAdv = CatFarming:CreateTab("Advanced")
 
--- 3. Build the Configuration tab
-local GroupConfig = TabConfig:CreateGroup("Configuration")
+local CatPlayer = Window:CreateCategory("Player", "user")
+local TabPrefs = CatPlayer:CreateTab("Preferences")
+local TabControls = CatPlayer:CreateTab("Controls")
 
-GroupConfig:AddParagraph(
-    "info",
-    "Configuration overview",
-    "Customize individual features and their behavior. Changes apply to the current configuration profile."
-)
+-- 3. General tab (2-column layout: Configuration + Additional features + Preferences + Information)
+local GroupConfig = TabGeneral:CreateGroup("Configuration")
 
 GroupConfig:AddDropdown("mode", "Mode", "Default", { "Default", "Automatic", "Manual", "Custom" }, function(val)
     print("Mode changed to:", val)
@@ -49,8 +48,7 @@ GroupConfig:AddMulti(
     end
 )
 
--- 4. Build the Additional features tab
-local GroupAdd = TabFeatures:CreateGroup("Additional features")
+local GroupAdd = TabGeneral:CreateGroup("Additional features")
 
 GroupAdd:AddToggle("feature_c", "Feature C", true, function(val)
     print("Feature C:", val)
@@ -68,8 +66,7 @@ GroupAdd:AddSlider("value", "Value", 10, 0, 1000, 1, function(val)
     print("Value:", val)
 end)
 
--- 5. Build the Preferences tab
-local GroupPrefs = TabPrefs:CreateGroup("Preferences")
+local GroupPrefs = TabGeneral:CreateGroup("Preferences")
 
 GroupPrefs:AddToggle("indicators", "Show indicators", true, function(val)
     print("Indicators:", val)
@@ -87,7 +84,20 @@ GroupPrefs:AddColor("display_color", "Display color", "#bbbbbb", function(val)
     print("Color changed to:", val)
 end)
 
--- 6. Build the Advanced tab
+local GroupInfo = TabGeneral:CreateGroup("Information")
+
+GroupInfo:AddParagraph(
+    "info",
+    "Configuration overview",
+    "Customize individual features and their behavior. Changes apply to the current configuration profile."
+)
+
+-- 4. Features & Advanced tabs
+local GroupFeatExtra = TabFeatures:CreateGroup("Additional features")
+GroupFeatExtra:AddToggle("feat_extra", "Enable extended automation", false, function(val)
+    print("Extended automation:", val)
+end)
+
 local GroupAdv = TabAdv:CreateGroup("Advanced")
 
 GroupAdv:AddToggle("advanced", "Advanced option", false, function(val)
@@ -106,13 +116,20 @@ GroupAdv:AddDual("delay_range", "Delay range", { 150, 750 }, 0, 1000, 25, functi
     print("Delay range:", val[1], "-", val[2])
 end, "ms")
 
--- 7. Notifications and runtime API
+-- 5. Player -> Preferences & Controls tabs
+local GroupPlayerPrefs = TabPrefs:CreateGroup("Display Preferences")
+GroupPlayerPrefs:AddColor("accent_preview", "Preview tint", "#cccccc", function(val)
+    print("Preview tint:", val)
+end)
+
+local GroupControls = TabControls:CreateGroup("Controls")
+GroupControls:AddToggle("shortcuts", "Enable shortcuts", true, function(val)
+    print("Shortcuts:", val)
+end)
+GroupControls:AddKeybind("interface_key", "Interface key", { key = "RightShift", mode = "Toggle" }, function(val)
+    print("Keybind changed:", val.key, val.mode)
+end)
+
+-- 6. Notifications & Runtime API
 task.wait(1)
 SubUI:Notify("UI Framework V18 loaded successfully.")
-
--- Programmatic flag access:
--- SubUI:SetFlag("autofarm", true)
--- local currentMode = SubUI:GetFlag("mode")
-
--- Save/load configs (when executor supports writefile/readfile):
--- SubUI:SaveConfig("my_config.json")

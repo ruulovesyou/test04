@@ -1,9 +1,10 @@
 --!strict
 -- src/components/group.lua
--- Collapsible panel container grouping elements in a card
+-- Collapsible V18 panel card with animated chevron fold, search/pin registration, and dual APIs
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
+local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 
 local button = require(script.Parent.button)
@@ -23,61 +24,71 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         then { Title = propsOrTitle, Icon = optionalIcon }
         else (propsOrTitle or {})
     local window = parentTab._window
-    local themeBinder = window._themeBinder
+    local tb = window._themeBinder
+    local titleText = props.Title or props.title or "Group"
+
+    local targetColumn = parentTab:_nextStack(props.Column or props.column)
 
     local panel = instance.create("Frame", {
-        Name = (props.Title or props.title or "Group") .. "_Panel",
+        Name = titleText .. "_Panel",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = Color3.fromRGB(34, 34, 34),
+        BackgroundColor3 = tb:get("panel"),
         BorderSizePixel = 0,
-        Parent = parentTab._stack,
+        Parent = targetColumn,
     })
     instance.corner(panel, 5)
     instance.padding(panel, 8, 8, 8, 8)
-    themeBinder:bind(panel, "BackgroundColor3", "panel")
+    instance.list(panel, { Padding = UDim.new(0, 6) })
+    tb:bind(panel, "BackgroundColor3", "panel")
 
-    local titleText = props.Title or props.title or "Group"
     local header = instance.create("TextButton", {
         Name = "Header",
         Text = "",
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 24),
+        LayoutOrder = 1,
         Parent = panel,
     })
+    instance.corner(header, 4)
+    instance.padding(header, 0, 4, 0, 4)
+    instance.attachHover(header, tb, "transparent", "hover", nil, runtime, function()
+        return window._animations
+    end)
 
     local groupIcon = icons.create(props.Icon or props.icon, {
         Name = "GroupIcon",
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.new(0, 0, 0.5, -7),
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(0, 0, 0.5, -6),
         Parent = header,
     })
     if groupIcon then
-        themeBinder:bind(groupIcon, "ImageColor3", "muted")
+        tb:bind(groupIcon, "ImageColor3", "muted")
     end
 
     local headerLabel = instance.create("TextLabel", {
         Name = "HeaderLabel",
         Text = titleText,
-        Font = Enum.Font.SourceSansBold,
-        TextSize = 13,
-        TextColor3 = Color3.fromRGB(221, 221, 221),
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if groupIcon then 20 else 0, 0),
-        Size = UDim2.new(1, if groupIcon then -38 else -18, 1, 0),
+        Position = UDim2.fromOffset(if groupIcon then 19 else 0, 0),
+        Size = UDim2.new(1, if groupIcon then -35 else -16, 1, 0),
         Parent = header,
     })
-    themeBinder:bind(headerLabel, "TextColor3", "text")
+    tb:bind(headerLabel, "TextColor3", "text")
 
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
-        Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -15, 0.5, -6),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        Position = UDim2.new(1, -6, 0.5, 0),
         Parent = header,
     })
     if chevron then
-        themeBinder:bind(chevron, "ImageColor3", "muted")
+        tb:bind(chevron, "ImageColor3", "muted")
     end
 
     local container = instance.create("Frame", {
@@ -85,75 +96,87 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 26),
+        LayoutOrder = 2,
         Parent = panel,
     })
     instance.list(container, {
         Padding = UDim.new(0, 5),
     })
 
-    local folded = false
-    header.MouseButton1Click:Connect(function()
-        folded = not folded
-        container.Visible = not folded
-        if chevron then
-            local nextAsset = icons.get(if folded then "chevron-right" else "chevron-down")
-            if nextAsset then
-                chevron.Image = nextAsset
-            end
-        end
-    end)
-
     local self = setmetatable({
         _tab = parentTab,
+        _window = window,
+        _title = titleText,
         _panel = panel,
         _container = container,
+        _chevron = chevron,
+        _folded = false,
         _elements = {},
     }, group)
+
+    header.MouseButton1Click:Connect(function()
+        self:SetFolded(not self._folded)
+    end)
 
     return self
 end
 
+function group:SetFolded(folded: boolean)
+    self._folded = folded
+    self._container.Visible = not folded
+    if self._chevron then
+        local targetRot = if folded then -90 else 0
+        runtime.tween(
+            self._chevron,
+            TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            { Rotation = targetRot },
+            self._window._animations
+        )
+    end
+end
+
+function group:_registerElement(elem: any, flag: string?, label: string?)
+    table.insert(self._elements, elem)
+    if elem and elem._row then
+        local win = self._window
+        win:_registerControlRow(elem._row, flag, label or flag or "", self, elem)
+    end
+    return elem
+end
+
 function group:CreateButton(props: { [string]: any })
     local elem = button.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Name or props.name, props.Title or props.title or props.Name or props.name)
 end
 
 function group:CreateToggle(props: { [string]: any })
     local elem = toggle.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
 end
 
 function group:CreateSlider(props: { [string]: any })
     local elem = slider.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
 end
 
 function group:CreateDropdown(props: { [string]: any })
     local elem = dropdown.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
 end
 
 function group:CreateColorPicker(props: { [string]: any })
     local elem = colorpicker.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
 end
 
 function group:CreateKeybind(props: { [string]: any })
     local elem = keybind.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
 end
 
 function group:CreateParagraph(props: { [string]: any })
     local elem = paragraph.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title)
 end
 
 function group:CreateMulti(props: { [string]: any })
@@ -164,8 +187,7 @@ end
 
 function group:CreateDual(props: { [string]: any })
     local elem = dualSlider.new(self, props)
-    table.insert(self._elements, elem)
-    return elem
+    return self:_registerElement(elem, props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
 end
 
 -- Positional shorthand API (FrameworkV18 style)

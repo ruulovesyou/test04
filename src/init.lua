@@ -23,6 +23,7 @@ local SubUI = {
         Keybind = require(script.components.keybind),
         Button = require(script.components.button),
         Paragraph = require(script.components.paragraph),
+        Popover = require(script.components.popover),
         Notification = require(script.components.notification),
     },
     _activeWindow = nil :: any,

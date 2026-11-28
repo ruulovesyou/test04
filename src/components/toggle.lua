@@ -1,6 +1,6 @@
 --!strict
 -- src/components/toggle.lua
--- Animated switch toggle control with flag registration
+-- Exact HTML V18 switch toggle (30x16 pill, 12x12 knob, 120ms slide, full theme & density reactivity)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -11,7 +11,7 @@ toggle.__index = toggle
 
 function toggle.new(parentGroup: any, props: { [string]: any })
     local window = parentGroup._tab._window
-    local themeBinder = window._themeBinder
+    local tb = window._themeBinder
     local registry = window._registry
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Toggle")
@@ -25,41 +25,43 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 33),
-        BackgroundColor3 = Color3.fromRGB(44, 44, 44),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+        BackgroundColor3 = tb:get("row"),
         BorderSizePixel = 0,
         Parent = parentGroup._container,
-    })
+    }) :: Frame
     instance.corner(row, 4)
     instance.padding(row, 5, 7, 5, 7)
-    themeBinder:bind(row, "BackgroundColor3", "row")
+    tb:bind(row, "BackgroundColor3", "row")
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Toggle",
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        Font = Enum.Font.SourceSans,
-        TextSize = 13,
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -45, 1, 0),
+        Size = UDim2.new(1, -42, 1, 0),
         Parent = row,
     })
-    themeBinder:bind(label, "TextColor3", "text")
+    tb:bind(label, "TextColor3", "text")
 
     local switch = instance.create("TextButton", {
         Name = "Switch",
         Text = "",
-        BackgroundColor3 = Color3.fromRGB(56, 56, 56),
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("hover"),
         Size = UDim2.fromOffset(30, 16),
         Position = UDim2.new(1, -30, 0.5, -8),
         Parent = row,
     })
-    instance.corner(switch, 8)
+    instance.corner(switch, 9)
 
     local knob = instance.create("Frame", {
         Name = "Knob",
-        BackgroundColor3 = Color3.fromRGB(153, 153, 153),
+        BackgroundColor3 = tb:get("muted"),
         Size = UDim2.fromOffset(12, 12),
         Position = UDim2.fromOffset(2, 2),
         BorderSizePixel = 0,
@@ -77,29 +79,23 @@ function toggle.new(parentGroup: any, props: { [string]: any })
     }, toggle)
 
     local function updateVisual(val: boolean, animate: boolean?)
-        local anim = if animate ~= nil then animate else window._animations
+        local anim = if animate ~= nil then (animate and window._animations) else false
         local targetX = if val then 16 else 2
-        local targetKnobColor = if val then Color3.fromRGB(41, 41, 41) else Color3.fromRGB(153, 153, 153)
-        local targetBgColor = if val then Color3.fromRGB(204, 204, 204) else Color3.fromRGB(56, 56, 56)
+        local targetBg = if val then tb:get("accent") else tb:get("hover")
+        local targetKnob = if val then tb:get("ink") else tb:get("muted")
 
-        if not anim then
-            knob.Position = UDim2.fromOffset(targetX, 2)
-            knob.BackgroundColor3 = targetKnobColor
-            switch.BackgroundColor3 = targetBgColor
-        else
-            runtime.tween(knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
-                Position = UDim2.fromOffset(targetX, 2),
-                BackgroundColor3 = targetKnobColor,
-            })
-            runtime.tween(switch, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
-                BackgroundColor3 = targetBgColor,
-            })
-        end
+        local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(knob, info, {
+            Position = UDim2.fromOffset(targetX, 2),
+            BackgroundColor3 = targetKnob,
+        }, anim)
+        runtime.tween(switch, info, {
+            BackgroundColor3 = targetBg,
+        }, anim)
     end
 
     switch.MouseButton1Click:Connect(function()
-        local nextVal = not registry:get(flag)
-        registry:set(flag, nextVal)
+        registry:set(flag, not registry:get(flag))
     end)
 
     registry:on(flag, function(val, old)
@@ -107,8 +103,15 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         self._callback(val, old)
     end)
 
-    updateVisual(registry:get(flag), false)
+    tb:onChange(function()
+        updateVisual(registry:get(flag), false)
+    end)
 
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
+    end)
+
+    updateVisual(registry:get(flag), false)
     return self
 end
 

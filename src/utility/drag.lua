@@ -1,46 +1,71 @@
 --!strict
 -- src/utility/drag.lua
--- Window dragging and resizing helpers with viewport clamping
+-- Viewport-clamped window dragging and resizing matching UI Framework V18
 
 local drag = {}
 
-function drag.makeDraggable(handle: GuiObject, target: GuiObject, userInputService: UserInputService?): () -> ()
-    local uis = userInputService or game:GetService("UserInputService")
+local function getViewportSize(): Vector2
+    local ws = game:GetService("Workspace")
+    local cam = ws and ws.CurrentCamera
+    if cam then
+        return cam.ViewportSize
+    end
+    return Vector2.new(1920, 1080)
+end
+
+function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
+    local min = minSize or Vector2.new(320, 240)
+    local s = if scaleFn then math.max(0.5, scaleFn()) else 1
+    local vp = getViewportSize()
+    local vw = vp.X / s
+    local vh = vp.Y / s
+
+    local curW = target.Size.X.Offset
+    local curH = target.Size.Y.Offset
+    local width = math.clamp(curW, math.min(min.X, vw), vw)
+    local height = math.clamp(curH, math.min(min.Y, vh), vh)
+    local left = math.clamp(target.Position.X.Offset, 0, math.max(0, vw - width))
+    local top = math.clamp(target.Position.Y.Offset, 0, math.max(0, vh - height))
+
+    target.Size = UDim2.fromOffset(math.round(width), math.round(height))
+    target.Position = UDim2.fromOffset(math.round(left), math.round(top))
+end
+
+function drag.makeDraggable(
+    handle: GuiObject,
+    target: GuiObject,
+    options: { scaleFn: (() -> number)?, onStart: (() -> ())?, userInputService: UserInputService? }?
+): () -> ()
+    local opts = options or {}
+    local uis = opts.userInputService or game:GetService("UserInputService")
     local dragging = false
     local dragStart = Vector2.zero
     local startPos = target.Position
-    local connections = {}
+    local connections: { RBXScriptConnection } = {}
 
-    local b1 = handle.InputBegan:Connect(function(input)
+    table.insert(connections, handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if opts.onStart then opts.onStart() end
             dragging = true
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
             startPos = target.Position
-
-            local changedConn: RBXScriptConnection
-            changedConn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                    changedConn:Disconnect()
-                end
-            end)
-            table.insert(connections, changedConn)
         end
-    end)
-    table.insert(connections, b1)
+    end))
 
-    local b2 = uis.InputChanged:Connect(function(input)
+    table.insert(connections, uis.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+
+    table.insert(connections, uis.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
-            target.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
+            local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+            local delta = (Vector2.new(input.Position.X, input.Position.Y) - dragStart) / s
+            target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
+            drag.clampWindow(target, opts.scaleFn)
         end
-    end)
-    table.insert(connections, b2)
+    end))
 
     return function()
         dragging = false
@@ -51,41 +76,50 @@ function drag.makeDraggable(handle: GuiObject, target: GuiObject, userInputServi
     end
 end
 
-function drag.makeResizable(handle: GuiObject, target: GuiObject, minSize: Vector2?, userInputService: UserInputService?): () -> ()
-    local uis = userInputService or game:GetService("UserInputService")
+function drag.makeResizable(
+    handle: GuiObject,
+    target: GuiObject,
+    minSize: Vector2?,
+    options: { scaleFn: (() -> number)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
+): () -> ()
+    local opts = options or {}
+    local uis = opts.userInputService or game:GetService("UserInputService")
     local min = minSize or Vector2.new(320, 240)
     local resizing = false
     local resizeStart = Vector2.zero
-    local startSize = target.AbsoluteSize
-    local connections = {}
+    local startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
+    local connections: { RBXScriptConnection } = {}
 
-    local b1 = handle.InputBegan:Connect(function(input)
+    table.insert(connections, handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if opts.onStart then opts.onStart() end
             resizing = true
             resizeStart = Vector2.new(input.Position.X, input.Position.Y)
-            startSize = target.AbsoluteSize
-
-            local changedConn: RBXScriptConnection
-            changedConn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    resizing = false
-                    changedConn:Disconnect()
-                end
-            end)
-            table.insert(connections, changedConn)
+            startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
         end
-    end)
-    table.insert(connections, b1)
+    end))
 
-    local b2 = uis.InputChanged:Connect(function(input)
+    table.insert(connections, uis.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            resizing = false
+        end
+    end))
+
+    table.insert(connections, uis.InputChanged:Connect(function(input)
         if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = Vector2.new(input.Position.X, input.Position.Y) - resizeStart
-            local newX = math.max(min.X, startSize.X + delta.X)
-            local newY = math.max(min.Y, startSize.Y + delta.Y)
-            target.Size = UDim2.fromOffset(newX, newY)
+            local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+            local delta = (Vector2.new(input.Position.X, input.Position.Y) - resizeStart) / s
+            local vp = getViewportSize()
+            local maxW = (vp.X / s) - target.Position.X.Offset
+            local maxH = (vp.Y / s) - target.Position.Y.Offset
+            local newW = math.clamp(startSize.X + delta.X, math.min(min.X, maxW), math.max(min.X, maxW))
+            local newH = math.clamp(startSize.Y + delta.Y, math.min(min.Y, maxH), math.max(min.Y, maxH))
+            target.Size = UDim2.fromOffset(math.round(newW), math.round(newH))
+            if opts.onResize then
+                opts.onResize(Vector2.new(newW, newH))
+            end
         end
-    end)
-    table.insert(connections, b2)
+    end))
 
     return function()
         resizing = false

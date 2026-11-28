@@ -96,4 +96,54 @@ function instance.list(parent: Instance, props: { [string]: any }?): UIListLayou
     return instance.create("UIListLayout", p) :: UIListLayout
 end
 
+function instance.attachHover(
+    btn: GuiObject,
+    themeBinder: any,
+    normalToken: string?,
+    hoverToken: string?,
+    isSelectedFn: (() -> boolean)?,
+    runtimeMod: any?,
+    animatedFn: (() -> boolean)?
+)
+    local normTok = normalToken or "input"
+    local hovTok = hoverToken or "hover"
+    local hovered = false
+
+    local function paint(animated: boolean)
+        local isSel = if isSelectedFn then isSelectedFn() else false
+        local targetColor = if hovered
+            then themeBinder:get(hovTok)
+            elseif isSel then themeBinder:get("selected")
+            else themeBinder:get(normTok)
+        local targetTrans = if not hovered and not isSel and normalToken == "transparent" then 1 else 0
+
+        if runtimeMod and animated and (not animatedFn or animatedFn()) then
+            runtimeMod.tween(btn, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = targetColor,
+                BackgroundTransparency = targetTrans,
+            }, true)
+        else
+            btn.BackgroundColor3 = targetColor
+            btn.BackgroundTransparency = targetTrans
+        end
+    end
+
+    btn.MouseEnter:Connect(function()
+        hovered = true
+        paint(true)
+    end)
+
+    btn.MouseLeave:Connect(function()
+        hovered = false
+        paint(true)
+    end)
+
+    themeBinder:onChange(function()
+        paint(false)
+    end)
+
+    paint(false)
+    return paint
+end
+
 return instance

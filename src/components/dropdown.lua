@@ -1,33 +1,22 @@
 --!strict
 -- src/components/dropdown.lua
--- Single and multi-select dropdown control with popover options menu
+-- Exact HTML V18 Single Select (.drop) and Multi-Select (.multi + .chip pills) with searchable unified Popover
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
+local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 
 local dropdown = {}
 dropdown.__index = dropdown
 
-local function formatSelection(val: any, isMulti: boolean): string
-    if not isMulti then
-        return tostring(val or "")
-    end
-    if typeof(val) ~= "table" or #val == 0 then
-        return "None"
-    end
-    if #val <= 2 then
-        return table.concat(val, ", ")
-    end
-    return tostring(#val) .. " selected"
-end
-
 function dropdown.new(parentGroup: any, props: { [string]: any })
     local window = parentGroup._tab._window
-    local themeBinder = window._themeBinder
+    local tb = window._themeBinder
     local registry = window._registry
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
+    local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
     local options = props.Options or props.options or {}
     local isMulti = props.Multi == true or props.multi == true
     local defaultVal = props.Default or props.default or (if isMulti then {} else (options[1] or ""))
@@ -39,152 +28,461 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
         options = options,
     })
 
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 33),
-        BackgroundColor3 = Color3.fromRGB(44, 44, 44),
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    })
-    instance.corner(row, 4)
-    instance.padding(row, 5, 7, 5, 7)
-    themeBinder:bind(row, "BackgroundColor3", "row")
+    local row: Frame
+    local trigger: TextButton
+    local countLabel: TextLabel? = nil
+    local chipsFlow: Frame? = nil
+    local singleValueLabel: TextLabel? = nil
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Dropdown",
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        Font = Enum.Font.SourceSans,
-        TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, -135, 1, 0),
-        Parent = row,
-    })
-    themeBinder:bind(label, "TextColor3", "text")
+    if isMulti then
+        -- Exact HTML .multi stacked card (head: label + "N selected", multibtn: wrapped chips + chevron)
+        row = instance.create("Frame", {
+            Name = flag .. "_Row",
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = tb:get("row"),
+            BorderSizePixel = 0,
+            Parent = parentGroup._container,
+        }) :: Frame
+        instance.corner(row, 4)
+        instance.padding(row, 6, 7, 7, 7)
+        instance.list(row, { Padding = UDim.new(0, 6) })
+        tb:bind(row, "BackgroundColor3", "row")
 
-    local trigger = instance.create("TextButton", {
-        Name = "Trigger",
-        Text = formatSelection(registry:get(flag), isMulti),
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        Font = Enum.Font.SourceSans,
-        TextSize = 12,
-        BackgroundColor3 = Color3.fromRGB(29, 29, 29),
-        Size = UDim2.fromOffset(130, 23),
-        Position = UDim2.new(1, -130, 0.5, -11),
-        Parent = row,
-    })
-    instance.corner(trigger, 3)
-    instance.padding(trigger, 0, 20, 0, 7)
-    themeBinder:bind(trigger, "BackgroundColor3", "input")
-    themeBinder:bind(trigger, "TextColor3", "text")
+        local head = instance.create("Frame", {
+            Name = "Head",
+            Size = UDim2.new(1, 0, 0, 16),
+            BackgroundTransparency = 1,
+            LayoutOrder = 1,
+            Parent = row,
+        })
 
-    local dropChevron = icons.create("chevron-down", {
-        Name = "Chevron",
-        Size = UDim2.fromOffset(12, 12),
-        Position = UDim2.new(1, 4, 0.5, -6),
-        Parent = trigger,
-    })
-    if dropChevron then
-        themeBinder:bind(dropChevron, "ImageColor3", "muted")
+        local lbl = instance.create("TextLabel", {
+            Name = "Label",
+            Text = titleText,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(0.65, 1),
+            Parent = head,
+        })
+        tb:bind(lbl, "TextColor3", "text")
+
+        countLabel = instance.create("TextLabel", {
+            Name = "Count",
+            Text = "0 selected",
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0.65, 0),
+            Size = UDim2.fromScale(0.35, 1),
+            Parent = head,
+        }) :: TextLabel
+        tb:bind(countLabel, "TextColor3", "muted")
+
+        trigger = instance.create("TextButton", {
+            Name = "MultiTrigger",
+            Text = "",
+            AutoButtonColor = false,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            LayoutOrder = 2,
+            Parent = row,
+        }) :: TextButton
+        instance.corner(trigger, 3)
+        instance.padding(trigger, 5, 22, 5, 5)
+        instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
+            return window._animations
+        end)
+
+        chipsFlow = instance.create("Frame", {
+            Name = "Chips",
+            Size = UDim2.new(1, 0, 0, 18),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Parent = trigger,
+        }) :: Frame
+        instance.list(chipsFlow, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Wraps = true,
+            Padding = UDim.new(0, 4),
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+        })
+
+        local chev = icons.create("chevron-down", {
+            Name = "Chevron",
+            Size = UDim2.fromOffset(11, 11),
+            Position = UDim2.new(1, 6, 0.5, -5),
+            Parent = trigger,
+        })
+        if chev then tb:bind(chev, "ImageColor3", "muted") end
+    else
+        -- Exact HTML .drop single-line control
+        row = instance.create("Frame", {
+            Name = flag .. "_Row",
+            Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+            BackgroundColor3 = tb:get("row"),
+            BorderSizePixel = 0,
+            Parent = parentGroup._container,
+        }) :: Frame
+        instance.corner(row, 4)
+        instance.padding(row, 5, 7, 5, 7)
+        tb:bind(row, "BackgroundColor3", "row")
+
+        local label = instance.create("TextLabel", {
+            Name = "Label",
+            Text = titleText,
+            TextColor3 = tb:get("text"),
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -124, 1, 0),
+            Parent = row,
+        })
+        tb:bind(label, "TextColor3", "text")
+
+        trigger = instance.create("TextButton", {
+            Name = "Trigger",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.fromOffset(118, 23),
+            Position = UDim2.new(1, -118, 0.5, -11),
+            Parent = row,
+        }) :: TextButton
+        instance.corner(trigger, 3)
+        instance.padding(trigger, 0, 20, 0, 7)
+        instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
+            return window._animations
+        end)
+
+        singleValueLabel = instance.create("TextLabel", {
+            Name = "ValueText",
+            Text = tostring(registry:get(flag)),
+            Font = Enum.Font.GothamMedium,
+            TextSize = 10,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Parent = trigger,
+        }) :: TextLabel
+        tb:bind(singleValueLabel, "TextColor3", "text")
+
+        local chev = icons.create("chevron-down", {
+            Name = "Chevron",
+            Size = UDim2.fromOffset(11, 11),
+            Position = UDim2.new(1, 4, 0.5, -5),
+            Parent = trigger,
+        })
+        if chev then tb:bind(chev, "ImageColor3", "muted") end
+
+        window._layoutSignal:Connect(function()
+            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
+        end)
     end
-
-    local menu = instance.create("ScrollingFrame", {
-        Name = flag .. "_Menu",
-        Size = UDim2.fromOffset(150, 120),
-        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
-        BorderSizePixel = 0,
-        ScrollBarThickness = 2,
-        Visible = false,
-        ZIndex = 40,
-        Parent = window._mainFrame,
-    })
-    instance.corner(menu, 4)
-    instance.padding(menu, 4, 4, 4, 4)
-    instance.stroke(menu, Color3.fromRGB(60, 60, 60), 1)
-    instance.list(menu, { Padding = UDim.new(0, 2) })
-    themeBinder:bind(menu, "BackgroundColor3", "pop")
 
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _title = titleText,
+        _row = row,
         _isMulti = isMulti,
         _trigger = trigger,
-        _menu = menu,
         _options = options,
         _callback = props.Callback or props.callback or function() end,
     }, dropdown)
 
-    local function renderOptions()
-        for _, child in ipairs(menu:GetChildren()) do
-            if child:IsA("GuiObject") then
-                child:Destroy()
+    local function paintTrigger()
+        local val = registry:get(flag)
+        if isMulti and chipsFlow and countLabel then
+            local list: { string } = if typeof(val) == "table" then val else {}
+            countLabel.Text = tostring(#list) .. " selected"
+            for _, ch in ipairs(chipsFlow:GetChildren()) do
+                if ch:IsA("GuiObject") then ch:Destroy() end
             end
-        end
-
-        local current = registry:get(flag)
-        for _, opt in ipairs(self._options) do
-            local selected = if isMulti
-                then (typeof(current) == "table" and table.find(current, opt) ~= nil)
-                else (current == opt)
-
-            local optBtn = instance.create("TextButton", {
-                Name = "Option_" .. opt,
-                Text = (if isMulti then (if selected then "[x] " else "[ ] ") else "") .. opt,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextColor3 = if selected then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(153, 153, 153),
-                Font = Enum.Font.SourceSans,
-                TextSize = 12,
-                BackgroundColor3 = if selected then Color3.fromRGB(56, 56, 56) else Color3.fromRGB(36, 36, 36),
-                Size = UDim2.new(1, 0, 0, 22),
-                ZIndex = 41,
-                Parent = menu,
-            })
-            instance.corner(optBtn, 3)
-            instance.padding(optBtn, 0, 6, 0, 6)
-
-            optBtn.MouseButton1Click:Connect(function()
-                if isMulti then
-                    local cur = registry:get(flag)
-                    local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
-                    local idx = table.find(nextList, opt)
-                    if idx then
-                        table.remove(nextList, idx)
-                    else
-                        table.insert(nextList, opt)
-                    end
-                    registry:set(flag, nextList)
-                else
-                    registry:set(flag, opt)
-                    menu.Visible = false
+            if #list == 0 then
+                local placeholder = instance.create("TextLabel", {
+                    Text = "Select options...",
+                    Font = Enum.Font.Gotham,
+                    TextSize = 10,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(110, 18),
+                    Parent = chipsFlow,
+                })
+                tb:bind(placeholder, "TextColor3", "muted")
+            else
+                for idx, item in ipairs(list) do
+                    local chip = instance.create("TextLabel", {
+                        Name = "Chip_" .. tostring(idx),
+                        Text = item,
+                        Font = Enum.Font.GothamMedium,
+                        TextSize = 10,
+                        TextColor3 = tb:get("text"),
+                        BackgroundColor3 = tb:get("hover"),
+                        BorderSizePixel = 0,
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        Size = UDim2.fromOffset(0, 18),
+                        LayoutOrder = idx,
+                        Parent = chipsFlow,
+                    })
+                    instance.corner(chip, 3)
+                    instance.padding(chip, 0, 6, 0, 6)
+                    tb:bind(chip, "BackgroundColor3", "hover")
+                    tb:bind(chip, "TextColor3", "text")
                 end
-            end)
+            end
+        elseif singleValueLabel then
+            singleValueLabel.Text = tostring(val or "")
         end
-        local contentHeight = math.min(180, math.max(30, #self._options * 24 + 8))
-        menu.Size = UDim2.fromOffset(150, contentHeight)
-        menu.CanvasSize = UDim2.fromOffset(0, #self._options * 24)
     end
 
-    trigger.MouseButton1Click:Connect(function()
-        menu.Visible = not menu.Visible
-        if menu.Visible then
-            renderOptions()
-            local trigAbs = trigger.AbsolutePosition
-            local mainAbs = window._mainFrame.AbsolutePosition
-            menu.Position = UDim2.fromOffset(trigAbs.X - mainAbs.X - 20, trigAbs.Y - mainAbs.Y + 26)
-        end
-    end)
+    local function openPopover()
+        local popH = math.min(270, 86 + math.min(6, math.max(1, #self._options)) * 28 + (if isMulti then 32 else 0))
+        window._popover:Open(titleText, trigger, "drop_" .. flag, 260, popH, function(body)
+            local filterBox = instance.create("TextBox", {
+                Name = "Filter",
+                Text = "",
+                PlaceholderText = "Search options...",
+                Font = Enum.Font.Gotham,
+                TextSize = 11,
+                TextColor3 = tb:get("text"),
+                PlaceholderColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ClearTextOnFocus = false,
+                BackgroundColor3 = tb:get("input"),
+                Size = UDim2.new(1, 0, 0, 26),
+                LayoutOrder = 1,
+                ZIndex = 32,
+                Parent = body,
+            }) :: TextBox
+            instance.corner(filterBox, 3)
+            instance.padding(filterBox, 0, 7, 0, 7)
+            tb:bind(filterBox, "BackgroundColor3", "input")
+            tb:bind(filterBox, "TextColor3", "text")
+            tb:bind(filterBox, "PlaceholderColor3", "muted")
+
+            local optsHolder = instance.create("Frame", {
+                Name = "OptionsList",
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                LayoutOrder = 2,
+                ZIndex = 32,
+                Parent = body,
+            })
+            instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+
+            local function renderOpts()
+                for _, ch in ipairs(optsHolder:GetChildren()) do
+                    if ch:IsA("GuiObject") then ch:Destroy() end
+                end
+                local q = filterBox.Text:lower()
+                local current = registry:get(flag)
+                local shown = 0
+
+                for idx, opt in ipairs(self._options) do
+                    if q == "" or opt:lower():find(q, 1, true) then
+                        shown += 1
+                        local selected = if isMulti
+                            then (typeof(current) == "table" and table.find(current, opt) ~= nil)
+                            else (current == opt)
+
+                        local optBtn = instance.create("TextButton", {
+                            Name = "Opt_" .. tostring(idx),
+                            Text = "",
+                            AutoButtonColor = false,
+                            BackgroundColor3 = if selected then tb:get("hover") else tb:get("pop"),
+                            BackgroundTransparency = if selected then 0 else 1,
+                            Size = UDim2.new(1, 0, 0, 26),
+                            LayoutOrder = idx,
+                            ZIndex = 33,
+                            Parent = optsHolder,
+                        })
+                        instance.corner(optBtn, 3)
+                        instance.padding(optBtn, 0, 7, 0, 7)
+                        instance.attachHover(optBtn, tb, "transparent", "hover", function()
+                            local cur = registry:get(flag)
+                            return if isMulti
+                                then (typeof(cur) == "table" and table.find(cur, opt) ~= nil)
+                                else (cur == opt)
+                        end, runtime, function() return window._animations end)
+
+                        local textOffset = 0
+                        if isMulti then
+                            textOffset = 20
+                            local box = instance.create("Frame", {
+                                Size = UDim2.fromOffset(13, 13),
+                                Position = UDim2.new(0, 0, 0.5, -6),
+                                BackgroundColor3 = if selected then tb:get("accent") else tb:get("input"),
+                                BorderSizePixel = 0,
+                                ZIndex = 34,
+                                Parent = optBtn,
+                            })
+                            instance.corner(box, 3)
+                            instance.stroke(box, tb:get("muted"), 1, 0.4)
+                            if selected then
+                                local chk = icons.create("check", {
+                                    AnchorPoint = Vector2.new(0.5, 0.5),
+                                    Position = UDim2.fromScale(0.5, 0.5),
+                                    Size = UDim2.fromOffset(10, 10),
+                                    ImageColor3 = tb:get("ink"),
+                                    ZIndex = 35,
+                                    Parent = box,
+                                })
+                                if chk then tb:bind(chk, "ImageColor3", "ink") end
+                            end
+                        end
+
+                        local oLbl = instance.create("TextLabel", {
+                            Text = opt,
+                            Font = if selected then Enum.Font.GothamBold else Enum.Font.GothamMedium,
+                            TextSize = 11,
+                            TextColor3 = tb:get("text"),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            BackgroundTransparency = 1,
+                            Position = UDim2.fromOffset(textOffset, 0),
+                            Size = UDim2.new(1, -(textOffset + 18), 1, 0),
+                            ZIndex = 34,
+                            Parent = optBtn,
+                        })
+                        tb:bind(oLbl, "TextColor3", "text")
+
+                        if not isMulti and selected then
+                            local chk = icons.create("check", {
+                                Size = UDim2.fromOffset(13, 13),
+                                Position = UDim2.new(1, -13, 0.5, -6),
+                                ZIndex = 34,
+                                Parent = optBtn,
+                            })
+                            if chk then tb:bind(chk, "ImageColor3", "text") end
+                        end
+
+                        optBtn.MouseButton1Click:Connect(function()
+                            if isMulti then
+                                local cur = registry:get(flag)
+                                local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
+                                local existing = table.find(nextList, opt)
+                                if existing then
+                                    table.remove(nextList, existing)
+                                else
+                                    table.insert(nextList, opt)
+                                end
+                                registry:set(flag, nextList)
+                                renderOpts()
+                            else
+                                registry:set(flag, opt)
+                                window._popover:Close()
+                            end
+                        end)
+                    end
+                end
+
+                if shown == 0 then
+                    local empty = instance.create("TextLabel", {
+                        Text = "No matches.",
+                        Font = Enum.Font.Gotham,
+                        TextSize = 11,
+                        TextColor3 = tb:get("muted"),
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(1, 0, 0, 26),
+                        ZIndex = 33,
+                        Parent = optsHolder,
+                    })
+                    instance.padding(empty, 0, 7, 0, 7)
+                end
+            end
+
+            filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+            renderOpts()
+
+            if isMulti then
+                local foot = instance.create("Frame", {
+                    Name = "Footer",
+                    Size = UDim2.new(1, 0, 0, 26),
+                    BackgroundTransparency = 1,
+                    LayoutOrder = 3,
+                    ZIndex = 32,
+                    Parent = body,
+                })
+
+                local allBtn = instance.create("TextButton", {
+                    Text = "Select all",
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 10,
+                    TextColor3 = tb:get("text"),
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(62, 22),
+                    Position = UDim2.new(0, 0, 0.5, -11),
+                    ZIndex = 33,
+                    Parent = foot,
+                })
+                instance.corner(allBtn, 3)
+                instance.attachHover(allBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
+
+                local clearBtn = instance.create("TextButton", {
+                    Text = "Clear",
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 10,
+                    TextColor3 = tb:get("muted"),
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(44, 22),
+                    Position = UDim2.new(0, 66, 0.5, -11),
+                    ZIndex = 33,
+                    Parent = foot,
+                })
+                instance.corner(clearBtn, 3)
+                instance.attachHover(clearBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
+
+                local doneBtn = instance.create("TextButton", {
+                    Text = "Done",
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 10,
+                    TextColor3 = tb:get("text"),
+                    BackgroundColor3 = tb:get("input"),
+                    Size = UDim2.fromOffset(52, 22),
+                    Position = UDim2.new(1, -52, 0.5, -11),
+                    ZIndex = 33,
+                    Parent = foot,
+                })
+                instance.corner(doneBtn, 3)
+                instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+                allBtn.MouseButton1Click:Connect(function()
+                    registry:set(flag, table.clone(self._options))
+                    renderOpts()
+                end)
+                clearBtn.MouseButton1Click:Connect(function()
+                    registry:set(flag, {})
+                    renderOpts()
+                end)
+                doneBtn.MouseButton1Click:Connect(function()
+                    window._popover:Close()
+                end)
+            end
+        end)
+    end
+
+    trigger.MouseButton1Click:Connect(openPopover)
 
     registry:on(flag, function(val, old)
-        trigger.Text = formatSelection(val, isMulti)
-        renderOptions()
+        paintTrigger()
         self._callback(val, old)
     end)
 
-    renderOptions()
-
+    paintTrigger()
     return self
 end
 
@@ -197,7 +495,7 @@ function dropdown:Refresh(newOptions: { string })
         default = nextDefault,
         options = newOptions,
     })
-    self._trigger.Text = formatSelection(nextDefault, self._isMulti)
+    self._window._registry:set(self._flag, nextDefault)
 end
 
 function dropdown:Set(val: any)
