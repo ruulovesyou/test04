@@ -134,34 +134,35 @@ function group:SetFolded(folded: boolean)
     end
 end
 
-function group:_registerElement(elem: any, flag: string?, label: string?)
+function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?)
     table.insert(self._elements, elem)
     if elem and elem._row then
-        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem)
+        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control")
     end
     return elem
 end
 
 function group:CreateButton(props: { [string]: any })
-    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name)
+    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name, "button")
 end
 function group:CreateToggle(props: { [string]: any })
-    return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
+    return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "toggle")
 end
 function group:CreateSlider(props: { [string]: any })
-    return self:_registerElement(slider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
+    return self:_registerElement(slider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "slider")
 end
 function group:CreateDropdown(props: { [string]: any })
-    return self:_registerElement(dropdown.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
+    local kind = if props.Multi or props.multi then "multi" else "dropdown"
+    return self:_registerElement(dropdown.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, kind)
 end
 function group:CreateColorPicker(props: { [string]: any })
-    return self:_registerElement(colorpicker.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
+    return self:_registerElement(colorpicker.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "color")
 end
 function group:CreateKeybind(props: { [string]: any })
-    return self:_registerElement(keybind.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
+    return self:_registerElement(keybind.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "keybind")
 end
 function group:CreateParagraph(props: { [string]: any })
-    return self:_registerElement(paragraph.new(self, props), props.Flag or props.flag, props.Title or props.title)
+    return self:_registerElement(paragraph.new(self, props), props.Flag or props.flag, props.Title or props.title, "paragraph")
 end
 function group:CreateMulti(props: { [string]: any })
     local p = table.clone(props)
@@ -169,7 +170,7 @@ function group:CreateMulti(props: { [string]: any })
     return self:CreateDropdown(p)
 end
 function group:CreateDual(props: { [string]: any })
-    return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name)
+    return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "dual")
 end
 
 -- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon!)

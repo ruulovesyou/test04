@@ -199,15 +199,20 @@ function window.new(framework: any, props: { [string]: any })
         Name = "SearchWrap",
         Position = UDim2.new(0, SIDEBAR_EXPANDED + 45, 0, 6),
         Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 45 + RIGHT_CONTROLS_W), 0, 32),
-        BackgroundTransparency = 1,
+        BackgroundColor3 = Color3.fromRGB(29, 29, 29),
+        BorderSizePixel = 0,
         ZIndex = 12,
         Parent = top,
     })
+    instance.corner(searchWrap, 5)
+    local searchStroke = instance.stroke(searchWrap, Color3.fromRGB(56, 56, 56), 1, 0.35)
+    tb:bind(searchWrap, "BackgroundColor3", "input")
+    tb:bind(searchStroke, "Color", "hover")
 
     local searchIcon = icons.create("search", {
         Name = "SearchIcon",
-        Size = UDim2.fromOffset(17, 17),
-        Position = UDim2.new(0, 4, 0.5, -8),
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 9, 0.5, -7),
         ZIndex = 13,
         Parent = searchWrap,
     })
@@ -215,19 +220,41 @@ function window.new(framework: any, props: { [string]: any })
         tb:bind(searchIcon, "ImageColor3", "muted")
     end
 
+    local searchClearBtn = instance.create("TextButton", {
+        Name = "ClearSearch",
+        Text = "",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.new(1, -26, 0.5, -11),
+        Visible = false,
+        ZIndex = 14,
+        Parent = searchWrap,
+    }) :: TextButton
+    instance.corner(searchClearBtn, 4)
+    local clearIcon = icons.create("x", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(13, 13),
+        ZIndex = 15,
+        Parent = searchClearBtn,
+    })
+    if clearIcon then
+        tb:bind(clearIcon, "ImageColor3", "muted")
+    end
+
     local searchBox = instance.create("TextBox", {
         Name = "SearchInput",
         Text = "",
         PlaceholderText = "Search features...",
         Font = Enum.Font.Gotham,
-        TextSize = textSize,
+        TextSize = textSize - 1,
         TextColor3 = Color3.fromRGB(221, 221, 221),
         PlaceholderColor3 = Color3.fromRGB(153, 153, 153),
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(29, 0),
-        Size = UDim2.new(1, -32, 1, 0),
+        Position = UDim2.fromOffset(31, 0),
+        Size = UDim2.new(1, -58, 1, 0),
         ZIndex = 13,
         Parent = searchWrap,
     }) :: TextBox
@@ -236,23 +263,24 @@ function window.new(framework: any, props: { [string]: any })
 
     local searchPop = instance.create("ScrollingFrame", {
         Name = "SearchPopup",
-        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 45, TOPBAR_HEIGHT),
-        Size = UDim2.fromOffset(400, 0),
+        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 45, TOPBAR_HEIGHT + 4),
+        Size = UDim2.fromOffset(420, 0),
         BackgroundColor3 = Color3.fromRGB(48, 48, 48),
         BorderSizePixel = 0,
-        ScrollBarThickness = 3,
+        ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         ZIndex = 36,
         Parent = main,
     })
-    instance.corner(searchPop, 5)
-    instance.padding(searchPop, 5, 5, 5, 5)
-    local spStroke = instance.stroke(searchPop, Color3.fromRGB(56, 56, 56), 1, 0.35)
-    instance.list(searchPop, { Padding = UDim.new(0, 2) })
+    instance.corner(searchPop, 6)
+    instance.padding(searchPop, 7, 10, 7, 8)
+    local spStroke = instance.stroke(searchPop, Color3.fromRGB(56, 56, 56), 1, 0.25)
+    instance.list(searchPop, { Padding = UDim.new(0, 3) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
     tb:bind(spStroke, "Color", "hover")
+    tb:bind(searchPop, "ScrollBarImageColor3", "muted")
 
     local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -146, 0.5, -16))
     local updateDot = instance.create("Frame", {
@@ -598,43 +626,7 @@ function window.new(framework: any, props: { [string]: any })
     end)
     updateBtn.MouseButton1Click:Connect(function()
         searchPop.Visible = false
-        popMgr:Open("Updates", updateBtn, "update", 280, 146, function(b)
-            local function rowLine(k: string, v: string, order: number)
-                local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 30),
-                    BackgroundTransparency = 1,
-                    LayoutOrder = order,
-                    ZIndex = 32,
-                    Parent = b,
-                })
-                local l = instance.create("TextLabel", {
-                    Text = k,
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = 13,
-                    TextColor3 = tb:get("text"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromScale(0.6, 1),
-                    ZIndex = 33,
-                    Parent = r,
-                })
-                local rv = instance.create("TextLabel", {
-                    Text = v,
-                    Font = Enum.Font.Gotham,
-                    TextSize = 13,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Right,
-                    BackgroundTransparency = 1,
-                    Position = UDim2.fromScale(0.6, 0),
-                    Size = UDim2.fromScale(0.4, 1),
-                    ZIndex = 33,
-                    Parent = r,
-                })
-                tb:bind(l, "TextColor3", "text")
-                tb:bind(rv, "TextColor3", "muted")
-            end
-            rowLine("Installed", "v" .. tostring(framework.Version or "18.0"), 1)
-            rowLine("Status", "Up to date", 2)
+        popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
         end)
     end)
@@ -669,121 +661,283 @@ function window.new(framework: any, props: { [string]: any })
     tb:onChange(function() paintFav(false) end)
     favBtn.MouseButton1Click:Connect(function() self:_showFavorites() end)
 
+    -- Object-Pooled & High-Craft Search Popup (zero Instance.new / Destroy churn while typing!)
+    local MAX_SEARCH_SLOTS = 12
+    local kindIconMap: { [string]: string } = {
+        toggle = "toggle-right",
+        slider = "sliders-horizontal",
+        dual = "sliders-horizontal",
+        dropdown = "chevron-down",
+        multi = "layers",
+        color = "palette",
+        keybind = "keyboard",
+        button = "mouse-pointer-click",
+        paragraph = "file-text",
+        control = "search",
+    }
+
+    local searchHeader = instance.create("Frame", {
+        Name = "SearchHeader",
+        Size = UDim2.new(1, 0, 0, 20),
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 0,
+        ZIndex = 37,
+        Parent = searchPop,
+    })
+    instance.padding(searchHeader, 0, 6, 0, 6)
+
+    local searchHdrTitle = instance.create("TextLabel", {
+        Text = "MATCHING CONTROLS",
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(0.6, 1),
+        ZIndex = 38,
+        Parent = searchHeader,
+    })
+    tb:bind(searchHdrTitle, "TextColor3", "muted")
+
+    local searchHdrCount = instance.create("TextLabel", {
+        Text = "0 results",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 10,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromScale(0.6, 0),
+        Size = UDim2.fromScale(0.4, 1),
+        ZIndex = 38,
+        Parent = searchHeader,
+    })
+    tb:bind(searchHdrCount, "TextColor3", "muted")
+
+    local searchEmpty = instance.create("TextLabel", {
+        Name = "EmptyNotice",
+        Text = "No matching controls found.",
+        Font = Enum.Font.Gotham,
+        TextSize = 13,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 34),
+        Visible = false,
+        LayoutOrder = 1,
+        ZIndex = 37,
+        Parent = searchPop,
+    })
+    instance.padding(searchEmpty, 0, 8, 0, 8)
+    tb:bind(searchEmpty, "TextColor3", "muted")
+
+    type SearchSlot = {
+        btn: TextButton,
+        icon: ImageLabel?,
+        label: TextLabel,
+        badge: TextLabel,
+        targetEntry: any,
+    }
+    local searchPool: { SearchSlot } = {}
+
+    for slotIdx = 1, MAX_SEARCH_SLOTS do
+        local resBtn = instance.create("TextButton", {
+            Name = "ResultSlot_" .. tostring(slotIdx),
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = if slotIdx == 1 then tb:get("hover") else tb:get("row"),
+            BackgroundTransparency = if slotIdx == 1 then 0 else 0.4,
+            Size = UDim2.new(1, 0, 0, 36),
+            Visible = false,
+            LayoutOrder = slotIdx + 1,
+            ZIndex = 37,
+            Parent = searchPop,
+        }) :: TextButton
+        instance.corner(resBtn, 5)
+        instance.padding(resBtn, 0, 8, 0, 8)
+
+        local iconBadge = instance.create("Frame", {
+            Size = UDim2.fromOffset(24, 24),
+            Position = UDim2.new(0, 0, 0.5, -12),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            ZIndex = 38,
+            Parent = resBtn,
+        })
+        instance.corner(iconBadge, 4)
+        tb:bind(iconBadge, "BackgroundColor3", "input")
+
+        local ic = icons.create("search", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(13, 13),
+            ZIndex = 39,
+            Parent = iconBadge,
+        })
+        if ic then tb:bind(ic, "ImageColor3", "accent") end
+
+        local lbl = instance.create("TextLabel", {
+            Text = "",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 13,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(31, 0),
+            Size = UDim2.new(0.56, -31, 1, 0),
+            ZIndex = 38,
+            Parent = resBtn,
+        }) :: TextLabel
+        tb:bind(lbl, "TextColor3", "text")
+
+        local badge = instance.create("TextLabel", {
+            Text = "",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextColor3 = tb:get("muted"),
+            BackgroundColor3 = tb:get("input"),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            AutomaticSize = Enum.AutomaticSize.X,
+            Size = UDim2.fromOffset(0, 22),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            ZIndex = 38,
+            Parent = resBtn,
+        }) :: TextLabel
+        instance.corner(badge, 4)
+        instance.padding(badge, 0, 7, 0, 7)
+        tb:bind(badge, "BackgroundColor3", "input")
+        tb:bind(badge, "TextColor3", "muted")
+
+        local slot: SearchSlot = {
+            btn = resBtn,
+            icon = ic,
+            label = lbl,
+            badge = badge,
+            targetEntry = nil,
+        }
+        searchPool[slotIdx] = slot
+
+        resBtn.MouseEnter:Connect(function()
+            runtime.tween(resBtn, runtime.Presets.Fast, {
+                BackgroundColor3 = tb:get("hover"),
+                BackgroundTransparency = 0,
+            }, self._animations)
+        end)
+        resBtn.MouseLeave:Connect(function()
+            runtime.tween(resBtn, runtime.Presets.Fast, {
+                BackgroundColor3 = if slotIdx == 1 then tb:get("hover") else tb:get("row"),
+                BackgroundTransparency = if slotIdx == 1 then 0 else 0.4,
+            }, self._animations)
+        end)
+
+        resBtn.MouseButton1Click:Connect(function()
+            local entry = slot.targetEntry
+            if not entry then return end
+            searchPop.Visible = false
+            searchBox.Text = ""
+            entry.group:SetFolded(false)
+            entry.tab:Select()
+            if entry.row and entry.row.Parent then
+                local page = entry.tab._page
+                if page then
+                    local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
+                    page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
+                end
+                local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
+                runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Transparency = 1,
+                }, self._animations)
+                task.delay(1.25, function()
+                    if hl and hl.Parent then hl:Destroy() end
+                end)
+            end
+        end)
+    end
+
     local function paintSearch()
-        for _, ch in ipairs(searchPop:GetChildren()) do
-            if ch:IsA("GuiObject") then ch:Destroy() end
-        end
-        local q = searchBox.Text:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+        local rawText = searchBox.Text
+        searchClearBtn.Visible = (rawText ~= "")
+        local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
         if q == "" then
             searchPop.Visible = false
             return
         end
 
         local matches = {}
+        local totalMatches = 0
         for _, entry in ipairs(self._controlEntries) do
-            local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title):lower()
+            local catName = if entry.tab._category then entry.tab._category._name else ""
+            local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
             if hay:find(q, 1, true) then
-                table.insert(matches, entry)
-                if #matches >= 12 then break end
+                totalMatches += 1
+                if #matches < MAX_SEARCH_SLOTS then
+                    table.insert(matches, entry)
+                end
             end
         end
 
-        local popW = math.min(400, math.max(220, searchWrap.AbsoluteSize.X / math.max(0.5, self._scale)))
+        local popW = math.min(420, math.max(260, searchWrap.AbsoluteSize.X / math.max(0.5, self._scale)))
         if #matches == 0 then
-            local empty = instance.create("TextLabel", {
-                Text = "No results.",
-                Font = Enum.Font.Gotham,
-                TextSize = 13,
-                TextColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 32),
-                ZIndex = 37,
-                Parent = searchPop,
-            })
-            instance.padding(empty, 0, 8, 0, 8)
-            searchPop.Size = UDim2.fromOffset(popW, 42)
+            searchHeader.Visible = false
+            searchEmpty.Visible = true
+            for i = 1, MAX_SEARCH_SLOTS do
+                searchPool[i].btn.Visible = false
+                searchPool[i].targetEntry = nil
+            end
+            searchPop.ScrollBarThickness = 0
+            searchPop.Size = UDim2.fromOffset(popW, 48)
             searchPop.Visible = true
             return
         end
 
-        for idx, entry in ipairs(matches) do
-            local resBtn = instance.create("TextButton", {
-                Name = "Result_" .. tostring(idx),
-                Text = "",
-                BackgroundColor3 = if idx == 1 then tb:get("hover") else tb:get("pop"),
-                BackgroundTransparency = if idx == 1 then 0 else 1,
-                Size = UDim2.new(1, 0, 0, 33),
-                LayoutOrder = idx,
-                ZIndex = 37,
-                Parent = searchPop,
-            })
-            instance.corner(resBtn, 4)
-            instance.padding(resBtn, 0, 8, 0, 8)
-            instance.attachHover(resBtn, tb, "transparent", "hover", nil, runtime, function()
-                return self._animations
-            end)
+        searchEmpty.Visible = false
+        searchHeader.Visible = true
+        searchHdrCount.Text = tostring(totalMatches) .. (if totalMatches == 1 then " match" else " matches")
 
-            local ic = icons.create("search", {
-                Size = UDim2.fromOffset(14, 14),
-                Position = UDim2.new(0, 0, 0.5, -7),
-                ZIndex = 38,
-                Parent = resBtn,
-            })
-            if ic then tb:bind(ic, "ImageColor3", "muted") end
-
-            local lbl = instance.create("TextLabel", {
-                Text = entry.label,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 13,
-                TextColor3 = tb:get("text"),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(22, 0),
-                Size = UDim2.new(0.62, -22, 1, 0),
-                ZIndex = 38,
-                Parent = resBtn,
-            })
-            tb:bind(lbl, "TextColor3", "text")
-
-            local ctx = instance.create("TextLabel", {
-                Text = entry.tab._name,
-                Font = Enum.Font.Gotham,
-                TextSize = 12,
-                TextColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Right,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                BackgroundTransparency = 1,
-                Position = UDim2.fromScale(0.62, 0),
-                Size = UDim2.fromScale(0.38, 1),
-                ZIndex = 38,
-                Parent = resBtn,
-            })
-            tb:bind(ctx, "TextColor3", "muted")
-
-            resBtn.MouseButton1Click:Connect(function()
-                searchPop.Visible = false
-                searchBox.Text = ""
-                entry.group:SetFolded(false)
-                entry.tab:Select()
-                if entry.row and entry.row.Parent then
-                    local hl = instance.stroke(entry.row, tb:get("muted"), 1, 0)
-                    task.delay(1.3, function()
-                        if hl and hl.Parent then hl:Destroy() end
-                    end)
+        for i = 1, MAX_SEARCH_SLOTS do
+            local slot = searchPool[i]
+            local entry = matches[i]
+            if entry then
+                slot.targetEntry = entry
+                slot.label.Text = entry.label
+                local catPrefix = if entry.tab._category then (entry.tab._category._name .. " / ") else ""
+                slot.badge.Text = catPrefix .. entry.tab._name
+                local iconName = kindIconMap[entry.kind or "control"] or "search"
+                local asset = icons.get(iconName)
+                if slot.icon and asset then
+                    slot.icon.Image = asset
                 end
-            end)
+                slot.btn.BackgroundColor3 = if i == 1 then tb:get("hover") else tb:get("row")
+                slot.btn.BackgroundTransparency = if i == 1 then 0 else 0.4
+                slot.btn.Visible = true
+            else
+                slot.btn.Visible = false
+                slot.targetEntry = nil
+            end
         end
 
-        local h = math.min(280, #matches * 35 + 10)
+        local contentH = 26 + (#matches * 39) + 14
+        local h = math.min(296, contentH)
+        searchPop.ScrollBarThickness = if contentH > 296 then 2 else 0
         searchPop.Size = UDim2.fromOffset(popW, h)
         searchPop.Visible = true
     end
 
+    searchClearBtn.MouseButton1Click:Connect(function()
+        searchBox.Text = ""
+        searchPop.Visible = false
+    end)
+
     searchBox:GetPropertyChangedSignal("Text"):Connect(paintSearch)
-    searchBox.Focused:Connect(paintSearch)
+    searchBox.Focused:Connect(function()
+        runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, self._animations)
+        paintSearch()
+    end)
     searchBox.FocusLost:Connect(function()
+        runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, self._animations)
         task.delay(0.15, function()
             if not searchBox:IsFocused() then
                 searchPop.Visible = false
@@ -824,7 +978,7 @@ function window:_rowHeight(base: number?): number
     return b
 end
 
-function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any)
+function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?)
     table.insert(self._controlEntries, {
         row = row,
         flag = flag,
@@ -832,6 +986,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         group = grp,
         tab = grp._tab,
         elem = elem,
+        kind = kind or "control",
     })
 
     if flag and flag ~= "" then
@@ -1218,7 +1373,7 @@ function window:SetCollapsed(collapsed: boolean)
         Position = UDim2.new(0, sideW + 45, 0, 6),
         Size = UDim2.new(1, -(sideW + 45 + RIGHT_CONTROLS_W), 0, 32),
     }, self._animations)
-    self._searchPop.Position = UDim2.fromOffset(sideW + 45, TOPBAR_HEIGHT)
+    self._searchPop.Position = UDim2.fromOffset(sideW + 45, TOPBAR_HEIGHT + 4)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
     runtime.tween(self._contentArea, info, {
         Position = UDim2.fromOffset(sideW, 0),
@@ -1251,10 +1406,18 @@ end
 function window:SetVisible(visible: boolean)
     self._popover:Close()
     self._searchPop.Visible = false
-    self._mainFrame.Visible = visible
     self._reopenBtn.Visible = not visible
     if visible then
+        self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        if self._animations then
+            self._uiScale.Scale = self._scale * 0.95
+            runtime.tween(self._uiScale, runtime.Presets.Spring, { Scale = self._scale }, true)
+        else
+            self._uiScale.Scale = self._scale
+        end
+    else
+        self._mainFrame.Visible = false
     end
 end
 
@@ -1265,7 +1428,9 @@ function window:SetTheme(themeNameOrTable: any)
         self._themeName = "Custom"
     end
     local palette = themes.resolve(themeNameOrTable)
-    self._themeBinder:apply(palette)
+    local shouldAnimate = self._themeInitialized == true and self._animations == true
+    self._themeInitialized = true
+    self._themeBinder:apply(palette, shouldAnimate)
 end
 
 function window:CreateTab(propsOrTitle: any, optionalIcon: any)

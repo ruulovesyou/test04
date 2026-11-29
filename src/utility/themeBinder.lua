@@ -1,6 +1,8 @@
 --!strict
 -- src/utility/themeBinder.lua
--- Manages reactive theme property bindings and theme-change callbacks
+-- Reactive theme property bindings with O(1) swap cleanup and smooth animated theme crossfades
+
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 
 local themeBinder = {}
 themeBinder.__index = themeBinder
@@ -16,7 +18,7 @@ export type ThemeBinder = {
     onChange: (self: ThemeBinder, fn: (palette: { [string]: any }) -> ()) -> () -> (),
     get: (self: ThemeBinder, token: string) -> Color3,
     palette: (self: ThemeBinder) -> { [string]: any }?,
-    apply: (self: ThemeBinder, palette: { [string]: any }) -> (),
+    apply: (self: ThemeBinder, palette: { [string]: any }, animated: boolean?) -> (),
     destroy: (self: ThemeBinder) -> (),
 }
 
@@ -64,19 +66,32 @@ function themeBinder:palette(): { [string]: any }?
     return self._currentPalette
 end
 
-function themeBinder:apply(palette: { [string]: any })
+function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     self._currentPalette = palette
-    local alive = {}
-    for _, b in ipairs(self._bindings) do
+    local bindings = self._bindings
+    local n = #bindings
+    local i = 1
+    local tweenInfo = runtime.Presets.Spring
+
+    while i <= n do
+        local b = bindings[i]
         if b.instance and b.instance.Parent ~= nil then
-            table.insert(alive, b)
             local color = palette[b.token]
             if color then
-                (b.instance :: any)[b.property] = color
+                if animated then
+                    runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
+                else
+                    (b.instance :: any)[b.property] = color
+                end
             end
+            i += 1
+        else
+            -- O(1) swap-remove dead binding
+            bindings[i] = bindings[n]
+            bindings[n] = nil
+            n -= 1
         end
     end
-    self._bindings = alive
 
     for _, fn in ipairs(table.clone(self._callbacks)) do
         pcall(fn, palette)

@@ -172,11 +172,16 @@ function slider.new(parentGroup: any, props: { [string]: any })
         _callback = props.Callback or props.callback or function() end,
     }, slider)
 
-    local function updateDisplay(v: number)
+    local function updateDisplay(v: number, animated: boolean?)
         local span = math.max(1e-6, max - min)
         local pct = math.clamp((v - min) / span, 0, 1)
-        fill.Size = UDim2.new(pct, 0, 1, 0)
-        handle.Position = UDim2.fromScale(pct, 0.5)
+        if animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Glide, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+            runtime.tween(handle, runtime.Presets.Glide, { Position = UDim2.fromScale(pct, 0.5) }, true)
+        else
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+            handle.Position = UDim2.fromScale(pct, 0.5)
+        end
         valueInput.Text = tostring(v)
     end
 
@@ -186,20 +191,20 @@ function slider.new(parentGroup: any, props: { [string]: any })
     local function setHandleActive(active: boolean)
         runtime.tween(
             handle,
-            TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            runtime.Presets.Fast,
             { Size = UDim2.fromOffset(6, if active then 22 else 18) },
             window._animations
         )
     end
 
-    local function setFromX(x: number)
+    local setFromX = runtime.frameThrottle(function(x: number)
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
         local pct = math.clamp((x - absX) / absW, 0, 1)
         local raw = min + pct * (max - min)
         local stepped = min + math.round((raw - min) / step) * step
         registry:set(flag, math.clamp(stepped, min, max))
-    end
+    end)
 
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -234,7 +239,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end)
 
     registry:on(flag, function(val, old)
-        updateDisplay(val)
+        updateDisplay(val, true)
         self._callback(val, old)
     end)
 

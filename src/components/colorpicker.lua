@@ -291,19 +291,19 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             end
 
             local dragMode: string? = nil
-            local function updateSV(x: number, y: number)
+            local updateSV = runtime.frameThrottle(function(x: number, y: number)
                 s = math.clamp((x - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
                 v = 1 - math.clamp((y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
                 local col = Color3.fromHSV(h, s, v)
                 registry:set(flag, col)
                 syncInputs(col)
-            end
-            local function updateHue(x: number)
+            end)
+            local updateHue = runtime.frameThrottle(function(x: number)
                 h = math.clamp((x - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 0.9999)
                 local col = Color3.fromHSV(h, s, v)
                 registry:set(flag, col)
                 syncInputs(col)
-            end
+            end)
 
             svBox.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then

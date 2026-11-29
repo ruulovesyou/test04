@@ -215,15 +215,24 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         return math.clamp(stepped, min, max)
     end
 
-    local function updateDisplay(val: { number })
+    local function updateDisplay(val: { number }, animated: boolean?)
         local a, b = val[1], val[2]
         local span = math.max(1e-6, max - min)
         local pA = math.clamp((a - min) / span, 0, 1)
         local pB = math.clamp((b - min) / span, 0, 1)
-        fill.Position = UDim2.fromScale(pA, 0)
-        fill.Size = UDim2.new(pB - pA, 0, 1, 0)
-        handleMin.Position = UDim2.fromScale(pA, 0.5)
-        handleMax.Position = UDim2.fromScale(pB, 0.5)
+        if animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Glide, {
+                Position = UDim2.fromScale(pA, 0),
+                Size = UDim2.new(pB - pA, 0, 1, 0),
+            }, true)
+            runtime.tween(handleMin, runtime.Presets.Glide, { Position = UDim2.fromScale(pA, 0.5) }, true)
+            runtime.tween(handleMax, runtime.Presets.Glide, { Position = UDim2.fromScale(pB, 0.5) }, true)
+        else
+            fill.Position = UDim2.fromScale(pA, 0)
+            fill.Size = UDim2.new(pB - pA, 0, 1, 0)
+            handleMin.Position = UDim2.fromScale(pA, 0.5)
+            handleMax.Position = UDim2.fromScale(pB, 0.5)
+        end
         minInput.Text = tostring(a)
         maxInput.Text = tostring(b)
     end
@@ -232,9 +241,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local activeIndex: number? = nil
 
     local function animateHandles(idx: number?)
-        local info = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(handleMin, info, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
-        runtime.tween(handleMax, info, { Size = UDim2.fromOffset(6, if idx == 2 then 22 else 18) }, window._animations)
+        runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
+        runtime.tween(handleMax, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 2 then 22 else 18) }, window._animations)
         handleMin.ZIndex = if idx == 1 then 4 else 3
         handleMax.ZIndex = if idx == 2 then 4 else 3
     end
@@ -246,7 +254,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         return snap(min + pct * (max - min))
     end
 
-    local function applyDrag(x: number)
+    local applyDrag = runtime.frameThrottle(function(x: number)
         if not activeIndex then return end
         local cur = registry:get(flag)
         local nextVal = { cur[1], cur[2] }
@@ -257,7 +265,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
             nextVal[2] = math.max(v, nextVal[1])
         end
         registry:set(flag, nextVal)
-    end
+    end)
 
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -295,7 +303,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     registry:on(flag, function(val, old)
-        updateDisplay(val)
+        updateDisplay(val, true)
         self._callback(val, old)
     end)
 

@@ -1,6 +1,8 @@
 --!strict
 -- src/utility/drag.lua
--- Viewport-clamped window dragging and resizing matching UI Framework V18
+-- 60fps frame-throttled, viewport-clamped window dragging and resizing
+
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 
 local drag = {}
 
@@ -14,7 +16,7 @@ local function getViewportSize(): Vector2
 end
 
 function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
-    local min = minSize or Vector2.new(320, 240)
+    local min = minSize or Vector2.new(380, 280)
     local s = if scaleFn then math.max(0.5, scaleFn()) else 1
     local vp = getViewportSize()
     local vw = vp.X / s
@@ -43,6 +45,14 @@ function drag.makeDraggable(
     local startPos = target.Position
     local connections: { RBXScriptConnection } = {}
 
+    local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
+        if not dragging then return end
+        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+        local delta = (Vector2.new(posX, posY) - dragStart) / s
+        target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
+        drag.clampWindow(target, opts.scaleFn)
+    end)
+
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if opts.onStart then opts.onStart() end
@@ -60,10 +70,7 @@ function drag.makeDraggable(
 
     table.insert(connections, uis.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            local delta = (Vector2.new(input.Position.X, input.Position.Y) - dragStart) / s
-            target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
-            drag.clampWindow(target, opts.scaleFn)
+            applyMove(input.Position.X, input.Position.Y)
         end
     end))
 
@@ -84,11 +91,26 @@ function drag.makeResizable(
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or game:GetService("UserInputService")
-    local min = minSize or Vector2.new(320, 240)
+    local min = minSize or Vector2.new(380, 280)
     local resizing = false
     local resizeStart = Vector2.zero
     local startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
     local connections: { RBXScriptConnection } = {}
+
+    local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
+        if not resizing then return end
+        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+        local delta = (Vector2.new(posX, posY) - resizeStart) / s
+        local vp = getViewportSize()
+        local maxW = (vp.X / s) - target.Position.X.Offset
+        local maxH = (vp.Y / s) - target.Position.Y.Offset
+        local newW = math.clamp(startSize.X + delta.X, math.min(min.X, maxW), math.max(min.X, maxW))
+        local newY = math.clamp(startSize.Y + delta.Y, math.min(min.Y, maxH), math.max(min.Y, maxH))
+        target.Size = UDim2.fromOffset(math.round(newW), math.round(newY))
+        if opts.onResize then
+            opts.onResize(Vector2.new(newW, newY))
+        end
+    end)
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -107,17 +129,7 @@ function drag.makeResizable(
 
     table.insert(connections, uis.InputChanged:Connect(function(input)
         if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            local delta = (Vector2.new(input.Position.X, input.Position.Y) - resizeStart) / s
-            local vp = getViewportSize()
-            local maxW = (vp.X / s) - target.Position.X.Offset
-            local maxH = (vp.Y / s) - target.Position.Y.Offset
-            local newW = math.clamp(startSize.X + delta.X, math.min(min.X, maxW), math.max(min.X, maxW))
-            local newH = math.clamp(startSize.Y + delta.Y, math.min(min.Y, maxH), math.max(min.Y, maxH))
-            target.Size = UDim2.fromOffset(math.round(newW), math.round(newH))
-            if opts.onResize then
-                opts.onResize(Vector2.new(newW, newH))
-            end
+            applyResize(input.Position.X, input.Position.Y)
         end
     end))
 

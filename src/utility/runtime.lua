@@ -1,6 +1,6 @@
 --!strict
 -- src/utility/runtime.lua
--- Safe service wrappers, environment detection, and GUI parent fallbacks
+-- Safe service wrappers, animation presets, 60fps frame throttling, and GUI parent fallbacks
 
 local runtime = {}
 
@@ -18,6 +18,20 @@ runtime.RunService = safeGetService("RunService") :: RunService
 runtime.HttpService = safeGetService("HttpService") :: HttpService
 runtime.TextService = safeGetService("TextService") :: TextService
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
+
+local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
+    if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
+        return TweenInfo.new(duration, (Enum.EasingStyle :: any)[styleName], (Enum.EasingDirection :: any)[dirName])
+    end
+    return ({ Time = duration, EasingStyle = styleName, EasingDirection = dirName } :: any) :: TweenInfo
+end
+
+runtime.Presets = {
+    Glide = makeTweenInfo(0.06, "Quad", "Out"),
+    Fast = makeTweenInfo(0.11, "Quad", "Out"),
+    Spring = makeTweenInfo(0.18, "Quint", "Out"),
+    Smooth = makeTweenInfo(0.22, "Exponential", "Out"),
+}
 
 function runtime.getLocalPlayer(): Player?
     if runtime.Players then
@@ -86,6 +100,36 @@ function runtime.tween(
     local tw = runtime.TweenService:Create(inst, info, props)
     tw:Play()
     return tw
+end
+
+-- Coalesces high-frequency pointer updates (e.g. 1000Hz mice) to at most once per render frame
+function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
+    local rs = runtime.RunService
+    local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
+    if not stepSignal then
+        return fn
+    end
+
+    local scheduled = false
+    local latestArgs: { any } = {}
+    local argCount = 0
+
+    return function(...: any)
+        argCount = select("#", ...)
+        for i = 1, argCount do
+            latestArgs[i] = select(i, ...)
+        end
+        if scheduled then
+            return
+        end
+        scheduled = true
+        local conn: RBXScriptConnection
+        conn = stepSignal:Connect(function()
+            conn:Disconnect()
+            scheduled = false
+            fn(table.unpack(latestArgs, 1, argCount))
+        end)
+    end
 end
 
 return runtime

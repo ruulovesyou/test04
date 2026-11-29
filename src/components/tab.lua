@@ -276,6 +276,15 @@ function tab:Select()
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
+
+    if win._animations then
+        self._columns.Position = UDim2.fromOffset(0, 8)
+        runtime.tween(self._columns, runtime.Presets.Spring, {
+            Position = UDim2.fromOffset(0, 0),
+        }, true)
+    else
+        self._columns.Position = UDim2.fromOffset(0, 0)
+    end
 end
 
 function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
