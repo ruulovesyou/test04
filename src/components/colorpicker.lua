@@ -1,10 +1,11 @@
 --!strict
 -- src/components/colorpicker.lua
--- Exact HTML V18 ColorPicker: 28x21 swatch + unified Popover with 2D HSV picker, Hue bar, HEX & RGB inputs
+-- Scaled V18 ColorPicker (40px row, 34x24 swatch, 300px HSV/Hue/HEX/RGB popover, optional Icon)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local icons = require(utility.icons)
 
 local colorpicker = {}
 colorpicker.__index = colorpicker
@@ -33,6 +34,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
     local flag = props.Flag or props.flag or (props.Name or props.name or "ColorPicker")
     local titleText = props.Title or props.title or props.Name or props.name or "Display color"
     local defaultColor = toColor3(props.Default or props.default)
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
 
     registry:register({
         flag = flag,
@@ -42,25 +45,37 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
         BackgroundColor3 = tb:get("row"),
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 4)
-    instance.padding(row, 5, 7, 5, 7)
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
     tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 23 else 0
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = titleText,
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = window:_fontSize(0),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -42, 1, 0),
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 46), 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
@@ -70,11 +85,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
         Text = "",
         AutoButtonColor = false,
         BackgroundColor3 = defaultColor,
-        Size = UDim2.fromOffset(28, 21),
-        Position = UDim2.new(1, -28, 0.5, -10),
+        Size = UDim2.fromOffset(34, 24),
+        Position = UDim2.new(1, -34, 0.5, -12),
         Parent = row,
     }) :: TextButton
-    instance.corner(swatch, 3)
+    instance.corner(swatch, 4)
     local swStroke = instance.stroke(swatch, tb:get("muted"), 1, 0.2)
     tb:bind(swStroke, "Color", "muted")
 
@@ -93,16 +108,15 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             table.clear(dragConns)
         end
 
-        window._popover:Open(titleText, swatch, "color_" .. flag, 260, 264, function(body)
+        window._popover:Open(titleText, swatch, "color_" .. flag, 300, 308, function(body)
             local curCol = toColor3(registry:get(flag))
             local h, s, v = curCol:ToHSV()
 
-            -- 2D Saturation / Value square
             local svBox = instance.create("TextButton", {
                 Name = "SVBox",
                 Text = "",
                 AutoButtonColor = false,
-                Size = UDim2.new(1, 0, 0, 108),
+                Size = UDim2.new(1, 0, 0, 126),
                 BackgroundColor3 = Color3.fromHSV(h, 1, 1),
                 BorderSizePixel = 0,
                 LayoutOrder = 1,
@@ -120,10 +134,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             })
             instance.corner(satOverlay, 4)
             instance.create("UIGradient", {
-                Transparency = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 0),
-                    NumberSequenceKeypoint.new(1, 1),
-                }),
+                Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
                 Parent = satOverlay,
             })
 
@@ -137,32 +148,28 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             instance.corner(valOverlay, 4)
             instance.create("UIGradient", {
                 Rotation = 90,
-                Transparency = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 1),
-                    NumberSequenceKeypoint.new(1, 0),
-                }),
+                Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
                 Parent = valOverlay,
             })
 
             local svKnob = instance.create("Frame", {
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(s, 1 - v),
-                Size = UDim2.fromOffset(10, 10),
+                Size = UDim2.fromOffset(12, 12),
                 BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-                BackgroundTransparency = 0.2,
+                BackgroundTransparency = 0.15,
                 BorderSizePixel = 0,
                 ZIndex = 35,
                 Parent = svBox,
             })
-            instance.corner(svKnob, 5)
+            instance.corner(svKnob, 6)
             instance.stroke(svKnob, Color3.fromRGB(0, 0, 0), 1, 0)
 
-            -- Hue rainbow bar
             local hueBar = instance.create("TextButton", {
                 Name = "HueBar",
                 Text = "",
                 AutoButtonColor = false,
-                Size = UDim2.new(1, 0, 0, 12),
+                Size = UDim2.new(1, 0, 0, 14),
                 BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                 BorderSizePixel = 0,
                 LayoutOrder = 2,
@@ -186,7 +193,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             local hueKnob = instance.create("Frame", {
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(h, 0.5),
-                Size = UDim2.fromOffset(5, 14),
+                Size = UDim2.fromOffset(6, 17),
                 BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                 BorderSizePixel = 0,
                 ZIndex = 34,
@@ -195,9 +202,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             instance.corner(hueKnob, 2)
             instance.stroke(hueKnob, Color3.fromRGB(0, 0, 0), 1, 0.25)
 
-            -- HEX row
             local hexRow = instance.create("Frame", {
-                Size = UDim2.new(1, 0, 0, 24),
+                Size = UDim2.new(1, 0, 0, 28),
                 BackgroundTransparency = 1,
                 LayoutOrder = 3,
                 ZIndex = 32,
@@ -206,11 +212,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             local hexLbl = instance.create("TextLabel", {
                 Text = "HEX",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(40, 24),
+                Size = UDim2.fromOffset(44, 28),
                 ZIndex = 33,
                 Parent = hexRow,
             })
@@ -219,22 +225,21 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             local hexBox = instance.create("TextBox", {
                 Text = toHex(curCol),
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("text"),
                 BackgroundColor3 = tb:get("input"),
                 ClearTextOnFocus = false,
-                Size = UDim2.fromOffset(95, 22),
-                Position = UDim2.new(1, -95, 0.5, -11),
+                Size = UDim2.fromOffset(110, 26),
+                Position = UDim2.new(1, -110, 0.5, -13),
                 ZIndex = 33,
                 Parent = hexRow,
             }) :: TextBox
-            instance.corner(hexBox, 3)
+            instance.corner(hexBox, 4)
             tb:bind(hexBox, "BackgroundColor3", "input")
             tb:bind(hexBox, "TextColor3", "text")
 
-            -- RGB row
             local rgbRow = instance.create("Frame", {
-                Size = UDim2.new(1, 0, 0, 24),
+                Size = UDim2.new(1, 0, 0, 28),
                 BackgroundTransparency = 1,
                 LayoutOrder = 4,
                 ZIndex = 32,
@@ -243,36 +248,32 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             local rgbLbl = instance.create("TextLabel", {
                 Text = "RGB",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(40, 24),
+                Size = UDim2.fromOffset(44, 28),
                 ZIndex = 33,
                 Parent = rgbRow,
             })
             tb:bind(rgbLbl, "TextColor3", "muted")
 
             local rgbBoxes: { TextBox } = {}
-            local initRGB = {
-                math.round(curCol.R * 255),
-                math.round(curCol.G * 255),
-                math.round(curCol.B * 255),
-            }
+            local initRGB = { math.round(curCol.R * 255), math.round(curCol.G * 255), math.round(curCol.B * 255) }
             for i = 1, 3 do
                 local box = instance.create("TextBox", {
                     Text = tostring(initRGB[i]),
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 10,
+                    TextSize = 12,
                     TextColor3 = tb:get("text"),
                     BackgroundColor3 = tb:get("input"),
                     ClearTextOnFocus = false,
-                    Size = UDim2.fromOffset(44, 22),
-                    Position = UDim2.new(1, -(140 - (i - 1) * 48), 0.5, -11),
+                    Size = UDim2.fromOffset(50, 26),
+                    Position = UDim2.new(1, -(160 - (i - 1) * 55), 0.5, -13),
                     ZIndex = 33,
                     Parent = rgbRow,
                 }) :: TextBox
-                instance.corner(box, 3)
+                instance.corner(box, 4)
                 tb:bind(box, "BackgroundColor3", "input")
                 tb:bind(box, "TextColor3", "text")
                 rgbBoxes[i] = box
@@ -297,7 +298,6 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
                 registry:set(flag, col)
                 syncInputs(col)
             end
-
             local function updateHue(x: number)
                 h = math.clamp((x - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 0.9999)
                 local col = Color3.fromHSV(h, s, v)
@@ -307,15 +307,12 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
 
             svBox.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    dragMode = "sv"
-                    updateSV(input.Position.X, input.Position.Y)
+                    dragMode = "sv"; updateSV(input.Position.X, input.Position.Y)
                 end
             end)
-
             hueBar.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    dragMode = "hue"
-                    updateHue(input.Position.X)
+                    dragMode = "hue"; updateHue(input.Position.X)
                 end
             end)
 
@@ -327,11 +324,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
                 end))
                 table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(input)
                     if dragMode and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                        if dragMode == "sv" then
-                            updateSV(input.Position.X, input.Position.Y)
-                        else
-                            updateHue(input.Position.X)
-                        end
+                        if dragMode == "sv" then updateSV(input.Position.X, input.Position.Y) else updateHue(input.Position.X) end
                     end
                 end))
             end
@@ -360,7 +353,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             end
 
             local foot = instance.create("Frame", {
-                Size = UDim2.new(1, 0, 0, 26),
+                Size = UDim2.new(1, 0, 0, 30),
                 BackgroundTransparency = 1,
                 LayoutOrder = 5,
                 ZIndex = 32,
@@ -369,19 +362,17 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
             local doneBtn = instance.create("TextButton", {
                 Text = "Done",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("text"),
                 BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(52, 22),
-                Position = UDim2.new(1, -52, 0.5, -11),
+                Size = UDim2.fromOffset(64, 26),
+                Position = UDim2.new(1, -64, 0.5, -13),
                 ZIndex = 33,
                 Parent = foot,
             })
-            instance.corner(doneBtn, 3)
+            instance.corner(doneBtn, 4)
             instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
-            doneBtn.MouseButton1Click:Connect(function()
-                window._popover:Close()
-            end)
+            doneBtn.MouseButton1Click:Connect(function() window._popover:Close() end)
         end, clearDrags)
     end)
 
@@ -392,22 +383,14 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
     end)
 
     return self
 end
 
-function colorpicker:Set(col: Color3 | string)
-    self._window._registry:set(self._flag, toColor3(col))
-end
-
-function colorpicker:Get(): Color3
-    return self._window._registry:get(self._flag)
-end
-
-function colorpicker:GetHex(): string
-    return toHex(self._window._registry:get(self._flag))
-end
+function colorpicker:Set(col: Color3 | string) self._window._registry:set(self._flag, toColor3(col)) end
+function colorpicker:Get(): Color3 return self._window._registry:get(self._flag) end
+function colorpicker:GetHex(): string return toHex(self._window._registry:get(self._flag)) end
 
 return colorpicker

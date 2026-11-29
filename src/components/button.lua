@@ -1,10 +1,11 @@
 --!strict
 -- src/components/button.lua
--- Exact HTML V18 action button row with hover transition and density reactivity
+-- Scaled V18 action button row (40px height, 14px text, optional Lucide/rbxassetid Icon)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local icons = require(utility.icons)
 
 local button = {}
 button.__index = button
@@ -12,28 +13,42 @@ button.__index = button
 function button.new(parentGroup: any, props: { [string]: any })
     local window = parentGroup._tab._window
     local tb = window._themeBinder
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
 
     local row = instance.create("Frame", {
         Name = (props.Name or props.name or "Button") .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
         BackgroundColor3 = tb:get("row"),
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 4)
-    instance.padding(row, 5, 7, 5, 7)
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
     tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 23 else 0
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Button",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = window:_fontSize(0),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -76, 1, 0),
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 88), 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
@@ -43,14 +58,14 @@ function button.new(parentGroup: any, props: { [string]: any })
         Text = props.ButtonText or props.buttonText or "Run",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = 10,
+        TextSize = window:_fontSize(-2),
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(66, 23),
-        Position = UDim2.new(1, -66, 0.5, -11),
+        Size = UDim2.fromOffset(78, 28),
+        Position = UDim2.new(1, -78, 0.5, -14),
         Parent = row,
     })
-    instance.corner(btn, 3)
+    instance.corner(btn, 4)
     tb:bind(btn, "TextColor3", "text")
     instance.attachHover(btn, tb, "input", "hover", nil, runtime, function()
         return window._animations
@@ -62,7 +77,7 @@ function button.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
     end)
 
     return setmetatable({

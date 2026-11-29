@@ -1,30 +1,32 @@
 --[[
-    Sub UI / UI Framework V18 - Exact HTML Layout Showcase
-    Place this file in your executor and run it.
+    Sub UI / UI Framework V18 - Responsive Desktop & Mobile Showcase
+    Supports any Lucide icon name (https://lucide.dev/icons/) OR custom "rbxassetid://..."
 ]]
 
 local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
 
--- 1. Create the main window (exact 920x590 V18 layout)
+-- 1. Create the main window (auto-scales cleanly for PC & Mobile when Scale = SubUI.Scale.Window or omitted)
 local Window = SubUI:CreateWindow({
-    Title = "UI Framework V18",
-    Size = UDim2.fromOffset(920, 590),
+    Name = "UI Framework V18",
+    Logo = "layout-grid", -- Accepts any Lucide name OR "rbxassetid://120245531583106"
+    Keybind = Enum.KeyCode.RightShift,
+    Scale = SubUI.Scale.Window, -- Leave blank for automatic PC/Mobile scale
+    TextSize = 14,
     Theme = "Original",
-    ToggleKey = Enum.KeyCode.RightShift,
 })
 
--- 2. Create accordion sidebar categories (matches HTML sidebar)
+-- 2. Create accordion sidebar categories (any Lucide icon name OR rbxassetid://)
 local CatFarming = Window:CreateCategory("Farming", "zap")
-local TabGeneral = CatFarming:CreateTab("General")
-local TabFeatures = CatFarming:CreateTab("Features")
-local TabAdv = CatFarming:CreateTab("Advanced")
+local TabGeneral = CatFarming:CreateTab("General", "home")
+local TabFeatures = CatFarming:CreateTab("Features", "sparkles")
+local TabAdv = CatFarming:CreateTab("Advanced", "sliders")
 
 local CatPlayer = Window:CreateCategory("Player", "user")
-local TabPrefs = CatPlayer:CreateTab("Preferences")
-local TabControls = CatPlayer:CreateTab("Controls")
+local TabPrefs = CatPlayer:CreateTab("Preferences", "palette")
+local TabControls = CatPlayer:CreateTab("Controls", "keyboard")
 
--- 3. General tab (2-column layout: Configuration + Additional features + Preferences + Information)
-local GroupConfig = TabGeneral:CreateGroup("Configuration")
+-- 3. General tab (2-column layout)
+local GroupConfig = TabGeneral:CreateGroup("Configuration", "sliders")
 
 GroupConfig:AddDropdown("mode", "Mode", "Default", { "Default", "Automatic", "Manual", "Custom" }, function(val)
     print("Mode changed to:", val)
@@ -48,7 +50,7 @@ GroupConfig:AddMulti(
     end
 )
 
-local GroupAdd = TabGeneral:CreateGroup("Additional features")
+local GroupAdd = TabGeneral:CreateGroup("Additional features", "zap")
 
 GroupAdd:AddToggle("feature_c", "Feature C", true, function(val)
     print("Feature C:", val)
@@ -66,7 +68,7 @@ GroupAdd:AddSlider("value", "Value", 10, 0, 1000, 1, function(val)
     print("Value:", val)
 end)
 
-local GroupPrefs = TabGeneral:CreateGroup("Preferences")
+local GroupPrefs = TabGeneral:CreateGroup("Preferences", "palette")
 
 GroupPrefs:AddToggle("indicators", "Show indicators", true, function(val)
     print("Indicators:", val)
@@ -84,7 +86,7 @@ GroupPrefs:AddColor("display_color", "Display color", "#bbbbbb", function(val)
     print("Color changed to:", val)
 end)
 
-local GroupInfo = TabGeneral:CreateGroup("Information")
+local GroupInfo = TabGeneral:CreateGroup("Information", "info")
 
 GroupInfo:AddParagraph(
     "info",
@@ -93,12 +95,12 @@ GroupInfo:AddParagraph(
 )
 
 -- 4. Features & Advanced tabs
-local GroupFeatExtra = TabFeatures:CreateGroup("Additional features")
+local GroupFeatExtra = TabFeatures:CreateGroup("Additional features", "sparkles")
 GroupFeatExtra:AddToggle("feat_extra", "Enable extended automation", false, function(val)
     print("Extended automation:", val)
 end)
 
-local GroupAdv = TabAdv:CreateGroup("Advanced")
+local GroupAdv = TabAdv:CreateGroup("Advanced", "wrench")
 
 GroupAdv:AddToggle("advanced", "Advanced option", false, function(val)
     print("Advanced option:", val)
@@ -116,13 +118,13 @@ GroupAdv:AddDual("delay_range", "Delay range", { 150, 750 }, 0, 1000, 25, functi
     print("Delay range:", val[1], "-", val[2])
 end, "ms")
 
--- 5. Player -> Preferences & Controls tabs
-local GroupPlayerPrefs = TabPrefs:CreateGroup("Display Preferences")
+-- 5. Player tabs
+local GroupPlayerPrefs = TabPrefs:CreateGroup("Display Preferences", "palette")
 GroupPlayerPrefs:AddColor("accent_preview", "Preview tint", "#cccccc", function(val)
     print("Preview tint:", val)
 end)
 
-local GroupControls = TabControls:CreateGroup("Controls")
+local GroupControls = TabControls:CreateGroup("Controls", "keyboard")
 GroupControls:AddToggle("shortcuts", "Enable shortcuts", true, function(val)
     print("Shortcuts:", val)
 end)
@@ -130,6 +132,11 @@ GroupControls:AddKeybind("interface_key", "Interface key", { key = "RightShift",
     print("Keybind changed:", val.key, val.mode)
 end)
 
--- 6. Notifications & Runtime API
+-- 6. Notifier (supports Lucide icon names OR custom rbxassetid://)
 task.wait(1)
-SubUI:Notify("UI Framework V18 loaded successfully.")
+SubUI.Notifier.new({
+    Title = "Notification",
+    Content = "UI Framework V18 loaded successfully!",
+    Duration = 5,
+    Icon = "zap", -- Or "rbxassetid://120245531583106"
+})

@@ -6,11 +6,24 @@ local utility = require(script.utility)
 local themes = require(script.themes)
 local window = require(script.components.window)
 
-local SubUI = {
+local SubUI: any
+SubUI = {
     Version = "18.0",
     Utility = utility,
     Themes = themes,
     Icons = utility.Icons,
+    Scale = {
+        Window = nil, -- nil = automatic PC/Mobile responsive scale
+        Auto = nil,
+        Compact = 0.85,
+        Standard = 1.0,
+        Large = 1.15,
+    },
+    Notifier = {
+        new = function(props: any)
+            SubUI:Notify(props)
+        end,
+    },
     Components = {
         Window = window,
         Tab = require(script.components.tab),
@@ -62,7 +75,7 @@ function SubUI:CreateWindow(props: { [string]: any })
     return win
 end
 
-function SubUI:Notify(props: { title: string?, message: string, duration: number?, icon: (string | number)? } | string)
+function SubUI:Notify(props: any)
     if self._activeWindow then
         self._activeWindow:Notify(props)
     end

@@ -1,10 +1,11 @@
 --!strict
 -- src/components/dualSlider.lua
--- Exact HTML V18 dual range slider (two 5x14->5x17 animated handles + twin editable numeric boxes)
+-- Scaled V18 dual range slider (42px row, two 6x18->6x22 animated handles, twin 28px numeric inputs)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local icons = require(utility.icons)
 
 local dualSlider = {}
 dualSlider.__index = dualSlider
@@ -20,6 +21,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local step = props.Step or props.step or 1
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
 
     registry:register({
         flag = flag,
@@ -33,52 +36,64 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(35)),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(42)),
         BackgroundColor3 = tb:get("row"),
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 4)
-    instance.padding(row, 5, 7, 5, 7)
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
     tb:bind(row, "BackgroundColor3", "row")
 
-    local labelW = 86
-    local unitW = if unit ~= "" then math.max(14, #unit * 7) else 0
-    local dualBoxW = 36 + 10 + 36 + unitW
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local iconW = if leadIcon then 22 else 0
+    local labelW = 96
+    local unitW = if unit ~= "" then math.max(16, #unit * 8) else 0
+    local dualBoxW = 42 + 12 + 42 + unitW
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Range",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(iconW, 0),
         Size = UDim2.new(0, labelW, 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
 
+    local trackLeft = iconW + labelW + 8
     local track = instance.create("TextButton", {
         Name = "Track",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -(labelW + dualBoxW + 16), 0, 24),
-        Position = UDim2.new(0, labelW + 8, 0.5, -12),
+        Size = UDim2.new(1, -(trackLeft + dualBoxW + 10), 0, 28),
+        Position = UDim2.new(0, trackLeft, 0.5, -14),
         Parent = row,
     })
 
     local rail = instance.create("Frame", {
         Name = "Rail",
         Position = UDim2.new(0, 4, 0.5, -3),
-        Size = UDim2.new(1, -8, 0, 6),
+        Size = UDim2.new(1, -8, 0, 7),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
         Parent = track,
     })
-    instance.corner(rail, 2)
+    instance.corner(rail, 3)
     tb:bind(rail, "BackgroundColor3", "rail")
 
     local fill = instance.create("Frame", {
@@ -88,13 +103,13 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Size = UDim2.new(0, 0, 1, 0),
         Parent = rail,
     })
-    instance.corner(fill, 2)
+    instance.corner(fill, 3)
     tb:bind(fill, "BackgroundColor3", "fill")
 
     local handleMin = instance.create("Frame", {
         Name = "HandleMin",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(5, 14),
+        Size = UDim2.fromOffset(6, 18),
         Position = UDim2.fromScale(0, 0.5),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
@@ -107,7 +122,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local handleMax = instance.create("Frame", {
         Name = "HandleMax",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(5, 14),
+        Size = UDim2.fromOffset(6, 18),
         Position = UDim2.fromScale(1, 0.5),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
@@ -117,12 +132,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     instance.corner(handleMax, 2)
     tb:bind(handleMax, "BackgroundColor3", "accent")
 
-    -- Twin editable numeric inputs (.dualnums)
     local dualHolder = instance.create("Frame", {
         Name = "DualNums",
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(dualBoxW, 22),
-        Position = UDim2.new(1, -dualBoxW, 0.5, -11),
+        Size = UDim2.fromOffset(dualBoxW, 28),
+        Position = UDim2.new(1, -dualBoxW, 0.5, -14),
         Parent = row,
     })
 
@@ -130,26 +144,26 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Name = "MinInput",
         Text = "",
         Font = Enum.Font.GothamMedium,
-        TextSize = 10,
+        TextSize = window:_fontSize(-2),
         TextColor3 = tb:get("text"),
         BackgroundColor3 = tb:get("input"),
         ClearTextOnFocus = false,
-        Size = UDim2.fromOffset(36, 22),
+        Size = UDim2.fromOffset(42, 28),
         Position = UDim2.fromOffset(0, 0),
         Parent = dualHolder,
     }) :: TextBox
-    instance.corner(minInput, 3)
+    instance.corner(minInput, 4)
     tb:bind(minInput, "BackgroundColor3", "input")
     tb:bind(minInput, "TextColor3", "text")
 
     local dash = instance.create("TextLabel", {
         Text = "-",
         Font = Enum.Font.Gotham,
-        TextSize = 10,
+        TextSize = window:_fontSize(-2),
         TextColor3 = tb:get("muted"),
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(36, 0),
-        Size = UDim2.fromOffset(10, 22),
+        Position = UDim2.fromOffset(42, 0),
+        Size = UDim2.fromOffset(12, 28),
         Parent = dualHolder,
     })
     tb:bind(dash, "TextColor3", "muted")
@@ -158,15 +172,15 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Name = "MaxInput",
         Text = "",
         Font = Enum.Font.GothamMedium,
-        TextSize = 10,
+        TextSize = window:_fontSize(-2),
         TextColor3 = tb:get("text"),
         BackgroundColor3 = tb:get("input"),
         ClearTextOnFocus = false,
-        Size = UDim2.fromOffset(36, 22),
-        Position = UDim2.fromOffset(46, 0),
+        Size = UDim2.fromOffset(42, 28),
+        Position = UDim2.fromOffset(54, 0),
         Parent = dualHolder,
     }) :: TextBox
-    instance.corner(maxInput, 3)
+    instance.corner(maxInput, 4)
     tb:bind(maxInput, "BackgroundColor3", "input")
     tb:bind(maxInput, "TextColor3", "text")
 
@@ -174,12 +188,12 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         local uLbl = instance.create("TextLabel", {
             Text = unit,
             Font = Enum.Font.Gotham,
-            TextSize = 10,
+            TextSize = window:_fontSize(-2),
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(82, 0),
-            Size = UDim2.fromOffset(unitW, 22),
+            Position = UDim2.fromOffset(96, 0),
+            Size = UDim2.fromOffset(unitW, 28),
             Parent = dualHolder,
         })
         tb:bind(uLbl, "TextColor3", "muted")
@@ -219,8 +233,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
 
     local function animateHandles(idx: number?)
         local info = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(handleMin, info, { Size = UDim2.fromOffset(5, if idx == 1 then 17 else 14) }, window._animations)
-        runtime.tween(handleMax, info, { Size = UDim2.fromOffset(5, if idx == 2 then 17 else 14) }, window._animations)
+        runtime.tween(handleMin, info, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
+        runtime.tween(handleMax, info, { Size = UDim2.fromOffset(6, if idx == 2 then 22 else 18) }, window._animations)
         handleMin.ZIndex = if idx == 1 then 4 else 3
         handleMax.ZIndex = if idx == 2 then 4 else 3
     end
@@ -262,7 +276,6 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
                 animateHandles(nil)
             end
         end)
-
         uis.InputChanged:Connect(function(input)
             if activeIndex and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
@@ -273,21 +286,12 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
         local n = tonumber((minInput.Text:gsub("%s+", "")))
-        if n then
-            registry:set(flag, { math.min(snap(n), cur[2]), cur[2] })
-        else
-            updateDisplay(cur)
-        end
+        if n then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) else updateDisplay(cur) end
     end)
-
     maxInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
         local n = tonumber((maxInput.Text:gsub("%s+", "")))
-        if n then
-            registry:set(flag, { cur[1], math.max(snap(n), cur[1]) })
-        else
-            updateDisplay(cur)
-        end
+        if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
     registry:on(flag, function(val, old)
@@ -296,19 +300,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(35))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
     end)
 
     updateDisplay(registry:get(flag))
     return self
 end
 
-function dualSlider:Set(val: { number })
-    self._window._registry:set(self._flag, val)
-end
-
-function dualSlider:Get(): { number }
-    return self._window._registry:get(self._flag)
-end
+function dualSlider:Set(val: { number }) self._window._registry:set(self._flag, val) end
+function dualSlider:Get(): { number } return self._window._registry:get(self._flag) end
 
 return dualSlider

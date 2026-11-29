@@ -1,6 +1,6 @@
 --!strict
 -- src/components/window.lua
--- Pixel-accurate UI Framework V18 Window: topbar, search, settings, accordion sidebar, favorites, resize & themes
+-- Scaled responsive UI Framework V18 Window (PC/Mobile auto-scale, Logo/Keybind/TextSize, 1,835 Lucide + rbxassetid icons)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -19,15 +19,51 @@ local tab = require(script.Parent.tab)
 local window = {}
 window.__index = window
 
-local SIDEBAR_EXPANDED = 156
-local SIDEBAR_COLLAPSED = 44
+local SIDEBAR_EXPANDED = 196
+local SIDEBAR_COLLAPSED = 54
+local TOPBAR_HEIGHT = 44
+local RIGHT_CONTROLS_W = 152
+
+local function getViewportSize(): Vector2
+    local ws = game:GetService("Workspace")
+    local cam = ws and ws.CurrentCamera
+    if cam then
+        return cam.ViewportSize
+    end
+    return Vector2.new(1920, 1080)
+end
+
+local function computeAutoScale(baseW: number, baseH: number): number
+    local vp = getViewportSize()
+    if vp.X < baseW + 48 or vp.Y < baseH + 72 then
+        local fitX = (vp.X - 28) / math.max(1, baseW)
+        local fitY = (vp.Y - 56) / math.max(1, baseH)
+        return math.clamp(math.min(fitX, fitY), 0.52, 0.96)
+    elseif vp.X >= 2200 and vp.Y >= 1200 then
+        return 1.12
+    end
+    return 1.0
+end
 
 function window.new(framework: any, props: { [string]: any })
     props = props or {}
     local winTitle = props.Title or props.title or props.Name or props.name or "UI Framework V18"
     local initialTheme = props.Theme or props.theme or "Original"
-    local initialSize = props.Size or props.size or UDim2.fromOffset(920, 590)
-    local toggleKey = props.ToggleKey or props.toggleKey
+    local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
+    local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
+    local logoInput = props.Logo or props.logo or props.Icon or props.icon or "layout-grid"
+    local isCustomLogo = icons.isCustomAsset(logoInput)
+    local explicitScale = props.Scale or props.scale
+    local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
+
+    local baseW = math.max(380, initialSize.X.Offset)
+    local baseH = math.max(280, initialSize.Y.Offset)
+    local autoScale = typeof(explicitScale) ~= "number"
+    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
+
+    local vp = getViewportSize()
+    local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
+    local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
     local guiParent = runtime.getGuiParent()
     local screenGui = instance.create("ScreenGui", {
@@ -42,54 +78,50 @@ function window.new(framework: any, props: { [string]: any })
     local reg = registry.new()
     local layoutSignal = Signal.new()
 
-    -- Outer Window frame (#window: 920x590, padding 9px, outer bg)
     local main = instance.create("Frame", {
         Name = "WindowFrame",
-        Size = initialSize,
-        Position = UDim2.fromOffset(24, 24),
+        Size = UDim2.fromOffset(baseW, baseH),
+        Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = screenGui,
     })
-    instance.corner(main, 5)
-    local mainStroke = instance.stroke(main, Color3.fromRGB(48, 48, 48), 1, 0.5)
-    instance.padding(main, 9, 9, 9, 9)
+    instance.corner(main, 6)
+    local mainStroke = instance.stroke(main, Color3.fromRGB(48, 48, 48), 1, 0.45)
+    instance.padding(main, 11, 11, 11, 11)
     tb:bind(main, "BackgroundColor3", "outer")
     tb:bind(mainStroke, "Color", "hover")
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
-        Scale = 1,
+        Scale = startScale,
         Parent = main,
     }) :: UIScale
 
-    -- Top bar (.top: height 36px, flush above .body)
     local top = instance.create("Frame", {
         Name = "TopBar",
-        Size = UDim2.new(1, 0, 0, 36),
+        Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
         BackgroundTransparency = 1,
         ZIndex = 10,
         Parent = main,
     })
 
-    -- Brand drag tab (.brand: width 156px, height 36px, panel bg, flush with sidebar below)
     local brand = instance.create("Frame", {
         Name = "Brand",
         BackgroundColor3 = Color3.fromRGB(34, 34, 34),
         BorderSizePixel = 0,
-        Size = UDim2.fromOffset(SIDEBAR_EXPANDED, 36),
+        Size = UDim2.fromOffset(SIDEBAR_EXPANDED, TOPBAR_HEIGHT),
         ZIndex = 11,
         Parent = top,
     })
-    instance.corner(brand, 4)
+    instance.corner(brand, 5)
     tb:bind(brand, "BackgroundColor3", "panel")
 
-    -- Flatten bottom corners of brand so it merges seamlessly with sidebar below
     local brandBottomBridge = instance.create("Frame", {
         Name = "BottomBridge",
-        Size = UDim2.new(1, 0, 0, 6),
-        Position = UDim2.new(0, 0, 1, -6),
+        Size = UDim2.new(1, 0, 0, 7),
+        Position = UDim2.new(0, 0, 1, -7),
         BackgroundColor3 = Color3.fromRGB(34, 34, 34),
         BorderSizePixel = 0,
         ZIndex = 10,
@@ -104,16 +136,17 @@ function window.new(framework: any, props: { [string]: any })
         ZIndex = 12,
         Parent = brand,
     })
-    local brandPad = instance.padding(brandInner, 0, 10, 0, 12)
+    local brandPad = instance.padding(brandInner, 0, 12, 0, 13)
 
-    local brandIcon = icons.create(props.Icon or props.icon or "layout-grid", {
+    local logoPx = if isCustomLogo then 22 else 19
+    local brandIcon = icons.create(logoInput, {
         Name = "BrandIcon",
-        Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 0, 0.5, -7),
+        Size = UDim2.fromOffset(logoPx, logoPx),
+        Position = UDim2.new(0, 0, 0.5, -math.floor(logoPx / 2)),
         ZIndex = 12,
         Parent = brandInner,
     })
-    if brandIcon then
+    if brandIcon and not isCustomLogo then
         tb:bind(brandIcon, "ImageColor3", "text")
     end
 
@@ -121,37 +154,36 @@ function window.new(framework: any, props: { [string]: any })
         Name = "BrandTitle",
         Text = winTitle,
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = math.max(14, textSize + 1),
         TextColor3 = Color3.fromRGB(221, 221, 221),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if brandIcon then 23 else 0, 0),
-        Size = UDim2.new(1, if brandIcon then -23 else 0, 1, 0),
+        Position = UDim2.fromOffset(if brandIcon then (logoPx + 10) else 0, 0),
+        Size = UDim2.new(1, if brandIcon then -(logoPx + 10) else 0, 1, 0),
         ZIndex = 12,
         Parent = brandInner,
     })
     tb:bind(brandLabel, "TextColor3", "text")
 
-    -- Helper for 26x26 topbar icon buttons (.ib)
     local function makeTopIconBtn(name: string, iconName: string, pos: UDim2): (TextButton, ImageLabel?)
         local btn = instance.create("TextButton", {
             Name = name,
             Text = "",
             BackgroundColor3 = Color3.fromRGB(56, 56, 56),
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(26, 26),
+            Size = UDim2.fromOffset(32, 32),
             Position = pos,
             ZIndex = 12,
             Parent = top,
         }) :: TextButton
-        instance.corner(btn, 4)
+        instance.corner(btn, 5)
 
         local ic = icons.create(iconName, {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(14, 14),
+            Size = UDim2.fromOffset(18, 18),
             ZIndex = 13,
             Parent = btn,
         })
@@ -161,14 +193,12 @@ function window.new(framework: any, props: { [string]: any })
         return btn, ic
     end
 
-    -- Collapse sidebar button
-    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 5, 0.5, -13))
+    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 7, 0.5, -16))
 
-    -- Global Search bar (.searchwrap)
     local searchWrap = instance.create("Frame", {
         Name = "SearchWrap",
-        Position = UDim2.new(0, SIDEBAR_EXPANDED + 36, 0, 4),
-        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 36 + 126), 0, 28),
+        Position = UDim2.new(0, SIDEBAR_EXPANDED + 45, 0, 6),
+        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 45 + RIGHT_CONTROLS_W), 0, 32),
         BackgroundTransparency = 1,
         ZIndex = 12,
         Parent = top,
@@ -176,8 +206,8 @@ function window.new(framework: any, props: { [string]: any })
 
     local searchIcon = icons.create("search", {
         Name = "SearchIcon",
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.new(0, 4, 0.5, -7),
+        Size = UDim2.fromOffset(17, 17),
+        Position = UDim2.new(0, 4, 0.5, -8),
         ZIndex = 13,
         Parent = searchWrap,
     })
@@ -190,25 +220,24 @@ function window.new(framework: any, props: { [string]: any })
         Text = "",
         PlaceholderText = "Search features...",
         Font = Enum.Font.Gotham,
-        TextSize = 11,
+        TextSize = textSize,
         TextColor3 = Color3.fromRGB(221, 221, 221),
         PlaceholderColor3 = Color3.fromRGB(153, 153, 153),
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(24, 0),
-        Size = UDim2.new(1, -26, 1, 0),
+        Position = UDim2.fromOffset(29, 0),
+        Size = UDim2.new(1, -32, 1, 0),
         ZIndex = 13,
         Parent = searchWrap,
     }) :: TextBox
     tb:bind(searchBox, "TextColor3", "text")
     tb:bind(searchBox, "PlaceholderColor3", "muted")
 
-    -- Search Results Popover (.searchpop: 340px wide, max-height 250px)
     local searchPop = instance.create("ScrollingFrame", {
         Name = "SearchPopup",
-        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 36, 36),
-        Size = UDim2.fromOffset(340, 0),
+        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 45, TOPBAR_HEIGHT),
+        Size = UDim2.fromOffset(400, 0),
         BackgroundColor3 = Color3.fromRGB(48, 48, 48),
         BorderSizePixel = 0,
         ScrollBarThickness = 3,
@@ -218,19 +247,18 @@ function window.new(framework: any, props: { [string]: any })
         ZIndex = 36,
         Parent = main,
     })
-    instance.corner(searchPop, 4)
-    instance.padding(searchPop, 4, 4, 4, 4)
+    instance.corner(searchPop, 5)
+    instance.padding(searchPop, 5, 5, 5, 5)
     local spStroke = instance.stroke(searchPop, Color3.fromRGB(56, 56, 56), 1, 0.35)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
     tb:bind(spStroke, "Color", "hover")
 
-    -- 4 Topbar Right Buttons: Updates, Settings, Minimize, Hide
-    local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -119, 0.5, -13))
+    local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -146, 0.5, -16))
     local updateDot = instance.create("Frame", {
         Name = "Dot",
-        Size = UDim2.fromOffset(5, 5),
-        Position = UDim2.new(1, -8, 0, 3),
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.new(1, -9, 0, 4),
         BackgroundColor3 = Color3.fromRGB(204, 204, 204),
         BorderSizePixel = 0,
         ZIndex = 14,
@@ -239,24 +267,22 @@ function window.new(framework: any, props: { [string]: any })
     instance.corner(updateDot, 3)
     tb:bind(updateDot, "BackgroundColor3", "accent")
 
-    local settingsBtn = makeTopIconBtn("SettingsBtn", "settings", UDim2.new(1, -88, 0.5, -13))
-    local minBtn = makeTopIconBtn("MinimizeBtn", "minus", UDim2.new(1, -57, 0.5, -13))
-    local hideBtn = makeTopIconBtn("HideButton", "x", UDim2.new(1, -26, 0.5, -13))
+    local settingsBtn = makeTopIconBtn("SettingsBtn", "settings", UDim2.new(1, -108, 0.5, -16))
+    local minBtn = makeTopIconBtn("MinimizeBtn", "minus", UDim2.new(1, -70, 0.5, -16))
+    local hideBtn = makeTopIconBtn("HideButton", "x", UDim2.new(1, -32, 0.5, -16))
 
-    -- Body Container (.body: flush at y = 36px, main bg, rounded 0 4 4 4)
     local body = instance.create("Frame", {
         Name = "Body",
-        Size = UDim2.new(1, 0, 1, -36),
-        Position = UDim2.fromOffset(0, 36),
+        Size = UDim2.new(1, 0, 1, -TOPBAR_HEIGHT),
+        Position = UDim2.fromOffset(0, TOPBAR_HEIGHT),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = main,
     })
-    instance.corner(body, 4)
+    instance.corner(body, 5)
     tb:bind(body, "BackgroundColor3", "main")
 
-    -- Sidebar (aside: width 156px, panel bg, padding 8px 5px)
     local sidebar = instance.create("Frame", {
         Name = "Sidebar",
         Size = UDim2.new(0, SIDEBAR_EXPANDED, 1, 0),
@@ -264,13 +290,13 @@ function window.new(framework: any, props: { [string]: any })
         BorderSizePixel = 0,
         Parent = body,
     })
-    instance.corner(sidebar, 4)
-    instance.padding(sidebar, 8, 5, 6, 5)
+    instance.corner(sidebar, 5)
+    instance.padding(sidebar, 10, 7, 8, 7)
     tb:bind(sidebar, "BackgroundColor3", "panel")
 
     local nav = instance.create("ScrollingFrame", {
         Name = "Navigation",
-        Size = UDim2.new(1, 0, 1, -46),
+        Size = UDim2.new(1, 0, 1, -56),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
@@ -279,25 +305,24 @@ function window.new(framework: any, props: { [string]: any })
         Parent = sidebar,
     })
     tb:bind(nav, "ScrollBarImageColor3", "muted")
-    instance.list(nav, { Padding = UDim.new(0, 3) })
+    instance.list(nav, { Padding = UDim.new(0, 4) })
 
-    -- Favorites Nav Button at top of sidebar (matching HTML star Favorites)
     local favBtn = instance.create("TextButton", {
         Name = "Favorites_NavButton",
         Text = "",
         BackgroundColor3 = Color3.fromRGB(48, 48, 48),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 32),
+        Size = UDim2.new(1, 0, 0, 38),
         LayoutOrder = 0,
         Parent = nav,
     })
-    instance.corner(favBtn, 4)
-    local favPad = instance.padding(favBtn, 0, 8, 0, 9)
+    instance.corner(favBtn, 5)
+    local favPad = instance.padding(favBtn, 0, 10, 0, 11)
 
     local favIcon = icons.create("star", {
         Name = "FavIcon",
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.new(0, 0, 0.5, -7),
+        Size = UDim2.fromOffset(17, 17),
+        Position = UDim2.new(0, 0, 0.5, -8),
         ImageColor3 = Color3.fromRGB(153, 153, 153),
         Parent = favBtn,
     })
@@ -306,45 +331,44 @@ function window.new(framework: any, props: { [string]: any })
         Name = "FavLabel",
         Text = "Favorites",
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = textSize,
         TextColor3 = Color3.fromRGB(153, 153, 153),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(23, 0),
-        Size = UDim2.new(1, -23, 1, 0),
+        Position = UDim2.fromOffset(27, 0),
+        Size = UDim2.new(1, -27, 1, 0),
         Parent = favBtn,
     })
 
-    -- LocalPlayer Profile Footer (.profile: 29x29 avatar + 3-line identity)
     local localPlayer = runtime.getLocalPlayer()
     local profileName = if localPlayer then (localPlayer.DisplayName or localPlayer.Name) else "[Guest]"
     local profileId = if localPlayer then tostring(localPlayer.UserId) else "0"
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
-        Size = UDim2.new(1, 0, 0, 42),
-        Position = UDim2.new(0, 0, 1, -42),
+        Size = UDim2.new(1, 0, 0, 52),
+        Position = UDim2.new(0, 0, 1, -52),
         BackgroundTransparency = 1,
         Parent = sidebar,
     })
-    instance.padding(profile, 4, 4, 2, 4)
+    instance.padding(profile, 6, 5, 2, 5)
 
     local avatar = instance.create("Frame", {
         Name = "Avatar",
-        Size = UDim2.fromOffset(29, 29),
-        Position = UDim2.new(0, 0, 0.5, -14),
+        Size = UDim2.fromOffset(34, 34),
+        Position = UDim2.new(0, 0, 0.5, -17),
         BackgroundColor3 = Color3.fromRGB(56, 56, 56),
         BorderSizePixel = 0,
         Parent = profile,
     })
-    instance.corner(avatar, 15)
+    instance.corner(avatar, 17)
     tb:bind(avatar, "BackgroundColor3", "hover")
 
     local avatarIcon = icons.create("user", {
         Name = "AvatarIcon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(14, 14),
+        Size = UDim2.fromOffset(17, 17),
         Parent = avatar,
     })
     if avatarIcon then
@@ -354,20 +378,20 @@ function window.new(framework: any, props: { [string]: any })
     local identityHolder = instance.create("Frame", {
         Name = "Identity",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(37, 0),
-        Size = UDim2.new(1, -37, 1, 0),
+        Position = UDim2.fromOffset(44, 0),
+        Size = UDim2.new(1, -44, 1, 0),
         Parent = profile,
     })
 
     local statusLine = instance.create("TextLabel", {
         Text = props.Plan or props.plan or "Active",
         Font = Enum.Font.Gotham,
-        TextSize = 9,
+        TextSize = 10,
         TextColor3 = Color3.fromRGB(153, 153, 153),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 1),
-        Size = UDim2.new(1, 0, 0, 11),
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 0, 13),
         Parent = identityHolder,
     })
     tb:bind(statusLine, "TextColor3", "muted")
@@ -375,13 +399,13 @@ function window.new(framework: any, props: { [string]: any })
     local nameLine = instance.create("TextLabel", {
         Text = profileName,
         Font = Enum.Font.GothamBold,
-        TextSize = 11,
+        TextSize = 13,
         TextColor3 = Color3.fromRGB(221, 221, 221),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 12),
-        Size = UDim2.new(1, 0, 0, 14),
+        Position = UDim2.fromOffset(0, 14),
+        Size = UDim2.new(1, 0, 0, 16),
         Parent = identityHolder,
     })
     tb:bind(nameLine, "TextColor3", "text")
@@ -389,17 +413,16 @@ function window.new(framework: any, props: { [string]: any })
     local idLine = instance.create("TextLabel", {
         Text = "ID " .. profileId,
         Font = Enum.Font.Gotham,
-        TextSize = 9,
+        TextSize = 10,
         TextColor3 = Color3.fromRGB(153, 153, 153),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 26),
-        Size = UDim2.new(1, 0, 0, 11),
+        Position = UDim2.fromOffset(0, 31),
+        Size = UDim2.new(1, 0, 0, 13),
         Parent = identityHolder,
     })
     tb:bind(idLine, "TextColor3", "muted")
 
-    -- Main Content Area
     local contentArea = instance.create("Frame", {
         Name = "ContentArea",
         Size = UDim2.new(1, -SIDEBAR_EXPANDED, 1, 0),
@@ -409,43 +432,41 @@ function window.new(framework: any, props: { [string]: any })
         Parent = body,
     })
 
-    -- Favorites Page
     local favPage = instance.create("ScrollingFrame", {
         Name = "Favorites_Page",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 3,
+        ScrollBarThickness = 4,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         Parent = contentArea,
     })
     tb:bind(favPage, "ScrollBarImageColor3", "muted")
-    instance.padding(favPage, 9, 9, 9, 9)
-    instance.list(favPage, { Padding = UDim.new(0, 6) })
+    instance.padding(favPage, 11, 11, 11, 11)
+    instance.list(favPage, { Padding = UDim.new(0, 8) })
 
-    -- Resize Grip (.resize: crisp bottom-right L-bracket matching CSS :after)
     local resizeGrip = instance.create("TextButton", {
         Name = "ResizeGrip",
         Text = "",
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(18, 18),
-        Position = UDim2.new(1, -18, 1, -18),
+        Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.new(1, -22, 1, -22),
         ZIndex = 20,
         Parent = main,
     })
     local gripH = instance.create("Frame", {
-        Size = UDim2.fromOffset(9, 1),
-        Position = UDim2.new(1, -12, 1, -4),
+        Size = UDim2.fromOffset(11, 2),
+        Position = UDim2.new(1, -15, 1, -5),
         BackgroundColor3 = Color3.fromRGB(153, 153, 153),
         BorderSizePixel = 0,
         ZIndex = 21,
         Parent = resizeGrip,
     })
     local gripV = instance.create("Frame", {
-        Size = UDim2.fromOffset(1, 9),
-        Position = UDim2.new(1, -4, 1, -12),
+        Size = UDim2.fromOffset(2, 11),
+        Position = UDim2.new(1, -5, 1, -15),
         BackgroundColor3 = Color3.fromRGB(153, 153, 153),
         BorderSizePixel = 0,
         ZIndex = 21,
@@ -454,20 +475,19 @@ function window.new(framework: any, props: { [string]: any })
     tb:bind(gripH, "BackgroundColor3", "muted")
     tb:bind(gripV, "BackgroundColor3", "muted")
 
-    -- Reopen Pill Button (.reopen: top 14, left 14, #292929)
     local reopen = instance.create("TextButton", {
         Name = "ReopenPill",
         Text = "Show interface",
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = 13,
         TextColor3 = Color3.fromRGB(221, 221, 221),
         BackgroundColor3 = Color3.fromRGB(41, 41, 41),
-        Size = UDim2.fromOffset(118, 32),
-        Position = UDim2.fromOffset(14, 14),
+        Size = UDim2.fromOffset(136, 36),
+        Position = UDim2.fromOffset(18, 18),
         Visible = false,
         Parent = screenGui,
     })
-    instance.corner(reopen, 4)
+    instance.corner(reopen, 5)
     local reopenStroke = instance.stroke(reopen, Color3.fromRGB(56, 56, 56), 1, 0.35)
     tb:bind(reopen, "BackgroundColor3", "pop")
     tb:bind(reopen, "TextColor3", "text")
@@ -477,10 +497,16 @@ function window.new(framework: any, props: { [string]: any })
         _gui = screenGui,
         _mainFrame = main,
         _uiScale = uiScale,
+        _baseW = baseW,
+        _baseH = baseH,
+        _autoScale = autoScale,
+        _scale = startScale,
+        _textSize = textSize,
         _reopenBtn = reopen,
         _brand = brand,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
+        _logoPx = logoPx,
         _brandLabel = brandLabel,
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
@@ -508,14 +534,12 @@ function window.new(framework: any, props: { [string]: any })
         _profile = "Default",
         _themeName = initialTheme,
         _density = "Standard",
-        _scale = 1.0,
         _collapsed = false,
         _touch = false,
         _animations = true,
         _navOrderCounter = 1,
     }, window)
 
-    -- Hover feedback on all topbar icon buttons
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
             return self._animations
@@ -529,7 +553,23 @@ function window.new(framework: any, props: { [string]: any })
     self._popover = popMgr
     self._notification = notifStack
 
-    -- Draggable & viewport-clamped Resizable
+    local ws = game:GetService("Workspace")
+    local cam = ws and ws.CurrentCamera
+    self._vpConn = nil
+    if cam then
+        self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            if self._autoScale then
+                self._scale = computeAutoScale(self._mainFrame.Size.X.Offset, self._mainFrame.Size.Y.Offset)
+                self._uiScale.Scale = self._scale
+            end
+            drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        end)
+    end
+
+    if vp.X < 740 then
+        self:SetCollapsed(true)
+    end
+
     self._cleanupDrag = drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
         onStart = function()
@@ -537,7 +577,7 @@ function window.new(framework: any, props: { [string]: any })
             searchPop.Visible = false
         end,
     })
-    self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(320, 240), {
+    self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
         onStart = function()
             popMgr:Close()
@@ -550,22 +590,17 @@ function window.new(framework: any, props: { [string]: any })
         end,
     })
 
-    -- Topbar button actions
-    collapseBtn.MouseButton1Click:Connect(function()
-        self:SetCollapsed(not self._collapsed)
-    end)
-
+    collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
         searchPop.Visible = false
         popMgr:OpenSettings(settingsBtn)
     end)
-
     updateBtn.MouseButton1Click:Connect(function()
         searchPop.Visible = false
-        popMgr:Open("Updates", updateBtn, "update", 240, 126, function(b)
+        popMgr:Open("Updates", updateBtn, "update", 280, 146, function(b)
             local function rowLine(k: string, v: string, order: number)
                 local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 26),
+                    Size = UDim2.new(1, 0, 0, 30),
                     BackgroundTransparency = 1,
                     LayoutOrder = order,
                     ZIndex = 32,
@@ -574,7 +609,7 @@ function window.new(framework: any, props: { [string]: any })
                 local l = instance.create("TextLabel", {
                     Text = k,
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 11,
+                    TextSize = 13,
                     TextColor3 = tb:get("text"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
@@ -585,7 +620,7 @@ function window.new(framework: any, props: { [string]: any })
                 local rv = instance.create("TextLabel", {
                     Text = v,
                     Font = Enum.Font.Gotham,
-                    TextSize = 11,
+                    TextSize = 13,
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Right,
                     BackgroundTransparency = 1,
@@ -603,17 +638,10 @@ function window.new(framework: any, props: { [string]: any })
         end)
     end)
 
-    minBtn.MouseButton1Click:Connect(function()
-        self:SetVisible(false)
-    end)
-    hideBtn.MouseButton1Click:Connect(function()
-        self:SetVisible(false)
-    end)
-    reopen.MouseButton1Click:Connect(function()
-        self:SetVisible(true)
-    end)
+    minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
+    hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
+    reopen.MouseButton1Click:Connect(function() self:SetVisible(true) end)
 
-    -- Favorites button wiring
     local favHovered = false
     local function paintFav(animated: boolean)
         local isSel = self._favActive
@@ -635,22 +663,11 @@ function window.new(framework: any, props: { [string]: any })
     end
     self._paintFav = paintFav
 
-    favBtn.MouseEnter:Connect(function()
-        favHovered = true
-        paintFav(true)
-    end)
-    favBtn.MouseLeave:Connect(function()
-        favHovered = false
-        paintFav(true)
-    end)
-    tb:onChange(function()
-        paintFav(false)
-    end)
-    favBtn.MouseButton1Click:Connect(function()
-        self:_showFavorites()
-    end)
+    favBtn.MouseEnter:Connect(function() favHovered = true; paintFav(true) end)
+    favBtn.MouseLeave:Connect(function() favHovered = false; paintFav(true) end)
+    tb:onChange(function() paintFav(false) end)
+    favBtn.MouseButton1Click:Connect(function() self:_showFavorites() end)
 
-    -- Live Search Popup wiring
     local function paintSearch()
         for _, ch in ipairs(searchPop:GetChildren()) do
             if ch:IsA("GuiObject") then ch:Destroy() end
@@ -670,20 +687,21 @@ function window.new(framework: any, props: { [string]: any })
             end
         end
 
+        local popW = math.min(400, math.max(220, searchWrap.AbsoluteSize.X / math.max(0.5, self._scale)))
         if #matches == 0 then
             local empty = instance.create("TextLabel", {
                 Text = "No results.",
                 Font = Enum.Font.Gotham,
-                TextSize = 11,
+                TextSize = 13,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 26),
+                Size = UDim2.new(1, 0, 0, 32),
                 ZIndex = 37,
                 Parent = searchPop,
             })
-            instance.padding(empty, 0, 6, 0, 6)
-            searchPop.Size = UDim2.fromOffset(math.min(340, math.max(180, searchWrap.AbsoluteSize.X)), 34)
+            instance.padding(empty, 0, 8, 0, 8)
+            searchPop.Size = UDim2.fromOffset(popW, 42)
             searchPop.Visible = true
             return
         end
@@ -694,20 +712,20 @@ function window.new(framework: any, props: { [string]: any })
                 Text = "",
                 BackgroundColor3 = if idx == 1 then tb:get("hover") else tb:get("pop"),
                 BackgroundTransparency = if idx == 1 then 0 else 1,
-                Size = UDim2.new(1, 0, 0, 27),
+                Size = UDim2.new(1, 0, 0, 33),
                 LayoutOrder = idx,
                 ZIndex = 37,
                 Parent = searchPop,
             })
-            instance.corner(resBtn, 3)
-            instance.padding(resBtn, 0, 7, 0, 7)
+            instance.corner(resBtn, 4)
+            instance.padding(resBtn, 0, 8, 0, 8)
             instance.attachHover(resBtn, tb, "transparent", "hover", nil, runtime, function()
                 return self._animations
             end)
 
             local ic = icons.create("search", {
-                Size = UDim2.fromOffset(12, 12),
-                Position = UDim2.new(0, 0, 0.5, -6),
+                Size = UDim2.fromOffset(14, 14),
+                Position = UDim2.new(0, 0, 0.5, -7),
                 ZIndex = 38,
                 Parent = resBtn,
             })
@@ -716,13 +734,13 @@ function window.new(framework: any, props: { [string]: any })
             local lbl = instance.create("TextLabel", {
                 Text = entry.label,
                 Font = Enum.Font.GothamMedium,
-                TextSize = 11,
+                TextSize = 13,
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(18, 0),
-                Size = UDim2.new(0.62, -18, 1, 0),
+                Position = UDim2.fromOffset(22, 0),
+                Size = UDim2.new(0.62, -22, 1, 0),
                 ZIndex = 38,
                 Parent = resBtn,
             })
@@ -731,7 +749,7 @@ function window.new(framework: any, props: { [string]: any })
             local ctx = instance.create("TextLabel", {
                 Text = entry.tab._name,
                 Font = Enum.Font.Gotham,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Right,
                 TextTruncate = Enum.TextTruncate.AtEnd,
@@ -748,7 +766,6 @@ function window.new(framework: any, props: { [string]: any })
                 searchBox.Text = ""
                 entry.group:SetFolded(false)
                 entry.tab:Select()
-                -- Flash highlight border on matched control row (matching HTML 1.3s .highlight)
                 if entry.row and entry.row.Parent then
                     local hl = instance.stroke(entry.row, tb:get("muted"), 1, 0)
                     task.delay(1.3, function()
@@ -758,9 +775,8 @@ function window.new(framework: any, props: { [string]: any })
             end)
         end
 
-        local w = math.min(340, math.max(200, searchWrap.AbsoluteSize.X))
-        local h = math.min(250, #matches * 29 + 8)
-        searchPop.Size = UDim2.fromOffset(w, h)
+        local h = math.min(280, #matches * 35 + 10)
+        searchPop.Size = UDim2.fromOffset(popW, h)
         searchPop.Visible = true
     end
 
@@ -774,7 +790,6 @@ function window.new(framework: any, props: { [string]: any })
         end)
     end)
 
-    -- ToggleKey hotkey support
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
         self._toggleKeyConn = runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -789,28 +804,30 @@ function window.new(framework: any, props: { [string]: any })
     return self
 end
 
+function window:_fontSize(delta: number?): number
+    return math.max(10, self._textSize + (delta or 0))
+end
+
 function window:_rowHeight(base: number?): number
-    local b = base or 33
+    local b = base or 40
     if self._touch then
-        return math.max(43, b + 10)
+        return math.max(48, b + 8)
     elseif self._density == "Compact" then
-        return math.max(28, b - 5)
+        return math.max(34, b - 6)
     end
     return b
 end
 
 function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any)
-    local entry = {
+    table.insert(self._controlEntries, {
         row = row,
         flag = flag,
         label = label,
         group = grp,
         tab = grp._tab,
         elem = elem,
-    }
-    table.insert(self._controlEntries, entry)
+    })
 
-    -- Right-click context menu on every control row (Pin to Favorites + Reset default)
     if flag and flag ~= "" then
         row.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton2 then
@@ -827,9 +844,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                                 self._pins[flag] = true
                                 self:Notify("Added to favorites")
                             end
-                            if self._favActive then
-                                self:_renderFavorites()
-                            end
+                            if self._favActive then self:_renderFavorites() end
                         end,
                     },
                     {
@@ -849,9 +864,7 @@ end
 function window:_setFavoritesActive(active: boolean)
     self._favActive = active
     self._favPage.Visible = active
-    if self._paintFav then
-        self._paintFav(true)
-    end
+    if self._paintFav then self._paintFav(true) end
 end
 
 function window:_renderFavorites()
@@ -871,11 +884,11 @@ function window:_renderFavorites()
         local empty = instance.create("TextLabel", {
             Text = "No pinned features. Right-click any control to add it to Favorites.",
             Font = Enum.Font.Gotham,
-            TextSize = 11,
+            TextSize = self:_fontSize(0),
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 28),
+            Size = UDim2.new(1, 0, 0, 32),
             Parent = self._favPage,
         })
         tb:bind(empty, "TextColor3", "muted")
@@ -890,19 +903,19 @@ function window:_renderFavorites()
         BorderSizePixel = 0,
         Parent = self._favPage,
     })
-    instance.corner(card, 5)
-    instance.padding(card, 8, 8, 8, 8)
-    instance.list(card, { Padding = UDim.new(0, 5) })
+    instance.corner(card, 6)
+    instance.padding(card, 11, 11, 11, 11)
+    instance.list(card, { Padding = UDim.new(0, 6) })
     tb:bind(card, "BackgroundColor3", "panel")
 
     local hdr = instance.create("TextLabel", {
         Text = "Favorites",
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = self:_fontSize(0),
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 22),
+        Size = UDim2.new(1, 0, 0, 26),
         Parent = card,
     })
     tb:bind(hdr, "TextColor3", "text")
@@ -911,17 +924,17 @@ function window:_renderFavorites()
         local jumpRow = instance.create("TextButton", {
             Text = "",
             BackgroundColor3 = tb:get("row"),
-            Size = UDim2.new(1, 0, 0, 32),
+            Size = UDim2.new(1, 0, 0, 38),
             Parent = card,
         })
-        instance.corner(jumpRow, 4)
-        instance.padding(jumpRow, 0, 8, 0, 8)
+        instance.corner(jumpRow, 5)
+        instance.padding(jumpRow, 0, 10, 0, 10)
         instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return self._animations end)
 
         local lbl = instance.create("TextLabel", {
             Text = entry.label,
             Font = Enum.Font.GothamMedium,
-            TextSize = 11,
+            TextSize = self:_fontSize(0),
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -933,7 +946,7 @@ function window:_renderFavorites()
         local tabLbl = instance.create("TextLabel", {
             Text = entry.tab._name .. " >",
             Font = Enum.Font.Gotham,
-            TextSize = 10,
+            TextSize = self:_fontSize(-2),
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
@@ -961,15 +974,16 @@ function window:_showFavorites()
     self:_renderFavorites()
 end
 
--- Accordion Category matching HTML .cat (.open -> background main, header bg row, rotating chevron, smooth height reveal)
-function window:CreateCategory(name: string, iconName: string?)
+function window:CreateCategory(name: string, iconInput: (string | number)?)
     local tb = self._themeBinder
     local order = self._navOrderCounter
     self._navOrderCounter += 1
+    local resolvedInput = iconInput or "folder"
+    local isCustomIcon = icons.isCustomAsset(resolvedInput)
 
     local catFrame = instance.create("Frame", {
         Name = name .. "_Category",
-        Size = UDim2.new(1, 0, 0, 32),
+        Size = UDim2.new(1, 0, 0, 38),
         BackgroundColor3 = tb:get("panel"),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
@@ -977,23 +991,23 @@ function window:CreateCategory(name: string, iconName: string?)
         LayoutOrder = order,
         Parent = self._sidebarNav,
     })
-    instance.corner(catFrame, 4)
+    instance.corner(catFrame, 5)
 
     local catBtn = instance.create("TextButton", {
         Name = "CategoryButton",
         Text = "",
         BackgroundColor3 = tb:get("row"),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 32),
+        Size = UDim2.new(1, 0, 0, 38),
         Parent = catFrame,
     })
-    local catPad = instance.padding(catBtn, 0, 8, 0, 9)
+    local catPad = instance.padding(catBtn, 0, 10, 0, 11)
 
-    local catIcon = icons.create(iconName or "folder", {
+    local catIcon = icons.create(resolvedInput, {
         Name = "CatIcon",
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.new(0, 0, 0.5, -7),
-        ImageColor3 = tb:get("muted"),
+        Size = UDim2.fromOffset(17, 17),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
         Parent = catBtn,
     })
 
@@ -1001,35 +1015,35 @@ function window:CreateCategory(name: string, iconName: string?)
         Name = "CatLabel",
         Text = name,
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = self:_fontSize(0),
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(23, 0),
-        Size = UDim2.new(1, -36, 1, 0),
+        Position = UDim2.fromOffset(27, 0),
+        Size = UDim2.new(1, -44, 1, 0),
         Parent = catBtn,
     })
 
     local catChev = icons.create("chevron-right", {
         Name = "Chevron",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(11, 11),
-        Position = UDim2.new(1, -5, 0.5, 0),
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(1, -6, 0.5, 0),
         ImageColor3 = tb:get("muted"),
         Parent = catBtn,
     })
 
     local subList = instance.create("Frame", {
         Name = "SubList",
-        Position = UDim2.fromOffset(0, 32),
+        Position = UDim2.fromOffset(0, 38),
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         Parent = catFrame,
     })
-    instance.padding(subList, 3, 5, 5, 5)
-    instance.list(subList, { Padding = UDim.new(0, 2) })
+    instance.padding(subList, 4, 6, 6, 6)
+    instance.list(subList, { Padding = UDim.new(0, 3) })
 
     local catObj: any = {
         _window = self,
@@ -1048,7 +1062,7 @@ function window:CreateCategory(name: string, iconName: string?)
 
     local function updateCatVisual(animated: boolean)
         local open = catObj._open and not self._collapsed
-        local targetH = if open then (32 + 8 + (#catObj._tabs * 29)) else 32
+        local targetH = if open then (38 + 10 + (#catObj._tabs * 36)) else 38
         local info = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -1063,14 +1077,14 @@ function window:CreateCategory(name: string, iconName: string?)
             runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, true)
             runtime.tween(catBtn, info, { BackgroundColor3 = headerBg, BackgroundTransparency = headerTr }, true)
             runtime.tween(catLabel, info, { TextColor3 = fg }, true)
-            if catIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, true) end
+            if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, true) end
             if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, true) end
         else
             catFrame.Size = UDim2.new(1, 0, 0, targetH)
             catBtn.BackgroundColor3 = headerBg
             catBtn.BackgroundTransparency = headerTr
             catLabel.TextColor3 = fg
-            if catIcon then catIcon.ImageColor3 = fg end
+            if catIcon and not isCustomIcon then catIcon.ImageColor3 = fg end
             if catChev then
                 catChev.Rotation = if open then 90 else 0
                 catChev.ImageColor3 = fg
@@ -1092,18 +1106,18 @@ function window:CreateCategory(name: string, iconName: string?)
                 catIcon.Position = UDim2.fromScale(0.5, 0.5)
             end
         else
-            catPad.PaddingLeft = UDim.new(0, 9)
-            catPad.PaddingRight = UDim.new(0, 8)
+            catPad.PaddingLeft = UDim.new(0, 11)
+            catPad.PaddingRight = UDim.new(0, 10)
             if catIcon then
                 catIcon.AnchorPoint = Vector2.new(0, 0)
-                catIcon.Position = UDim2.new(0, 0, 0.5, -7)
+                catIcon.Position = UDim2.new(0, 0, 0.5, -8)
             end
         end
         updateCatVisual(false)
     end
 
-    catObj.CreateTab = function(_, propsOrTitle: any)
-        local t = tab.new(self, propsOrTitle, nil, catObj)
+    catObj.CreateTab = function(_, propsOrTitle: any, optionalIcon: any?)
+        local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
         table.insert(catObj._tabs, t)
         table.insert(self._tabs, t)
         if #self._tabs == 1 then
@@ -1115,14 +1129,8 @@ function window:CreateCategory(name: string, iconName: string?)
         return t
     end
 
-    catBtn.MouseEnter:Connect(function()
-        catObj._hovered = true
-        updateCatVisual(true)
-    end)
-    catBtn.MouseLeave:Connect(function()
-        catObj._hovered = false
-        updateCatVisual(true)
-    end)
+    catBtn.MouseEnter:Connect(function() catObj._hovered = true; updateCatVisual(true) end)
+    catBtn.MouseLeave:Connect(function() catObj._hovered = false; updateCatVisual(true) end)
     catBtn.MouseButton1Click:Connect(function()
         if self._collapsed then
             self:SetCollapsed(false)
@@ -1135,9 +1143,7 @@ function window:CreateCategory(name: string, iconName: string?)
         end
     end)
 
-    tb:onChange(function()
-        updateCatVisual(false)
-    end)
+    tb:onChange(function() updateCatVisual(false) end)
 
     table.insert(self._categories, catObj)
     updateCatVisual(false)
@@ -1174,17 +1180,17 @@ function window:SetCollapsed(collapsed: boolean)
             self._favIcon.Position = UDim2.fromScale(0.5, 0.5)
         end
     else
-        self._brandPad.PaddingLeft = UDim.new(0, 12)
-        self._brandPad.PaddingRight = UDim.new(0, 10)
+        self._brandPad.PaddingLeft = UDim.new(0, 13)
+        self._brandPad.PaddingRight = UDim.new(0, 12)
         if self._brandIcon then
             self._brandIcon.AnchorPoint = Vector2.new(0, 0)
-            self._brandIcon.Position = UDim2.new(0, 0, 0.5, -7)
+            self._brandIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._logoPx / 2))
         end
-        self._favPad.PaddingLeft = UDim.new(0, 9)
-        self._favPad.PaddingRight = UDim.new(0, 8)
+        self._favPad.PaddingLeft = UDim.new(0, 11)
+        self._favPad.PaddingRight = UDim.new(0, 10)
         if self._favIcon then
             self._favIcon.AnchorPoint = Vector2.new(0, 0)
-            self._favIcon.Position = UDim2.new(0, 0, 0.5, -7)
+            self._favIcon.Position = UDim2.new(0, 0, 0.5, -8)
         end
     end
 
@@ -1193,20 +1199,16 @@ function window:SetCollapsed(collapsed: boolean)
         if ic then self._collapseIcon.Image = ic end
     end
 
-    for _, t in ipairs(self._tabs) do
-        t:_setCollapsed(collapsed)
-    end
-    for _, c in ipairs(self._categories) do
-        c._setCollapsed(collapsed)
-    end
+    for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
+    for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
 
-    runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, 36) }, self._animations)
-    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 5, 0.5, -13) }, self._animations)
+    runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
+    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 7, 0.5, -16) }, self._animations)
     runtime.tween(self._searchWrap, info, {
-        Position = UDim2.new(0, sideW + 36, 0, 4),
-        Size = UDim2.new(1, -(sideW + 36 + 126), 0, 28),
+        Position = UDim2.new(0, sideW + 45, 0, 6),
+        Size = UDim2.new(1, -(sideW + 45 + RIGHT_CONTROLS_W), 0, 32),
     }, self._animations)
-    self._searchPop.Position = UDim2.fromOffset(sideW + 36, 36)
+    self._searchPop.Position = UDim2.fromOffset(sideW + 45, TOPBAR_HEIGHT)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
     runtime.tween(self._contentArea, info, {
         Position = UDim2.fromOffset(sideW, 0),
@@ -1224,10 +1226,16 @@ function window:SetTouch(enabled: boolean)
     self._layoutSignal:Fire()
 end
 
-function window:SetScale(scale: number)
-    self._scale = math.clamp(scale, 0.75, 1.25)
+function window:SetScale(scale: number?)
+    if scale == nil then
+        self._autoScale = true
+        self._scale = computeAutoScale(self._mainFrame.Size.X.Offset, self._mainFrame.Size.Y.Offset)
+    else
+        self._autoScale = false
+        self._scale = math.clamp(scale, 0.5, 1.5)
+    end
     self._uiScale.Scale = self._scale
-    drag.clampWindow(self._mainFrame, function() return self._scale end)
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
 end
 
 function window:SetVisible(visible: boolean)
@@ -1236,7 +1244,7 @@ function window:SetVisible(visible: boolean)
     self._mainFrame.Visible = visible
     self._reopenBtn.Visible = not visible
     if visible then
-        drag.clampWindow(self._mainFrame, function() return self._scale end)
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
     end
 end
 
@@ -1261,42 +1269,20 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     return t
 end
 
-function window:Notify(props: { title: string?, message: string, duration: number?, icon: (string | number)? } | string)
-    self._notification:Notify(props)
-end
-
-function window:Confirm(title: string, text: string, onConfirm: () -> ())
-    self._popover:Confirm(title, text, onConfirm)
-end
-
-function window:Get(flag: string): any
-    return self._registry:get(flag)
-end
-
-function window:Set(flag: string, value: any): any
-    return self._registry:set(flag, value)
-end
-
-function window:On(flag: string, callback: (val: any, old: any) -> ()): any
-    return self._registry:on(flag, callback)
-end
-
-function window:Reset(flag: string): any
-    return self._registry:reset(flag)
-end
-
-function window:Snapshot(): { [string]: any }
-    return self._registry:snapshot()
-end
-
-function window:Restore(data: { [string]: any })
-    self._registry:restore(data)
-end
+function window:Notify(props: any) self._notification:Notify(props) end
+function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
+function window:Get(flag: string): any return self._registry:get(flag) end
+function window:Set(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
+function window:Reset(flag: string): any return self._registry:reset(flag) end
+function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
+function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
 function window:Destroy()
     if self._cleanupDrag then self._cleanupDrag() end
     if self._cleanupResize then self._cleanupResize() end
     if self._toggleKeyConn then self._toggleKeyConn:Disconnect() end
+    if self._vpConn then self._vpConn:Disconnect() end
     self._popover:Destroy()
     self._layoutSignal:Destroy()
     self._themeBinder:destroy()

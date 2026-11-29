@@ -1,6 +1,6 @@
 --!strict
 -- src/components/dropdown.lua
--- Exact HTML V18 Single Select (.drop) and Multi-Select (.multi + .chip pills) with searchable unified Popover
+-- Scaled V18 Single Select (.drop) & Multi-Select (.multi + chips) with 300px searchable popover
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -20,6 +20,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     local options = props.Options or props.options or {}
     local isMulti = props.Multi == true or props.multi == true
     local defaultVal = props.Default or props.default or (if isMulti then {} else (options[1] or ""))
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
 
     registry:register({
         flag = flag,
@@ -35,7 +37,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     local singleValueLabel: TextLabel? = nil
 
     if isMulti then
-        -- Exact HTML .multi stacked card (head: label + "N selected", multibtn: wrapped chips + chevron)
         row = instance.create("Frame", {
             Name = flag .. "_Row",
             Size = UDim2.new(1, 0, 0, 0),
@@ -44,28 +45,40 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             BorderSizePixel = 0,
             Parent = parentGroup._container,
         }) :: Frame
-        instance.corner(row, 4)
-        instance.padding(row, 6, 7, 7, 7)
-        instance.list(row, { Padding = UDim.new(0, 6) })
+        instance.corner(row, 5)
+        instance.padding(row, 8, 10, 9, 10)
+        instance.list(row, { Padding = UDim.new(0, 7) })
         tb:bind(row, "BackgroundColor3", "row")
 
         local head = instance.create("Frame", {
             Name = "Head",
-            Size = UDim2.new(1, 0, 0, 16),
+            Size = UDim2.new(1, 0, 0, 20),
             BackgroundTransparency = 1,
             LayoutOrder = 1,
             Parent = row,
         })
 
+        local leadIcon = icons.create(iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(15, 15),
+            Position = UDim2.new(0, 0, 0.5, -7),
+            Parent = head,
+        })
+        if leadIcon and not isCustomIcon then
+            tb:bind(leadIcon, "ImageColor3", "muted")
+        end
+        local textLeft = if leadIcon then 22 else 0
+
         local lbl = instance.create("TextLabel", {
             Name = "Label",
             Text = titleText,
             Font = Enum.Font.GothamMedium,
-            TextSize = 11,
+            TextSize = window:_fontSize(0),
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.fromScale(0.65, 1),
+            Position = UDim2.fromOffset(textLeft, 0),
+            Size = UDim2.new(0.65, -textLeft, 1, 0),
             Parent = head,
         })
         tb:bind(lbl, "TextColor3", "text")
@@ -74,7 +87,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = "Count",
             Text = "0 selected",
             Font = Enum.Font.Gotham,
-            TextSize = 10,
+            TextSize = window:_fontSize(-2),
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
@@ -95,15 +108,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             LayoutOrder = 2,
             Parent = row,
         }) :: TextButton
-        instance.corner(trigger, 3)
-        instance.padding(trigger, 5, 22, 5, 5)
+        instance.corner(trigger, 4)
+        instance.padding(trigger, 6, 26, 6, 6)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
         end)
 
         chipsFlow = instance.create("Frame", {
             Name = "Chips",
-            Size = UDim2.new(1, 0, 0, 18),
+            Size = UDim2.new(1, 0, 0, 24),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Parent = trigger,
@@ -111,40 +124,51 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
         instance.list(chipsFlow, {
             FillDirection = Enum.FillDirection.Horizontal,
             Wraps = true,
-            Padding = UDim.new(0, 4),
+            Padding = UDim.new(0, 5),
             VerticalAlignment = Enum.VerticalAlignment.Center,
         })
 
         local chev = icons.create("chevron-down", {
             Name = "Chevron",
-            Size = UDim2.fromOffset(11, 11),
-            Position = UDim2.new(1, 6, 0.5, -5),
+            Size = UDim2.fromOffset(14, 14),
+            Position = UDim2.new(1, 6, 0.5, -7),
             Parent = trigger,
         })
         if chev then tb:bind(chev, "ImageColor3", "muted") end
     else
-        -- Exact HTML .drop single-line control
         row = instance.create("Frame", {
             Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+            Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
             BackgroundColor3 = tb:get("row"),
             BorderSizePixel = 0,
             Parent = parentGroup._container,
         }) :: Frame
-        instance.corner(row, 4)
-        instance.padding(row, 5, 7, 5, 7)
+        instance.corner(row, 5)
+        instance.padding(row, 6, 10, 6, 10)
         tb:bind(row, "BackgroundColor3", "row")
+
+        local leadIcon = icons.create(iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(16, 16),
+            Position = UDim2.new(0, 0, 0.5, -8),
+            Parent = row,
+        })
+        if leadIcon and not isCustomIcon then
+            tb:bind(leadIcon, "ImageColor3", "muted")
+        end
+        local textLeft = if leadIcon then 23 else 0
 
         local label = instance.create("TextLabel", {
             Name = "Label",
             Text = titleText,
             TextColor3 = tb:get("text"),
             Font = Enum.Font.GothamMedium,
-            TextSize = 11,
+            TextSize = window:_fontSize(0),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, -124, 1, 0),
+            Position = UDim2.fromOffset(textLeft, 0),
+            Size = UDim2.new(1, -(textLeft + 154), 1, 0),
             Parent = row,
         })
         tb:bind(label, "TextColor3", "text")
@@ -154,12 +178,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Text = "",
             AutoButtonColor = false,
             BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(118, 23),
-            Position = UDim2.new(1, -118, 0.5, -11),
+            Size = UDim2.fromOffset(146, 28),
+            Position = UDim2.new(1, -146, 0.5, -14),
             Parent = row,
         }) :: TextButton
-        instance.corner(trigger, 3)
-        instance.padding(trigger, 0, 20, 0, 7)
+        instance.corner(trigger, 4)
+        instance.padding(trigger, 0, 24, 0, 9)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
         end)
@@ -168,7 +192,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = "ValueText",
             Text = tostring(registry:get(flag)),
             Font = Enum.Font.GothamMedium,
-            TextSize = 10,
+            TextSize = window:_fontSize(-2),
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -180,14 +204,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
 
         local chev = icons.create("chevron-down", {
             Name = "Chevron",
-            Size = UDim2.fromOffset(11, 11),
-            Position = UDim2.new(1, 4, 0.5, -5),
+            Size = UDim2.fromOffset(14, 14),
+            Position = UDim2.new(1, 5, 0.5, -7),
             Parent = trigger,
         })
         if chev then tb:bind(chev, "ImageColor3", "muted") end
 
         window._layoutSignal:Connect(function()
-            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
+            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
         end)
     end
 
@@ -214,11 +238,11 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 local placeholder = instance.create("TextLabel", {
                     Text = "Select options...",
                     Font = Enum.Font.Gotham,
-                    TextSize = 10,
+                    TextSize = window:_fontSize(-2),
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(110, 18),
+                    Size = UDim2.fromOffset(130, 24),
                     Parent = chipsFlow,
                 })
                 tb:bind(placeholder, "TextColor3", "muted")
@@ -228,17 +252,17 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                         Name = "Chip_" .. tostring(idx),
                         Text = item,
                         Font = Enum.Font.GothamMedium,
-                        TextSize = 10,
+                        TextSize = window:_fontSize(-2),
                         TextColor3 = tb:get("text"),
                         BackgroundColor3 = tb:get("hover"),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X,
-                        Size = UDim2.fromOffset(0, 18),
+                        Size = UDim2.fromOffset(0, 24),
                         LayoutOrder = idx,
                         Parent = chipsFlow,
                     })
-                    instance.corner(chip, 3)
-                    instance.padding(chip, 0, 6, 0, 6)
+                    instance.corner(chip, 4)
+                    instance.padding(chip, 0, 8, 0, 8)
                     tb:bind(chip, "BackgroundColor3", "hover")
                     tb:bind(chip, "TextColor3", "text")
                 end
@@ -249,26 +273,26 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     local function openPopover()
-        local popH = math.min(270, 86 + math.min(6, math.max(1, #self._options)) * 28 + (if isMulti then 32 else 0))
-        window._popover:Open(titleText, trigger, "drop_" .. flag, 260, popH, function(body)
+        local popH = math.min(316, 100 + math.min(6, math.max(1, #self._options)) * 34 + (if isMulti then 36 else 0))
+        window._popover:Open(titleText, trigger, "drop_" .. flag, 300, popH, function(body)
             local filterBox = instance.create("TextBox", {
                 Name = "Filter",
                 Text = "",
                 PlaceholderText = "Search options...",
                 Font = Enum.Font.Gotham,
-                TextSize = 11,
+                TextSize = 13,
                 TextColor3 = tb:get("text"),
                 PlaceholderColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 ClearTextOnFocus = false,
                 BackgroundColor3 = tb:get("input"),
-                Size = UDim2.new(1, 0, 0, 26),
+                Size = UDim2.new(1, 0, 0, 32),
                 LayoutOrder = 1,
                 ZIndex = 32,
                 Parent = body,
             }) :: TextBox
-            instance.corner(filterBox, 3)
-            instance.padding(filterBox, 0, 7, 0, 7)
+            instance.corner(filterBox, 4)
+            instance.padding(filterBox, 0, 9, 0, 9)
             tb:bind(filterBox, "BackgroundColor3", "input")
             tb:bind(filterBox, "TextColor3", "text")
             tb:bind(filterBox, "PlaceholderColor3", "muted")
@@ -282,7 +306,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 ZIndex = 32,
                 Parent = body,
             })
-            instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+            instance.list(optsHolder, { Padding = UDim.new(0, 3) })
 
             local function renderOpts()
                 for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -305,13 +329,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                             AutoButtonColor = false,
                             BackgroundColor3 = if selected then tb:get("hover") else tb:get("pop"),
                             BackgroundTransparency = if selected then 0 else 1,
-                            Size = UDim2.new(1, 0, 0, 26),
+                            Size = UDim2.new(1, 0, 0, 32),
                             LayoutOrder = idx,
                             ZIndex = 33,
                             Parent = optsHolder,
                         })
-                        instance.corner(optBtn, 3)
-                        instance.padding(optBtn, 0, 7, 0, 7)
+                        instance.corner(optBtn, 4)
+                        instance.padding(optBtn, 0, 9, 0, 9)
                         instance.attachHover(optBtn, tb, "transparent", "hover", function()
                             local cur = registry:get(flag)
                             return if isMulti
@@ -321,10 +345,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
 
                         local textOffset = 0
                         if isMulti then
-                            textOffset = 20
+                            textOffset = 24
                             local box = instance.create("Frame", {
-                                Size = UDim2.fromOffset(13, 13),
-                                Position = UDim2.new(0, 0, 0.5, -6),
+                                Size = UDim2.fromOffset(16, 16),
+                                Position = UDim2.new(0, 0, 0.5, -8),
                                 BackgroundColor3 = if selected then tb:get("accent") else tb:get("input"),
                                 BorderSizePixel = 0,
                                 ZIndex = 34,
@@ -336,7 +360,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                                 local chk = icons.create("check", {
                                     AnchorPoint = Vector2.new(0.5, 0.5),
                                     Position = UDim2.fromScale(0.5, 0.5),
-                                    Size = UDim2.fromOffset(10, 10),
+                                    Size = UDim2.fromOffset(12, 12),
                                     ImageColor3 = tb:get("ink"),
                                     ZIndex = 35,
                                     Parent = box,
@@ -348,12 +372,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                         local oLbl = instance.create("TextLabel", {
                             Text = opt,
                             Font = if selected then Enum.Font.GothamBold else Enum.Font.GothamMedium,
-                            TextSize = 11,
+                            TextSize = 13,
                             TextColor3 = tb:get("text"),
                             TextXAlignment = Enum.TextXAlignment.Left,
                             BackgroundTransparency = 1,
                             Position = UDim2.fromOffset(textOffset, 0),
-                            Size = UDim2.new(1, -(textOffset + 18), 1, 0),
+                            Size = UDim2.new(1, -(textOffset + 20), 1, 0),
                             ZIndex = 34,
                             Parent = optBtn,
                         })
@@ -361,8 +385,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
 
                         if not isMulti and selected then
                             local chk = icons.create("check", {
-                                Size = UDim2.fromOffset(13, 13),
-                                Position = UDim2.new(1, -13, 0.5, -6),
+                                Size = UDim2.fromOffset(15, 15),
+                                Position = UDim2.new(1, -15, 0.5, -7),
                                 ZIndex = 34,
                                 Parent = optBtn,
                             })
@@ -374,11 +398,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                                 local cur = registry:get(flag)
                                 local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
                                 local existing = table.find(nextList, opt)
-                                if existing then
-                                    table.remove(nextList, existing)
-                                else
-                                    table.insert(nextList, opt)
-                                end
+                                if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
                                 registry:set(flag, nextList)
                                 renderOpts()
                             else
@@ -393,15 +413,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                     local empty = instance.create("TextLabel", {
                         Text = "No matches.",
                         Font = Enum.Font.Gotham,
-                        TextSize = 11,
+                        TextSize = 13,
                         TextColor3 = tb:get("muted"),
                         TextXAlignment = Enum.TextXAlignment.Left,
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(1, 0, 0, 26),
+                        Size = UDim2.new(1, 0, 0, 32),
                         ZIndex = 33,
                         Parent = optsHolder,
                     })
-                    instance.padding(empty, 0, 7, 0, 7)
+                    instance.padding(empty, 0, 9, 0, 9)
                 end
             end
 
@@ -411,7 +431,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             if isMulti then
                 local foot = instance.create("Frame", {
                     Name = "Footer",
-                    Size = UDim2.new(1, 0, 0, 26),
+                    Size = UDim2.new(1, 0, 0, 30),
                     BackgroundTransparency = 1,
                     LayoutOrder = 3,
                     ZIndex = 32,
@@ -421,43 +441,43 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 local allBtn = instance.create("TextButton", {
                     Text = "Select all",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 10,
+                    TextSize = 12,
                     TextColor3 = tb:get("text"),
                     BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(62, 22),
-                    Position = UDim2.new(0, 0, 0.5, -11),
+                    Size = UDim2.fromOffset(76, 26),
+                    Position = UDim2.new(0, 0, 0.5, -13),
                     ZIndex = 33,
                     Parent = foot,
                 })
-                instance.corner(allBtn, 3)
+                instance.corner(allBtn, 4)
                 instance.attachHover(allBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
 
                 local clearBtn = instance.create("TextButton", {
                     Text = "Clear",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 10,
+                    TextSize = 12,
                     TextColor3 = tb:get("muted"),
                     BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(44, 22),
-                    Position = UDim2.new(0, 66, 0.5, -11),
+                    Size = UDim2.fromOffset(54, 26),
+                    Position = UDim2.new(0, 80, 0.5, -13),
                     ZIndex = 33,
                     Parent = foot,
                 })
-                instance.corner(clearBtn, 3)
+                instance.corner(clearBtn, 4)
                 instance.attachHover(clearBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
 
                 local doneBtn = instance.create("TextButton", {
                     Text = "Done",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 10,
+                    TextSize = 12,
                     TextColor3 = tb:get("text"),
                     BackgroundColor3 = tb:get("input"),
-                    Size = UDim2.fromOffset(52, 22),
-                    Position = UDim2.new(1, -52, 0.5, -11),
+                    Size = UDim2.fromOffset(64, 26),
+                    Position = UDim2.new(1, -64, 0.5, -13),
                     ZIndex = 33,
                     Parent = foot,
                 })
-                instance.corner(doneBtn, 3)
+                instance.corner(doneBtn, 4)
                 instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
 
                 allBtn.MouseButton1Click:Connect(function()
@@ -476,7 +496,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
-
     registry:on(flag, function(val, old)
         paintTrigger()
         self._callback(val, old)
@@ -498,12 +517,7 @@ function dropdown:Refresh(newOptions: { string })
     self._window._registry:set(self._flag, nextDefault)
 end
 
-function dropdown:Set(val: any)
-    self._window._registry:set(self._flag, val)
-end
-
-function dropdown:Get(): any
-    return self._window._registry:get(self._flag)
-end
+function dropdown:Set(val: any) self._window._registry:set(self._flag, val) end
+function dropdown:Get(): any return self._window._registry:get(self._flag) end
 
 return dropdown

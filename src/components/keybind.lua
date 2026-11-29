@@ -1,10 +1,11 @@
 --!strict
 -- src/components/keybind.lua
--- Exact HTML V18 Keybind control with Popover editor (key capture, Toggle/Hold/Press activation, reset)
+-- Scaled V18 Keybind control (40px row, 28px key button, 280px popover editor, optional Icon)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local icons = require(utility.icons)
 
 local keybind = {}
 keybind.__index = keybind
@@ -28,6 +29,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     local flag = props.Flag or props.flag or (props.Name or props.name or "Keybind")
     local titleText = props.Title or props.title or props.Name or props.name or "Keybind"
     local defaultKey = normalizeDefault(props.Default or props.default)
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
 
     registry:register({
         flag = flag,
@@ -37,25 +40,37 @@ function keybind.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(33)),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
         BackgroundColor3 = tb:get("row"),
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 4)
-    instance.padding(row, 5, 7, 5, 7)
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
     tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 23 else 0
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = titleText,
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = 11,
+        TextSize = window:_fontSize(0),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -76, 1, 0),
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 92), 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
@@ -65,14 +80,14 @@ function keybind.new(parentGroup: any, props: { [string]: any })
         Text = defaultKey.key,
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = 10,
+        TextSize = window:_fontSize(-2),
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(68, 22),
-        Position = UDim2.new(1, -68, 0.5, -11),
+        Size = UDim2.fromOffset(82, 28),
+        Position = UDim2.new(1, -82, 0.5, -14),
         Parent = row,
     }) :: TextButton
-    instance.corner(keyDisplay, 3)
+    instance.corner(keyDisplay, 4)
     tb:bind(keyDisplay, "TextColor3", "text")
     instance.attachHover(keyDisplay, tb, "input", "hover", nil, runtime, function()
         return window._animations
@@ -94,18 +109,14 @@ function keybind.new(parentGroup: any, props: { [string]: any })
         local captureConn: RBXScriptConnection? = nil
         local function stopCapture()
             capturing = false
-            if captureConn then
-                captureConn:Disconnect()
-                captureConn = nil
-            end
+            if captureConn then captureConn:Disconnect(); captureConn = nil end
         end
 
-        window._popover:Open(titleText, keyDisplay, "key_" .. flag, 244, 134, function(body)
+        window._popover:Open(titleText, keyDisplay, "key_" .. flag, 280, 158, function(body)
             local cur = registry:get(flag)
 
-            -- Key capture row
             local keyRow = instance.create("Frame", {
-                Size = UDim2.new(1, 0, 0, 28),
+                Size = UDim2.new(1, 0, 0, 34),
                 BackgroundTransparency = 1,
                 LayoutOrder = 1,
                 ZIndex = 32,
@@ -114,7 +125,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             local kLbl = instance.create("TextLabel", {
                 Text = "Key",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 11,
+                TextSize = 13,
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
@@ -127,15 +138,15 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             local capBtn = instance.create("TextButton", {
                 Text = cur.key,
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("text"),
                 BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(92, 22),
-                Position = UDim2.new(1, -92, 0.5, -11),
+                Size = UDim2.fromOffset(108, 26),
+                Position = UDim2.new(1, -108, 0.5, -13),
                 ZIndex = 33,
                 Parent = keyRow,
             })
-            instance.corner(capBtn, 3)
+            instance.corner(capBtn, 4)
             instance.attachHover(capBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
 
             capBtn.MouseButton1Click:Connect(function()
@@ -158,9 +169,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                 end
             end)
 
-            -- Activation mode row (Toggle / Hold / Press)
             local modeRow = instance.create("Frame", {
-                Size = UDim2.new(1, 0, 0, 28),
+                Size = UDim2.new(1, 0, 0, 34),
                 BackgroundTransparency = 1,
                 LayoutOrder = 2,
                 ZIndex = 32,
@@ -169,7 +179,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             local mLbl = instance.create("TextLabel", {
                 Text = "Activation",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 11,
+                TextSize = 13,
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
@@ -183,15 +193,15 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             local modeBtn = instance.create("TextButton", {
                 Text = cur.mode,
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("text"),
                 BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(92, 22),
-                Position = UDim2.new(1, -92, 0.5, -11),
+                Size = UDim2.fromOffset(108, 26),
+                Position = UDim2.new(1, -108, 0.5, -13),
                 ZIndex = 33,
                 Parent = modeRow,
             })
-            instance.corner(modeBtn, 3)
+            instance.corner(modeBtn, 4)
             instance.attachHover(modeBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
             modeBtn.MouseButton1Click:Connect(function()
                 local c = registry:get(flag)
@@ -201,9 +211,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                 modeBtn.Text = nextMode
             end)
 
-            -- Footer (Reset + Done)
             local foot = instance.create("Frame", {
-                Size = UDim2.new(1, 0, 0, 26),
+                Size = UDim2.new(1, 0, 0, 30),
                 BackgroundTransparency = 1,
                 LayoutOrder = 3,
                 ZIndex = 32,
@@ -212,12 +221,12 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             local resetBtn = instance.create("TextButton", {
                 Text = "Reset",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(50, 22),
-                Position = UDim2.new(0, 2, 0.5, -11),
+                Size = UDim2.fromOffset(60, 26),
+                Position = UDim2.new(0, 2, 0.5, -13),
                 ZIndex = 33,
                 Parent = foot,
             })
@@ -231,19 +240,17 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             local doneBtn = instance.create("TextButton", {
                 Text = "Done",
                 Font = Enum.Font.GothamMedium,
-                TextSize = 10,
+                TextSize = 12,
                 TextColor3 = tb:get("text"),
                 BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(52, 22),
-                Position = UDim2.new(1, -52, 0.5, -11),
+                Size = UDim2.fromOffset(64, 26),
+                Position = UDim2.new(1, -64, 0.5, -13),
                 ZIndex = 33,
                 Parent = foot,
             })
-            instance.corner(doneBtn, 3)
+            instance.corner(doneBtn, 4)
             instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
-            doneBtn.MouseButton1Click:Connect(function()
-                window._popover:Close()
-            end)
+            doneBtn.MouseButton1Click:Connect(function() window._popover:Close() end)
         end, stopCapture)
     end)
 
@@ -256,15 +263,12 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     if cur.mode == "Toggle" then
                         toggleState = not toggleState
                         if onActivated then onActivated(toggleState) end
-                    elseif cur.mode == "Hold" then
-                        if onActivated then onActivated(true) end
                     else
                         if onActivated then onActivated(true) end
                     end
                 end
             end
         end)
-
         runtime.UserInputService.InputEnded:Connect(function(input)
             if capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
@@ -282,18 +286,13 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(33))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
     end)
 
     return self
 end
 
-function keybind:Set(val: { key: string, mode: string })
-    self._window._registry:set(self._flag, val)
-end
-
-function keybind:Get(): { key: string, mode: string }
-    return self._window._registry:get(self._flag)
-end
+function keybind:Set(val: { key: string, mode: string }) self._window._registry:set(self._flag, val) end
+function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
 
 return keybind
