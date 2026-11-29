@@ -528,6 +528,7 @@ function window.new(framework: any, props: { [string]: any })
         _layoutSignal = layoutSignal,
         _tabs = {},
         _categories = {},
+        _connections = {} :: { RBXScriptConnection },
         _controlEntries = {} :: { any },
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
@@ -806,6 +807,11 @@ end
 
 function window:_fontSize(delta: number?): number
     return math.max(10, self._textSize + (delta or 0))
+end
+
+function window:_trackConnection(conn: RBXScriptConnection): RBXScriptConnection
+    table.insert(self._connections, conn)
+    return conn
 end
 
 function window:_rowHeight(base: number?): number
@@ -1146,7 +1152,11 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
     tb:onChange(function() updateCatVisual(false) end)
 
     table.insert(self._categories, catObj)
-    updateCatVisual(false)
+    if self._collapsed then
+        catObj._setCollapsed(true)
+    else
+        updateCatVisual(false)
+    end
     return catObj
 end
 
@@ -1263,6 +1273,9 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     t._navBtn.LayoutOrder = self._navOrderCounter
     self._navOrderCounter += 1
     table.insert(self._tabs, t)
+    if self._collapsed then
+        t:_setCollapsed(true)
+    end
     if #self._tabs == 1 then
         t:Select()
     end
@@ -1283,6 +1296,10 @@ function window:Destroy()
     if self._cleanupResize then self._cleanupResize() end
     if self._toggleKeyConn then self._toggleKeyConn:Disconnect() end
     if self._vpConn then self._vpConn:Disconnect() end
+    for _, conn in ipairs(self._connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self._connections)
     self._popover:Destroy()
     self._layoutSignal:Destroy()
     self._themeBinder:destroy()

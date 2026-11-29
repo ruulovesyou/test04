@@ -121,12 +121,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             BackgroundTransparency = 1,
             Parent = trigger,
         }) :: Frame
-        instance.list(chipsFlow, {
+        local chipsLayout = instance.list(chipsFlow, {
             FillDirection = Enum.FillDirection.Horizontal,
-            Wraps = true,
             Padding = UDim.new(0, 5),
             VerticalAlignment = Enum.VerticalAlignment.Center,
         })
+        pcall(function()
+            (chipsLayout :: any).Wraps = true
+        end)
 
         local chev = icons.create("chevron-down", {
             Name = "Chevron",

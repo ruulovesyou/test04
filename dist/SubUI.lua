@@ -656,12 +656,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             BackgroundTransparency = 1,
             Parent = trigger,
         }) :: Frame
-        instance.list(chipsFlow, {
+        local chipsLayout = instance.list(chipsFlow, {
             FillDirection = Enum.FillDirection.Horizontal,
-            Wraps = true,
             Padding = UDim.new(0, 5),
             VerticalAlignment = Enum.VerticalAlignment.Center,
         })
+        pcall(function()
+            (chipsLayout :: any).Wraps = true
+        end)
 
         local chev = icons.create("chevron-down", {
             Name = "Chevron",
@@ -1331,17 +1333,17 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        uis.InputEnded:Connect(function(input)
+        window:_trackConnection(uis.InputEnded:Connect(function(input)
             if activeIndex and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 activeIndex = nil
                 animateHandles(nil)
             end
-        end)
-        uis.InputChanged:Connect(function(input)
+        end))
+        window:_trackConnection(uis.InputChanged:Connect(function(input)
             if activeIndex and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
             end
-        end)
+        end))
     end
 
     minInput.FocusLost:Connect(function()
@@ -1839,7 +1841,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     end)
 
     if runtime.UserInputService then
-        runtime.UserInputService.InputBegan:Connect(function(input, gp)
+        window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
             if gp or capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
@@ -1852,8 +1854,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     end
                 end
             end
-        end)
-        runtime.UserInputService.InputEnded:Connect(function(input)
+        end))
+        window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             if capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
@@ -1861,7 +1863,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     if onActivated then onActivated(false) end
                 end
             end
-        end)
+        end))
     end
 
     registry:on(flag, function(val, old)
@@ -3191,17 +3193,17 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        uis.InputEnded:Connect(function(input)
+        window:_trackConnection(uis.InputEnded:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 dragging = false
                 setHandleActive(false)
             end
-        end)
-        uis.InputChanged:Connect(function(input)
+        end))
+        window:_trackConnection(uis.InputChanged:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 setFromX(input.Position.X)
             end
-        end)
+        end))
     end
 
     valueInput.FocusLost:Connect(function()
@@ -4224,6 +4226,7 @@ function window.new(framework: any, props: { [string]: any })
         _layoutSignal = layoutSignal,
         _tabs = {},
         _categories = {},
+        _connections = {} :: { RBXScriptConnection },
         _controlEntries = {} :: { any },
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
@@ -4502,6 +4505,11 @@ end
 
 function window:_fontSize(delta: number?): number
     return math.max(10, self._textSize + (delta or 0))
+end
+
+function window:_trackConnection(conn: RBXScriptConnection): RBXScriptConnection
+    table.insert(self._connections, conn)
+    return conn
 end
 
 function window:_rowHeight(base: number?): number
@@ -4842,7 +4850,11 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
     tb:onChange(function() updateCatVisual(false) end)
 
     table.insert(self._categories, catObj)
-    updateCatVisual(false)
+    if self._collapsed then
+        catObj._setCollapsed(true)
+    else
+        updateCatVisual(false)
+    end
     return catObj
 end
 
@@ -4959,6 +4971,9 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     t._navBtn.LayoutOrder = self._navOrderCounter
     self._navOrderCounter += 1
     table.insert(self._tabs, t)
+    if self._collapsed then
+        t:_setCollapsed(true)
+    end
     if #self._tabs == 1 then
         t:Select()
     end
@@ -4979,6 +4994,10 @@ function window:Destroy()
     if self._cleanupResize then self._cleanupResize() end
     if self._toggleKeyConn then self._toggleKeyConn:Disconnect() end
     if self._vpConn then self._vpConn:Disconnect() end
+    for _, conn in ipairs(self._connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self._connections)
     self._popover:Destroy()
     self._layoutSignal:Destroy()
     self._themeBinder:destroy()

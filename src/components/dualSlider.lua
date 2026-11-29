@@ -270,17 +270,17 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        uis.InputEnded:Connect(function(input)
+        window:_trackConnection(uis.InputEnded:Connect(function(input)
             if activeIndex and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 activeIndex = nil
                 animateHandles(nil)
             end
-        end)
-        uis.InputChanged:Connect(function(input)
+        end))
+        window:_trackConnection(uis.InputChanged:Connect(function(input)
             if activeIndex and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
             end
-        end)
+        end))
     end
 
     minInput.FocusLost:Connect(function()

@@ -255,7 +255,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     end)
 
     if runtime.UserInputService then
-        runtime.UserInputService.InputBegan:Connect(function(input, gp)
+        window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
             if gp or capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
@@ -268,8 +268,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     end
                 end
             end
-        end)
-        runtime.UserInputService.InputEnded:Connect(function(input)
+        end))
+        window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             if capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
@@ -277,7 +277,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     if onActivated then onActivated(false) end
                 end
             end
-        end)
+        end))
     end
 
     registry:on(flag, function(val, old)
