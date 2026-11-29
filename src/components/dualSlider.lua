@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local dualSlider = {}
 dualSlider.__index = dualSlider
@@ -36,14 +37,15 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(42)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -88,7 +90,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local rail = instance.create("Frame", {
         Name = "Rail",
         Position = UDim2.new(0, 4, 0.5, -3),
-        Size = UDim2.new(1, -8, 0, 7),
+        Size = UDim2.new(1, -8, 0, 6),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
         Parent = track,
@@ -109,27 +111,27 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local handleMin = instance.create("Frame", {
         Name = "HandleMin",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(6, 18),
+        Size = UDim2.fromOffset(8, 16),
         Position = UDim2.fromScale(0, 0.5),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handleMin, 2)
+    instance.corner(handleMin, style.Radii.Thumb)
     tb:bind(handleMin, "BackgroundColor3", "accent")
 
     local handleMax = instance.create("Frame", {
         Name = "HandleMax",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(6, 18),
+        Size = UDim2.fromOffset(8, 16),
         Position = UDim2.fromScale(1, 0.5),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handleMax, 2)
+    instance.corner(handleMax, style.Radii.Thumb)
     tb:bind(handleMax, "BackgroundColor3", "accent")
 
     local dualHolder = instance.create("Frame", {
@@ -152,9 +154,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.fromOffset(0, 0),
         Parent = dualHolder,
     }) :: TextBox
-    instance.corner(minInput, 4)
+    instance.corner(minInput, style.Radii.Input)
+    local minSt = instance.stroke(minInput, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(minInput, "BackgroundColor3", "input")
     tb:bind(minInput, "TextColor3", "text")
+    tb:bind(minSt, "Color", "border")
 
     local dash = instance.create("TextLabel", {
         Text = "-",
@@ -180,9 +184,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.fromOffset(54, 0),
         Parent = dualHolder,
     }) :: TextBox
-    instance.corner(maxInput, 4)
+    instance.corner(maxInput, style.Radii.Input)
+    local maxSt = instance.stroke(maxInput, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(maxInput, "BackgroundColor3", "input")
     tb:bind(maxInput, "TextColor3", "text")
+    tb:bind(maxSt, "Color", "border")
 
     if unit ~= "" then
         local uLbl = instance.create("TextLabel", {
@@ -244,8 +250,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end
 
     local function animateHandles(idx: number?)
-        runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
-        runtime.tween(handleMax, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 2 then 22 else 18) }, window._animations)
+        runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, if idx == 1 then 20 else 16) }, window._animations)
+        runtime.tween(handleMax, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, if idx == 2 then 20 else 16) }, window._animations)
         handleMin.ZIndex = if idx == 1 then 4 else 3
         handleMax.ZIndex = if idx == 2 then 4 else 3
     end

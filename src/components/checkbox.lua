@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local checkbox = {}
 checkbox.__index = checkbox
@@ -28,14 +29,15 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(38)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -72,8 +74,8 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -18, 0.5, -9),
         Parent = row,
     }) :: TextButton
-    instance.corner(box, 4)
-    local boxStroke = instance.stroke(box, tb:get("hover"), 1, 0.15)
+    instance.corner(box, style.Radii.Control)
+    local boxStroke = instance.stroke(box, tb:get("border"), 1, style.Alpha.Border)
 
     local checkIcon = icons.create("check", {
         Name = "CheckMark",
@@ -97,11 +99,11 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
         local targetBg = if val then tb:get("accent") else tb:get("input")
-        local targetStroke = if val then tb:get("accent") else tb:get("hover")
+        local targetStroke = if val then tb:get("accent") else tb:get("border")
         local targetTrans = if val then 0 else 1
 
-        runtime.tween(box, runtime.Presets.Fast, { BackgroundColor3 = targetBg }, anim)
-        runtime.tween(boxStroke, runtime.Presets.Fast, { Color = targetStroke }, anim)
+        runtime.tween(box, runtime.Presets.Toggle, { BackgroundColor3 = targetBg }, anim)
+        runtime.tween(boxStroke, runtime.Presets.Toggle, { Color = targetStroke }, anim)
         if checkIcon then
             checkIcon.ImageColor3 = tb:get("ink")
             runtime.tween(checkIcon, runtime.Presets.Fast, { ImageTransparency = targetTrans }, anim)

@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local input = {}
 input.__index = input
@@ -36,14 +37,15 @@ function input.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -90,10 +92,10 @@ function input.new(parentGroup: any, props: { [string]: any })
             BorderSizePixel = 0,
             Parent = row,
         }) :: Frame
-        instance.corner(boxFrame, 4)
-        local stStroke = instance.stroke(boxFrame, tb:get("hover"), 1, 0.35)
+        instance.corner(boxFrame, style.Radii.Input)
+        local stStroke = instance.stroke(boxFrame, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(boxFrame, "BackgroundColor3", "input")
-        tb:bind(stStroke, "Color", "hover")
+        tb:bind(stStroke, "Color", "border")
 
         local minusBtn = instance.create("TextButton", {
             Name = "Minus",
@@ -157,10 +159,11 @@ function input.new(parentGroup: any, props: { [string]: any })
             BorderSizePixel = 0,
             Parent = row,
         }) :: Frame
-        instance.corner(boxFrame, 4)
+        instance.corner(boxFrame, style.Radii.Input)
         instance.padding(boxFrame, 0, 8, 0, 8)
-        local boxStroke = instance.stroke(boxFrame, tb:get("hover"), 1, 0.35)
+        local boxStroke = instance.stroke(boxFrame, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(boxFrame, "BackgroundColor3", "input")
+        tb:bind(boxStroke, "Color", "border")
 
         textBox = instance.create("TextBox", {
             Name = "InputBox",
@@ -180,10 +183,10 @@ function input.new(parentGroup: any, props: { [string]: any })
         tb:bind(textBox, "PlaceholderColor3", "muted")
 
         textBox.Focused:Connect(function()
-            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, window._animations)
+            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0.05 }, window._animations)
         end)
         textBox.FocusLost:Connect(function()
-            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, window._animations)
+            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("border"), Transparency = style.Alpha.Border }, window._animations)
         end)
     end
 
@@ -214,7 +217,7 @@ function input.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end)
 
     return self

@@ -27,10 +27,11 @@ local function makeTweenInfo(duration: number, styleName: string, dirName: strin
 end
 
 runtime.Presets = {
-    Glide = makeTweenInfo(0.06, "Quad", "Out"),
-    Fast = makeTweenInfo(0.11, "Quad", "Out"),
-    Spring = makeTweenInfo(0.18, "Quint", "Out"),
-    Smooth = makeTweenInfo(0.22, "Exponential", "Out"),
+    Glide = makeTweenInfo(0.12, "Quad", "Out"),
+    Fast = makeTweenInfo(0.12, "Quad", "Out"),
+    Toggle = makeTweenInfo(0.14, "Quad", "Out"),
+    Spring = makeTweenInfo(0.16, "Quint", "Out"),
+    Smooth = makeTweenInfo(0.18, "Quad", "Out"),
 }
 
 function runtime.getLocalPlayer(): Player?

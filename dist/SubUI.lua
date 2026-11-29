@@ -45,6 +45,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local button = {}
 button.__index = button
@@ -57,14 +58,15 @@ function button.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = (props.Name or props.name or "Button") .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -104,8 +106,10 @@ function button.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -78, 0.5, -14),
         Parent = row,
     })
-    instance.corner(btn, 4)
+    instance.corner(btn, style.Radii.Control)
+    local btnStroke = instance.stroke(btn, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(btn, "TextColor3", "text")
+    tb:bind(btnStroke, "Color", "border")
     instance.attachHover(btn, tb, "input", "hover", nil, runtime, function()
         return window._animations
     end)
@@ -142,6 +146,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local checkbox = {}
 checkbox.__index = checkbox
@@ -164,14 +169,15 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(38)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -208,8 +214,8 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -18, 0.5, -9),
         Parent = row,
     }) :: TextButton
-    instance.corner(box, 4)
-    local boxStroke = instance.stroke(box, tb:get("hover"), 1, 0.15)
+    instance.corner(box, style.Radii.Control)
+    local boxStroke = instance.stroke(box, tb:get("border"), 1, style.Alpha.Border)
 
     local checkIcon = icons.create("check", {
         Name = "CheckMark",
@@ -233,11 +239,11 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
         local targetBg = if val then tb:get("accent") else tb:get("input")
-        local targetStroke = if val then tb:get("accent") else tb:get("hover")
+        local targetStroke = if val then tb:get("accent") else tb:get("border")
         local targetTrans = if val then 0 else 1
 
-        runtime.tween(box, runtime.Presets.Fast, { BackgroundColor3 = targetBg }, anim)
-        runtime.tween(boxStroke, runtime.Presets.Fast, { Color = targetStroke }, anim)
+        runtime.tween(box, runtime.Presets.Toggle, { BackgroundColor3 = targetBg }, anim)
+        runtime.tween(boxStroke, runtime.Presets.Toggle, { Color = targetStroke }, anim)
         if checkIcon then
             checkIcon.ImageColor3 = tb:get("ink")
             runtime.tween(checkIcon, runtime.Presets.Fast, { ImageTransparency = targetTrans }, anim)
@@ -280,6 +286,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local colorpicker = {}
 colorpicker.__index = colorpicker
@@ -319,14 +326,15 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -363,9 +371,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -34, 0.5, -12),
         Parent = row,
     }) :: TextButton
-    instance.corner(swatch, 4)
-    local swStroke = instance.stroke(swatch, tb:get("muted"), 1, 0.2)
-    tb:bind(swStroke, "Color", "muted")
+    instance.corner(swatch, style.Radii.Input)
+    local swStroke = instance.stroke(swatch, tb:get("border"), 1, style.Alpha.Border)
+    tb:bind(swStroke, "Color", "border")
 
     local self = setmetatable({
         _window = window,
@@ -679,6 +687,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local display = {}
 display.__index = display
@@ -695,14 +704,15 @@ function display.newProgress(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(48)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 8, 10, 8, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 6, 8, 8, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -806,14 +816,15 @@ function display.newStatus(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(36)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -917,6 +928,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local dropdown = {}
 dropdown.__index = dropdown
@@ -952,14 +964,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = flag .. "_Row",
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("row"),
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             Parent = parentGroup._container,
         }) :: Frame
-        instance.corner(row, 5)
-        instance.padding(row, 8, 10, 9, 10)
-        instance.list(row, { Padding = UDim.new(0, 7) })
-        tb:bind(row, "BackgroundColor3", "row")
+        instance.corner(row, style.Radii.Control)
+        instance.padding(row, 6, 8, 6, 8)
+        instance.list(row, { Padding = UDim.new(0, 6) })
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
         local head = instance.create("Frame", {
             Name = "Head",
@@ -1019,7 +1032,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             LayoutOrder = 2,
             Parent = row,
         }) :: TextButton
-        instance.corner(trigger, 4)
+        instance.corner(trigger, style.Radii.Input)
+        local mTrigStroke = instance.stroke(trigger, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(mTrigStroke, "Color", "border")
         instance.padding(trigger, 6, 26, 6, 6)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
@@ -1051,14 +1066,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     else
         row = instance.create("Frame", {
             Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-            BackgroundColor3 = tb:get("row"),
+            Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             Parent = parentGroup._container,
         }) :: Frame
-        instance.corner(row, 5)
-        instance.padding(row, 6, 10, 6, 10)
-        tb:bind(row, "BackgroundColor3", "row")
+        instance.corner(row, style.Radii.Control)
+        instance.padding(row, 4, 8, 4, 8)
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
         local leadIcon = icons.create(iconInput, {
             Name = "RowIcon",
@@ -1095,7 +1111,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Position = UDim2.new(1, -146, 0.5, -14),
             Parent = row,
         }) :: TextButton
-        instance.corner(trigger, 4)
+        instance.corner(trigger, style.Radii.Input)
+        local sTrigStroke = instance.stroke(trigger, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(sTrigStroke, "Color", "border")
         instance.padding(trigger, 0, 24, 0, 9)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
@@ -1124,7 +1142,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
         if chev then tb:bind(chev, "ImageColor3", "muted") end
 
         window._layoutSignal:Connect(function()
-            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
         end)
     end
 
@@ -1445,6 +1463,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local dualSlider = {}
 dualSlider.__index = dualSlider
@@ -1475,14 +1494,15 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(42)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -1527,7 +1547,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local rail = instance.create("Frame", {
         Name = "Rail",
         Position = UDim2.new(0, 4, 0.5, -3),
-        Size = UDim2.new(1, -8, 0, 7),
+        Size = UDim2.new(1, -8, 0, 6),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
         Parent = track,
@@ -1548,27 +1568,27 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local handleMin = instance.create("Frame", {
         Name = "HandleMin",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(6, 18),
+        Size = UDim2.fromOffset(8, 16),
         Position = UDim2.fromScale(0, 0.5),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handleMin, 2)
+    instance.corner(handleMin, style.Radii.Thumb)
     tb:bind(handleMin, "BackgroundColor3", "accent")
 
     local handleMax = instance.create("Frame", {
         Name = "HandleMax",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(6, 18),
+        Size = UDim2.fromOffset(8, 16),
         Position = UDim2.fromScale(1, 0.5),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handleMax, 2)
+    instance.corner(handleMax, style.Radii.Thumb)
     tb:bind(handleMax, "BackgroundColor3", "accent")
 
     local dualHolder = instance.create("Frame", {
@@ -1591,9 +1611,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.fromOffset(0, 0),
         Parent = dualHolder,
     }) :: TextBox
-    instance.corner(minInput, 4)
+    instance.corner(minInput, style.Radii.Input)
+    local minSt = instance.stroke(minInput, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(minInput, "BackgroundColor3", "input")
     tb:bind(minInput, "TextColor3", "text")
+    tb:bind(minSt, "Color", "border")
 
     local dash = instance.create("TextLabel", {
         Text = "-",
@@ -1619,9 +1641,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.fromOffset(54, 0),
         Parent = dualHolder,
     }) :: TextBox
-    instance.corner(maxInput, 4)
+    instance.corner(maxInput, style.Radii.Input)
+    local maxSt = instance.stroke(maxInput, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(maxInput, "BackgroundColor3", "input")
     tb:bind(maxInput, "TextColor3", "text")
+    tb:bind(maxSt, "Color", "border")
 
     if unit ~= "" then
         local uLbl = instance.create("TextLabel", {
@@ -1683,8 +1707,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end
 
     local function animateHandles(idx: number?)
-        runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
-        runtime.tween(handleMax, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 2 then 22 else 18) }, window._animations)
+        runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, if idx == 1 then 20 else 16) }, window._animations)
+        runtime.tween(handleMax, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, if idx == 2 then 20 else 16) }, window._animations)
         handleMin.ZIndex = if idx == 1 then 4 else 3
         handleMax.ZIndex = if idx == 2 then 4 else 3
     end
@@ -1793,6 +1817,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local button = require(script.Parent.button)
 local toggle = require(script.Parent.toggle)
@@ -1827,32 +1852,36 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
         BorderSizePixel = 0,
         Parent = targetColumn,
     })
-    instance.corner(panel, 6)
-    instance.padding(panel, 11, 11, 11, 11)
-    instance.list(panel, { Padding = UDim.new(0, 8) })
+    instance.corner(panel, style.Radii.Panel)
+    local panelStroke = instance.stroke(panel, tb:get("border"), 1, style.Alpha.Border)
+    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+    instance.list(panel, { Padding = UDim.new(0, 6) })
     tb:bind(panel, "BackgroundColor3", "panel")
+    tb:bind(panelStroke, "Color", "border")
 
     local header = instance.create("TextButton", {
         Name = "Header",
         Text = "",
+        AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 30),
+        Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
         LayoutOrder = 1,
         Parent = panel,
     })
-    instance.corner(header, 4)
-    instance.padding(header, 0, 5, 0, 5)
-    instance.attachHover(header, tb, "transparent", "hover", nil, runtime, function()
+    instance.corner(header, style.Radii.Control)
+    instance.padding(header, 0, 6, 0, 6)
+    instance.attachRowHover(header, tb, runtime, function()
         return window._animations
     end)
 
     local groupIcon = icons.create(iconInput, {
         Name = "GroupIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0.5, -7),
         Parent = header,
     })
     if groupIcon and not isCustomIcon then
@@ -1867,7 +1896,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if groupIcon then 24 else 0, 0),
+        Position = UDim2.fromOffset(if groupIcon then 23 else 0, 0),
         Size = UDim2.new(1, if groupIcon then -44 else -20, 1, 0),
         Parent = header,
     })
@@ -1876,7 +1905,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(15, 15),
+        Size = UDim2.fromOffset(14, 14),
         Position = UDim2.new(1, -8, 0.5, 0),
         Parent = header,
     })
@@ -1884,21 +1913,33 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         tb:bind(chevron, "ImageColor3", "muted")
     end
 
+    local divider = instance.create("Frame", {
+        Name = "HeaderDivider",
+        Size = UDim2.new(1, 0, 0, 1),
+        BackgroundColor3 = tb:get("border"),
+        BackgroundTransparency = style.Alpha.Divider,
+        BorderSizePixel = 0,
+        LayoutOrder = 2,
+        Parent = panel,
+    })
+    tb:bind(divider, "BackgroundColor3", "border")
+
     local container = instance.create("Frame", {
         Name = "ControlsContainer",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
-        LayoutOrder = 2,
+        LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, 6) })
+    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
 
     local self = setmetatable({
         _tab = parentTab,
         _window = window,
         _title = titleText,
         _panel = panel,
+        _divider = divider,
         _container = container,
         _chevron = chevron,
         _folded = false,
@@ -1915,10 +1956,13 @@ end
 function group:SetFolded(folded: boolean)
     self._folded = folded
     self._container.Visible = not folded
+    if self._divider then
+        self._divider.Visible = not folded
+    end
     if self._chevron then
         runtime.tween(
             self._chevron,
-            TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            runtime.Presets.Toggle,
             { Rotation = if folded then -90 else 0 },
             self._window._animations
         )
@@ -2096,6 +2140,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local input = {}
 input.__index = input
@@ -2126,14 +2171,15 @@ function input.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -2180,10 +2226,10 @@ function input.new(parentGroup: any, props: { [string]: any })
             BorderSizePixel = 0,
             Parent = row,
         }) :: Frame
-        instance.corner(boxFrame, 4)
-        local stStroke = instance.stroke(boxFrame, tb:get("hover"), 1, 0.35)
+        instance.corner(boxFrame, style.Radii.Input)
+        local stStroke = instance.stroke(boxFrame, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(boxFrame, "BackgroundColor3", "input")
-        tb:bind(stStroke, "Color", "hover")
+        tb:bind(stStroke, "Color", "border")
 
         local minusBtn = instance.create("TextButton", {
             Name = "Minus",
@@ -2247,10 +2293,11 @@ function input.new(parentGroup: any, props: { [string]: any })
             BorderSizePixel = 0,
             Parent = row,
         }) :: Frame
-        instance.corner(boxFrame, 4)
+        instance.corner(boxFrame, style.Radii.Input)
         instance.padding(boxFrame, 0, 8, 0, 8)
-        local boxStroke = instance.stroke(boxFrame, tb:get("hover"), 1, 0.35)
+        local boxStroke = instance.stroke(boxFrame, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(boxFrame, "BackgroundColor3", "input")
+        tb:bind(boxStroke, "Color", "border")
 
         textBox = instance.create("TextBox", {
             Name = "InputBox",
@@ -2270,10 +2317,10 @@ function input.new(parentGroup: any, props: { [string]: any })
         tb:bind(textBox, "PlaceholderColor3", "muted")
 
         textBox.Focused:Connect(function()
-            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, window._animations)
+            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0.05 }, window._animations)
         end)
         textBox.FocusLost:Connect(function()
-            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, window._animations)
+            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("border"), Transparency = style.Alpha.Border }, window._animations)
         end)
     end
 
@@ -2304,7 +2351,7 @@ function input.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end)
 
     return self
@@ -2325,6 +2372,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local keybind = {}
 keybind.__index = keybind
@@ -2359,14 +2407,15 @@ function keybind.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -2406,8 +2455,10 @@ function keybind.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -82, 0.5, -14),
         Parent = row,
     }) :: TextButton
-    instance.corner(keyDisplay, 4)
+    instance.corner(keyDisplay, style.Radii.Input)
+    local keyStroke = instance.stroke(keyDisplay, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(keyDisplay, "TextColor3", "text")
+    tb:bind(keyStroke, "Color", "border")
     instance.attachHover(keyDisplay, tb, "input", "hover", nil, runtime, function()
         return window._animations
     end)
@@ -2605,7 +2656,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end)
 
     return self
@@ -2626,6 +2677,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local notification = {}
 notification.__index = notification
@@ -2698,17 +2750,17 @@ function notification:Notify(props: NotifyInput)
         Size = UDim2.fromScale(1, 1),
         Position = UDim2.fromOffset(0, if animated then 6 else 0),
         BackgroundColor3 = self._themeBinder:get("pop"),
-        BackgroundTransparency = if animated then 1 else 0,
+        BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
         BorderSizePixel = 0,
         ZIndex = 51,
         Parent = slot,
     })
-    instance.shadow(toast, 22, 0.48)
-    instance.corner(toast, 5)
-    local stroke = instance.stroke(toast, self._themeBinder:get("hover"), 1, if animated then 1 else 0.4)
-    instance.padding(toast, 9, 12, 9, 12)
+    instance.shadow(toast, 24, style.Alpha.Shadow, slot)
+    instance.corner(toast, style.Radii.Overlay)
+    local stroke = instance.stroke(toast, self._themeBinder:get("border"), 1, if animated then 1 else style.Alpha.OverlayBorder)
+    instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
-    self._themeBinder:bind(stroke, "Color", "hover")
+    self._themeBinder:bind(stroke, "Color", "border")
 
     local iconSize = if isCustomIcon then 22 else 17
     local leadIcon = icons.create(iconInput, {
@@ -2767,9 +2819,9 @@ function notification:Notify(props: NotifyInput)
     end
 
     if animated then
-        local enterInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
-        runtime.tween(stroke, enterInfo, { Transparency = 0.4 }, true)
+        local enterInfo = TweenInfo.new(style.Timing.Overlay, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = style.Alpha.Overlay }, true)
+        runtime.tween(stroke, enterInfo, { Transparency = style.Alpha.OverlayBorder }, true)
         runtime.tween(text, enterInfo, { TextTransparency = 0 }, true)
         if leadIcon then runtime.tween(leadIcon, enterInfo, { ImageTransparency = 0 }, true) end
         if closeIcon then runtime.tween(closeIcon, enterInfo, { ImageTransparency = 0 }, true) end
@@ -2822,6 +2874,7 @@ __modules["src/components/paragraph"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local paragraph = {}
 paragraph.__index = paragraph
@@ -2839,14 +2892,13 @@ function paragraph.new(parentGroup: any, props: { [string]: any })
         Name = (props.Flag or props.flag or titleText) .. "_Paragraph",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("row"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 11, 11, 11, 11)
-    instance.list(row, { Padding = UDim.new(0, 5) })
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 6, 8, 6, 8)
+    instance.list(row, { Padding = UDim.new(0, 4) })
 
     local head = instance.create("Frame", {
         Name = "Head",
@@ -2915,12 +2967,13 @@ end
 __getNode("src/components/popover")
 __modules["src/components/popover"] = function(script, require)
 -- src/components/popover.lua
--- High-craft V18 overlay engine: in-place Settings (with UI Scale slider), Updates card, Context Menu, Confirm Dialog
+-- V19 Obsidian Glass overlay engine: floating frosted-charcoal Settings, Updates, Context Menu, Confirm Dialog
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local themes = require(script.Parent.Parent.themes)
 
 local popover = {}
@@ -2952,22 +3005,23 @@ function popover.new(window: any)
         Name = "Popover",
         Size = UDim2.fromOffset(300, 230),
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
         ClipsDescendants = false,
         ZIndex = 30,
         Parent = root,
     })
-    instance.corner(pop, 6)
-    instance.padding(pop, 12, 12, 12, 12)
-    local popStroke = instance.stroke(pop, tb:get("hover"), 1, 0.25)
-    instance.shadow(pop, 28, 0.45)
+    instance.corner(pop, style.Radii.Overlay)
+    instance.padding(pop, 14, 14, 14, 14)
+    local popStroke = instance.stroke(pop, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(pop, 30, style.Alpha.Shadow, root)
     tb:bind(pop, "BackgroundColor3", "pop")
-    tb:bind(popStroke, "Color", "hover")
+    tb:bind(popStroke, "Color", "border")
 
     local popHead = instance.create("Frame", {
         Name = "PopHead",
-        Size = UDim2.new(1, 0, 0, 30),
+        Size = UDim2.new(1, 0, 0, 28),
         BackgroundTransparency = 1,
         ZIndex = 31,
         Parent = pop,
@@ -2982,7 +3036,7 @@ function popover.new(window: any)
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(2, 0),
-        Size = UDim2.new(1, -34, 1, 0),
+        Size = UDim2.new(1, -32, 1, 0),
         ZIndex = 31,
         Parent = popHead,
     })
@@ -2991,18 +3045,19 @@ function popover.new(window: any)
     local popClose = instance.create("TextButton", {
         Name = "CloseBtn",
         Text = "",
+        AutoButtonColor = false,
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(26, 26),
-        Position = UDim2.new(1, -26, 0, 2),
+        Position = UDim2.new(1, -26, 0, 1),
         ZIndex = 32,
         Parent = popHead,
     })
-    instance.corner(popClose, 4)
+    instance.corner(popClose, style.Radii.Control)
     local popCloseIcon = icons.create("x", {
         Name = "Icon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(15, 15),
+        Size = UDim2.fromOffset(14, 14),
         ZIndex = 33,
         Parent = popClose,
     })
@@ -3030,27 +3085,29 @@ function popover.new(window: any)
 
     local menu = instance.create("Frame", {
         Name = "ContextMenu",
-        Size = UDim2.fromOffset(186, 0),
+        Size = UDim2.fromOffset(188, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 34,
         Parent = root,
     })
-    instance.corner(menu, 5)
-    instance.padding(menu, 5, 5, 5, 5)
-    local menuStroke = instance.stroke(menu, tb:get("hover"), 1, 0.3)
-    instance.shadow(menu, 22, 0.45)
+    instance.corner(menu, style.Radii.Overlay)
+    instance.padding(menu, 6, 6, 6, 6)
+    local menuStroke = instance.stroke(menu, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(menu, 24, style.Alpha.Shadow, root)
     instance.list(menu, { Padding = UDim.new(0, 2) })
     tb:bind(menu, "BackgroundColor3", "pop")
-    tb:bind(menuStroke, "Color", "hover")
+    tb:bind(menuStroke, "Color", "border")
 
     local dialogMask = instance.create("TextButton", {
         Name = "DialogBackdrop",
         Text = "",
+        AutoButtonColor = false,
         BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-        BackgroundTransparency = 0.55,
+        BackgroundTransparency = style.Alpha.OverlayBackdrop,
         Size = UDim2.fromScale(1, 1),
         Visible = false,
         ZIndex = 45,
@@ -3061,20 +3118,21 @@ function popover.new(window: any)
         Name = "ConfirmDialog",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(330, 0),
+        Size = UDim2.fromOffset(336, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         ZIndex = 46,
         Parent = dialogMask,
     })
-    instance.corner(dialog, 6)
-    instance.padding(dialog, 15, 15, 15, 15)
-    local dlgStroke = instance.stroke(dialog, tb:get("hover"), 1, 0.25)
-    instance.shadow(dialog, 30, 0.40)
+    instance.corner(dialog, style.Radii.Overlay)
+    instance.padding(dialog, 16, 16, 16, 16)
+    local dlgStroke = instance.stroke(dialog, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(dialog, 32, style.Alpha.Shadow, dialogMask)
     instance.list(dialog, { Padding = UDim.new(0, 10) })
     tb:bind(dialog, "BackgroundColor3", "pop")
-    tb:bind(dlgStroke, "Color", "hover")
+    tb:bind(dlgStroke, "Color", "border")
 
     local dlgTitle = instance.create("TextLabel", {
         Name = "Title",
@@ -3124,6 +3182,7 @@ function popover.new(window: any)
     local cancelBtn = instance.create("TextButton", {
         Name = "Cancel",
         Text = "Cancel",
+        AutoButtonColor = false,
         Font = Enum.Font.GothamMedium,
         TextSize = 12,
         TextColor3 = tb:get("text"),
@@ -3132,8 +3191,10 @@ function popover.new(window: any)
         ZIndex = 48,
         Parent = dlgFoot,
     })
-    instance.corner(cancelBtn, 4)
+    instance.corner(cancelBtn, style.Radii.Control)
+    local cancelStroke = instance.stroke(cancelBtn, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(cancelBtn, "TextColor3", "text")
+    tb:bind(cancelStroke, "Color", "border")
     instance.attachHover(cancelBtn, tb, "input", "hover", nil, runtime, function()
         return window._animations
     end)
@@ -3141,15 +3202,16 @@ function popover.new(window: any)
     local confirmBtn = instance.create("TextButton", {
         Name = "Confirm",
         Text = "Confirm",
+        AutoButtonColor = false,
         Font = Enum.Font.GothamBold,
         TextSize = 12,
         TextColor3 = tb:get("ink"),
         BackgroundColor3 = tb:get("accent"),
-        Size = UDim2.fromOffset(80, 28),
+        Size = UDim2.fromOffset(82, 28),
         ZIndex = 48,
         Parent = dlgFoot,
     })
-    instance.corner(confirmBtn, 4)
+    instance.corner(confirmBtn, style.Radii.Control)
     tb:bind(confirmBtn, "TextColor3", "ink")
     tb:bind(confirmBtn, "BackgroundColor3", "accent")
 
@@ -3215,15 +3277,15 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
 
     local maxW = math.max(180, rootW - 20)
     local w = math.min(width, maxW)
-    local maxH = math.max(120, rootH - 56)
+    local maxH = math.max(120, rootH - 58)
     local h = math.min(height, maxH)
 
-    local x = math.clamp(relLeft, 9, math.max(9, rootW - w - 9))
+    local x = math.clamp(relLeft, 10, math.max(10, rootW - w - 10))
     local y = relBottom + 6
-    if y + h > rootH - 9 and relTop > h + 6 then
+    if y + h > rootH - 10 and relTop > h + 6 then
         y = relTop - h - 6
     end
-    y = math.clamp(y, 48, math.max(48, rootH - h - 9))
+    y = math.clamp(y, 50, math.max(50, rootH - h - 10))
 
     panel.Size = UDim2.fromOffset(math.round(w), math.round(h))
     panel.Position = UDim2.fromOffset(math.round(x), math.round(y))
@@ -3234,7 +3296,7 @@ local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     local icon = anchor:FindFirstChild("Icon")
     if icon and icon:IsA("ImageLabel") and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
-        anchor.BackgroundTransparency = if active then 0 else 1
+        anchor.BackgroundTransparency = if active then 0.1 else 1
         icon.ImageColor3 = if active then tb:get("text") else tb:get("muted")
     end
 end
@@ -3292,12 +3354,12 @@ function popover:Open(
     if self._window._animations then
         local targetPos = self._pop.Position
         self._pop.Position = UDim2.fromOffset(targetPos.X.Offset, targetPos.Y.Offset - 6)
-        self._popStroke.Transparency = 0.75
+        self._popStroke.Transparency = 0.65
         runtime.tween(self._pop, runtime.Presets.Spring, {
             Position = targetPos,
         }, true)
         runtime.tween(self._popStroke, runtime.Presets.Spring, {
-            Transparency = 0.25,
+            Transparency = style.Alpha.OverlayBorder,
         }, true)
     end
 end
@@ -3310,21 +3372,22 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
         local btn = instance.create("TextButton", {
             Name = "MenuItem_" .. tostring(i),
             Text = "",
-            BackgroundColor3 = tb:get("pop"),
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 32),
+            Size = UDim2.new(1, 0, 0, 30),
             LayoutOrder = i,
             ZIndex = 35,
             Parent = self._menu,
         })
-        instance.corner(btn, 4)
+        instance.corner(btn, style.Radii.Control)
         instance.padding(btn, 0, 8, 0, 8)
-        instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
+        instance.attachRowHover(btn, tb, runtime, function()
             return self._window._animations
         end)
 
         local ic = icons.create(item.icon, {
-            Size = UDim2.fromOffset(15, 15),
+            Size = UDim2.fromOffset(14, 14),
             Position = UDim2.new(0, 0, 0.5, -7),
             ZIndex = 36,
             Parent = btn,
@@ -3334,12 +3397,12 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
         local lbl = instance.create("TextLabel", {
             Text = item.label,
             Font = Enum.Font.GothamMedium,
-            TextSize = 13,
+            TextSize = 12,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(23, 0),
-            Size = UDim2.new(1, -23, 1, 0),
+            Position = UDim2.fromOffset(22, 0),
+            Size = UDim2.new(1, -22, 1, 0),
             ZIndex = 36,
             Parent = btn,
         })
@@ -3351,9 +3414,9 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
         end)
     end
 
-    local approxHeight = #items * 34 + 10
-    self:_position(self._menu, anchor, 186, approxHeight)
-    self._menu.Size = UDim2.fromOffset(186, 0)
+    local approxHeight = #items * 32 + 12
+    self:_position(self._menu, anchor, 188, approxHeight)
+    self._menu.Size = UDim2.fromOffset(188, 0)
     self._backdrop.Visible = true
     self._menu.Visible = true
 end
@@ -3366,95 +3429,60 @@ function popover:Confirm(title: string, text: string, onConfirm: () -> ())
     self._dialogMask.Visible = true
 end
 
--- High-craft Updates Popover with version card, live status badge, release notes, and action footer
+-- V19 Obsidian Glass Updates Popover (clean flat sections, zero heavy nested boxes)
 function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() -> ())?)
     local win = self._window
     local tb = win._themeBinder
 
-    self:Open("Updates", anchor, "update", 308, 252, function(body)
+    self:Open("Updates", anchor, "update", 316, 232, function(body)
         if onRead then onRead() end
 
-        -- Version Hero Card
-        local heroCard = instance.create("Frame", {
-            Name = "HeroCard",
-            Size = UDim2.new(1, 0, 0, 74),
-            BackgroundColor3 = tb:get("row"),
-            BorderSizePixel = 0,
+        -- Section 1: Version & Status Strip (no nested box)
+        local verRow = instance.create("Frame", {
+            Name = "VersionRow",
+            Size = UDim2.new(1, 0, 0, 42),
+            BackgroundTransparency = 1,
             LayoutOrder = 1,
             ZIndex = 32,
             Parent = body,
         })
-        instance.corner(heroCard, 5)
-        instance.padding(heroCard, 10, 10, 10, 10)
-        tb:bind(heroCard, "BackgroundColor3", "row")
-
-        local badgeBox = instance.create("Frame", {
-            Size = UDim2.fromOffset(32, 32),
-            Position = UDim2.fromOffset(0, 0),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            ZIndex = 33,
-            Parent = heroCard,
-        })
-        instance.corner(badgeBox, 5)
-        tb:bind(badgeBox, "BackgroundColor3", "input")
-
-        local badgeIcon = icons.create("sparkles", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(16, 16),
-            ZIndex = 34,
-            Parent = badgeBox,
-        })
-        if badgeIcon then tb:bind(badgeIcon, "ImageColor3", "accent") end
+        instance.padding(verRow, 2, 2, 2, 2)
 
         local heroTitle = instance.create("TextLabel", {
-            Text = "SubUI Framework",
+            Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
-            TextSize = 13,
+            TextSize = 14,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(40, 0),
-            Size = UDim2.new(1, -124, 0, 16),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.new(0.6, 0, 0, 18),
             ZIndex = 33,
-            Parent = heroCard,
+            Parent = verRow,
         })
         tb:bind(heroTitle, "TextColor3", "text")
 
         local heroSub = instance.create("TextLabel", {
-            Text = "Modular V18 Release",
+            Text = "Installed v" .. versionStr .. "  •  Obsidian Glass",
             Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(40, 17),
-            Size = UDim2.new(1, -124, 0, 14),
+            Position = UDim2.fromOffset(0, 20),
+            Size = UDim2.new(0.75, 0, 0, 14),
             ZIndex = 33,
-            Parent = heroCard,
+            Parent = verRow,
         })
         tb:bind(heroSub, "TextColor3", "muted")
 
-        -- Status Pill (Up to date)
-        local statusPill = instance.create("Frame", {
-            Size = UDim2.fromOffset(82, 22),
-            Position = UDim2.new(1, -82, 0, 2),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            ZIndex = 33,
-            Parent = heroCard,
-        })
-        instance.corner(statusPill, 4)
-        tb:bind(statusPill, "BackgroundColor3", "input")
-
         local statusDot = instance.create("Frame", {
             Size = UDim2.fromOffset(6, 6),
-            Position = UDim2.new(0, 7, 0.5, -3),
+            Position = UDim2.new(1, -68, 0, 6),
             BackgroundColor3 = tb:get("accent"),
             BorderSizePixel = 0,
-            ZIndex = 34,
-            Parent = statusPill,
+            ZIndex = 33,
+            Parent = verRow,
         })
         instance.corner(statusDot, 3)
         tb:bind(statusDot, "BackgroundColor3", "accent")
@@ -3463,47 +3491,40 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
             Text = "Up to date",
             Font = Enum.Font.GothamMedium,
             TextSize = 11,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(18, 0),
-            Size = UDim2.new(1, -20, 1, 0),
-            ZIndex = 34,
-            Parent = statusPill,
-        })
-        tb:bind(statusText, "TextColor3", "text")
-
-        -- Installed / Latest version strip inside hero card
-        local verLine = instance.create("TextLabel", {
-            Text = "Installed: v" .. versionStr .. "   •   Latest: v" .. versionStr,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 11,
             TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
+            TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 40),
-            Size = UDim2.new(1, 0, 0, 14),
+            Position = UDim2.new(1, -60, 0, 1),
+            Size = UDim2.fromOffset(60, 16),
             ZIndex = 33,
-            Parent = heroCard,
+            Parent = verRow,
         })
-        tb:bind(verLine, "TextColor3", "muted")
+        tb:bind(statusText, "TextColor3", "muted")
 
-        -- Release Notes Card
-        local notesCard = instance.create("Frame", {
-            Name = "NotesCard",
-            Size = UDim2.new(1, 0, 0, 82),
-            BackgroundColor3 = tb:get("input"),
+        local div1 = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
             BorderSizePixel = 0,
             LayoutOrder = 2,
             ZIndex = 32,
             Parent = body,
         })
-        instance.corner(notesCard, 5)
-        instance.padding(notesCard, 8, 10, 8, 10)
-        tb:bind(notesCard, "BackgroundColor3", "input")
+        tb:bind(div1, "BackgroundColor3", "border")
+
+        -- Section 2: Release Notes (clean scannable layout)
+        local notesSec = instance.create("Frame", {
+            Name = "ReleaseNotes",
+            Size = UDim2.new(1, 0, 0, 82),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            ZIndex = 32,
+            Parent = body,
+        })
+        instance.padding(notesSec, 4, 2, 2, 2)
 
         local notesTitle = instance.create("TextLabel", {
-            Text = "WHAT'S NEW IN V" .. versionStr,
+            Text = "RELEASE NOTES",
             Font = Enum.Font.GothamBold,
             TextSize = 10,
             TextColor3 = tb:get("muted"),
@@ -3511,33 +3532,44 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 14),
             ZIndex = 33,
-            Parent = notesCard,
+            Parent = notesSec,
         })
         tb:bind(notesTitle, "TextColor3", "muted")
 
         local notesBody = instance.create("TextLabel", {
-            Text = "• Live UI Scale slider (0.60x - 1.40x) + Auto mode\n• 1,835 Lucide icons + custom rbxassetid support\n• 60fps throttled drag & pooled instant search",
+            Text = "• Monochromatic Obsidian Glass surfaces and depth\n• Transparent resting rows with 120-180ms motion\n• Live UI Scale slider (0.60x-1.40x) + Auto mode",
             Font = Enum.Font.Gotham,
             TextSize = 11,
-            LineHeight = 1.25,
+            LineHeight = 1.32,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Top,
             TextWrapped = true,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 16),
-            Size = UDim2.new(1, 0, 1, -16),
+            Position = UDim2.fromOffset(0, 18),
+            Size = UDim2.new(1, 0, 1, -18),
             ZIndex = 33,
-            Parent = notesCard,
+            Parent = notesSec,
         })
         tb:bind(notesBody, "TextColor3", "text")
 
-        -- Footer
+        local div2 = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
+            BorderSizePixel = 0,
+            LayoutOrder = 4,
+            ZIndex = 32,
+            Parent = body,
+        })
+        tb:bind(div2, "BackgroundColor3", "border")
+
+        -- Section 3: Footer
         local foot = instance.create("Frame", {
             Name = "Footer",
-            Size = UDim2.new(1, 0, 0, 32),
+            Size = UDim2.new(1, 0, 0, 30),
             BackgroundTransparency = 1,
-            LayoutOrder = 3,
+            LayoutOrder = 5,
             ZIndex = 32,
             Parent = body,
         })
@@ -3565,23 +3597,26 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
 
         local doneBtn = instance.create("TextButton", {
             Text = "Done",
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("row"),
+            BackgroundColor3 = tb:get("input"),
             Size = UDim2.fromOffset(64, 26),
             Position = UDim2.new(1, -64, 0.5, -13),
             ZIndex = 33,
             Parent = foot,
         })
-        instance.corner(doneBtn, 4)
+        instance.corner(doneBtn, style.Radii.Control)
+        local doneStroke = instance.stroke(doneBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(doneBtn, "TextColor3", "text")
-        instance.attachHover(doneBtn, tb, "row", "hover", nil, runtime, function() return win._animations end)
+        tb:bind(doneStroke, "Color", "border")
+        instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
         doneBtn.MouseButton1Click:Connect(function() self:Close() end)
     end, nil, true)
 end
 
--- Zero-Rebuild In-Place Settings Popover with animated sliding tab pill and live UI Scale slider
+-- V19 Obsidian Glass Settings Popover (floating frosted-charcoal surface, clean transparent rows, preserved UI Scale slider + Auto)
 function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
     if initialTab then
         self._settingsTab = initialTab
@@ -3594,20 +3629,22 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         table.clear(dragConns)
     end
 
-    self:Open("Settings", anchor, "settings", 372, 412, function(body)
-        -- 3-Tab Segmented Bar with animated sliding indicator pill
+    self:Open("Settings", anchor, "settings", 368, 396, function(body)
         local tabBar = instance.create("Frame", {
             Name = "SettingsTabs",
-            Size = UDim2.new(1, 0, 0, 34),
+            Size = UDim2.new(1, 0, 0, 32),
             BackgroundColor3 = tb:get("input"),
+            BackgroundTransparency = style.Alpha.Input,
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 32,
             Parent = body,
         })
-        instance.corner(tabBar, 5)
+        instance.corner(tabBar, style.Radii.Control)
         instance.padding(tabBar, 3, 3, 3, 3)
+        local tabStroke = instance.stroke(tabBar, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(tabBar, "BackgroundColor3", "input")
+        tb:bind(tabStroke, "Color", "border")
 
         local tabNames = { "Themes", "UI Settings", "Save Configs" }
         local initialIdx = table.find(tabNames, self._settingsTab) or 1
@@ -3616,13 +3653,13 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             Name = "ActiveTabPill",
             Size = UDim2.fromScale(1 / 3, 1),
             Position = UDim2.fromScale((initialIdx - 1) / 3, 0),
-            BackgroundColor3 = tb:get("hover"),
+            BackgroundColor3 = tb:get("selected"),
             BorderSizePixel = 0,
             ZIndex = 33,
             Parent = tabBar,
         })
         instance.corner(tabPill, 4)
-        tb:bind(tabPill, "BackgroundColor3", "hover")
+        tb:bind(tabPill, "BackgroundColor3", "selected")
 
         local tabBtns: { TextButton } = {}
         local tabPages: { [string]: Frame } = {}
@@ -3638,7 +3675,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 ZIndex = 32,
                 Parent = body,
             })
-            instance.list(pageFrame, { Padding = UDim.new(0, 5) })
+            instance.list(pageFrame, { Padding = UDim.new(0, 3) })
             tabPages[name] = pageFrame
         end
 
@@ -3687,9 +3724,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             end)
         end
 
-        -- =========================================================
-        -- TAB 1: THEMES (in-place selection without closing popover)
-        -- =========================================================
+        -- TAB 1: THEMES (transparent resting rows, active highlight + check)
         local themesPage = tabPages["Themes"]
         local themeRows: { [string]: { row: TextButton, label: TextLabel, check: ImageLabel? } } = {}
 
@@ -3697,11 +3732,11 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             for tName, item in pairs(themeRows) do
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-                item.row.BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row")
-                item.row.BackgroundTransparency = if isSel then 0 else 0.35
+                item.row.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
+                item.row.BackgroundTransparency = if isSel then 0.15 else 1
                 if item.check then
                     item.check.Visible = isSel
-                    item.check.ImageColor3 = tb:get("text")
+                    item.check.ImageColor3 = tb:get("accent")
                 end
             end
         end
@@ -3713,27 +3748,27 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 Name = "Theme_" .. tName,
                 Text = "",
                 AutoButtonColor = false,
-                BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row"),
-                BackgroundTransparency = if isSel then 0 else 0.35,
-                Size = UDim2.new(1, 0, 0, 36),
+                BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
+                BackgroundTransparency = if isSel then 0.15 else 1,
+                Size = UDim2.new(1, 0, 0, 34),
                 LayoutOrder = idx,
                 ZIndex = 33,
                 Parent = themesPage,
             }) :: TextButton
-            instance.corner(tRow, 5)
+            instance.corner(tRow, style.Radii.Control)
             instance.padding(tRow, 0, 10, 0, 10)
 
-            local swKeys = { "main", "row", "hover", "accent" }
+            local swKeys = { "main", "panel", "hover", "accent" }
             for sIdx, key in ipairs(swKeys) do
-                local bar = instance.create("Frame", {
-                    Size = UDim2.fromOffset(11, 15),
-                    Position = UDim2.new(0, (sIdx - 1) * 13, 0.5, -7),
+                local dot = instance.create("Frame", {
+                    Size = UDim2.fromOffset(10, 10),
+                    Position = UDim2.new(0, (sIdx - 1) * 12, 0.5, -5),
                     BackgroundColor3 = pal[key],
                     BorderSizePixel = 0,
                     ZIndex = 34,
                     Parent = tRow,
                 })
-                instance.corner(bar, 2)
+                instance.corner(dot, 5)
             end
 
             local lbl = instance.create("TextLabel", {
@@ -3743,32 +3778,32 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(60, 0),
-                Size = UDim2.new(1, -84, 1, 0),
+                Position = UDim2.fromOffset(58, 0),
+                Size = UDim2.new(1, -82, 1, 0),
                 ZIndex = 34,
                 Parent = tRow,
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
 
             local chk = icons.create("check", {
-                Size = UDim2.fromOffset(15, 15),
-                Position = UDim2.new(1, -16, 0.5, -7),
+                Size = UDim2.fromOffset(14, 14),
+                Position = UDim2.new(1, -14, 0.5, -7),
                 Visible = isSel,
                 ZIndex = 34,
                 Parent = tRow,
             })
-            if chk then tb:bind(chk, "ImageColor3", "text") end
+            if chk then tb:bind(chk, "ImageColor3", "accent") end
 
             themeRows[tName] = { row = tRow, label = lbl, check = chk }
 
             tRow.MouseEnter:Connect(function()
                 if win._themeName ~= tName then
-                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.15 }, win._animations)
+                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.3 }, win._animations)
                 end
             end)
             tRow.MouseLeave:Connect(function()
                 if win._themeName ~= tName then
-                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("row"), BackgroundTransparency = 0.35 }, win._animations)
+                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundTransparency = 1 }, win._animations)
                 end
             end)
 
@@ -3778,25 +3813,19 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             end)
         end
 
-        -- =========================================================
-        -- TAB 2: UI SETTINGS (with live UI Scale Slider!)
-        -- =========================================================
+        -- TAB 2: UI SETTINGS (preserved UI Scale slider + Auto mode, clean transparent rows)
         local uiPage = tabPages["UI Settings"]
 
-        -- 1. UI Scale Slider Card (0.60x to 1.40x + Auto pill + numeric readout)
         local scaleCard = instance.create("Frame", {
-            Name = "UIScaleCard",
-            Size = UDim2.new(1, 0, 0, 62),
-            BackgroundColor3 = tb:get("row"),
-            BackgroundTransparency = 0.25,
+            Name = "UIScaleRow",
+            Size = UDim2.new(1, 0, 0, 56),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 33,
             Parent = uiPage,
         })
-        instance.corner(scaleCard, 5)
-        instance.padding(scaleCard, 8, 10, 8, 10)
-        tb:bind(scaleCard, "BackgroundColor3", "row")
+        instance.padding(scaleCard, 4, 6, 4, 6)
 
         local scaleTitle = instance.create("TextLabel", {
             Text = "UI scale",
@@ -3815,15 +3844,15 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             Name = "ScaleValue",
             Text = string.format("%.2fx", win._scale),
             Font = Enum.Font.GothamBold,
-            TextSize = 12,
+            TextSize = 11,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(50, 20),
-            Position = UDim2.new(1, -50, 0, 0),
+            Size = UDim2.fromOffset(48, 22),
+            Position = UDim2.new(1, -48, 0, 0),
             ZIndex = 34,
             Parent = scaleCard,
         })
-        instance.corner(scaleReadout, 4)
+        instance.corner(scaleReadout, style.Radii.Control)
         tb:bind(scaleReadout, "BackgroundColor3", "input")
         tb:bind(scaleReadout, "TextColor3", "text")
 
@@ -3835,19 +3864,19 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             AutoButtonColor = false,
             TextColor3 = if win._autoScale then tb:get("ink") else tb:get("muted"),
             BackgroundColor3 = if win._autoScale then tb:get("accent") else tb:get("input"),
-            Size = UDim2.fromOffset(46, 20),
-            Position = UDim2.new(1, -102, 0, 0),
+            Size = UDim2.fromOffset(46, 22),
+            Position = UDim2.new(1, -100, 0, 0),
             ZIndex = 34,
             Parent = scaleCard,
         })
-        instance.corner(autoPill, 4)
+        instance.corner(autoPill, style.Radii.Control)
 
         local scaleTrack = instance.create("TextButton", {
             Name = "ScaleTrack",
             Text = "",
             AutoButtonColor = false,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 26),
+            Position = UDim2.fromOffset(0, 24),
             Size = UDim2.new(1, 0, 0, 22),
             ZIndex = 34,
             Parent = scaleCard,
@@ -3855,7 +3884,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         local scaleRail = instance.create("Frame", {
             Position = UDim2.new(0, 4, 0.5, -3),
-            Size = UDim2.new(1, -8, 0, 7),
+            Size = UDim2.new(1, -8, 0, 6),
             BackgroundColor3 = tb:get("rail"),
             BorderSizePixel = 0,
             ZIndex = 34,
@@ -3877,13 +3906,13 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         local scaleHandle = instance.create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(6, 16),
+            Size = UDim2.fromOffset(8, 16),
             BackgroundColor3 = tb:get("accent"),
             BorderSizePixel = 0,
             ZIndex = 36,
             Parent = scaleRail,
         })
-        instance.corner(scaleHandle, 2)
+        instance.corner(scaleHandle, style.Radii.Thumb)
         tb:bind(scaleHandle, "BackgroundColor3", "accent")
 
         local MIN_SCALE = 0.60
@@ -3898,8 +3927,8 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             autoPill.TextColor3 = if win._autoScale then tb:get("ink") else tb:get("muted")
 
             if animated and win._animations then
-                runtime.tween(scaleFill, runtime.Presets.Glide, { Size = UDim2.new(pct, 0, 1, 0) }, true)
-                runtime.tween(scaleHandle, runtime.Presets.Glide, { Position = UDim2.fromScale(pct, 0.5) }, true)
+                runtime.tween(scaleFill, runtime.Presets.Fast, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+                runtime.tween(scaleHandle, runtime.Presets.Fast, { Position = UDim2.fromScale(pct, 0.5) }, true)
             else
                 scaleFill.Size = UDim2.new(pct, 0, 1, 0)
                 scaleHandle.Position = UDim2.fromScale(pct, 0.5)
@@ -3915,13 +3944,13 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             local raw = MIN_SCALE + pct * (MAX_SCALE - MIN_SCALE)
             local stepped = MIN_SCALE + math.round((raw - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
             win:SetScale(math.clamp(stepped, MIN_SCALE, MAX_SCALE))
-            syncScaleVisual(true)
+            syncScaleVisual(false)
         end)
 
         scaleTrack.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 draggingScale = true
-                runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, 20) }, win._animations)
+                runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, 20) }, win._animations)
                 updateScaleFromX(input.Position.X)
             end
         end)
@@ -3930,7 +3959,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(input)
                 if draggingScale and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                     draggingScale = false
-                    runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, 16) }, win._animations)
+                    runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, 16) }, win._animations)
                 end
             end))
             table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(input)
@@ -3947,23 +3976,22 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         syncScaleVisual(false)
 
-        -- Helper for clean card setting rows in UI Settings
         local uiOrder = 2
-        local function makeCardRow(labelText: string): Frame
+        local function makeSettingRow(labelText: string): Frame
             local r = instance.create("Frame", {
                 Name = "Setting_" .. labelText,
-                Size = UDim2.new(1, 0, 0, 38),
-                BackgroundColor3 = tb:get("row"),
-                BackgroundTransparency = 0.25,
+                Size = UDim2.new(1, 0, 0, 36),
+                BackgroundColor3 = tb:get("hover"),
+                BackgroundTransparency = 1,
                 BorderSizePixel = 0,
                 LayoutOrder = uiOrder,
                 ZIndex = 33,
                 Parent = uiPage,
             }) :: Frame
             uiOrder += 1
-            instance.corner(r, 5)
-            instance.padding(r, 0, 10, 0, 10)
-            tb:bind(r, "BackgroundColor3", "row")
+            instance.corner(r, style.Radii.Control)
+            instance.padding(r, 0, 8, 0, 8)
+            instance.attachRowHover(r, tb, runtime, function() return win._animations end)
 
             local lbl = instance.create("TextLabel", {
                 Text = labelText,
@@ -3981,36 +4009,40 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         end
 
         local function addInPlaceSwitch(labelText: string, getVal: () -> boolean, setVal: (boolean) -> ())
-            local r = makeCardRow(labelText)
+            local r = makeSettingRow(labelText)
             local cur = getVal()
 
             local sw = instance.create("TextButton", {
                 Text = "",
                 AutoButtonColor = false,
-                BackgroundColor3 = if cur then tb:get("accent") else tb:get("hover"),
+                BackgroundColor3 = if cur then tb:get("accent") else tb:get("input"),
                 Size = UDim2.fromOffset(38, 20),
                 Position = UDim2.new(1, -38, 0.5, -10),
                 ZIndex = 34,
                 Parent = r,
             })
             instance.corner(sw, 10)
+            local swStroke = instance.stroke(sw, tb:get("border"), 1, if cur then 1 else style.Alpha.Border)
 
             local knob = instance.create("Frame", {
                 BackgroundColor3 = if cur then tb:get("ink") else tb:get("muted"),
-                Size = UDim2.fromOffset(16, 16),
-                Position = UDim2.fromOffset(if cur then 20 else 2, 2),
+                Size = UDim2.fromOffset(14, 14),
+                Position = UDim2.fromOffset(if cur then 21 else 3, 3),
                 BorderSizePixel = 0,
                 ZIndex = 35,
                 Parent = sw,
             })
-            instance.corner(knob, 8)
+            instance.corner(knob, 7)
 
             local function paintSw(v: boolean, anim: boolean)
-                runtime.tween(sw, runtime.Presets.Spring, {
-                    BackgroundColor3 = if v then tb:get("accent") else tb:get("hover"),
+                runtime.tween(sw, runtime.Presets.Toggle, {
+                    BackgroundColor3 = if v then tb:get("accent") else tb:get("input"),
                 }, anim)
-                runtime.tween(knob, runtime.Presets.Spring, {
-                    Position = UDim2.fromOffset(if v then 20 else 2, 2),
+                runtime.tween(swStroke, runtime.Presets.Toggle, {
+                    Transparency = if v then 1 else style.Alpha.Border,
+                }, anim)
+                runtime.tween(knob, runtime.Presets.Toggle, {
+                    Position = UDim2.fromOffset(if v then 21 else 3, 3),
                     BackgroundColor3 = if v then tb:get("ink") else tb:get("muted"),
                 }, anim)
             end
@@ -4022,20 +4054,21 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             end)
         end
 
-        -- 2. Interface density segmented pill (Standard | Compact)
-        local densityRow = makeCardRow("Interface density")
+        local densityRow = makeSettingRow("Interface density")
         local densityBtn = instance.create("TextButton", {
             Text = win._density,
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(104, 26),
-            Position = UDim2.new(1, -104, 0.5, -13),
+            Size = UDim2.fromOffset(102, 26),
+            Position = UDim2.new(1, -102, 0.5, -13),
             ZIndex = 34,
             Parent = densityRow,
         })
-        instance.corner(densityBtn, 4)
+        instance.corner(densityBtn, style.Radii.Control)
+        instance.stroke(densityBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(densityBtn, "TextColor3", "text")
         instance.attachHover(densityBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
         densityBtn.MouseButton1Click:Connect(function()
@@ -4044,29 +4077,26 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             densityBtn.Text = nextD
         end)
 
-        -- 3. Collapse sidebar, Animations, Touch targets switches (all in-place!)
         addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
         addInPlaceSwitch("Animations", function() return win._animations end, function(v) win._animations = v end)
         addInPlaceSwitch("Touch targets", function() return win._touch end, function(v) win:SetTouch(v) end)
 
-        -- =========================================================
         -- TAB 3: SAVE CONFIGS
-        -- =========================================================
         local cfgPage = tabPages["Save Configs"]
         local profiles = { "Default", "Custom 1", "Custom 2" }
 
         local profRow = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 38),
-            BackgroundColor3 = tb:get("row"),
-            BackgroundTransparency = 0.25,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 33,
             Parent = cfgPage,
         })
-        instance.corner(profRow, 5)
-        instance.padding(profRow, 0, 10, 0, 10)
-        tb:bind(profRow, "BackgroundColor3", "row")
+        instance.corner(profRow, style.Radii.Control)
+        instance.padding(profRow, 0, 8, 0, 8)
+        instance.attachRowHover(profRow, tb, runtime, function() return win._animations end)
 
         local profLbl = instance.create("TextLabel", {
             Text = "Active profile",
@@ -4084,6 +4114,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         local statusLabel: TextLabel
         local profBtn = instance.create("TextButton", {
             Text = win._profile,
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
@@ -4093,7 +4124,8 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             ZIndex = 34,
             Parent = profRow,
         })
-        instance.corner(profBtn, 4)
+        instance.corner(profBtn, style.Radii.Control)
+        instance.stroke(profBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(profBtn, "TextColor3", "text")
         instance.attachHover(profBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
 
@@ -4114,16 +4146,15 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         local actRow = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 38),
-            BackgroundColor3 = tb:get("row"),
-            BackgroundTransparency = 0.25,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             LayoutOrder = 2,
             ZIndex = 33,
             Parent = cfgPage,
         })
-        instance.corner(actRow, 5)
-        instance.padding(actRow, 0, 10, 0, 10)
-        tb:bind(actRow, "BackgroundColor3", "row")
+        instance.corner(actRow, style.Radii.Control)
+        instance.padding(actRow, 0, 8, 0, 8)
 
         local actLbl = instance.create("TextLabel", {
             Text = "Configuration",
@@ -4138,50 +4169,29 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         })
         tb:bind(actLbl, "TextColor3", "text")
 
-        local saveBtn = instance.create("TextButton", {
-            Text = "Save",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(52, 26),
-            Position = UDim2.new(1, -168, 0.5, -13),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        instance.corner(saveBtn, 4)
-        tb:bind(saveBtn, "TextColor3", "text")
-        instance.attachHover(saveBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
+        local function makeCfgBtn(txt: string, posX: number, mutedText: boolean): TextButton
+            local b = instance.create("TextButton", {
+                Text = txt,
+                AutoButtonColor = false,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 12,
+                TextColor3 = if mutedText then tb:get("muted") else tb:get("text"),
+                BackgroundColor3 = tb:get("input"),
+                Size = UDim2.fromOffset(52, 26),
+                Position = UDim2.new(1, posX, 0.5, -13),
+                ZIndex = 34,
+                Parent = actRow,
+            }) :: TextButton
+            instance.corner(b, style.Radii.Control)
+            instance.stroke(b, tb:get("border"), 1, style.Alpha.Border)
+            tb:bind(b, "TextColor3", if mutedText then "muted" else "text")
+            instance.attachHover(b, tb, "input", "hover", nil, runtime, function() return win._animations end)
+            return b
+        end
 
-        local loadBtn = instance.create("TextButton", {
-            Text = "Load",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(52, 26),
-            Position = UDim2.new(1, -112, 0.5, -13),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        instance.corner(loadBtn, 4)
-        tb:bind(loadBtn, "TextColor3", "text")
-        instance.attachHover(loadBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
-
-        local delBtn = instance.create("TextButton", {
-            Text = "Delete",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("muted"),
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(52, 26),
-            Position = UDim2.new(1, -56, 0.5, -13),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        instance.corner(delBtn, 4)
-        tb:bind(delBtn, "TextColor3", "muted")
-        instance.attachHover(delBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
+        local saveBtn = makeCfgBtn("Save", -168, false)
+        local loadBtn = makeCfgBtn("Load", -112, false)
+        local delBtn = makeCfgBtn("Delete", -56, true)
 
         statusLabel = instance.create("TextLabel", {
             Text = "",
@@ -4195,7 +4205,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             ZIndex = 33,
             Parent = cfgPage,
         }) :: TextLabel
-        instance.padding(statusLabel, 0, 4, 0, 4)
+        instance.padding(statusLabel, 0, 8, 0, 8)
         tb:bind(statusLabel, "TextColor3", "muted")
         updateCfgStatus()
 
@@ -4219,23 +4229,23 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
                 function()
                     win._profiles[win._profile] = nil
+                    updateCfgStatus()
                     win:Notify("Saved configuration deleted")
                 end
             )
         end)
 
-        -- Subtle Footer Divider + Footer Bar
         local divider = instance.create("Frame", {
             Name = "Divider",
             Size = UDim2.new(1, 0, 0, 1),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 0.4,
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
             BorderSizePixel = 0,
             LayoutOrder = 98,
             ZIndex = 32,
             Parent = body,
         })
-        tb:bind(divider, "BackgroundColor3", "hover")
+        tb:bind(divider, "BackgroundColor3", "border")
 
         local foot = instance.create("Frame", {
             Name = "Footer",
@@ -4273,18 +4283,21 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         local doneBtn = instance.create("TextButton", {
             Text = "Done",
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("row"),
+            BackgroundColor3 = tb:get("input"),
             Size = UDim2.fromOffset(64, 26),
             Position = UDim2.new(1, -64, 0.5, -13),
             ZIndex = 33,
             Parent = foot,
         })
-        instance.corner(doneBtn, 4)
+        instance.corner(doneBtn, style.Radii.Control)
+        local doneStroke = instance.stroke(doneBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(doneBtn, "TextColor3", "text")
-        instance.attachHover(doneBtn, tb, "row", "hover", nil, runtime, function() return win._animations end)
+        tb:bind(doneStroke, "Color", "border")
+        instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
         doneBtn.MouseButton1Click:Connect(function() self:Close() end)
     end, cleanupSettingsDrags, true)
 end
@@ -4309,6 +4322,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local segmented = {}
 segmented.__index = segmented
@@ -4333,14 +4347,15 @@ function segmented.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -4379,21 +4394,23 @@ function segmented.new(parentGroup: any, props: { [string]: any })
         BorderSizePixel = 0,
         Parent = row,
     }) :: Frame
-    instance.corner(track, 5)
+    instance.corner(track, style.Radii.Control)
+    local trkStroke = instance.stroke(track, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(track, 2, 2, 2, 2)
     tb:bind(track, "BackgroundColor3", "input")
+    tb:bind(trkStroke, "Color", "border")
 
     local pill = instance.create("Frame", {
         Name = "ActivePill",
         Size = UDim2.new(1 / count, 0, 1, 0),
         Position = UDim2.fromScale(0, 0),
-        BackgroundColor3 = tb:get("hover"),
+        BackgroundColor3 = tb:get("selected"),
         BorderSizePixel = 0,
         ZIndex = 2,
         Parent = track,
     }) :: Frame
     instance.corner(pill, 4)
-    tb:bind(pill, "BackgroundColor3", "hover")
+    tb:bind(pill, "BackgroundColor3", "selected")
 
     local btnRow = instance.create("Frame", {
         Name = "ButtonRow",
@@ -4457,7 +4474,7 @@ function segmented.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end)
 
     updateVisual(registry:get(flag), false)
@@ -4491,21 +4508,23 @@ function segmented.newNested(parentGroup: any, props: { [string]: any })
         LayoutOrder = 1,
         Parent = holder,
     }) :: Frame
-    instance.corner(bar, 5)
+    instance.corner(bar, style.Radii.Control)
     instance.padding(bar, 3, 3, 3, 3)
+    local barStroke = instance.stroke(bar, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(bar, "BackgroundColor3", "input")
+    tb:bind(barStroke, "Color", "border")
 
     local pill = instance.create("Frame", {
         Name = "ActivePill",
         Size = UDim2.new(1 / count, 0, 1, 0),
         Position = UDim2.fromScale(0, 0),
-        BackgroundColor3 = tb:get("hover"),
+        BackgroundColor3 = tb:get("selected"),
         BorderSizePixel = 0,
         ZIndex = 2,
         Parent = bar,
     }) :: Frame
     instance.corner(pill, 4)
-    tb:bind(pill, "BackgroundColor3", "hover")
+    tb:bind(pill, "BackgroundColor3", "selected")
 
     local btnLayer = instance.create("Frame", {
         Size = UDim2.fromScale(1, 1),
@@ -4607,6 +4626,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local slider = {}
 slider.__index = slider
@@ -4637,14 +4657,15 @@ function slider.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(42)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -4688,7 +4709,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     local rail = instance.create("Frame", {
         Name = "Rail",
         Position = UDim2.new(0, 4, 0.5, -3),
-        Size = UDim2.new(1, -8, 0, 7),
+        Size = UDim2.new(1, -8, 0, 6),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
         Parent = track,
@@ -4710,26 +4731,28 @@ function slider.new(parentGroup: any, props: { [string]: any })
         Name = "Handle",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.fromOffset(6, 18),
+        Size = UDim2.fromOffset(8, 16),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handle, 2)
+    instance.corner(handle, style.Radii.Thumb)
     tb:bind(handle, "BackgroundColor3", "accent")
 
     local numBox = instance.create("Frame", {
         Name = "NumBox",
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
-        Size = UDim2.fromOffset(numW, 28),
+        Size = UDim2.fromOffset(numW, style.Layout.ControlHeight),
         Position = UDim2.new(1, -numW, 0.5, -14),
         Parent = row,
     })
-    instance.corner(numBox, 4)
+    instance.corner(numBox, style.Radii.Input)
+    local numStroke = instance.stroke(numBox, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(numBox, 0, 6, 0, 6)
     tb:bind(numBox, "BackgroundColor3", "input")
+    tb:bind(numStroke, "Color", "border")
 
     local unitW = if unit ~= "" then math.max(14, #unit * 8) else 0
     local valueInput = instance.create("TextBox", {
@@ -4794,7 +4817,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
         runtime.tween(
             handle,
             runtime.Presets.Fast,
-            { Size = UDim2.fromOffset(6, if active then 22 else 18) },
+            { Size = UDim2.fromOffset(8, if active then 20 else 16) },
             window._animations
         )
     end
@@ -4865,12 +4888,13 @@ end
 __getNode("src/components/tab")
 __modules["src/components/tab"] = function(script, require)
 -- src/components/tab.lua
--- Scaled sidebar tab button (top-level or category sub-tab with icon + double-dot indicator) & 2-col responsive page
+-- V19 Obsidian Glass sidebar tab (minimalist active indicator bar, clear page heading, empty state, 2-col responsive grid)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local group = require(script.Parent.group)
 
 local tab = {}
@@ -4890,58 +4914,43 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local navBtn = instance.create("TextButton", {
         Name = tabName .. "_NavButton",
         Text = "",
+        AutoButtonColor = false,
         BackgroundColor3 = tb:get("selected"),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, if isSubTab then 33 else 38),
+        Size = UDim2.new(1, 0, 0, if isSubTab then 32 else 36),
         Parent = navHost,
-    })
-    instance.corner(navBtn, 5)
-    local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 10 else 11)
+    }) :: TextButton
+    instance.corner(navBtn, style.Radii.SidebarItem)
+    local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 12 else 11)
 
-    local dotsHolder = instance.create("Frame", {
-        Name = "Dots",
-        Size = UDim2.fromOffset(13, 5),
-        Position = UDim2.new(0, 0, 0.5, -2),
+    -- Minimalist active-page indicator bar on left edge
+    local activeBar = instance.create("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, if isSubTab then -10 else -9, 0.5, 0),
+        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
+        BackgroundColor3 = tb:get("accent"),
         BackgroundTransparency = 1,
-        Visible = isSubTab and tabIconInput == nil,
+        BorderSizePixel = 0,
         Parent = navBtn,
-    })
-    local dot1 = instance.create("Frame", {
-        Name = "Dot1",
-        Size = UDim2.fromOffset(5, 5),
-        Position = UDim2.fromOffset(0, 0),
-        BackgroundColor3 = tb:get("text"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = dotsHolder,
-    })
-    instance.corner(dot1, 3)
-    local dot2 = instance.create("Frame", {
-        Name = "Dot2",
-        Size = UDim2.fromOffset(5, 5),
-        Position = UDim2.fromOffset(8, 0),
-        BackgroundColor3 = tb:get("muted"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = dotsHolder,
-    })
-    instance.corner(dot2, 3)
+    }) :: Frame
+    instance.corner(activeBar, 2)
 
     local iconToRender = if isSubTab then tabIconInput else (tabIconInput or "layers")
     local isCustomIcon = icons.isCustomAsset(iconToRender)
-    local iconPx = if isSubTab then 15 else 17
+    local iconPx = if isSubTab then 14 else 16
     local navIcon: ImageLabel? = nil
     if iconToRender ~= nil then
         navIcon = icons.create(iconToRender, {
             Name = "TabIcon",
             Size = UDim2.fromOffset(iconPx, iconPx),
-            Position = UDim2.new(0, 0, 0.5, -math.floor(iconPx / 2)),
+            Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
             ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
             Parent = navBtn,
         })
     end
 
-    local textOffset = if navIcon then (iconPx + 10) elseif isSubTab then 20 else 0
+    local textOffset = if navIcon then (iconPx + 11) else 2
     local navLabel = instance.create("TextLabel", {
         Name = "TabLabel",
         Text = tabName,
@@ -4954,27 +4963,126 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Position = UDim2.fromOffset(textOffset, 0),
         Size = UDim2.new(1, -textOffset, 1, 0),
         Parent = navBtn,
-    })
+    }) :: TextLabel
 
     local page = instance.create("ScrollingFrame", {
         Name = tabName .. "_Page",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 4,
+        ScrollBarThickness = 3,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         Parent = window._contentArea,
-    })
+    }) :: ScrollingFrame
     tb:bind(page, "ScrollBarImageColor3", "muted")
-    instance.padding(page, 11, 11, 11, 11)
+    instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
+    instance.list(page, { Padding = UDim.new(0, 12) })
+
+    -- Clear Page Heading & Navigation Hierarchy
+    local catPrefix = if categoryParent then categoryParent._name else "Workspace"
+    local pageHeader = instance.create("Frame", {
+        Name = "PageHeader",
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        LayoutOrder = 0,
+        Parent = page,
+    })
+
+    local crumbLabel = instance.create("TextLabel", {
+        Name = "Breadcrumb",
+        Text = catPrefix,
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(-3),
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 14),
+        Parent = pageHeader,
+    })
+    tb:bind(crumbLabel, "TextColor3", "muted")
+
+    local titleLabel = instance.create("TextLabel", {
+        Name = "PageTitle",
+        Text = tabName,
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(3),
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 15),
+        Size = UDim2.new(1, 0, 0, 20),
+        Parent = pageHeader,
+    })
+    tb:bind(titleLabel, "TextColor3", "text")
+
+    -- Meaningful Empty State when a tab has no groups yet
+    local emptyState = instance.create("Frame", {
+        Name = "EmptyState",
+        Size = UDim2.new(1, 0, 0, 148),
+        BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
+        BorderSizePixel = 0,
+        Visible = true,
+        LayoutOrder = 1,
+        Parent = page,
+    }) :: Frame
+    instance.corner(emptyState, style.Radii.Panel)
+    local esStroke = instance.stroke(emptyState, tb:get("border"), 1, style.Alpha.Border)
+    tb:bind(emptyState, "BackgroundColor3", "panel")
+    tb:bind(esStroke, "Color", "border")
+
+    local esIconWrap = instance.create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 26),
+        Size = UDim2.fromOffset(38, 38),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        Parent = emptyState,
+    })
+    instance.corner(esIconWrap, style.Radii.Pill)
+    tb:bind(esIconWrap, "BackgroundColor3", "input")
+
+    local esIcon = icons.create("layers", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(18, 18),
+        Parent = esIconWrap,
+    })
+    if esIcon then tb:bind(esIcon, "ImageColor3", "muted") end
+
+    local esTitle = instance.create("TextLabel", {
+        Text = tabName .. " is empty",
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(0),
+        TextColor3 = tb:get("text"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 74),
+        Size = UDim2.new(1, 0, 0, 18),
+        Parent = emptyState,
+    })
+    tb:bind(esTitle, "TextColor3", "text")
+
+    local esSub = instance.create("TextLabel", {
+        Text = "Add a group via CreateGroup() to populate controls on this page.",
+        Font = Enum.Font.Gotham,
+        TextSize = window:_fontSize(-2),
+        TextColor3 = tb:get("muted"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 96),
+        Size = UDim2.new(1, 0, 0, 16),
+        Parent = emptyState,
+    })
+    tb:bind(esSub, "TextColor3", "muted")
 
     local columns = instance.create("Frame", {
         Name = "Columns",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
         Parent = page,
     })
 
@@ -4986,18 +5094,18 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         BackgroundTransparency = 1,
         Parent = columns,
     })
-    instance.list(leftStack, { Padding = UDim.new(0, 11) })
+    instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
     local rightStack = instance.create("Frame", {
         Name = "RightStack",
-        Size = UDim2.new(0.5, -5, 0, 0),
+        Size = UDim2.new(0.5, -6, 0, 0),
         Position = UDim2.new(0.5, 6, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         Visible = false,
         Parent = columns,
     })
-    instance.list(rightStack, { Padding = UDim.new(0, 11) })
+    instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
     local self = setmetatable({
         _window = window,
@@ -5007,12 +5115,12 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _name = tabName,
         _navBtn = navBtn,
         _navPad = navPad,
+        _activeBar = activeBar,
         _navIcon = navIcon,
         _iconPx = iconPx,
         _navLabel = navLabel,
-        _dot1 = dot1,
-        _dot2 = dot2,
         _page = page,
+        _emptyState = emptyState,
         _columns = columns,
         _leftStack = leftStack,
         _rightStack = rightStack,
@@ -5024,39 +5132,24 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     local function applyNavVisual(animated: boolean)
         local isSel = self._selected
-        local bgTarget = if self._hovered and not isSel
-            then tb:get("hover")
-            elseif isSel then tb:get("selected")
-            else tb:get("panel")
-        local bgTrans = if isSel or self._hovered then 0 else 1
+        local bgTarget = if isSel then tb:get("selected") elseif self._hovered then tb:get("hover") else tb:get("panel")
+        local bgTrans = if isSel then 0.2 elseif self._hovered then 0.45 else 1
         local fgTarget = if isSel then tb:get("text") else tb:get("muted")
 
         navLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        dot1.BackgroundColor3 = tb:get("text")
-        dot2.BackgroundColor3 = tb:get("muted")
+        activeBar.BackgroundColor3 = tb:get("accent")
 
-        local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        if animated and window._animations then
-            runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, true)
-            runtime.tween(navLabel, info, { TextColor3 = fgTarget }, true)
-            if navIcon and not isCustomIcon then
-                runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, true)
-            end
-            if dotsHolder.Visible then
-                local dotTrans = if isSel then 0 else 1
-                runtime.tween(dot1, info, { BackgroundTransparency = dotTrans }, true)
-                runtime.tween(dot2, info, { BackgroundTransparency = dotTrans }, true)
-            end
-        else
-            navBtn.BackgroundColor3 = bgTarget
-            navBtn.BackgroundTransparency = bgTrans
-            navLabel.TextColor3 = fgTarget
-            if navIcon and not isCustomIcon then navIcon.ImageColor3 = fgTarget end
-            if dotsHolder.Visible then
-                dot1.BackgroundTransparency = if isSel then 0 else 1
-                dot2.BackgroundTransparency = if isSel then 0 else 1
-            end
+        local anim = animated and window._animations
+        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
+        runtime.tween(navLabel, info, { TextColor3 = fgTarget }, anim)
+        if navIcon and not isCustomIcon then
+            runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, anim)
         end
+        runtime.tween(activeBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = if isSel then 0 else 1,
+            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
+        }, anim)
     end
 
     self._applyNavVisual = applyNavVisual
@@ -5074,6 +5167,7 @@ end
 function tab:_setCollapsed(collapsed: boolean)
     if self._isSubTab then return end
     self._navLabel.Visible = not collapsed
+    self._activeBar.Visible = not collapsed
     if collapsed then
         self._navPad.PaddingLeft = UDim.new(0, 0)
         self._navPad.PaddingRight = UDim.new(0, 0)
@@ -5086,7 +5180,7 @@ function tab:_setCollapsed(collapsed: boolean)
         self._navPad.PaddingRight = UDim.new(0, 10)
         if self._navIcon then
             self._navIcon.AnchorPoint = Vector2.new(0, 0)
-            self._navIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._iconPx / 2))
+            self._navIcon.Position = UDim2.new(0, 2, 0.5, -math.floor(self._iconPx / 2))
         end
     end
 end
@@ -5101,14 +5195,19 @@ function tab:_nextStack(preferredColumn: string?): Frame
 end
 
 function tab:Reflow()
+    local hasGroups = #self._groups > 0
+    self._emptyState.Visible = not hasGroups
+    self._columns.Visible = hasGroups
+    if not hasGroups then return end
+
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local hasRight = #self._groups >= 2
     local useTwoCols = hasRight and (contentW == 0 or contentW > 540)
     if useTwoCols then
-        self._leftStack.Size = UDim2.new(0.5, -5, 0, 0)
+        self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
-        self._rightStack.Size = UDim2.new(0.5, -5, 0, 0)
+        self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
             if grp._panel then
@@ -5143,7 +5242,7 @@ function tab:Select()
     self:Reflow()
 
     if win._animations then
-        self._columns.Position = UDim2.fromOffset(0, 8)
+        self._columns.Position = UDim2.fromOffset(0, 6)
         runtime.tween(self._columns, runtime.Presets.Spring, {
             Position = UDim2.fromOffset(0, 0),
         }, true)
@@ -5196,6 +5295,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local toggle = {}
 toggle.__index = toggle
@@ -5218,14 +5318,15 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -5288,22 +5389,23 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         Name = "Switch",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("hover"),
+        BackgroundColor3 = tb:get("input"),
         Size = UDim2.fromOffset(38, 20),
         Position = UDim2.new(1, -38, 0.5, -10),
         Parent = row,
     })
     instance.corner(switch, 10)
+    local swStroke = instance.stroke(switch, tb:get("border"), 1, style.Alpha.Border)
 
     local knob = instance.create("Frame", {
         Name = "Knob",
         BackgroundColor3 = tb:get("muted"),
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.fromOffset(2, 2),
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.fromOffset(3, 3),
         BorderSizePixel = 0,
         Parent = switch,
     })
-    instance.corner(knob, 8)
+    instance.corner(knob, 7)
 
     local self = setmetatable({
         _window = window,
@@ -5325,17 +5427,20 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then 20 else 2
-        local targetBg = if val then tb:get("accent") else tb:get("hover")
+        local targetX = if val then 21 else 3
+        local targetBg = if val then tb:get("accent") else tb:get("input")
         local targetKnob = if val then tb:get("ink") else tb:get("muted")
 
-        local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(knob, info, {
-            Position = UDim2.fromOffset(targetX, 2),
+        runtime.tween(knob, runtime.Presets.Toggle, {
+            Position = UDim2.fromOffset(targetX, 3),
             BackgroundColor3 = targetKnob,
         }, anim)
-        runtime.tween(switch, info, {
+        runtime.tween(switch, runtime.Presets.Toggle, {
             BackgroundColor3 = targetBg,
+        }, anim)
+        runtime.tween(swStroke, runtime.Presets.Toggle, {
+            Color = tb:get("border"),
+            Transparency = if val then 1 else style.Alpha.Border,
         }, anim)
     end
 
@@ -5353,7 +5458,7 @@ function toggle.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end)
 
     updateVisual(registry:get(flag), false)
@@ -5588,6 +5693,7 @@ __modules["src/components/tooltip"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local style = require(utility.style)
 
 local tooltip = {}
 tooltip.__index = tooltip
@@ -5601,17 +5707,18 @@ function tooltip.new(window: any)
         Size = UDim2.fromOffset(0, 26),
         AutomaticSize = Enum.AutomaticSize.XY,
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 60,
         Parent = root,
     }) :: Frame
-    instance.corner(frame, 4)
-    instance.padding(frame, 5, 9, 5, 9)
-    local stroke = instance.stroke(frame, tb:get("hover"), 1, 0.25)
-    instance.shadow(frame, 20, 0.5)
+    instance.corner(frame, style.Radii.Control)
+    instance.padding(frame, 6, 10, 6, 10)
+    local stroke = instance.stroke(frame, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(frame, 20, style.Alpha.TooltipShadow, root)
     tb:bind(frame, "BackgroundColor3", "pop")
-    tb:bind(stroke, "Color", "hover")
+    tb:bind(stroke, "Color", "border")
 
     local label = instance.create("TextLabel", {
         Name = "TipText",
@@ -5716,6 +5823,7 @@ local registry = require(utility.registry)
 local drag = require(utility.drag)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
+local style = require(utility.style)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -5726,10 +5834,10 @@ local tab = require(script.Parent.tab)
 local window = {}
 window.__index = window
 
-local SIDEBAR_EXPANDED = 196
-local SIDEBAR_COLLAPSED = 54
-local TOPBAR_HEIGHT = 44
-local RIGHT_CONTROLS_W = 152
+local SIDEBAR_EXPANDED = style.Layout.SidebarExpanded
+local SIDEBAR_COLLAPSED = style.Layout.SidebarCollapsed
+local TOPBAR_HEIGHT = style.Layout.TopbarHeight
+local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
 
 local function getViewportSize(): Vector2
     local ws = game:GetService("Workspace")
@@ -5790,15 +5898,16 @@ function window.new(framework: any, props: { [string]: any })
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
+        BackgroundTransparency = style.Alpha.Window,
         BorderSizePixel = 0,
-        ClipsDescendants = true,
+        ClipsDescendants = false,
+        ZIndex = 2,
         Parent = screenGui,
     })
-    instance.corner(main, 6)
-    local mainStroke = instance.stroke(main, Color3.fromRGB(48, 48, 48), 1, 0.45)
-    instance.padding(main, 11, 11, 11, 11)
-    tb:bind(main, "BackgroundColor3", "outer")
-    tb:bind(mainStroke, "Color", "hover")
+    instance.corner(main, style.Radii.Window)
+    local mainStroke = instance.stroke(main, Color3.fromRGB(53, 53, 53), 1, style.Alpha.Border)
+    tb:bind(main, "BackgroundColor3", "main")
+    tb:bind(mainStroke, "Color", "border")
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
@@ -5806,48 +5915,72 @@ function window.new(framework: any, props: { [string]: any })
         Parent = main,
     }) :: UIScale
 
+    local mainShadow = instance.shadow(main, 36, style.Alpha.Shadow, screenGui)
+    local mainShadowScale = instance.create("UIScale", {
+        Name = "ShadowScale",
+        Scale = startScale,
+        Parent = mainShadow,
+    }) :: UIScale
+    uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
+        mainShadowScale.Scale = uiScale.Scale
+    end)
+
     local top = instance.create("Frame", {
         Name = "TopBar",
         Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
-        BackgroundTransparency = 1,
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = style.Alpha.Topbar,
+        BorderSizePixel = 0,
         ZIndex = 10,
         Parent = main,
     })
+    instance.corner(top, style.Radii.Window)
+    tb:bind(top, "BackgroundColor3", "sidebar")
+
+    local topBottomMask = instance.create("Frame", {
+        Name = "TopBottomSquare",
+        Size = UDim2.new(1, 0, 0, 10),
+        Position = UDim2.new(0, 0, 1, -10),
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = style.Alpha.Topbar,
+        BorderSizePixel = 0,
+        ZIndex = 10,
+        Parent = top,
+    })
+    tb:bind(topBottomMask, "BackgroundColor3", "sidebar")
+
+    local topHairline = instance.create("Frame", {
+        Name = "TopDivider",
+        Size = UDim2.new(1, 0, 0, 1),
+        Position = UDim2.new(0, 0, 1, -1),
+        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
+        BackgroundTransparency = style.Alpha.Divider,
+        BorderSizePixel = 0,
+        ZIndex = 12,
+        Parent = top,
+    })
+    tb:bind(topHairline, "BackgroundColor3", "border")
 
     local brand = instance.create("Frame", {
         Name = "Brand",
-        BackgroundColor3 = Color3.fromRGB(34, 34, 34),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(SIDEBAR_EXPANDED, TOPBAR_HEIGHT),
-        ClipsDescendants = true,
         ZIndex = 11,
         Parent = top,
     })
-    instance.corner(brand, 5)
-    tb:bind(brand, "BackgroundColor3", "panel")
 
-    local brandSlant = instance.create("Frame", {
-        Name = "RightSlant",
-        Size = UDim2.fromOffset(32, 68),
-        Position = UDim2.new(1, -6, 0, -12),
-        Rotation = 22,
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+    local brandRightLine = instance.create("Frame", {
+        Name = "BrandDivider",
+        Size = UDim2.new(0, 1, 1, 0),
+        Position = UDim2.new(1, -1, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
+        BackgroundTransparency = style.Alpha.Divider,
         BorderSizePixel = 0,
-        ZIndex = 11,
+        ZIndex = 12,
         Parent = brand,
     })
-    tb:bind(brandSlant, "BackgroundColor3", "main")
-
-    local brandBottomBridge = instance.create("Frame", {
-        Name = "BottomBridge",
-        Size = UDim2.new(1, 0, 0, 7),
-        Position = UDim2.new(0, 0, 1, -7),
-        BackgroundColor3 = Color3.fromRGB(34, 34, 34),
-        BorderSizePixel = 0,
-        ZIndex = 10,
-        Parent = brand,
-    })
-    tb:bind(brandBottomBridge, "BackgroundColor3", "panel")
+    tb:bind(brandRightLine, "BackgroundColor3", "border")
 
     local brandInner = instance.create("Frame", {
         Name = "Inner",
@@ -5856,9 +5989,9 @@ function window.new(framework: any, props: { [string]: any })
         ZIndex = 12,
         Parent = brand,
     })
-    local brandPad = instance.padding(brandInner, 0, 12, 0, 13)
+    local brandPad = instance.padding(brandInner, 0, 12, 0, 14)
 
-    local logoPx = if isCustomLogo then 22 else 19
+    local logoPx = if isCustomLogo then 20 else 18
     local brandIcon = icons.create(logoInput, {
         Name = "BrandIcon",
         Size = UDim2.fromOffset(logoPx, logoPx),
@@ -5867,15 +6000,15 @@ function window.new(framework: any, props: { [string]: any })
         Parent = brandInner,
     })
     if brandIcon and not isCustomLogo then
-        tb:bind(brandIcon, "ImageColor3", "text")
+        tb:bind(brandIcon, "ImageColor3", "accent")
     end
 
     local brandLabel = instance.create("TextLabel", {
         Name = "BrandTitle",
         Text = winTitle,
         Font = Enum.Font.GothamBold,
-        TextSize = math.max(14, textSize + 1),
-        TextColor3 = Color3.fromRGB(221, 221, 221),
+        TextSize = math.max(14, textSize),
+        TextColor3 = Color3.fromRGB(232, 232, 232),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -5890,20 +6023,21 @@ function window.new(framework: any, props: { [string]: any })
         local btn = instance.create("TextButton", {
             Name = name,
             Text = "",
-            BackgroundColor3 = Color3.fromRGB(56, 56, 56),
+            AutoButtonColor = false,
+            BackgroundColor3 = Color3.fromRGB(42, 42, 42),
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(32, 32),
+            Size = UDim2.fromOffset(30, 30),
             Position = pos,
             ZIndex = 12,
             Parent = top,
         }) :: TextButton
-        instance.corner(btn, 5)
+        instance.corner(btn, style.Radii.Control)
 
         local ic = icons.create(iconName, {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(18, 18),
+            Size = UDim2.fromOffset(16, 16),
             ZIndex = 13,
             Parent = btn,
         })
@@ -5913,26 +6047,27 @@ function window.new(framework: any, props: { [string]: any })
         return btn, ic
     end
 
-    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 7, 0.5, -16))
+    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 8, 0.5, -15))
 
     local searchWrap = instance.create("Frame", {
         Name = "SearchWrap",
-        Position = UDim2.new(0, SIDEBAR_EXPANDED + 45, 0, 6),
-        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 45 + RIGHT_CONTROLS_W), 0, 32),
-        BackgroundColor3 = Color3.fromRGB(29, 29, 29),
+        Position = UDim2.new(0, SIDEBAR_EXPANDED + 44, 0, 8),
+        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 44 + RIGHT_CONTROLS_W), 0, 30),
+        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
+        BackgroundTransparency = style.Alpha.Input,
         BorderSizePixel = 0,
         ZIndex = 12,
         Parent = top,
     })
-    instance.corner(searchWrap, 5)
-    local searchStroke = instance.stroke(searchWrap, Color3.fromRGB(56, 56, 56), 1, 0.35)
+    instance.corner(searchWrap, style.Radii.Input)
+    local searchStroke = instance.stroke(searchWrap, Color3.fromRGB(53, 53, 53), 1, 0.25)
     tb:bind(searchWrap, "BackgroundColor3", "input")
-    tb:bind(searchStroke, "Color", "hover")
+    tb:bind(searchStroke, "Color", "border")
 
     local searchIcon = icons.create("search", {
         Name = "SearchIcon",
-        Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 9, 0.5, -7),
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.new(0, 10, 0.5, -7),
         ZIndex = 13,
         Parent = searchWrap,
     })
@@ -5943,6 +6078,7 @@ function window.new(framework: any, props: { [string]: any })
     local searchClearBtn = instance.create("TextButton", {
         Name = "ClearSearch",
         Text = "",
+        AutoButtonColor = false,
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(22, 22),
         Position = UDim2.new(1, -26, 0.5, -11),
@@ -5965,11 +6101,11 @@ function window.new(framework: any, props: { [string]: any })
     local searchBox = instance.create("TextBox", {
         Name = "SearchInput",
         Text = "",
-        PlaceholderText = "Search features...",
+        PlaceholderText = "Search features (Ctrl+K)...",
         Font = Enum.Font.Gotham,
         TextSize = textSize - 1,
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        PlaceholderColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
         BackgroundTransparency = 1,
@@ -5983,9 +6119,10 @@ function window.new(framework: any, props: { [string]: any })
 
     local searchPop = instance.create("ScrollingFrame", {
         Name = "SearchPopup",
-        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 45, TOPBAR_HEIGHT + 4),
+        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 44, TOPBAR_HEIGHT + 6),
         Size = UDim2.fromOffset(420, 0),
-        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -5994,21 +6131,21 @@ function window.new(framework: any, props: { [string]: any })
         ZIndex = 36,
         Parent = main,
     })
-    instance.corner(searchPop, 6)
-    instance.padding(searchPop, 7, 10, 7, 8)
-    local spStroke = instance.stroke(searchPop, Color3.fromRGB(56, 56, 56), 1, 0.25)
-    instance.shadow(searchPop, 26, 0.45, main)
-    instance.list(searchPop, { Padding = UDim.new(0, 3) })
+    instance.corner(searchPop, style.Radii.Overlay)
+    instance.padding(searchPop, 8, 8, 8, 8)
+    local spStroke = instance.stroke(searchPop, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
+    instance.shadow(searchPop, 24, 0.48, main)
+    instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
-    tb:bind(spStroke, "Color", "hover")
+    tb:bind(spStroke, "Color", "border")
     tb:bind(searchPop, "ScrollBarImageColor3", "muted")
 
-    local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -146, 0.5, -16))
+    local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -142, 0.5, -15))
     local updateDot = instance.create("Frame", {
         Name = "Dot",
-        Size = UDim2.fromOffset(6, 6),
-        Position = UDim2.new(1, -9, 0, 4),
-        BackgroundColor3 = Color3.fromRGB(204, 204, 204),
+        Size = UDim2.fromOffset(5, 5),
+        Position = UDim2.new(1, -8, 0, 4),
+        BackgroundColor3 = Color3.fromRGB(208, 208, 208),
         BorderSizePixel = 0,
         ZIndex = 14,
         Parent = updateBtn,
@@ -6016,36 +6153,45 @@ function window.new(framework: any, props: { [string]: any })
     instance.corner(updateDot, 3)
     tb:bind(updateDot, "BackgroundColor3", "accent")
 
-    local settingsBtn = makeTopIconBtn("SettingsBtn", "settings", UDim2.new(1, -108, 0.5, -16))
-    local minBtn = makeTopIconBtn("MinimizeBtn", "minus", UDim2.new(1, -70, 0.5, -16))
-    local hideBtn = makeTopIconBtn("HideButton", "x", UDim2.new(1, -32, 0.5, -16))
+    local settingsBtn = makeTopIconBtn("SettingsBtn", "settings", UDim2.new(1, -106, 0.5, -15))
+    local minBtn = makeTopIconBtn("MinimizeBtn", "minus", UDim2.new(1, -70, 0.5, -15))
+    local hideBtn = makeTopIconBtn("HideButton", "x", UDim2.new(1, -34, 0.5, -15))
 
     local body = instance.create("Frame", {
         Name = "Body",
         Size = UDim2.new(1, 0, 1, -TOPBAR_HEIGHT),
         Position = UDim2.fromOffset(0, TOPBAR_HEIGHT),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = main,
     })
-    instance.corner(body, 5)
-    tb:bind(body, "BackgroundColor3", "main")
 
     local sidebar = instance.create("Frame", {
         Name = "Sidebar",
         Size = UDim2.new(0, SIDEBAR_EXPANDED, 1, 0),
-        BackgroundColor3 = Color3.fromRGB(34, 34, 34),
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = style.Alpha.Sidebar,
         BorderSizePixel = 0,
         Parent = body,
     })
-    instance.corner(sidebar, 5)
-    instance.padding(sidebar, 10, 7, 8, 7)
-    tb:bind(sidebar, "BackgroundColor3", "panel")
+    instance.padding(sidebar, 10, 8, 8, 8)
+    tb:bind(sidebar, "BackgroundColor3", "sidebar")
+
+    local sidebarRightLine = instance.create("Frame", {
+        Name = "SidebarDivider",
+        Size = UDim2.new(0, 1, 1, 18),
+        Position = UDim2.new(1, 8, 0, -10),
+        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
+        BackgroundTransparency = style.Alpha.Divider,
+        BorderSizePixel = 0,
+        Parent = sidebar,
+    })
+    tb:bind(sidebarRightLine, "BackgroundColor3", "border")
 
     local nav = instance.create("ScrollingFrame", {
         Name = "Navigation",
-        Size = UDim2.new(1, 0, 1, -56),
+        Size = UDim2.new(1, 0, 1, -50),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
@@ -6054,25 +6200,38 @@ function window.new(framework: any, props: { [string]: any })
         Parent = sidebar,
     })
     tb:bind(nav, "ScrollBarImageColor3", "muted")
-    instance.list(nav, { Padding = UDim.new(0, 4) })
+    instance.list(nav, { Padding = UDim.new(0, 3) })
 
     local favBtn = instance.create("TextButton", {
         Name = "Favorites_NavButton",
         Text = "",
+        AutoButtonColor = false,
         BackgroundColor3 = Color3.fromRGB(48, 48, 48),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 38),
+        Size = UDim2.new(1, 0, 0, 36),
         LayoutOrder = 0,
         Parent = nav,
     })
-    instance.corner(favBtn, 5)
+    instance.corner(favBtn, style.Radii.SidebarItem)
     local favPad = instance.padding(favBtn, 0, 10, 0, 11)
+
+    local favActiveBar = instance.create("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, -9, 0.5, 0),
+        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
+        BackgroundColor3 = tb:get("accent"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = favBtn,
+    })
+    instance.corner(favActiveBar, 2)
 
     local favIcon = icons.create("star", {
         Name = "FavIcon",
-        Size = UDim2.fromOffset(17, 17),
-        Position = UDim2.new(0, 0, 0.5, -8),
-        ImageColor3 = Color3.fromRGB(153, 153, 153),
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 2, 0.5, -8),
+        ImageColor3 = Color3.fromRGB(160, 160, 160),
         Parent = favBtn,
     })
 
@@ -6081,11 +6240,11 @@ function window.new(framework: any, props: { [string]: any })
         Text = "Favorites",
         Font = Enum.Font.GothamMedium,
         TextSize = textSize,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Color3.fromRGB(160, 160, 160),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(27, 0),
-        Size = UDim2.new(1, -27, 1, 0),
+        Position = UDim2.fromOffset(29, 0),
+        Size = UDim2.new(1, -29, 1, 0),
         Parent = favBtn,
     })
 
@@ -6095,29 +6254,42 @@ function window.new(framework: any, props: { [string]: any })
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
-        Size = UDim2.new(1, 0, 0, 52),
-        Position = UDim2.new(0, 0, 1, -52),
+        Size = UDim2.new(1, 0, 0, style.Layout.ProfileHeight),
+        Position = UDim2.new(0, 0, 1, -style.Layout.ProfileHeight),
         BackgroundTransparency = 1,
         Parent = sidebar,
     })
-    instance.padding(profile, 6, 5, 2, 5)
+    instance.padding(profile, 8, 4, 2, 4)
 
-    local avatar = instance.create("Frame", {
-        Name = "Avatar",
-        Size = UDim2.fromOffset(34, 34),
-        Position = UDim2.new(0, 0, 0.5, -17),
-        BackgroundColor3 = Color3.fromRGB(56, 56, 56),
+    local profileHairline = instance.create("Frame", {
+        Name = "ProfileDivider",
+        Size = UDim2.new(1, 8, 0, 1),
+        Position = UDim2.fromOffset(-4, -8),
+        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
+        BackgroundTransparency = style.Alpha.Divider,
         BorderSizePixel = 0,
         Parent = profile,
     })
-    instance.corner(avatar, 17)
-    tb:bind(avatar, "BackgroundColor3", "hover")
+    tb:bind(profileHairline, "BackgroundColor3", "border")
+
+    local avatar = instance.create("Frame", {
+        Name = "Avatar",
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.new(0, 0, 0.5, -14),
+        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
+        BorderSizePixel = 0,
+        Parent = profile,
+    })
+    instance.corner(avatar, 14)
+    local avStroke = instance.stroke(avatar, Color3.fromRGB(53, 53, 53), 1, style.Alpha.Border)
+    tb:bind(avatar, "BackgroundColor3", "input")
+    tb:bind(avStroke, "Color", "border")
 
     local avatarIcon = icons.create("user", {
         Name = "AvatarIcon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(17, 17),
+        Size = UDim2.fromOffset(14, 14),
         Parent = avatar,
     })
     if avatarIcon then
@@ -6127,46 +6299,34 @@ function window.new(framework: any, props: { [string]: any })
     local identityHolder = instance.create("Frame", {
         Name = "Identity",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(44, 0),
-        Size = UDim2.new(1, -44, 1, 0),
+        Position = UDim2.fromOffset(36, 0),
+        Size = UDim2.new(1, -36, 1, 0),
         Parent = profile,
     })
-
-    local statusLine = instance.create("TextLabel", {
-        Text = props.Plan or props.plan or "Active",
-        Font = Enum.Font.Gotham,
-        TextSize = 10,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(1, 0, 0, 13),
-        Parent = identityHolder,
-    })
-    tb:bind(statusLine, "TextColor3", "muted")
 
     local nameLine = instance.create("TextLabel", {
         Text = profileName,
         Font = Enum.Font.GothamBold,
-        TextSize = 13,
-        TextColor3 = Color3.fromRGB(221, 221, 221),
+        TextSize = math.max(12, textSize - 2),
+        TextColor3 = Color3.fromRGB(232, 232, 232),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 14),
+        Position = UDim2.fromOffset(0, 2),
         Size = UDim2.new(1, 0, 0, 16),
         Parent = identityHolder,
     })
     tb:bind(nameLine, "TextColor3", "text")
 
     local idLine = instance.create("TextLabel", {
-        Text = "ID " .. profileId,
+        Text = (props.Plan or props.plan or "Active") .. "  •  ID " .. profileId,
         Font = Enum.Font.Gotham,
         TextSize = 10,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Color3.fromRGB(160, 160, 160),
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 31),
+        Position = UDim2.fromOffset(0, 18),
         Size = UDim2.new(1, 0, 0, 13),
         Parent = identityHolder,
     })
@@ -6186,15 +6346,15 @@ function window.new(framework: any, props: { [string]: any })
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 4,
+        ScrollBarThickness = 3,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         Parent = contentArea,
     })
     tb:bind(favPage, "ScrollBarImageColor3", "muted")
-    instance.padding(favPage, 11, 11, 11, 11)
-    instance.list(favPage, { Padding = UDim.new(0, 8) })
+    instance.padding(favPage, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
+    instance.list(favPage, { Padding = UDim.new(0, 12) })
 
     local resizeGrip = instance.create("TextButton", {
         Name = "ResizeGrip",
@@ -6206,17 +6366,17 @@ function window.new(framework: any, props: { [string]: any })
         Parent = main,
     })
     local gripH = instance.create("Frame", {
-        Size = UDim2.fromOffset(11, 2),
-        Position = UDim2.new(1, -15, 1, -5),
-        BackgroundColor3 = Color3.fromRGB(153, 153, 153),
+        Size = UDim2.fromOffset(10, 2),
+        Position = UDim2.new(1, -15, 1, -6),
+        BackgroundColor3 = Color3.fromRGB(160, 160, 160),
         BorderSizePixel = 0,
         ZIndex = 21,
         Parent = resizeGrip,
     })
     local gripV = instance.create("Frame", {
-        Size = UDim2.fromOffset(2, 11),
-        Position = UDim2.new(1, -5, 1, -15),
-        BackgroundColor3 = Color3.fromRGB(153, 153, 153),
+        Size = UDim2.fromOffset(2, 10),
+        Position = UDim2.new(1, -6, 1, -15),
+        BackgroundColor3 = Color3.fromRGB(160, 160, 160),
         BorderSizePixel = 0,
         ZIndex = 21,
         Parent = resizeGrip,
@@ -6229,18 +6389,19 @@ function window.new(framework: any, props: { [string]: any })
         Text = "Show interface",
         Font = Enum.Font.GothamMedium,
         TextSize = 13,
-        TextColor3 = Color3.fromRGB(221, 221, 221),
-        BackgroundColor3 = Color3.fromRGB(41, 41, 41),
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = style.Alpha.Overlay,
         Size = UDim2.fromOffset(136, 36),
         Position = UDim2.fromOffset(18, 18),
         Visible = false,
         Parent = screenGui,
     })
-    instance.corner(reopen, 5)
-    local reopenStroke = instance.stroke(reopen, Color3.fromRGB(56, 56, 56), 1, 0.35)
+    instance.corner(reopen, style.Radii.Overlay)
+    local reopenStroke = instance.stroke(reopen, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
     tb:bind(reopen, "BackgroundColor3", "pop")
     tb:bind(reopen, "TextColor3", "text")
-    tb:bind(reopenStroke, "Color", "hover")
+    tb:bind(reopenStroke, "Color", "border")
 
     local self = setmetatable({
         _gui = screenGui,
@@ -6253,7 +6414,6 @@ function window.new(framework: any, props: { [string]: any })
         _textSize = textSize,
         _reopenBtn = reopen,
         _brand = brand,
-        _brandSlant = brandSlant,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
         _logoPx = logoPx,
@@ -6266,6 +6426,7 @@ function window.new(framework: any, props: { [string]: any })
         _sidebar = sidebar,
         _sidebarNav = nav,
         _favBtn = favBtn,
+        _favActiveBar = favActiveBar,
         _favPad = favPad,
         _favIcon = favIcon,
         _favLabel = favLabel,
@@ -6364,21 +6525,21 @@ function window.new(framework: any, props: { [string]: any })
     local favHovered = false
     local function paintFav(animated: boolean)
         local isSel = self._favActive
-        local bg = if favHovered and not isSel then tb:get("hover") elseif isSel then tb:get("selected") else tb:get("panel")
-        local tr = if isSel or favHovered then 0 else 1
+        local bg = if isSel then tb:get("selected") elseif favHovered then tb:get("hover") else tb:get("panel")
+        local tr = if isSel then 0.2 elseif favHovered then 0.45 else 1
         local fg = if isSel then tb:get("text") else tb:get("muted")
         favLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        if animated and self._animations then
-            runtime.tween(favBtn, info, { BackgroundColor3 = bg, BackgroundTransparency = tr }, true)
-            runtime.tween(favLabel, info, { TextColor3 = fg }, true)
-            if favIcon then runtime.tween(favIcon, info, { ImageColor3 = fg }, true) end
-        else
-            favBtn.BackgroundColor3 = bg
-            favBtn.BackgroundTransparency = tr
-            favLabel.TextColor3 = fg
-            if favIcon then favIcon.ImageColor3 = fg end
-        end
+        favActiveBar.BackgroundColor3 = tb:get("accent")
+
+        local anim = animated and self._animations
+        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(favBtn, info, { BackgroundColor3 = bg, BackgroundTransparency = tr }, anim)
+        runtime.tween(favLabel, info, { TextColor3 = fg }, anim)
+        if favIcon then runtime.tween(favIcon, info, { ImageColor3 = fg }, anim) end
+        runtime.tween(favActiveBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = if isSel then 0 else 1,
+            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
+        }, anim)
     end
     self._paintFav = paintFav
 
@@ -6466,6 +6627,7 @@ function window.new(framework: any, props: { [string]: any })
 
     type SearchSlot = {
         btn: TextButton,
+        accentBar: Frame,
         icon: ImageLabel?,
         label: TextLabel,
         badge: TextLabel,
@@ -6481,8 +6643,14 @@ function window.new(framework: any, props: { [string]: any })
             local slot = searchPool[i]
             if slot.btn.Visible then
                 local isSel = (i == activeSearchIdx)
-                slot.btn.BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row")
-                slot.btn.BackgroundTransparency = if isSel then 0 else 0.4
+                slot.btn.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
+                slot.btn.BackgroundTransparency = if isSel then 0.1 else 1
+                slot.accentBar.BackgroundColor3 = tb:get("accent")
+                slot.accentBar.BackgroundTransparency = if isSel then 0 else 1
+                slot.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
+                if slot.icon then
+                    slot.icon.ImageColor3 = if isSel then tb:get("accent") else tb:get("muted")
+                end
             end
         end
     end
@@ -6535,36 +6703,38 @@ function window.new(framework: any, props: { [string]: any })
             Name = "ResultSlot_" .. tostring(slotIdx),
             Text = "",
             AutoButtonColor = false,
-            BackgroundColor3 = if slotIdx == 1 then tb:get("hover") else tb:get("row"),
-            BackgroundTransparency = if slotIdx == 1 then 0 else 0.4,
-            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundColor3 = tb:get("selected"),
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 34),
             Visible = false,
             LayoutOrder = slotIdx + 1,
             ZIndex = 37,
             Parent = searchPop,
         }) :: TextButton
-        instance.corner(resBtn, 5)
-        instance.padding(resBtn, 0, 8, 0, 8)
+        instance.corner(resBtn, style.Radii.Control)
+        instance.padding(resBtn, 0, 10, 0, 12)
 
-        local iconBadge = instance.create("Frame", {
-            Size = UDim2.fromOffset(24, 24),
-            Position = UDim2.new(0, 0, 0.5, -12),
-            BackgroundColor3 = tb:get("input"),
+        local selBar = instance.create("Frame", {
+            Name = "SelectionBar",
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, -10, 0.5, 0),
+            Size = UDim2.fromOffset(2, 16),
+            BackgroundColor3 = tb:get("accent"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ZIndex = 38,
             Parent = resBtn,
         })
-        instance.corner(iconBadge, 4)
-        tb:bind(iconBadge, "BackgroundColor3", "input")
+        instance.corner(selBar, 1)
 
         local ic = icons.create("search", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(13, 13),
-            ZIndex = 39,
-            Parent = iconBadge,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(14, 14),
+            ZIndex = 38,
+            Parent = resBtn,
         })
-        if ic then tb:bind(ic, "ImageColor3", "accent") end
+        if ic then tb:bind(ic, "ImageColor3", "muted") end
 
         local lbl = instance.create("TextLabel", {
             Text = "",
@@ -6574,35 +6744,32 @@ function window.new(framework: any, props: { [string]: any })
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(31, 0),
-            Size = UDim2.new(0.56, -31, 1, 0),
+            Position = UDim2.fromOffset(22, 0),
+            Size = UDim2.new(0.58, -22, 1, 0),
             ZIndex = 38,
             Parent = resBtn,
         }) :: TextLabel
         tb:bind(lbl, "TextColor3", "text")
 
+        -- Clean secondary text on the right (no bulky pill container)
         local badge = instance.create("TextLabel", {
             Text = "",
-            Font = Enum.Font.GothamMedium,
+            Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
-            BackgroundColor3 = tb:get("input"),
-            TextXAlignment = Enum.TextXAlignment.Center,
+            TextXAlignment = Enum.TextXAlignment.Right,
             TextTruncate = Enum.TextTruncate.AtEnd,
-            AutomaticSize = Enum.AutomaticSize.X,
-            Size = UDim2.fromOffset(0, 22),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, 0, 0.5, 0),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0.58, 0),
+            Size = UDim2.fromScale(0.42, 1),
             ZIndex = 38,
             Parent = resBtn,
         }) :: TextLabel
-        instance.corner(badge, 4)
-        instance.padding(badge, 0, 7, 0, 7)
-        tb:bind(badge, "BackgroundColor3", "input")
         tb:bind(badge, "TextColor3", "muted")
 
         local slot: SearchSlot = {
             btn = resBtn,
+            accentBar = selBar,
             icon = ic,
             label = lbl,
             badge = badge,
@@ -6727,11 +6894,11 @@ function window.new(framework: any, props: { [string]: any })
         paintSearch(true)
     end)
     searchBox.Focused:Connect(function()
-        runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, self._animations)
+        runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0.05 }, self._animations)
         paintSearch(true)
     end)
     searchBox.FocusLost:Connect(function(enterPressed)
-        runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, self._animations)
+        runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("border"), Transparency = 0.25 }, self._animations)
         if enterPressed and searchPop.Visible and currentMatchCount > 0 then
             local slot = searchPool[activeSearchIdx]
             if slot and slot.targetEntry then
@@ -6792,11 +6959,11 @@ function window:_trackConnection(conn: RBXScriptConnection): RBXScriptConnection
 end
 
 function window:_rowHeight(base: number?): number
-    local b = base or 40
+    local b = base or style.Layout.RowHeight
     if self._touch then
-        return math.max(48, b + 8)
+        return math.max(46, b + 8)
     elseif self._density == "Compact" then
-        return math.max(34, b - 6)
+        return math.max(32, b - 5)
     end
     return b
 end
@@ -6915,14 +7082,14 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
                 Name = "DisabledOverlay",
                 Text = "",
                 AutoButtonColor = false,
-                BackgroundColor3 = tb:get("row"),
-                BackgroundTransparency = 0.45,
+                BackgroundColor3 = tb:get("panel"),
+                BackgroundTransparency = style.Alpha.Disabled,
                 Size = UDim2.fromScale(1, 1),
                 ZIndex = 20,
                 Parent = entry.row,
             }) :: TextButton
-            instance.corner(blocker, 5)
-            tb:bind(blocker, "BackgroundColor3", "row")
+            instance.corner(blocker, style.Radii.Control)
+            tb:bind(blocker, "BackgroundColor3", "panel")
             entry._disabledOverlay = blocker
         end
         entry._disabledOverlay.Visible = true
@@ -6943,6 +7110,38 @@ function window:_renderFavorites()
         if ch:IsA("GuiObject") then ch:Destroy() end
     end
 
+    -- Clear Page Heading for Favorites
+    local pageHeader = instance.create("Frame", {
+        Name = "PageHeader",
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        LayoutOrder = 0,
+        Parent = self._favPage,
+    })
+    local crumb = instance.create("TextLabel", {
+        Text = "Workspace",
+        Font = Enum.Font.GothamMedium,
+        TextSize = self:_fontSize(-3),
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 14),
+        Parent = pageHeader,
+    })
+    tb:bind(crumb, "TextColor3", "muted")
+    local pgTitle = instance.create("TextLabel", {
+        Text = "Favorites",
+        Font = Enum.Font.GothamBold,
+        TextSize = self:_fontSize(3),
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 15),
+        Size = UDim2.new(1, 0, 0, 20),
+        Parent = pageHeader,
+    })
+    tb:bind(pgTitle, "TextColor3", "text")
+
     local pinnedList = {}
     for _, entry in ipairs(self._controlEntries) do
         if entry.flag and self._pins[entry.flag] then
@@ -6951,17 +7150,62 @@ function window:_renderFavorites()
     end
 
     if #pinnedList == 0 then
-        local empty = instance.create("TextLabel", {
-            Text = "No pinned features. Right-click any control to add it to Favorites.",
-            Font = Enum.Font.Gotham,
-            TextSize = self:_fontSize(0),
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 32),
+        local emptyCard = instance.create("Frame", {
+            Name = "EmptyState",
+            Size = UDim2.new(1, 0, 0, 154),
+            BackgroundColor3 = tb:get("panel"),
+            BackgroundTransparency = style.Alpha.Panel,
+            BorderSizePixel = 0,
+            LayoutOrder = 1,
             Parent = self._favPage,
         })
-        tb:bind(empty, "TextColor3", "muted")
+        instance.corner(emptyCard, style.Radii.Panel)
+        local esStroke = instance.stroke(emptyCard, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(emptyCard, "BackgroundColor3", "panel")
+        tb:bind(esStroke, "Color", "border")
+
+        local iconBadge = instance.create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.new(0.5, 0, 0, 28),
+            Size = UDim2.fromOffset(38, 38),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Parent = emptyCard,
+        })
+        instance.corner(iconBadge, style.Radii.Pill)
+        tb:bind(iconBadge, "BackgroundColor3", "input")
+
+        local starIcon = icons.create("star", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(18, 18),
+            Parent = iconBadge,
+        })
+        if starIcon then tb:bind(starIcon, "ImageColor3", "muted") end
+
+        local esTitle = instance.create("TextLabel", {
+            Text = "No pinned controls yet",
+            Font = Enum.Font.GothamBold,
+            TextSize = self:_fontSize(0),
+            TextColor3 = tb:get("text"),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 76),
+            Size = UDim2.new(1, 0, 0, 18),
+            Parent = emptyCard,
+        })
+        tb:bind(esTitle, "TextColor3", "text")
+
+        local esSub = instance.create("TextLabel", {
+            Text = "Right-click any control to pin it here for quick access.",
+            Font = Enum.Font.Gotham,
+            TextSize = self:_fontSize(-2),
+            TextColor3 = tb:get("muted"),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 98),
+            Size = UDim2.new(1, 0, 0, 16),
+            Parent = emptyCard,
+        })
+        tb:bind(esSub, "TextColor3", "muted")
         return
     end
 
@@ -6970,16 +7214,20 @@ function window:_renderFavorites()
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
         BorderSizePixel = 0,
+        LayoutOrder = 1,
         Parent = self._favPage,
     })
-    instance.corner(card, 6)
-    instance.padding(card, 11, 11, 11, 11)
-    instance.list(card, { Padding = UDim.new(0, 6) })
+    instance.corner(card, style.Radii.Panel)
+    local cardStroke = instance.stroke(card, tb:get("border"), 1, style.Alpha.Border)
+    instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+    instance.list(card, { Padding = UDim.new(0, style.Layout.ControlGap) })
     tb:bind(card, "BackgroundColor3", "panel")
+    tb:bind(cardStroke, "Color", "border")
 
     local hdr = instance.create("TextLabel", {
-        Text = "Favorites",
+        Text = "Pinned controls",
         Font = Enum.Font.GothamBold,
         TextSize = self:_fontSize(0),
         TextColor3 = tb:get("text"),
@@ -7109,30 +7357,31 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
 
     local catFrame = instance.create("Frame", {
         Name = name .. "_Category",
-        Size = UDim2.new(1, 0, 0, 38),
-        BackgroundColor3 = tb:get("panel"),
+        Size = UDim2.new(1, 0, 0, 34),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         LayoutOrder = order,
         Parent = self._sidebarNav,
     })
-    instance.corner(catFrame, 5)
+    instance.corner(catFrame, style.Radii.SidebarItem)
 
     local catBtn = instance.create("TextButton", {
         Name = "CategoryButton",
         Text = "",
-        BackgroundColor3 = tb:get("row"),
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("hover"),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 38),
+        Size = UDim2.new(1, 0, 0, 34),
         Parent = catFrame,
     })
+    instance.corner(catBtn, style.Radii.SidebarItem)
     local catPad = instance.padding(catBtn, 0, 10, 0, 11)
 
     local catIcon = icons.create(resolvedInput, {
         Name = "CatIcon",
-        Size = UDim2.fromOffset(17, 17),
-        Position = UDim2.new(0, 0, 0.5, -8),
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 2, 0.5, -8),
         ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
         Parent = catBtn,
     })
@@ -7146,8 +7395,8 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(27, 0),
-        Size = UDim2.new(1, -44, 1, 0),
+        Position = UDim2.fromOffset(29, 0),
+        Size = UDim2.new(1, -46, 1, 0),
         Parent = catBtn,
     })
 
@@ -7162,14 +7411,26 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
 
     local subList = instance.create("Frame", {
         Name = "SubList",
-        Position = UDim2.fromOffset(0, 38),
+        Position = UDim2.fromOffset(0, 34),
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         Parent = catFrame,
     })
-    instance.padding(subList, 4, 6, 6, 6)
-    instance.list(subList, { Padding = UDim.new(0, 3) })
+    instance.padding(subList, 4, 2, 4, 16)
+    instance.list(subList, { Padding = UDim.new(0, 2) })
+
+    local guideLine = instance.create("Frame", {
+        Name = "HierarchyGuide",
+        Position = UDim2.fromOffset(18, 38),
+        Size = UDim2.new(0, 1, 1, -44),
+        BackgroundColor3 = tb:get("border"),
+        BackgroundTransparency = style.Alpha.Divider,
+        BorderSizePixel = 0,
+        Visible = false,
+        Parent = catFrame,
+    })
+    tb:bind(guideLine, "BackgroundColor3", "border")
 
     local catObj: any = {
         _window = self,
@@ -7188,34 +7449,25 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
 
     local function updateCatVisual(animated: boolean)
         local open = catObj._open and not self._collapsed
-        local targetH = if open then (38 + 10 + (#catObj._tabs * 36)) else 38
-        local info = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local subCount = #catObj._tabs
+        local targetH = if open then (34 + 8 + (subCount * 34)) else 34
+        local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        local headerBg = if open then tb:get("row") elseif catObj._hovered then tb:get("hover") else tb:get("panel")
-        local headerTr = if open or catObj._hovered then 0 else 1
+        local headerBg = tb:get("hover")
+        local headerTr = if catObj._hovered then 0.35 elseif open then 0.7 else 1
         local fg = if open then tb:get("text") else tb:get("muted")
+        guideLine.Visible = open and subCount > 0
 
-        catFrame.BackgroundColor3 = tb:get("main")
-        catFrame.BackgroundTransparency = if open then 0 else 1
-
-        if animated and self._animations then
-            runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, true)
-            runtime.tween(catBtn, info, { BackgroundColor3 = headerBg, BackgroundTransparency = headerTr }, true)
-            runtime.tween(catLabel, info, { TextColor3 = fg }, true)
-            if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, true) end
-            if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, true) end
-        else
-            catFrame.Size = UDim2.new(1, 0, 0, targetH)
-            catBtn.BackgroundColor3 = headerBg
-            catBtn.BackgroundTransparency = headerTr
-            catLabel.TextColor3 = fg
-            if catIcon and not isCustomIcon then catIcon.ImageColor3 = fg end
-            if catChev then
-                catChev.Rotation = if open then 90 else 0
-                catChev.ImageColor3 = fg
-            end
-        end
+        local anim = animated and self._animations
+        runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+        runtime.tween(catBtn, TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = headerBg,
+            BackgroundTransparency = headerTr,
+        }, anim)
+        runtime.tween(catLabel, info, { TextColor3 = fg }, anim)
+        if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, anim) end
+        if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, anim) end
     end
 
     catObj._updateVisual = updateCatVisual
@@ -7290,14 +7542,12 @@ end
 function window:SetCollapsed(collapsed: boolean)
     self._collapsed = collapsed
     local sideW = if collapsed then SIDEBAR_COLLAPSED else SIDEBAR_EXPANDED
-    local info = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local info = runtime.Presets.Spring
 
     self._brandLabel.Visible = not collapsed
-    if self._brandSlant then
-        self._brandSlant.Visible = not collapsed
-    end
     self._identityHolder.Visible = not collapsed
     self._favLabel.Visible = not collapsed
+    self._favActiveBar.Visible = not collapsed
 
     if collapsed then
         self._brandPad.PaddingLeft = UDim.new(0, 0)
@@ -7313,7 +7563,7 @@ function window:SetCollapsed(collapsed: boolean)
             self._favIcon.Position = UDim2.fromScale(0.5, 0.5)
         end
     else
-        self._brandPad.PaddingLeft = UDim.new(0, 13)
+        self._brandPad.PaddingLeft = UDim.new(0, 14)
         self._brandPad.PaddingRight = UDim.new(0, 12)
         if self._brandIcon then
             self._brandIcon.AnchorPoint = Vector2.new(0, 0)
@@ -7323,7 +7573,7 @@ function window:SetCollapsed(collapsed: boolean)
         self._favPad.PaddingRight = UDim.new(0, 10)
         if self._favIcon then
             self._favIcon.AnchorPoint = Vector2.new(0, 0)
-            self._favIcon.Position = UDim2.new(0, 0, 0.5, -8)
+            self._favIcon.Position = UDim2.new(0, 2, 0.5, -8)
         end
     end
 
@@ -7336,12 +7586,12 @@ function window:SetCollapsed(collapsed: boolean)
     for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
 
     runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
-    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 7, 0.5, -16) }, self._animations)
+    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
     runtime.tween(self._searchWrap, info, {
-        Position = UDim2.new(0, sideW + 45, 0, 6),
-        Size = UDim2.new(1, -(sideW + 45 + RIGHT_CONTROLS_W), 0, 32),
+        Position = UDim2.new(0, sideW + 44, 0, 8),
+        Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
-    self._searchPop.Position = UDim2.fromOffset(sideW + 45, TOPBAR_HEIGHT + 4)
+    self._searchPop.Position = UDim2.fromOffset(sideW + 44, TOPBAR_HEIGHT + 6)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
     runtime.tween(self._contentArea, info, {
         Position = UDim2.fromOffset(sideW, 0),
@@ -7456,8 +7706,9 @@ local window = require(script.components.window)
 
 local SubUI: any
 SubUI = {
-    Version = "18.0",
+    Version = "19.0",
     Utility = utility,
+    Style = utility.Style,
     Themes = themes,
     Icons = utility.Icons,
     Scale = {
@@ -7620,20 +7871,22 @@ end
 return {
     name = "Graphite",
     isLight = false,
-    outer = fromHex("#202020"),
-    main = fromHex("#292929"),
-    panel = fromHex("#323232"),
-    row = fromHex("#3e3e3e"),
-    input = fromHex("#252525"),
-    hover = fromHex("#4b4b4b"),
-    selected = fromHex("#474747"),
-    text = fromHex("#eeeeee"),
-    muted = fromHex("#b0b0b0"),
-    accent = fromHex("#d7d7d7"),
-    ink = fromHex("#333333"),
-    pop = fromHex("#424242"),
-    fill = fromHex("#999999"),
-    rail = fromHex("#202020"),
+    outer = fromHex("#181818"),
+    main = fromHex("#1C1C1C"),
+    sidebar = fromHex("#232323"),
+    panel = fromHex("#292929"),
+    row = fromHex("#343434"),
+    input = fromHex("#2E2E2E"),
+    hover = fromHex("#363636"),
+    selected = fromHex("#3E3E3E"),
+    border = fromHex("#454545"),
+    text = fromHex("#EFEFEF"),
+    muted = fromHex("#A8A8A8"),
+    accent = fromHex("#D8D8D8"),
+    ink = fromHex("#1C1C1C"),
+    pop = fromHex("#242424"),
+    fill = fromHex("#D0D0D0"),
+    rail = fromHex("#2E2E2E"),
 }
 end
 
@@ -7711,18 +7964,20 @@ return {
     isLight = false,
     outer = fromHex("#0e1117"),
     main = fromHex("#141820"),
+    sidebar = fromHex("#181d26"),
     panel = fromHex("#1b2029"),
     row = fromHex("#252c37"),
-    input = fromHex("#151a22"),
-    hover = fromHex("#343e4c"),
-    selected = fromHex("#2e3745"),
+    input = fromHex("#202631"),
+    hover = fromHex("#2c3442"),
+    selected = fromHex("#333c4b"),
+    border = fromHex("#3a4454"),
     text = fromHex("#dee3eb"),
     muted = fromHex("#9aa5b5"),
     accent = fromHex("#c3cbd8"),
-    ink = fromHex("#202632"),
-    pop = fromHex("#2a323f"),
-    fill = fromHex("#7c899c"),
-    rail = fromHex("#11151c"),
+    ink = fromHex("#141820"),
+    pop = fromHex("#1c212b"),
+    fill = fromHex("#b5becb"),
+    rail = fromHex("#202631"),
 }
 end
 
@@ -7747,26 +8002,29 @@ end
 return {
     name = "Obsidian",
     isLight = false,
-    outer = fromHex("#030303"),
-    main = fromHex("#0b0b0b"),
-    panel = fromHex("#141414"),
-    row = fromHex("#202020"),
-    input = fromHex("#0c0c0c"),
-    hover = fromHex("#2d2d2d"),
-    selected = fromHex("#282828"),
-    text = fromHex("#eeeeee"),
-    muted = fromHex("#929292"),
-    accent = fromHex("#dddddd"),
-    ink = fromHex("#111111"),
-    pop = fromHex("#242424"),
-    fill = fromHex("#777777"),
-    rail = fromHex("#080808"),
+    outer = fromHex("#080808"),
+    main = fromHex("#0B0B0B"),
+    sidebar = fromHex("#121212"),
+    panel = fromHex("#171717"),
+    row = fromHex("#222222"),
+    input = fromHex("#1C1C1C"),
+    hover = fromHex("#252525"),
+    selected = fromHex("#2C2C2C"),
+    border = fromHex("#303030"),
+    text = fromHex("#ECECEC"),
+    muted = fromHex("#989898"),
+    accent = fromHex("#D4D4D4"),
+    ink = fromHex("#0B0B0B"),
+    pop = fromHex("#141414"),
+    fill = fromHex("#CFCFCF"),
+    rail = fromHex("#1E1E1E"),
 }
 end
 
 __getNode("src/themes/original")
 __modules["src/themes/original"] = function(script, require)
 -- src/themes/original.lua
+-- SubUI V19 Obsidian Glass primary monochromatic dark palette
 
 local function fromHex(hexStr: string): Color3
     if typeof(Color3) == "table" and (Color3 :: any).fromHex then
@@ -7786,19 +8044,21 @@ return {
     name = "Original",
     isLight = false,
     outer = fromHex("#101010"),
-    main = fromHex("#191919"),
-    panel = fromHex("#222222"),
-    row = fromHex("#2c2c2c"),
-    input = fromHex("#1d1d1d"),
-    hover = fromHex("#383838"),
+    main = fromHex("#101010"),
+    sidebar = fromHex("#191919"),
+    panel = fromHex("#202020"),
+    row = fromHex("#2A2A2A"),
+    input = fromHex("#262626"),
+    hover = fromHex("#2A2A2A"),
     selected = fromHex("#303030"),
-    text = fromHex("#dddddd"),
-    muted = fromHex("#999999"),
-    accent = fromHex("#cccccc"),
-    ink = fromHex("#292929"),
-    pop = fromHex("#303030"),
-    fill = fromHex("#888888"),
-    rail = fromHex("#171717"),
+    border = fromHex("#353535"),
+    text = fromHex("#E8E8E8"),
+    muted = fromHex("#A0A0A0"),
+    accent = fromHex("#D0D0D0"),
+    ink = fromHex("#101010"),
+    pop = fromHex("#191919"),
+    fill = fromHex("#D0D0D0"),
+    rail = fromHex("#262626"),
 }
 end
 
@@ -7823,20 +8083,22 @@ end
 return {
     name = "Porcelain",
     isLight = true,
-    outer = fromHex("#d5d5d5"),
-    main = fromHex("#eeeeee"),
-    panel = fromHex("#e1e1e1"),
-    row = fromHex("#d5d5d5"),
-    input = fromHex("#f5f5f5"),
-    hover = fromHex("#c4c4c4"),
-    selected = fromHex("#c9c9c9"),
-    text = fromHex("#222222"),
-    muted = fromHex("#595959"),
-    accent = fromHex("#454545"),
-    ink = fromHex("#eeeeee"),
-    pop = fromHex("#e7e7e7"),
-    fill = fromHex("#777777"),
-    rail = fromHex("#b4b4b4"),
+    outer = fromHex("#dcdcdc"),
+    main = fromHex("#f2f2f2"),
+    sidebar = fromHex("#eaeaea"),
+    panel = fromHex("#e3e3e3"),
+    row = fromHex("#d8d8d8"),
+    input = fromHex("#dcdcdc"),
+    hover = fromHex("#d2d2d2"),
+    selected = fromHex("#c8c8c8"),
+    border = fromHex("#bfbfbf"),
+    text = fromHex("#181818"),
+    muted = fromHex("#5c5c5c"),
+    accent = fromHex("#3a3a3a"),
+    ink = fromHex("#f2f2f2"),
+    pop = fromHex("#efefef"),
+    fill = fromHex("#404040"),
+    rail = fromHex("#cfcfcf"),
 }
 end
 
@@ -7863,18 +8125,20 @@ return {
     isLight = false,
     outer = fromHex("#16191a"),
     main = fromHex("#202426"),
+    sidebar = fromHex("#24292b"),
     panel = fromHex("#292e30"),
     row = fromHex("#353b3e"),
-    input = fromHex("#1e2224"),
-    hover = fromHex("#454c50"),
-    selected = fromHex("#3e4549"),
+    input = fromHex("#2e3336"),
+    hover = fromHex("#394043"),
+    selected = fromHex("#41484c"),
+    border = fromHex("#485054"),
     text = fromHex("#e0e5e7"),
     muted = fromHex("#a0adb2"),
     accent = fromHex("#c8d1d5"),
-    ink = fromHex("#293034"),
-    pop = fromHex("#3a4246"),
-    fill = fromHex("#8b989e"),
-    rail = fromHex("#181c1d"),
+    ink = fromHex("#202426"),
+    pop = fromHex("#272c2e"),
+    fill = fromHex("#c8d1d5"),
+    rail = fromHex("#2e3336"),
 }
 end
 
@@ -9982,6 +10246,7 @@ local themeBinder = require(script.themeBinder)
 local registry = require(script.registry)
 local drag = require(script.drag)
 local icons = require(script.icons)
+local style = require(script.style)
 
 return {
     Instance = instance,
@@ -9991,6 +10256,7 @@ return {
     Registry = registry,
     Drag = drag,
     Icons = icons,
+    Style = style,
 
     -- Convenience shortcuts
     create = instance.create,
@@ -10159,15 +10425,60 @@ function instance.attachHover(
     return paint
 end
 
+function instance.attachRowHover(
+    row: GuiObject,
+    themeBinder: any,
+    runtimeMod: any?,
+    animatedFn: (() -> boolean)?,
+    isActiveFn: (() -> boolean)?
+)
+    local hovered = false
+    row.BackgroundTransparency = 1
+
+    local function paint(animated: boolean)
+        local active = if isActiveFn then isActiveFn() else false
+        local targetColor = if active then themeBinder:get("selected") else themeBinder:get("hover")
+        local targetTrans = if active then 0.15 elseif hovered then 0.3 else 1
+
+        if runtimeMod and animated and (not animatedFn or animatedFn()) then
+            runtimeMod.tween(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = targetColor,
+                BackgroundTransparency = targetTrans,
+            }, true)
+        else
+            row.BackgroundColor3 = targetColor
+            row.BackgroundTransparency = targetTrans
+        end
+    end
+
+    row.MouseEnter:Connect(function()
+        hovered = true
+        paint(true)
+    end)
+
+    row.MouseLeave:Connect(function()
+        hovered = false
+        paint(true)
+    end)
+
+    themeBinder:onChange(function()
+        paint(false)
+    end)
+
+    paint(false)
+    return paint
+end
+
 function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): ImageLabel
-    local spread = sizeOffset or 26
-    local trans = transparency or 0.48
+    local spread = sizeOffset or 28
+    local trans = transparency or 0.52
     local targetHost = hostOverride or parent
     local isSibling = targetHost ~= parent
 
+    local ap = parent.AnchorPoint or Vector2.zero
     local shadow = instance.create("ImageLabel", {
         Name = parent.Name .. "_Shadow",
-        AnchorPoint = if isSibling then parent.AnchorPoint else Vector2.new(0.5, 0.5),
+        AnchorPoint = if isSibling then ap else Vector2.new(0.5, 0.5),
         Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
         Size = if isSibling
             then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
@@ -10179,14 +10490,18 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
         ScaleType = Enum.ScaleType.Slice,
         SliceCenter = Rect.new(49, 49, 450, 450),
         Visible = if isSibling then parent.Visible else true,
-        ZIndex = math.max(1, parent.ZIndex - 1),
+        ZIndex = math.max(1, (parent.ZIndex or 2) - 1),
         Parent = targetHost,
     }) :: ImageLabel
 
     if isSibling then
         local function sync()
+            local curAp = parent.AnchorPoint or Vector2.zero
+            local dx = math.round((curAp.X - 0.5) * spread)
+            local dy = math.round((curAp.Y - 0.5) * spread) + 3
+            shadow.AnchorPoint = curAp
             shadow.Visible = parent.Visible
-            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset - math.floor(spread / 2), parent.Position.Y.Scale, parent.Position.Y.Offset - math.floor(spread / 2) + 3)
+            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset + dx, parent.Position.Y.Scale, parent.Position.Y.Offset + dy)
             shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
         end
         parent:GetPropertyChangedSignal("Visible"):Connect(sync)
@@ -10446,10 +10761,11 @@ local function makeTweenInfo(duration: number, styleName: string, dirName: strin
 end
 
 runtime.Presets = {
-    Glide = makeTweenInfo(0.06, "Quad", "Out"),
-    Fast = makeTweenInfo(0.11, "Quad", "Out"),
-    Spring = makeTweenInfo(0.18, "Quint", "Out"),
-    Smooth = makeTweenInfo(0.22, "Exponential", "Out"),
+    Glide = makeTweenInfo(0.12, "Quad", "Out"),
+    Fast = makeTweenInfo(0.12, "Quad", "Out"),
+    Toggle = makeTweenInfo(0.14, "Quad", "Out"),
+    Spring = makeTweenInfo(0.16, "Quint", "Out"),
+    Smooth = makeTweenInfo(0.18, "Quad", "Out"),
 }
 
 function runtime.getLocalPlayer(): Player?
@@ -10637,6 +10953,76 @@ function signal:Destroy()
 end
 
 return signal
+end
+
+__getNode("src/utility/style")
+__modules["src/utility/style"] = function(script, require)
+-- src/utility/style.lua
+-- Centralized Obsidian Glass dimensions, spacing, radii, glassmorphism translucency, and transition timings
+
+local style = {
+    -- Radii (consistent 6-10px geometric hierarchy)
+    Radii = {
+        Window = 10,
+        Panel = 8,
+        Overlay = 8,
+        SidebarItem = 6,
+        Control = 6,
+        Input = 6,
+        Pill = 6,
+        Thumb = 4,
+    },
+
+    -- Dimensions & Layout Spacing
+    Layout = {
+        SidebarExpanded = 204,
+        SidebarCollapsed = 56,
+        TopbarHeight = 46,
+        RightControlsWidth = 148,
+        GroupPadding = 12,
+        GroupHeaderHeight = 30,
+        ControlGap = 4,
+        PagePadding = 16,
+        ColumnGap = 12,
+        RowHeight = 38,
+        SliderRowHeight = 42,
+        DisplayRowHeight = 46,
+        ControlHeight = 28,
+        ActiveIndicatorWidth = 3,
+        ProfileHeight = 46,
+    },
+
+    -- Glassmorphism & Surface Opacities (prioritizing readability over transparency)
+    Alpha = {
+        Window = 0.05,
+        Topbar = 0.06,
+        Sidebar = 0.06,
+        Panel = 0.07,
+        Overlay = 0.05,
+        OverlayBackdrop = 0.42,
+        RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
+        RowHover = 0.25,
+        Input = 0.05,
+        Border = 0.15,
+        OverlayBorder = 0.1,
+        Divider = 0.45,
+        Disabled = 0.45,
+        Shadow = 0.52,
+        TooltipShadow = 0.48,
+    },
+
+    -- Standardized 120-180ms smooth transition durations
+    Timing = {
+        Hover = 0.12,
+        Toggle = 0.14,
+        Tab = 0.16,
+        Expand = 0.16,
+        Overlay = 0.15,
+        Theme = 0.18,
+    },
+}
+
+return style
 end
 
 __getNode("src/utility/themeBinder")

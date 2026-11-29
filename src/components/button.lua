@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local button = {}
 button.__index = button
@@ -18,14 +19,15 @@ function button.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = (props.Name or props.name or "Button") .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -65,8 +67,10 @@ function button.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -78, 0.5, -14),
         Parent = row,
     })
-    instance.corner(btn, 4)
+    instance.corner(btn, style.Radii.Control)
+    local btnStroke = instance.stroke(btn, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(btn, "TextColor3", "text")
+    tb:bind(btnStroke, "Color", "border")
     instance.attachHover(btn, tb, "input", "hover", nil, runtime, function()
         return window._animations
     end)

@@ -1,5 +1,6 @@
 --!strict
 -- src/themes/original.lua
+-- SubUI V19 Obsidian Glass primary monochromatic dark palette
 
 local function fromHex(hexStr: string): Color3
     if typeof(Color3) == "table" and (Color3 :: any).fromHex then
@@ -19,17 +20,19 @@ return {
     name = "Original",
     isLight = false,
     outer = fromHex("#101010"),
-    main = fromHex("#191919"),
-    panel = fromHex("#222222"),
-    row = fromHex("#2c2c2c"),
-    input = fromHex("#1d1d1d"),
-    hover = fromHex("#383838"),
+    main = fromHex("#101010"),
+    sidebar = fromHex("#191919"),
+    panel = fromHex("#202020"),
+    row = fromHex("#2A2A2A"),
+    input = fromHex("#262626"),
+    hover = fromHex("#2A2A2A"),
     selected = fromHex("#303030"),
-    text = fromHex("#dddddd"),
-    muted = fromHex("#999999"),
-    accent = fromHex("#cccccc"),
-    ink = fromHex("#292929"),
-    pop = fromHex("#303030"),
-    fill = fromHex("#888888"),
-    rail = fromHex("#171717"),
+    border = fromHex("#353535"),
+    text = fromHex("#E8E8E8"),
+    muted = fromHex("#A0A0A0"),
+    accent = fromHex("#D0D0D0"),
+    ink = fromHex("#101010"),
+    pop = fromHex("#191919"),
+    fill = fromHex("#D0D0D0"),
+    rail = fromHex("#262626"),
 }

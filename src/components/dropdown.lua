@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local dropdown = {}
 dropdown.__index = dropdown
@@ -41,14 +42,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = flag .. "_Row",
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("row"),
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             Parent = parentGroup._container,
         }) :: Frame
-        instance.corner(row, 5)
-        instance.padding(row, 8, 10, 9, 10)
-        instance.list(row, { Padding = UDim.new(0, 7) })
-        tb:bind(row, "BackgroundColor3", "row")
+        instance.corner(row, style.Radii.Control)
+        instance.padding(row, 6, 8, 6, 8)
+        instance.list(row, { Padding = UDim.new(0, 6) })
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
         local head = instance.create("Frame", {
             Name = "Head",
@@ -108,7 +110,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             LayoutOrder = 2,
             Parent = row,
         }) :: TextButton
-        instance.corner(trigger, 4)
+        instance.corner(trigger, style.Radii.Input)
+        local mTrigStroke = instance.stroke(trigger, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(mTrigStroke, "Color", "border")
         instance.padding(trigger, 6, 26, 6, 6)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
@@ -140,14 +144,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     else
         row = instance.create("Frame", {
             Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-            BackgroundColor3 = tb:get("row"),
+            Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             Parent = parentGroup._container,
         }) :: Frame
-        instance.corner(row, 5)
-        instance.padding(row, 6, 10, 6, 10)
-        tb:bind(row, "BackgroundColor3", "row")
+        instance.corner(row, style.Radii.Control)
+        instance.padding(row, 4, 8, 4, 8)
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
         local leadIcon = icons.create(iconInput, {
             Name = "RowIcon",
@@ -184,7 +189,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Position = UDim2.new(1, -146, 0.5, -14),
             Parent = row,
         }) :: TextButton
-        instance.corner(trigger, 4)
+        instance.corner(trigger, style.Radii.Input)
+        local sTrigStroke = instance.stroke(trigger, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(sTrigStroke, "Color", "border")
         instance.padding(trigger, 0, 24, 0, 9)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
@@ -213,7 +220,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
         if chev then tb:bind(chev, "ImageColor3", "muted") end
 
         window._layoutSignal:Connect(function()
-            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+            row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
         end)
     end
 

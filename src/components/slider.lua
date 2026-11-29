@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local slider = {}
 slider.__index = slider
@@ -36,14 +37,15 @@ function slider.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(42)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -87,7 +89,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     local rail = instance.create("Frame", {
         Name = "Rail",
         Position = UDim2.new(0, 4, 0.5, -3),
-        Size = UDim2.new(1, -8, 0, 7),
+        Size = UDim2.new(1, -8, 0, 6),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
         Parent = track,
@@ -109,26 +111,28 @@ function slider.new(parentGroup: any, props: { [string]: any })
         Name = "Handle",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.fromOffset(6, 18),
+        Size = UDim2.fromOffset(8, 16),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handle, 2)
+    instance.corner(handle, style.Radii.Thumb)
     tb:bind(handle, "BackgroundColor3", "accent")
 
     local numBox = instance.create("Frame", {
         Name = "NumBox",
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
-        Size = UDim2.fromOffset(numW, 28),
+        Size = UDim2.fromOffset(numW, style.Layout.ControlHeight),
         Position = UDim2.new(1, -numW, 0.5, -14),
         Parent = row,
     })
-    instance.corner(numBox, 4)
+    instance.corner(numBox, style.Radii.Input)
+    local numStroke = instance.stroke(numBox, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(numBox, 0, 6, 0, 6)
     tb:bind(numBox, "BackgroundColor3", "input")
+    tb:bind(numStroke, "Color", "border")
 
     local unitW = if unit ~= "" then math.max(14, #unit * 8) else 0
     local valueInput = instance.create("TextBox", {
@@ -193,7 +197,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
         runtime.tween(
             handle,
             runtime.Presets.Fast,
-            { Size = UDim2.fromOffset(6, if active then 22 else 18) },
+            { Size = UDim2.fromOffset(8, if active then 20 else 16) },
             window._animations
         )
     end

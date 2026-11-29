@@ -9,6 +9,7 @@ local themeBinder = require(script.themeBinder)
 local registry = require(script.registry)
 local drag = require(script.drag)
 local icons = require(script.icons)
+local style = require(script.style)
 
 return {
     Instance = instance,
@@ -18,6 +19,7 @@ return {
     Registry = registry,
     Drag = drag,
     Icons = icons,
+    Style = style,
 
     -- Convenience shortcuts
     create = instance.create,

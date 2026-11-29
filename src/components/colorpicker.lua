@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local colorpicker = {}
 colorpicker.__index = colorpicker
@@ -45,14 +46,15 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -89,9 +91,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
         Position = UDim2.new(1, -34, 0.5, -12),
         Parent = row,
     }) :: TextButton
-    instance.corner(swatch, 4)
-    local swStroke = instance.stroke(swatch, tb:get("muted"), 1, 0.2)
-    tb:bind(swStroke, "Color", "muted")
+    instance.corner(swatch, style.Radii.Input)
+    local swStroke = instance.stroke(swatch, tb:get("border"), 1, style.Alpha.Border)
+    tb:bind(swStroke, "Color", "border")
 
     local self = setmetatable({
         _window = window,

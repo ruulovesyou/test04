@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local toggle = {}
 toggle.__index = toggle
@@ -28,14 +29,15 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
-        BackgroundColor3 = tb:get("row"),
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 6, 10, 6, 10)
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
     local leadIcon = icons.create(iconInput, {
         Name = "RowIcon",
@@ -98,22 +100,23 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         Name = "Switch",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("hover"),
+        BackgroundColor3 = tb:get("input"),
         Size = UDim2.fromOffset(38, 20),
         Position = UDim2.new(1, -38, 0.5, -10),
         Parent = row,
     })
     instance.corner(switch, 10)
+    local swStroke = instance.stroke(switch, tb:get("border"), 1, style.Alpha.Border)
 
     local knob = instance.create("Frame", {
         Name = "Knob",
         BackgroundColor3 = tb:get("muted"),
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.fromOffset(2, 2),
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.fromOffset(3, 3),
         BorderSizePixel = 0,
         Parent = switch,
     })
-    instance.corner(knob, 8)
+    instance.corner(knob, 7)
 
     local self = setmetatable({
         _window = window,
@@ -135,17 +138,20 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then 20 else 2
-        local targetBg = if val then tb:get("accent") else tb:get("hover")
+        local targetX = if val then 21 else 3
+        local targetBg = if val then tb:get("accent") else tb:get("input")
         local targetKnob = if val then tb:get("ink") else tb:get("muted")
 
-        local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(knob, info, {
-            Position = UDim2.fromOffset(targetX, 2),
+        runtime.tween(knob, runtime.Presets.Toggle, {
+            Position = UDim2.fromOffset(targetX, 3),
             BackgroundColor3 = targetKnob,
         }, anim)
-        runtime.tween(switch, info, {
+        runtime.tween(switch, runtime.Presets.Toggle, {
             BackgroundColor3 = targetBg,
+        }, anim)
+        runtime.tween(swStroke, runtime.Presets.Toggle, {
+            Color = tb:get("border"),
+            Transparency = if val then 1 else style.Alpha.Border,
         }, anim)
     end
 
@@ -163,7 +169,7 @@ function toggle.new(parentGroup: any, props: { [string]: any })
     end)
 
     window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end)
 
     updateVisual(registry:get(flag), false)

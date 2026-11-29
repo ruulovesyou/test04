@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local button = require(script.Parent.button)
 local toggle = require(script.Parent.toggle)
@@ -40,32 +41,36 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
         BorderSizePixel = 0,
         Parent = targetColumn,
     })
-    instance.corner(panel, 6)
-    instance.padding(panel, 11, 11, 11, 11)
-    instance.list(panel, { Padding = UDim.new(0, 8) })
+    instance.corner(panel, style.Radii.Panel)
+    local panelStroke = instance.stroke(panel, tb:get("border"), 1, style.Alpha.Border)
+    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+    instance.list(panel, { Padding = UDim.new(0, 6) })
     tb:bind(panel, "BackgroundColor3", "panel")
+    tb:bind(panelStroke, "Color", "border")
 
     local header = instance.create("TextButton", {
         Name = "Header",
         Text = "",
+        AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 30),
+        Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
         LayoutOrder = 1,
         Parent = panel,
     })
-    instance.corner(header, 4)
-    instance.padding(header, 0, 5, 0, 5)
-    instance.attachHover(header, tb, "transparent", "hover", nil, runtime, function()
+    instance.corner(header, style.Radii.Control)
+    instance.padding(header, 0, 6, 0, 6)
+    instance.attachRowHover(header, tb, runtime, function()
         return window._animations
     end)
 
     local groupIcon = icons.create(iconInput, {
         Name = "GroupIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0.5, -7),
         Parent = header,
     })
     if groupIcon and not isCustomIcon then
@@ -80,7 +85,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if groupIcon then 24 else 0, 0),
+        Position = UDim2.fromOffset(if groupIcon then 23 else 0, 0),
         Size = UDim2.new(1, if groupIcon then -44 else -20, 1, 0),
         Parent = header,
     })
@@ -89,7 +94,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(15, 15),
+        Size = UDim2.fromOffset(14, 14),
         Position = UDim2.new(1, -8, 0.5, 0),
         Parent = header,
     })
@@ -97,21 +102,33 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         tb:bind(chevron, "ImageColor3", "muted")
     end
 
+    local divider = instance.create("Frame", {
+        Name = "HeaderDivider",
+        Size = UDim2.new(1, 0, 0, 1),
+        BackgroundColor3 = tb:get("border"),
+        BackgroundTransparency = style.Alpha.Divider,
+        BorderSizePixel = 0,
+        LayoutOrder = 2,
+        Parent = panel,
+    })
+    tb:bind(divider, "BackgroundColor3", "border")
+
     local container = instance.create("Frame", {
         Name = "ControlsContainer",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
-        LayoutOrder = 2,
+        LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, 6) })
+    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
 
     local self = setmetatable({
         _tab = parentTab,
         _window = window,
         _title = titleText,
         _panel = panel,
+        _divider = divider,
         _container = container,
         _chevron = chevron,
         _folded = false,
@@ -128,10 +145,13 @@ end
 function group:SetFolded(folded: boolean)
     self._folded = folded
     self._container.Visible = not folded
+    if self._divider then
+        self._divider.Visible = not folded
+    end
     if self._chevron then
         runtime.tween(
             self._chevron,
-            TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            runtime.Presets.Toggle,
             { Rotation = if folded then -90 else 0 },
             self._window._animations
         )

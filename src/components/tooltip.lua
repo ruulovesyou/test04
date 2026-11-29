@@ -5,6 +5,7 @@
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local style = require(utility.style)
 
 local tooltip = {}
 tooltip.__index = tooltip
@@ -18,17 +19,18 @@ function tooltip.new(window: any)
         Size = UDim2.fromOffset(0, 26),
         AutomaticSize = Enum.AutomaticSize.XY,
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 60,
         Parent = root,
     }) :: Frame
-    instance.corner(frame, 4)
-    instance.padding(frame, 5, 9, 5, 9)
-    local stroke = instance.stroke(frame, tb:get("hover"), 1, 0.25)
-    instance.shadow(frame, 20, 0.5)
+    instance.corner(frame, style.Radii.Control)
+    instance.padding(frame, 6, 10, 6, 10)
+    local stroke = instance.stroke(frame, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(frame, 20, style.Alpha.TooltipShadow, root)
     tb:bind(frame, "BackgroundColor3", "pop")
-    tb:bind(stroke, "Color", "hover")
+    tb:bind(stroke, "Color", "border")
 
     local label = instance.create("TextLabel", {
         Name = "TipText",

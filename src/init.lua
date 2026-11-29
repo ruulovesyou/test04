@@ -8,8 +8,9 @@ local window = require(script.components.window)
 
 local SubUI: any
 SubUI = {
-    Version = "18.0",
+    Version = "19.0",
     Utility = utility,
+    Style = utility.Style,
     Themes = themes,
     Icons = utility.Icons,
     Scale = {

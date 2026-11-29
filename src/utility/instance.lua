@@ -146,15 +146,60 @@ function instance.attachHover(
     return paint
 end
 
+function instance.attachRowHover(
+    row: GuiObject,
+    themeBinder: any,
+    runtimeMod: any?,
+    animatedFn: (() -> boolean)?,
+    isActiveFn: (() -> boolean)?
+)
+    local hovered = false
+    row.BackgroundTransparency = 1
+
+    local function paint(animated: boolean)
+        local active = if isActiveFn then isActiveFn() else false
+        local targetColor = if active then themeBinder:get("selected") else themeBinder:get("hover")
+        local targetTrans = if active then 0.15 elseif hovered then 0.3 else 1
+
+        if runtimeMod and animated and (not animatedFn or animatedFn()) then
+            runtimeMod.tween(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = targetColor,
+                BackgroundTransparency = targetTrans,
+            }, true)
+        else
+            row.BackgroundColor3 = targetColor
+            row.BackgroundTransparency = targetTrans
+        end
+    end
+
+    row.MouseEnter:Connect(function()
+        hovered = true
+        paint(true)
+    end)
+
+    row.MouseLeave:Connect(function()
+        hovered = false
+        paint(true)
+    end)
+
+    themeBinder:onChange(function()
+        paint(false)
+    end)
+
+    paint(false)
+    return paint
+end
+
 function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): ImageLabel
-    local spread = sizeOffset or 26
-    local trans = transparency or 0.48
+    local spread = sizeOffset or 28
+    local trans = transparency or 0.52
     local targetHost = hostOverride or parent
     local isSibling = targetHost ~= parent
 
+    local ap = parent.AnchorPoint or Vector2.zero
     local shadow = instance.create("ImageLabel", {
         Name = parent.Name .. "_Shadow",
-        AnchorPoint = if isSibling then parent.AnchorPoint else Vector2.new(0.5, 0.5),
+        AnchorPoint = if isSibling then ap else Vector2.new(0.5, 0.5),
         Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
         Size = if isSibling
             then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
@@ -166,14 +211,18 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
         ScaleType = Enum.ScaleType.Slice,
         SliceCenter = Rect.new(49, 49, 450, 450),
         Visible = if isSibling then parent.Visible else true,
-        ZIndex = math.max(1, parent.ZIndex - 1),
+        ZIndex = math.max(1, (parent.ZIndex or 2) - 1),
         Parent = targetHost,
     }) :: ImageLabel
 
     if isSibling then
         local function sync()
+            local curAp = parent.AnchorPoint or Vector2.zero
+            local dx = math.round((curAp.X - 0.5) * spread)
+            local dy = math.round((curAp.Y - 0.5) * spread) + 3
+            shadow.AnchorPoint = curAp
             shadow.Visible = parent.Visible
-            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset - math.floor(spread / 2), parent.Position.Y.Scale, parent.Position.Y.Offset - math.floor(spread / 2) + 3)
+            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset + dx, parent.Position.Y.Scale, parent.Position.Y.Offset + dy)
             shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
         end
         parent:GetPropertyChangedSignal("Visible"):Connect(sync)

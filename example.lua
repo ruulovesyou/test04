@@ -7,7 +7,7 @@ local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulove
 
 -- 1. Create the main window (auto-scales cleanly for PC & Mobile when Scale = SubUI.Scale.Window or omitted)
 local Window = SubUI:CreateWindow({
-    Name = "UI Framework V18",
+    Name = "SubUI V19",
     Logo = "layout-grid",
     Keybind = Enum.KeyCode.RightShift,
     Scale = SubUI.Scale.Window,
@@ -205,8 +205,8 @@ GroupStatus:AddStatus("ui_state", "Framework state", "Live", true)
 GroupStatus:AddParagraph("about", "UI Framework V18", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
 
 SubUI.Notifier.new({
-    Title = "UI Framework V18",
-    Content = "Loaded! Press RightShift to toggle, Ctrl+K to search.",
+    Title = "SubUI V19",
+    Content = "Obsidian Glass loaded. Press RightShift to toggle, Ctrl+K to search.",
     Duration = 5,
     Icon = "sparkles",
 })

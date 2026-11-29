@@ -1,11 +1,12 @@
 --!strict
 -- src/components/tab.lua
--- Scaled sidebar tab button (top-level or category sub-tab with icon + double-dot indicator) & 2-col responsive page
+-- V19 Obsidian Glass sidebar tab (minimalist active indicator bar, clear page heading, empty state, 2-col responsive grid)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local group = require(script.Parent.group)
 
 local tab = {}
@@ -25,58 +26,43 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local navBtn = instance.create("TextButton", {
         Name = tabName .. "_NavButton",
         Text = "",
+        AutoButtonColor = false,
         BackgroundColor3 = tb:get("selected"),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, if isSubTab then 33 else 38),
+        Size = UDim2.new(1, 0, 0, if isSubTab then 32 else 36),
         Parent = navHost,
-    })
-    instance.corner(navBtn, 5)
-    local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 10 else 11)
+    }) :: TextButton
+    instance.corner(navBtn, style.Radii.SidebarItem)
+    local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 12 else 11)
 
-    local dotsHolder = instance.create("Frame", {
-        Name = "Dots",
-        Size = UDim2.fromOffset(13, 5),
-        Position = UDim2.new(0, 0, 0.5, -2),
+    -- Minimalist active-page indicator bar on left edge
+    local activeBar = instance.create("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, if isSubTab then -10 else -9, 0.5, 0),
+        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
+        BackgroundColor3 = tb:get("accent"),
         BackgroundTransparency = 1,
-        Visible = isSubTab and tabIconInput == nil,
+        BorderSizePixel = 0,
         Parent = navBtn,
-    })
-    local dot1 = instance.create("Frame", {
-        Name = "Dot1",
-        Size = UDim2.fromOffset(5, 5),
-        Position = UDim2.fromOffset(0, 0),
-        BackgroundColor3 = tb:get("text"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = dotsHolder,
-    })
-    instance.corner(dot1, 3)
-    local dot2 = instance.create("Frame", {
-        Name = "Dot2",
-        Size = UDim2.fromOffset(5, 5),
-        Position = UDim2.fromOffset(8, 0),
-        BackgroundColor3 = tb:get("muted"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = dotsHolder,
-    })
-    instance.corner(dot2, 3)
+    }) :: Frame
+    instance.corner(activeBar, 2)
 
     local iconToRender = if isSubTab then tabIconInput else (tabIconInput or "layers")
     local isCustomIcon = icons.isCustomAsset(iconToRender)
-    local iconPx = if isSubTab then 15 else 17
+    local iconPx = if isSubTab then 14 else 16
     local navIcon: ImageLabel? = nil
     if iconToRender ~= nil then
         navIcon = icons.create(iconToRender, {
             Name = "TabIcon",
             Size = UDim2.fromOffset(iconPx, iconPx),
-            Position = UDim2.new(0, 0, 0.5, -math.floor(iconPx / 2)),
+            Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
             ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
             Parent = navBtn,
         })
     end
 
-    local textOffset = if navIcon then (iconPx + 10) elseif isSubTab then 20 else 0
+    local textOffset = if navIcon then (iconPx + 11) else 2
     local navLabel = instance.create("TextLabel", {
         Name = "TabLabel",
         Text = tabName,
@@ -89,27 +75,126 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Position = UDim2.fromOffset(textOffset, 0),
         Size = UDim2.new(1, -textOffset, 1, 0),
         Parent = navBtn,
-    })
+    }) :: TextLabel
 
     local page = instance.create("ScrollingFrame", {
         Name = tabName .. "_Page",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 4,
+        ScrollBarThickness = 3,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         Parent = window._contentArea,
-    })
+    }) :: ScrollingFrame
     tb:bind(page, "ScrollBarImageColor3", "muted")
-    instance.padding(page, 11, 11, 11, 11)
+    instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
+    instance.list(page, { Padding = UDim.new(0, 12) })
+
+    -- Clear Page Heading & Navigation Hierarchy
+    local catPrefix = if categoryParent then categoryParent._name else "Workspace"
+    local pageHeader = instance.create("Frame", {
+        Name = "PageHeader",
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        LayoutOrder = 0,
+        Parent = page,
+    })
+
+    local crumbLabel = instance.create("TextLabel", {
+        Name = "Breadcrumb",
+        Text = catPrefix,
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(-3),
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 14),
+        Parent = pageHeader,
+    })
+    tb:bind(crumbLabel, "TextColor3", "muted")
+
+    local titleLabel = instance.create("TextLabel", {
+        Name = "PageTitle",
+        Text = tabName,
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(3),
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 15),
+        Size = UDim2.new(1, 0, 0, 20),
+        Parent = pageHeader,
+    })
+    tb:bind(titleLabel, "TextColor3", "text")
+
+    -- Meaningful Empty State when a tab has no groups yet
+    local emptyState = instance.create("Frame", {
+        Name = "EmptyState",
+        Size = UDim2.new(1, 0, 0, 148),
+        BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
+        BorderSizePixel = 0,
+        Visible = true,
+        LayoutOrder = 1,
+        Parent = page,
+    }) :: Frame
+    instance.corner(emptyState, style.Radii.Panel)
+    local esStroke = instance.stroke(emptyState, tb:get("border"), 1, style.Alpha.Border)
+    tb:bind(emptyState, "BackgroundColor3", "panel")
+    tb:bind(esStroke, "Color", "border")
+
+    local esIconWrap = instance.create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 26),
+        Size = UDim2.fromOffset(38, 38),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        Parent = emptyState,
+    })
+    instance.corner(esIconWrap, style.Radii.Pill)
+    tb:bind(esIconWrap, "BackgroundColor3", "input")
+
+    local esIcon = icons.create("layers", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(18, 18),
+        Parent = esIconWrap,
+    })
+    if esIcon then tb:bind(esIcon, "ImageColor3", "muted") end
+
+    local esTitle = instance.create("TextLabel", {
+        Text = tabName .. " is empty",
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(0),
+        TextColor3 = tb:get("text"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 74),
+        Size = UDim2.new(1, 0, 0, 18),
+        Parent = emptyState,
+    })
+    tb:bind(esTitle, "TextColor3", "text")
+
+    local esSub = instance.create("TextLabel", {
+        Text = "Add a group via CreateGroup() to populate controls on this page.",
+        Font = Enum.Font.Gotham,
+        TextSize = window:_fontSize(-2),
+        TextColor3 = tb:get("muted"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 96),
+        Size = UDim2.new(1, 0, 0, 16),
+        Parent = emptyState,
+    })
+    tb:bind(esSub, "TextColor3", "muted")
 
     local columns = instance.create("Frame", {
         Name = "Columns",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
         Parent = page,
     })
 
@@ -121,18 +206,18 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         BackgroundTransparency = 1,
         Parent = columns,
     })
-    instance.list(leftStack, { Padding = UDim.new(0, 11) })
+    instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
     local rightStack = instance.create("Frame", {
         Name = "RightStack",
-        Size = UDim2.new(0.5, -5, 0, 0),
+        Size = UDim2.new(0.5, -6, 0, 0),
         Position = UDim2.new(0.5, 6, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         Visible = false,
         Parent = columns,
     })
-    instance.list(rightStack, { Padding = UDim.new(0, 11) })
+    instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
     local self = setmetatable({
         _window = window,
@@ -142,12 +227,12 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _name = tabName,
         _navBtn = navBtn,
         _navPad = navPad,
+        _activeBar = activeBar,
         _navIcon = navIcon,
         _iconPx = iconPx,
         _navLabel = navLabel,
-        _dot1 = dot1,
-        _dot2 = dot2,
         _page = page,
+        _emptyState = emptyState,
         _columns = columns,
         _leftStack = leftStack,
         _rightStack = rightStack,
@@ -159,39 +244,24 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     local function applyNavVisual(animated: boolean)
         local isSel = self._selected
-        local bgTarget = if self._hovered and not isSel
-            then tb:get("hover")
-            elseif isSel then tb:get("selected")
-            else tb:get("panel")
-        local bgTrans = if isSel or self._hovered then 0 else 1
+        local bgTarget = if isSel then tb:get("selected") elseif self._hovered then tb:get("hover") else tb:get("panel")
+        local bgTrans = if isSel then 0.2 elseif self._hovered then 0.45 else 1
         local fgTarget = if isSel then tb:get("text") else tb:get("muted")
 
         navLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        dot1.BackgroundColor3 = tb:get("text")
-        dot2.BackgroundColor3 = tb:get("muted")
+        activeBar.BackgroundColor3 = tb:get("accent")
 
-        local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        if animated and window._animations then
-            runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, true)
-            runtime.tween(navLabel, info, { TextColor3 = fgTarget }, true)
-            if navIcon and not isCustomIcon then
-                runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, true)
-            end
-            if dotsHolder.Visible then
-                local dotTrans = if isSel then 0 else 1
-                runtime.tween(dot1, info, { BackgroundTransparency = dotTrans }, true)
-                runtime.tween(dot2, info, { BackgroundTransparency = dotTrans }, true)
-            end
-        else
-            navBtn.BackgroundColor3 = bgTarget
-            navBtn.BackgroundTransparency = bgTrans
-            navLabel.TextColor3 = fgTarget
-            if navIcon and not isCustomIcon then navIcon.ImageColor3 = fgTarget end
-            if dotsHolder.Visible then
-                dot1.BackgroundTransparency = if isSel then 0 else 1
-                dot2.BackgroundTransparency = if isSel then 0 else 1
-            end
+        local anim = animated and window._animations
+        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
+        runtime.tween(navLabel, info, { TextColor3 = fgTarget }, anim)
+        if navIcon and not isCustomIcon then
+            runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, anim)
         end
+        runtime.tween(activeBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = if isSel then 0 else 1,
+            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
+        }, anim)
     end
 
     self._applyNavVisual = applyNavVisual
@@ -209,6 +279,7 @@ end
 function tab:_setCollapsed(collapsed: boolean)
     if self._isSubTab then return end
     self._navLabel.Visible = not collapsed
+    self._activeBar.Visible = not collapsed
     if collapsed then
         self._navPad.PaddingLeft = UDim.new(0, 0)
         self._navPad.PaddingRight = UDim.new(0, 0)
@@ -221,7 +292,7 @@ function tab:_setCollapsed(collapsed: boolean)
         self._navPad.PaddingRight = UDim.new(0, 10)
         if self._navIcon then
             self._navIcon.AnchorPoint = Vector2.new(0, 0)
-            self._navIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._iconPx / 2))
+            self._navIcon.Position = UDim2.new(0, 2, 0.5, -math.floor(self._iconPx / 2))
         end
     end
 end
@@ -236,14 +307,19 @@ function tab:_nextStack(preferredColumn: string?): Frame
 end
 
 function tab:Reflow()
+    local hasGroups = #self._groups > 0
+    self._emptyState.Visible = not hasGroups
+    self._columns.Visible = hasGroups
+    if not hasGroups then return end
+
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local hasRight = #self._groups >= 2
     local useTwoCols = hasRight and (contentW == 0 or contentW > 540)
     if useTwoCols then
-        self._leftStack.Size = UDim2.new(0.5, -5, 0, 0)
+        self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
-        self._rightStack.Size = UDim2.new(0.5, -5, 0, 0)
+        self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
             if grp._panel then
@@ -278,7 +354,7 @@ function tab:Select()
     self:Reflow()
 
     if win._animations then
-        self._columns.Position = UDim2.fromOffset(0, 8)
+        self._columns.Position = UDim2.fromOffset(0, 6)
         runtime.tween(self._columns, runtime.Presets.Spring, {
             Position = UDim2.fromOffset(0, 0),
         }, true)

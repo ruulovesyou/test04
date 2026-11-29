@@ -5,6 +5,7 @@
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local paragraph = {}
 paragraph.__index = paragraph
@@ -22,14 +23,13 @@ function paragraph.new(parentGroup: any, props: { [string]: any })
         Name = (props.Flag or props.flag or titleText) .. "_Paragraph",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("row"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
-    instance.corner(row, 5)
-    instance.padding(row, 11, 11, 11, 11)
-    instance.list(row, { Padding = UDim.new(0, 5) })
-    tb:bind(row, "BackgroundColor3", "row")
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 6, 8, 6, 8)
+    instance.list(row, { Padding = UDim.new(0, 4) })
 
     local head = instance.create("Frame", {
         Name = "Head",

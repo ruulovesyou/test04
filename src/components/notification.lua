@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 
 local notification = {}
 notification.__index = notification
@@ -78,17 +79,17 @@ function notification:Notify(props: NotifyInput)
         Size = UDim2.fromScale(1, 1),
         Position = UDim2.fromOffset(0, if animated then 6 else 0),
         BackgroundColor3 = self._themeBinder:get("pop"),
-        BackgroundTransparency = if animated then 1 else 0,
+        BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
         BorderSizePixel = 0,
         ZIndex = 51,
         Parent = slot,
     })
-    instance.shadow(toast, 22, 0.48)
-    instance.corner(toast, 5)
-    local stroke = instance.stroke(toast, self._themeBinder:get("hover"), 1, if animated then 1 else 0.4)
-    instance.padding(toast, 9, 12, 9, 12)
+    instance.shadow(toast, 24, style.Alpha.Shadow, slot)
+    instance.corner(toast, style.Radii.Overlay)
+    local stroke = instance.stroke(toast, self._themeBinder:get("border"), 1, if animated then 1 else style.Alpha.OverlayBorder)
+    instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
-    self._themeBinder:bind(stroke, "Color", "hover")
+    self._themeBinder:bind(stroke, "Color", "border")
 
     local iconSize = if isCustomIcon then 22 else 17
     local leadIcon = icons.create(iconInput, {
@@ -147,9 +148,9 @@ function notification:Notify(props: NotifyInput)
     end
 
     if animated then
-        local enterInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
-        runtime.tween(stroke, enterInfo, { Transparency = 0.4 }, true)
+        local enterInfo = TweenInfo.new(style.Timing.Overlay, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = style.Alpha.Overlay }, true)
+        runtime.tween(stroke, enterInfo, { Transparency = style.Alpha.OverlayBorder }, true)
         runtime.tween(text, enterInfo, { TextTransparency = 0 }, true)
         if leadIcon then runtime.tween(leadIcon, enterInfo, { ImageTransparency = 0 }, true) end
         if closeIcon then runtime.tween(closeIcon, enterInfo, { ImageTransparency = 0 }, true) end

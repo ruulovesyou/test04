@@ -1,11 +1,12 @@
 --!strict
 -- src/components/popover.lua
--- High-craft V18 overlay engine: in-place Settings (with UI Scale slider), Updates card, Context Menu, Confirm Dialog
+-- V19 Obsidian Glass overlay engine: floating frosted-charcoal Settings, Updates, Context Menu, Confirm Dialog
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local themes = require(script.Parent.Parent.themes)
 
 local popover = {}
@@ -37,22 +38,23 @@ function popover.new(window: any)
         Name = "Popover",
         Size = UDim2.fromOffset(300, 230),
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
         ClipsDescendants = false,
         ZIndex = 30,
         Parent = root,
     })
-    instance.corner(pop, 6)
-    instance.padding(pop, 12, 12, 12, 12)
-    local popStroke = instance.stroke(pop, tb:get("hover"), 1, 0.25)
-    instance.shadow(pop, 28, 0.45)
+    instance.corner(pop, style.Radii.Overlay)
+    instance.padding(pop, 14, 14, 14, 14)
+    local popStroke = instance.stroke(pop, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(pop, 30, style.Alpha.Shadow, root)
     tb:bind(pop, "BackgroundColor3", "pop")
-    tb:bind(popStroke, "Color", "hover")
+    tb:bind(popStroke, "Color", "border")
 
     local popHead = instance.create("Frame", {
         Name = "PopHead",
-        Size = UDim2.new(1, 0, 0, 30),
+        Size = UDim2.new(1, 0, 0, 28),
         BackgroundTransparency = 1,
         ZIndex = 31,
         Parent = pop,
@@ -67,7 +69,7 @@ function popover.new(window: any)
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(2, 0),
-        Size = UDim2.new(1, -34, 1, 0),
+        Size = UDim2.new(1, -32, 1, 0),
         ZIndex = 31,
         Parent = popHead,
     })
@@ -76,18 +78,19 @@ function popover.new(window: any)
     local popClose = instance.create("TextButton", {
         Name = "CloseBtn",
         Text = "",
+        AutoButtonColor = false,
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(26, 26),
-        Position = UDim2.new(1, -26, 0, 2),
+        Position = UDim2.new(1, -26, 0, 1),
         ZIndex = 32,
         Parent = popHead,
     })
-    instance.corner(popClose, 4)
+    instance.corner(popClose, style.Radii.Control)
     local popCloseIcon = icons.create("x", {
         Name = "Icon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(15, 15),
+        Size = UDim2.fromOffset(14, 14),
         ZIndex = 33,
         Parent = popClose,
     })
@@ -115,27 +118,29 @@ function popover.new(window: any)
 
     local menu = instance.create("Frame", {
         Name = "ContextMenu",
-        Size = UDim2.fromOffset(186, 0),
+        Size = UDim2.fromOffset(188, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 34,
         Parent = root,
     })
-    instance.corner(menu, 5)
-    instance.padding(menu, 5, 5, 5, 5)
-    local menuStroke = instance.stroke(menu, tb:get("hover"), 1, 0.3)
-    instance.shadow(menu, 22, 0.45)
+    instance.corner(menu, style.Radii.Overlay)
+    instance.padding(menu, 6, 6, 6, 6)
+    local menuStroke = instance.stroke(menu, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(menu, 24, style.Alpha.Shadow, root)
     instance.list(menu, { Padding = UDim.new(0, 2) })
     tb:bind(menu, "BackgroundColor3", "pop")
-    tb:bind(menuStroke, "Color", "hover")
+    tb:bind(menuStroke, "Color", "border")
 
     local dialogMask = instance.create("TextButton", {
         Name = "DialogBackdrop",
         Text = "",
+        AutoButtonColor = false,
         BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-        BackgroundTransparency = 0.55,
+        BackgroundTransparency = style.Alpha.OverlayBackdrop,
         Size = UDim2.fromScale(1, 1),
         Visible = false,
         ZIndex = 45,
@@ -146,20 +151,21 @@ function popover.new(window: any)
         Name = "ConfirmDialog",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(330, 0),
+        Size = UDim2.fromOffset(336, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         ZIndex = 46,
         Parent = dialogMask,
     })
-    instance.corner(dialog, 6)
-    instance.padding(dialog, 15, 15, 15, 15)
-    local dlgStroke = instance.stroke(dialog, tb:get("hover"), 1, 0.25)
-    instance.shadow(dialog, 30, 0.40)
+    instance.corner(dialog, style.Radii.Overlay)
+    instance.padding(dialog, 16, 16, 16, 16)
+    local dlgStroke = instance.stroke(dialog, tb:get("border"), 1, style.Alpha.OverlayBorder)
+    instance.shadow(dialog, 32, style.Alpha.Shadow, dialogMask)
     instance.list(dialog, { Padding = UDim.new(0, 10) })
     tb:bind(dialog, "BackgroundColor3", "pop")
-    tb:bind(dlgStroke, "Color", "hover")
+    tb:bind(dlgStroke, "Color", "border")
 
     local dlgTitle = instance.create("TextLabel", {
         Name = "Title",
@@ -209,6 +215,7 @@ function popover.new(window: any)
     local cancelBtn = instance.create("TextButton", {
         Name = "Cancel",
         Text = "Cancel",
+        AutoButtonColor = false,
         Font = Enum.Font.GothamMedium,
         TextSize = 12,
         TextColor3 = tb:get("text"),
@@ -217,8 +224,10 @@ function popover.new(window: any)
         ZIndex = 48,
         Parent = dlgFoot,
     })
-    instance.corner(cancelBtn, 4)
+    instance.corner(cancelBtn, style.Radii.Control)
+    local cancelStroke = instance.stroke(cancelBtn, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(cancelBtn, "TextColor3", "text")
+    tb:bind(cancelStroke, "Color", "border")
     instance.attachHover(cancelBtn, tb, "input", "hover", nil, runtime, function()
         return window._animations
     end)
@@ -226,15 +235,16 @@ function popover.new(window: any)
     local confirmBtn = instance.create("TextButton", {
         Name = "Confirm",
         Text = "Confirm",
+        AutoButtonColor = false,
         Font = Enum.Font.GothamBold,
         TextSize = 12,
         TextColor3 = tb:get("ink"),
         BackgroundColor3 = tb:get("accent"),
-        Size = UDim2.fromOffset(80, 28),
+        Size = UDim2.fromOffset(82, 28),
         ZIndex = 48,
         Parent = dlgFoot,
     })
-    instance.corner(confirmBtn, 4)
+    instance.corner(confirmBtn, style.Radii.Control)
     tb:bind(confirmBtn, "TextColor3", "ink")
     tb:bind(confirmBtn, "BackgroundColor3", "accent")
 
@@ -300,15 +310,15 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
 
     local maxW = math.max(180, rootW - 20)
     local w = math.min(width, maxW)
-    local maxH = math.max(120, rootH - 56)
+    local maxH = math.max(120, rootH - 58)
     local h = math.min(height, maxH)
 
-    local x = math.clamp(relLeft, 9, math.max(9, rootW - w - 9))
+    local x = math.clamp(relLeft, 10, math.max(10, rootW - w - 10))
     local y = relBottom + 6
-    if y + h > rootH - 9 and relTop > h + 6 then
+    if y + h > rootH - 10 and relTop > h + 6 then
         y = relTop - h - 6
     end
-    y = math.clamp(y, 48, math.max(48, rootH - h - 9))
+    y = math.clamp(y, 50, math.max(50, rootH - h - 10))
 
     panel.Size = UDim2.fromOffset(math.round(w), math.round(h))
     panel.Position = UDim2.fromOffset(math.round(x), math.round(y))
@@ -319,7 +329,7 @@ local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     local icon = anchor:FindFirstChild("Icon")
     if icon and icon:IsA("ImageLabel") and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
-        anchor.BackgroundTransparency = if active then 0 else 1
+        anchor.BackgroundTransparency = if active then 0.1 else 1
         icon.ImageColor3 = if active then tb:get("text") else tb:get("muted")
     end
 end
@@ -377,12 +387,12 @@ function popover:Open(
     if self._window._animations then
         local targetPos = self._pop.Position
         self._pop.Position = UDim2.fromOffset(targetPos.X.Offset, targetPos.Y.Offset - 6)
-        self._popStroke.Transparency = 0.75
+        self._popStroke.Transparency = 0.65
         runtime.tween(self._pop, runtime.Presets.Spring, {
             Position = targetPos,
         }, true)
         runtime.tween(self._popStroke, runtime.Presets.Spring, {
-            Transparency = 0.25,
+            Transparency = style.Alpha.OverlayBorder,
         }, true)
     end
 end
@@ -395,21 +405,22 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
         local btn = instance.create("TextButton", {
             Name = "MenuItem_" .. tostring(i),
             Text = "",
-            BackgroundColor3 = tb:get("pop"),
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 32),
+            Size = UDim2.new(1, 0, 0, 30),
             LayoutOrder = i,
             ZIndex = 35,
             Parent = self._menu,
         })
-        instance.corner(btn, 4)
+        instance.corner(btn, style.Radii.Control)
         instance.padding(btn, 0, 8, 0, 8)
-        instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
+        instance.attachRowHover(btn, tb, runtime, function()
             return self._window._animations
         end)
 
         local ic = icons.create(item.icon, {
-            Size = UDim2.fromOffset(15, 15),
+            Size = UDim2.fromOffset(14, 14),
             Position = UDim2.new(0, 0, 0.5, -7),
             ZIndex = 36,
             Parent = btn,
@@ -419,12 +430,12 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
         local lbl = instance.create("TextLabel", {
             Text = item.label,
             Font = Enum.Font.GothamMedium,
-            TextSize = 13,
+            TextSize = 12,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(23, 0),
-            Size = UDim2.new(1, -23, 1, 0),
+            Position = UDim2.fromOffset(22, 0),
+            Size = UDim2.new(1, -22, 1, 0),
             ZIndex = 36,
             Parent = btn,
         })
@@ -436,9 +447,9 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
         end)
     end
 
-    local approxHeight = #items * 34 + 10
-    self:_position(self._menu, anchor, 186, approxHeight)
-    self._menu.Size = UDim2.fromOffset(186, 0)
+    local approxHeight = #items * 32 + 12
+    self:_position(self._menu, anchor, 188, approxHeight)
+    self._menu.Size = UDim2.fromOffset(188, 0)
     self._backdrop.Visible = true
     self._menu.Visible = true
 end
@@ -451,95 +462,60 @@ function popover:Confirm(title: string, text: string, onConfirm: () -> ())
     self._dialogMask.Visible = true
 end
 
--- High-craft Updates Popover with version card, live status badge, release notes, and action footer
+-- V19 Obsidian Glass Updates Popover (clean flat sections, zero heavy nested boxes)
 function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() -> ())?)
     local win = self._window
     local tb = win._themeBinder
 
-    self:Open("Updates", anchor, "update", 308, 252, function(body)
+    self:Open("Updates", anchor, "update", 316, 232, function(body)
         if onRead then onRead() end
 
-        -- Version Hero Card
-        local heroCard = instance.create("Frame", {
-            Name = "HeroCard",
-            Size = UDim2.new(1, 0, 0, 74),
-            BackgroundColor3 = tb:get("row"),
-            BorderSizePixel = 0,
+        -- Section 1: Version & Status Strip (no nested box)
+        local verRow = instance.create("Frame", {
+            Name = "VersionRow",
+            Size = UDim2.new(1, 0, 0, 42),
+            BackgroundTransparency = 1,
             LayoutOrder = 1,
             ZIndex = 32,
             Parent = body,
         })
-        instance.corner(heroCard, 5)
-        instance.padding(heroCard, 10, 10, 10, 10)
-        tb:bind(heroCard, "BackgroundColor3", "row")
-
-        local badgeBox = instance.create("Frame", {
-            Size = UDim2.fromOffset(32, 32),
-            Position = UDim2.fromOffset(0, 0),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            ZIndex = 33,
-            Parent = heroCard,
-        })
-        instance.corner(badgeBox, 5)
-        tb:bind(badgeBox, "BackgroundColor3", "input")
-
-        local badgeIcon = icons.create("sparkles", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(16, 16),
-            ZIndex = 34,
-            Parent = badgeBox,
-        })
-        if badgeIcon then tb:bind(badgeIcon, "ImageColor3", "accent") end
+        instance.padding(verRow, 2, 2, 2, 2)
 
         local heroTitle = instance.create("TextLabel", {
-            Text = "SubUI Framework",
+            Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
-            TextSize = 13,
+            TextSize = 14,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(40, 0),
-            Size = UDim2.new(1, -124, 0, 16),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.new(0.6, 0, 0, 18),
             ZIndex = 33,
-            Parent = heroCard,
+            Parent = verRow,
         })
         tb:bind(heroTitle, "TextColor3", "text")
 
         local heroSub = instance.create("TextLabel", {
-            Text = "Modular V18 Release",
+            Text = "Installed v" .. versionStr .. "  •  Obsidian Glass",
             Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(40, 17),
-            Size = UDim2.new(1, -124, 0, 14),
+            Position = UDim2.fromOffset(0, 20),
+            Size = UDim2.new(0.75, 0, 0, 14),
             ZIndex = 33,
-            Parent = heroCard,
+            Parent = verRow,
         })
         tb:bind(heroSub, "TextColor3", "muted")
 
-        -- Status Pill (Up to date)
-        local statusPill = instance.create("Frame", {
-            Size = UDim2.fromOffset(82, 22),
-            Position = UDim2.new(1, -82, 0, 2),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            ZIndex = 33,
-            Parent = heroCard,
-        })
-        instance.corner(statusPill, 4)
-        tb:bind(statusPill, "BackgroundColor3", "input")
-
         local statusDot = instance.create("Frame", {
             Size = UDim2.fromOffset(6, 6),
-            Position = UDim2.new(0, 7, 0.5, -3),
+            Position = UDim2.new(1, -68, 0, 6),
             BackgroundColor3 = tb:get("accent"),
             BorderSizePixel = 0,
-            ZIndex = 34,
-            Parent = statusPill,
+            ZIndex = 33,
+            Parent = verRow,
         })
         instance.corner(statusDot, 3)
         tb:bind(statusDot, "BackgroundColor3", "accent")
@@ -548,47 +524,40 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
             Text = "Up to date",
             Font = Enum.Font.GothamMedium,
             TextSize = 11,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(18, 0),
-            Size = UDim2.new(1, -20, 1, 0),
-            ZIndex = 34,
-            Parent = statusPill,
-        })
-        tb:bind(statusText, "TextColor3", "text")
-
-        -- Installed / Latest version strip inside hero card
-        local verLine = instance.create("TextLabel", {
-            Text = "Installed: v" .. versionStr .. "   •   Latest: v" .. versionStr,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 11,
             TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
+            TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 40),
-            Size = UDim2.new(1, 0, 0, 14),
+            Position = UDim2.new(1, -60, 0, 1),
+            Size = UDim2.fromOffset(60, 16),
             ZIndex = 33,
-            Parent = heroCard,
+            Parent = verRow,
         })
-        tb:bind(verLine, "TextColor3", "muted")
+        tb:bind(statusText, "TextColor3", "muted")
 
-        -- Release Notes Card
-        local notesCard = instance.create("Frame", {
-            Name = "NotesCard",
-            Size = UDim2.new(1, 0, 0, 82),
-            BackgroundColor3 = tb:get("input"),
+        local div1 = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
             BorderSizePixel = 0,
             LayoutOrder = 2,
             ZIndex = 32,
             Parent = body,
         })
-        instance.corner(notesCard, 5)
-        instance.padding(notesCard, 8, 10, 8, 10)
-        tb:bind(notesCard, "BackgroundColor3", "input")
+        tb:bind(div1, "BackgroundColor3", "border")
+
+        -- Section 2: Release Notes (clean scannable layout)
+        local notesSec = instance.create("Frame", {
+            Name = "ReleaseNotes",
+            Size = UDim2.new(1, 0, 0, 82),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            ZIndex = 32,
+            Parent = body,
+        })
+        instance.padding(notesSec, 4, 2, 2, 2)
 
         local notesTitle = instance.create("TextLabel", {
-            Text = "WHAT'S NEW IN V" .. versionStr,
+            Text = "RELEASE NOTES",
             Font = Enum.Font.GothamBold,
             TextSize = 10,
             TextColor3 = tb:get("muted"),
@@ -596,33 +565,44 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 14),
             ZIndex = 33,
-            Parent = notesCard,
+            Parent = notesSec,
         })
         tb:bind(notesTitle, "TextColor3", "muted")
 
         local notesBody = instance.create("TextLabel", {
-            Text = "• Live UI Scale slider (0.60x - 1.40x) + Auto mode\n• 1,835 Lucide icons + custom rbxassetid support\n• 60fps throttled drag & pooled instant search",
+            Text = "• Monochromatic Obsidian Glass surfaces and depth\n• Transparent resting rows with 120-180ms motion\n• Live UI Scale slider (0.60x-1.40x) + Auto mode",
             Font = Enum.Font.Gotham,
             TextSize = 11,
-            LineHeight = 1.25,
+            LineHeight = 1.32,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Top,
             TextWrapped = true,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 16),
-            Size = UDim2.new(1, 0, 1, -16),
+            Position = UDim2.fromOffset(0, 18),
+            Size = UDim2.new(1, 0, 1, -18),
             ZIndex = 33,
-            Parent = notesCard,
+            Parent = notesSec,
         })
         tb:bind(notesBody, "TextColor3", "text")
 
-        -- Footer
+        local div2 = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
+            BorderSizePixel = 0,
+            LayoutOrder = 4,
+            ZIndex = 32,
+            Parent = body,
+        })
+        tb:bind(div2, "BackgroundColor3", "border")
+
+        -- Section 3: Footer
         local foot = instance.create("Frame", {
             Name = "Footer",
-            Size = UDim2.new(1, 0, 0, 32),
+            Size = UDim2.new(1, 0, 0, 30),
             BackgroundTransparency = 1,
-            LayoutOrder = 3,
+            LayoutOrder = 5,
             ZIndex = 32,
             Parent = body,
         })
@@ -650,23 +630,26 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
 
         local doneBtn = instance.create("TextButton", {
             Text = "Done",
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("row"),
+            BackgroundColor3 = tb:get("input"),
             Size = UDim2.fromOffset(64, 26),
             Position = UDim2.new(1, -64, 0.5, -13),
             ZIndex = 33,
             Parent = foot,
         })
-        instance.corner(doneBtn, 4)
+        instance.corner(doneBtn, style.Radii.Control)
+        local doneStroke = instance.stroke(doneBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(doneBtn, "TextColor3", "text")
-        instance.attachHover(doneBtn, tb, "row", "hover", nil, runtime, function() return win._animations end)
+        tb:bind(doneStroke, "Color", "border")
+        instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
         doneBtn.MouseButton1Click:Connect(function() self:Close() end)
     end, nil, true)
 end
 
--- Zero-Rebuild In-Place Settings Popover with animated sliding tab pill and live UI Scale slider
+-- V19 Obsidian Glass Settings Popover (floating frosted-charcoal surface, clean transparent rows, preserved UI Scale slider + Auto)
 function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
     if initialTab then
         self._settingsTab = initialTab
@@ -679,20 +662,22 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         table.clear(dragConns)
     end
 
-    self:Open("Settings", anchor, "settings", 372, 412, function(body)
-        -- 3-Tab Segmented Bar with animated sliding indicator pill
+    self:Open("Settings", anchor, "settings", 368, 396, function(body)
         local tabBar = instance.create("Frame", {
             Name = "SettingsTabs",
-            Size = UDim2.new(1, 0, 0, 34),
+            Size = UDim2.new(1, 0, 0, 32),
             BackgroundColor3 = tb:get("input"),
+            BackgroundTransparency = style.Alpha.Input,
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 32,
             Parent = body,
         })
-        instance.corner(tabBar, 5)
+        instance.corner(tabBar, style.Radii.Control)
         instance.padding(tabBar, 3, 3, 3, 3)
+        local tabStroke = instance.stroke(tabBar, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(tabBar, "BackgroundColor3", "input")
+        tb:bind(tabStroke, "Color", "border")
 
         local tabNames = { "Themes", "UI Settings", "Save Configs" }
         local initialIdx = table.find(tabNames, self._settingsTab) or 1
@@ -701,13 +686,13 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             Name = "ActiveTabPill",
             Size = UDim2.fromScale(1 / 3, 1),
             Position = UDim2.fromScale((initialIdx - 1) / 3, 0),
-            BackgroundColor3 = tb:get("hover"),
+            BackgroundColor3 = tb:get("selected"),
             BorderSizePixel = 0,
             ZIndex = 33,
             Parent = tabBar,
         })
         instance.corner(tabPill, 4)
-        tb:bind(tabPill, "BackgroundColor3", "hover")
+        tb:bind(tabPill, "BackgroundColor3", "selected")
 
         local tabBtns: { TextButton } = {}
         local tabPages: { [string]: Frame } = {}
@@ -723,7 +708,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 ZIndex = 32,
                 Parent = body,
             })
-            instance.list(pageFrame, { Padding = UDim.new(0, 5) })
+            instance.list(pageFrame, { Padding = UDim.new(0, 3) })
             tabPages[name] = pageFrame
         end
 
@@ -772,9 +757,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             end)
         end
 
-        -- =========================================================
-        -- TAB 1: THEMES (in-place selection without closing popover)
-        -- =========================================================
+        -- TAB 1: THEMES (transparent resting rows, active highlight + check)
         local themesPage = tabPages["Themes"]
         local themeRows: { [string]: { row: TextButton, label: TextLabel, check: ImageLabel? } } = {}
 
@@ -782,11 +765,11 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             for tName, item in pairs(themeRows) do
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-                item.row.BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row")
-                item.row.BackgroundTransparency = if isSel then 0 else 0.35
+                item.row.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
+                item.row.BackgroundTransparency = if isSel then 0.15 else 1
                 if item.check then
                     item.check.Visible = isSel
-                    item.check.ImageColor3 = tb:get("text")
+                    item.check.ImageColor3 = tb:get("accent")
                 end
             end
         end
@@ -798,27 +781,27 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 Name = "Theme_" .. tName,
                 Text = "",
                 AutoButtonColor = false,
-                BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row"),
-                BackgroundTransparency = if isSel then 0 else 0.35,
-                Size = UDim2.new(1, 0, 0, 36),
+                BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
+                BackgroundTransparency = if isSel then 0.15 else 1,
+                Size = UDim2.new(1, 0, 0, 34),
                 LayoutOrder = idx,
                 ZIndex = 33,
                 Parent = themesPage,
             }) :: TextButton
-            instance.corner(tRow, 5)
+            instance.corner(tRow, style.Radii.Control)
             instance.padding(tRow, 0, 10, 0, 10)
 
-            local swKeys = { "main", "row", "hover", "accent" }
+            local swKeys = { "main", "panel", "hover", "accent" }
             for sIdx, key in ipairs(swKeys) do
-                local bar = instance.create("Frame", {
-                    Size = UDim2.fromOffset(11, 15),
-                    Position = UDim2.new(0, (sIdx - 1) * 13, 0.5, -7),
+                local dot = instance.create("Frame", {
+                    Size = UDim2.fromOffset(10, 10),
+                    Position = UDim2.new(0, (sIdx - 1) * 12, 0.5, -5),
                     BackgroundColor3 = pal[key],
                     BorderSizePixel = 0,
                     ZIndex = 34,
                     Parent = tRow,
                 })
-                instance.corner(bar, 2)
+                instance.corner(dot, 5)
             end
 
             local lbl = instance.create("TextLabel", {
@@ -828,32 +811,32 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(60, 0),
-                Size = UDim2.new(1, -84, 1, 0),
+                Position = UDim2.fromOffset(58, 0),
+                Size = UDim2.new(1, -82, 1, 0),
                 ZIndex = 34,
                 Parent = tRow,
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
 
             local chk = icons.create("check", {
-                Size = UDim2.fromOffset(15, 15),
-                Position = UDim2.new(1, -16, 0.5, -7),
+                Size = UDim2.fromOffset(14, 14),
+                Position = UDim2.new(1, -14, 0.5, -7),
                 Visible = isSel,
                 ZIndex = 34,
                 Parent = tRow,
             })
-            if chk then tb:bind(chk, "ImageColor3", "text") end
+            if chk then tb:bind(chk, "ImageColor3", "accent") end
 
             themeRows[tName] = { row = tRow, label = lbl, check = chk }
 
             tRow.MouseEnter:Connect(function()
                 if win._themeName ~= tName then
-                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.15 }, win._animations)
+                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.3 }, win._animations)
                 end
             end)
             tRow.MouseLeave:Connect(function()
                 if win._themeName ~= tName then
-                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("row"), BackgroundTransparency = 0.35 }, win._animations)
+                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundTransparency = 1 }, win._animations)
                 end
             end)
 
@@ -863,25 +846,19 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             end)
         end
 
-        -- =========================================================
-        -- TAB 2: UI SETTINGS (with live UI Scale Slider!)
-        -- =========================================================
+        -- TAB 2: UI SETTINGS (preserved UI Scale slider + Auto mode, clean transparent rows)
         local uiPage = tabPages["UI Settings"]
 
-        -- 1. UI Scale Slider Card (0.60x to 1.40x + Auto pill + numeric readout)
         local scaleCard = instance.create("Frame", {
-            Name = "UIScaleCard",
-            Size = UDim2.new(1, 0, 0, 62),
-            BackgroundColor3 = tb:get("row"),
-            BackgroundTransparency = 0.25,
+            Name = "UIScaleRow",
+            Size = UDim2.new(1, 0, 0, 56),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 33,
             Parent = uiPage,
         })
-        instance.corner(scaleCard, 5)
-        instance.padding(scaleCard, 8, 10, 8, 10)
-        tb:bind(scaleCard, "BackgroundColor3", "row")
+        instance.padding(scaleCard, 4, 6, 4, 6)
 
         local scaleTitle = instance.create("TextLabel", {
             Text = "UI scale",
@@ -900,15 +877,15 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             Name = "ScaleValue",
             Text = string.format("%.2fx", win._scale),
             Font = Enum.Font.GothamBold,
-            TextSize = 12,
+            TextSize = 11,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(50, 20),
-            Position = UDim2.new(1, -50, 0, 0),
+            Size = UDim2.fromOffset(48, 22),
+            Position = UDim2.new(1, -48, 0, 0),
             ZIndex = 34,
             Parent = scaleCard,
         })
-        instance.corner(scaleReadout, 4)
+        instance.corner(scaleReadout, style.Radii.Control)
         tb:bind(scaleReadout, "BackgroundColor3", "input")
         tb:bind(scaleReadout, "TextColor3", "text")
 
@@ -920,19 +897,19 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             AutoButtonColor = false,
             TextColor3 = if win._autoScale then tb:get("ink") else tb:get("muted"),
             BackgroundColor3 = if win._autoScale then tb:get("accent") else tb:get("input"),
-            Size = UDim2.fromOffset(46, 20),
-            Position = UDim2.new(1, -102, 0, 0),
+            Size = UDim2.fromOffset(46, 22),
+            Position = UDim2.new(1, -100, 0, 0),
             ZIndex = 34,
             Parent = scaleCard,
         })
-        instance.corner(autoPill, 4)
+        instance.corner(autoPill, style.Radii.Control)
 
         local scaleTrack = instance.create("TextButton", {
             Name = "ScaleTrack",
             Text = "",
             AutoButtonColor = false,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 26),
+            Position = UDim2.fromOffset(0, 24),
             Size = UDim2.new(1, 0, 0, 22),
             ZIndex = 34,
             Parent = scaleCard,
@@ -940,7 +917,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         local scaleRail = instance.create("Frame", {
             Position = UDim2.new(0, 4, 0.5, -3),
-            Size = UDim2.new(1, -8, 0, 7),
+            Size = UDim2.new(1, -8, 0, 6),
             BackgroundColor3 = tb:get("rail"),
             BorderSizePixel = 0,
             ZIndex = 34,
@@ -962,13 +939,13 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         local scaleHandle = instance.create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(6, 16),
+            Size = UDim2.fromOffset(8, 16),
             BackgroundColor3 = tb:get("accent"),
             BorderSizePixel = 0,
             ZIndex = 36,
             Parent = scaleRail,
         })
-        instance.corner(scaleHandle, 2)
+        instance.corner(scaleHandle, style.Radii.Thumb)
         tb:bind(scaleHandle, "BackgroundColor3", "accent")
 
         local MIN_SCALE = 0.60
@@ -983,8 +960,8 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             autoPill.TextColor3 = if win._autoScale then tb:get("ink") else tb:get("muted")
 
             if animated and win._animations then
-                runtime.tween(scaleFill, runtime.Presets.Glide, { Size = UDim2.new(pct, 0, 1, 0) }, true)
-                runtime.tween(scaleHandle, runtime.Presets.Glide, { Position = UDim2.fromScale(pct, 0.5) }, true)
+                runtime.tween(scaleFill, runtime.Presets.Fast, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+                runtime.tween(scaleHandle, runtime.Presets.Fast, { Position = UDim2.fromScale(pct, 0.5) }, true)
             else
                 scaleFill.Size = UDim2.new(pct, 0, 1, 0)
                 scaleHandle.Position = UDim2.fromScale(pct, 0.5)
@@ -1000,13 +977,13 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             local raw = MIN_SCALE + pct * (MAX_SCALE - MIN_SCALE)
             local stepped = MIN_SCALE + math.round((raw - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
             win:SetScale(math.clamp(stepped, MIN_SCALE, MAX_SCALE))
-            syncScaleVisual(true)
+            syncScaleVisual(false)
         end)
 
         scaleTrack.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 draggingScale = true
-                runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, 20) }, win._animations)
+                runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, 20) }, win._animations)
                 updateScaleFromX(input.Position.X)
             end
         end)
@@ -1015,7 +992,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(input)
                 if draggingScale and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                     draggingScale = false
-                    runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, 16) }, win._animations)
+                    runtime.tween(scaleHandle, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, 16) }, win._animations)
                 end
             end))
             table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(input)
@@ -1032,23 +1009,22 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         syncScaleVisual(false)
 
-        -- Helper for clean card setting rows in UI Settings
         local uiOrder = 2
-        local function makeCardRow(labelText: string): Frame
+        local function makeSettingRow(labelText: string): Frame
             local r = instance.create("Frame", {
                 Name = "Setting_" .. labelText,
-                Size = UDim2.new(1, 0, 0, 38),
-                BackgroundColor3 = tb:get("row"),
-                BackgroundTransparency = 0.25,
+                Size = UDim2.new(1, 0, 0, 36),
+                BackgroundColor3 = tb:get("hover"),
+                BackgroundTransparency = 1,
                 BorderSizePixel = 0,
                 LayoutOrder = uiOrder,
                 ZIndex = 33,
                 Parent = uiPage,
             }) :: Frame
             uiOrder += 1
-            instance.corner(r, 5)
-            instance.padding(r, 0, 10, 0, 10)
-            tb:bind(r, "BackgroundColor3", "row")
+            instance.corner(r, style.Radii.Control)
+            instance.padding(r, 0, 8, 0, 8)
+            instance.attachRowHover(r, tb, runtime, function() return win._animations end)
 
             local lbl = instance.create("TextLabel", {
                 Text = labelText,
@@ -1066,36 +1042,40 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         end
 
         local function addInPlaceSwitch(labelText: string, getVal: () -> boolean, setVal: (boolean) -> ())
-            local r = makeCardRow(labelText)
+            local r = makeSettingRow(labelText)
             local cur = getVal()
 
             local sw = instance.create("TextButton", {
                 Text = "",
                 AutoButtonColor = false,
-                BackgroundColor3 = if cur then tb:get("accent") else tb:get("hover"),
+                BackgroundColor3 = if cur then tb:get("accent") else tb:get("input"),
                 Size = UDim2.fromOffset(38, 20),
                 Position = UDim2.new(1, -38, 0.5, -10),
                 ZIndex = 34,
                 Parent = r,
             })
             instance.corner(sw, 10)
+            local swStroke = instance.stroke(sw, tb:get("border"), 1, if cur then 1 else style.Alpha.Border)
 
             local knob = instance.create("Frame", {
                 BackgroundColor3 = if cur then tb:get("ink") else tb:get("muted"),
-                Size = UDim2.fromOffset(16, 16),
-                Position = UDim2.fromOffset(if cur then 20 else 2, 2),
+                Size = UDim2.fromOffset(14, 14),
+                Position = UDim2.fromOffset(if cur then 21 else 3, 3),
                 BorderSizePixel = 0,
                 ZIndex = 35,
                 Parent = sw,
             })
-            instance.corner(knob, 8)
+            instance.corner(knob, 7)
 
             local function paintSw(v: boolean, anim: boolean)
-                runtime.tween(sw, runtime.Presets.Spring, {
-                    BackgroundColor3 = if v then tb:get("accent") else tb:get("hover"),
+                runtime.tween(sw, runtime.Presets.Toggle, {
+                    BackgroundColor3 = if v then tb:get("accent") else tb:get("input"),
                 }, anim)
-                runtime.tween(knob, runtime.Presets.Spring, {
-                    Position = UDim2.fromOffset(if v then 20 else 2, 2),
+                runtime.tween(swStroke, runtime.Presets.Toggle, {
+                    Transparency = if v then 1 else style.Alpha.Border,
+                }, anim)
+                runtime.tween(knob, runtime.Presets.Toggle, {
+                    Position = UDim2.fromOffset(if v then 21 else 3, 3),
                     BackgroundColor3 = if v then tb:get("ink") else tb:get("muted"),
                 }, anim)
             end
@@ -1107,20 +1087,21 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             end)
         end
 
-        -- 2. Interface density segmented pill (Standard | Compact)
-        local densityRow = makeCardRow("Interface density")
+        local densityRow = makeSettingRow("Interface density")
         local densityBtn = instance.create("TextButton", {
             Text = win._density,
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(104, 26),
-            Position = UDim2.new(1, -104, 0.5, -13),
+            Size = UDim2.fromOffset(102, 26),
+            Position = UDim2.new(1, -102, 0.5, -13),
             ZIndex = 34,
             Parent = densityRow,
         })
-        instance.corner(densityBtn, 4)
+        instance.corner(densityBtn, style.Radii.Control)
+        instance.stroke(densityBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(densityBtn, "TextColor3", "text")
         instance.attachHover(densityBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
         densityBtn.MouseButton1Click:Connect(function()
@@ -1129,29 +1110,26 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             densityBtn.Text = nextD
         end)
 
-        -- 3. Collapse sidebar, Animations, Touch targets switches (all in-place!)
         addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
         addInPlaceSwitch("Animations", function() return win._animations end, function(v) win._animations = v end)
         addInPlaceSwitch("Touch targets", function() return win._touch end, function(v) win:SetTouch(v) end)
 
-        -- =========================================================
         -- TAB 3: SAVE CONFIGS
-        -- =========================================================
         local cfgPage = tabPages["Save Configs"]
         local profiles = { "Default", "Custom 1", "Custom 2" }
 
         local profRow = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 38),
-            BackgroundColor3 = tb:get("row"),
-            BackgroundTransparency = 0.25,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 33,
             Parent = cfgPage,
         })
-        instance.corner(profRow, 5)
-        instance.padding(profRow, 0, 10, 0, 10)
-        tb:bind(profRow, "BackgroundColor3", "row")
+        instance.corner(profRow, style.Radii.Control)
+        instance.padding(profRow, 0, 8, 0, 8)
+        instance.attachRowHover(profRow, tb, runtime, function() return win._animations end)
 
         local profLbl = instance.create("TextLabel", {
             Text = "Active profile",
@@ -1169,6 +1147,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         local statusLabel: TextLabel
         local profBtn = instance.create("TextButton", {
             Text = win._profile,
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
@@ -1178,7 +1157,8 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             ZIndex = 34,
             Parent = profRow,
         })
-        instance.corner(profBtn, 4)
+        instance.corner(profBtn, style.Radii.Control)
+        instance.stroke(profBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(profBtn, "TextColor3", "text")
         instance.attachHover(profBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
 
@@ -1199,16 +1179,15 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         local actRow = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 38),
-            BackgroundColor3 = tb:get("row"),
-            BackgroundTransparency = 0.25,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
             LayoutOrder = 2,
             ZIndex = 33,
             Parent = cfgPage,
         })
-        instance.corner(actRow, 5)
-        instance.padding(actRow, 0, 10, 0, 10)
-        tb:bind(actRow, "BackgroundColor3", "row")
+        instance.corner(actRow, style.Radii.Control)
+        instance.padding(actRow, 0, 8, 0, 8)
 
         local actLbl = instance.create("TextLabel", {
             Text = "Configuration",
@@ -1223,50 +1202,29 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         })
         tb:bind(actLbl, "TextColor3", "text")
 
-        local saveBtn = instance.create("TextButton", {
-            Text = "Save",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(52, 26),
-            Position = UDim2.new(1, -168, 0.5, -13),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        instance.corner(saveBtn, 4)
-        tb:bind(saveBtn, "TextColor3", "text")
-        instance.attachHover(saveBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
+        local function makeCfgBtn(txt: string, posX: number, mutedText: boolean): TextButton
+            local b = instance.create("TextButton", {
+                Text = txt,
+                AutoButtonColor = false,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 12,
+                TextColor3 = if mutedText then tb:get("muted") else tb:get("text"),
+                BackgroundColor3 = tb:get("input"),
+                Size = UDim2.fromOffset(52, 26),
+                Position = UDim2.new(1, posX, 0.5, -13),
+                ZIndex = 34,
+                Parent = actRow,
+            }) :: TextButton
+            instance.corner(b, style.Radii.Control)
+            instance.stroke(b, tb:get("border"), 1, style.Alpha.Border)
+            tb:bind(b, "TextColor3", if mutedText then "muted" else "text")
+            instance.attachHover(b, tb, "input", "hover", nil, runtime, function() return win._animations end)
+            return b
+        end
 
-        local loadBtn = instance.create("TextButton", {
-            Text = "Load",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(52, 26),
-            Position = UDim2.new(1, -112, 0.5, -13),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        instance.corner(loadBtn, 4)
-        tb:bind(loadBtn, "TextColor3", "text")
-        instance.attachHover(loadBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
-
-        local delBtn = instance.create("TextButton", {
-            Text = "Delete",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("muted"),
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(52, 26),
-            Position = UDim2.new(1, -56, 0.5, -13),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        instance.corner(delBtn, 4)
-        tb:bind(delBtn, "TextColor3", "muted")
-        instance.attachHover(delBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
+        local saveBtn = makeCfgBtn("Save", -168, false)
+        local loadBtn = makeCfgBtn("Load", -112, false)
+        local delBtn = makeCfgBtn("Delete", -56, true)
 
         statusLabel = instance.create("TextLabel", {
             Text = "",
@@ -1280,7 +1238,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             ZIndex = 33,
             Parent = cfgPage,
         }) :: TextLabel
-        instance.padding(statusLabel, 0, 4, 0, 4)
+        instance.padding(statusLabel, 0, 8, 0, 8)
         tb:bind(statusLabel, "TextColor3", "muted")
         updateCfgStatus()
 
@@ -1304,23 +1262,23 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
                 "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
                 function()
                     win._profiles[win._profile] = nil
+                    updateCfgStatus()
                     win:Notify("Saved configuration deleted")
                 end
             )
         end)
 
-        -- Subtle Footer Divider + Footer Bar
         local divider = instance.create("Frame", {
             Name = "Divider",
             Size = UDim2.new(1, 0, 0, 1),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 0.4,
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
             BorderSizePixel = 0,
             LayoutOrder = 98,
             ZIndex = 32,
             Parent = body,
         })
-        tb:bind(divider, "BackgroundColor3", "hover")
+        tb:bind(divider, "BackgroundColor3", "border")
 
         local foot = instance.create("Frame", {
             Name = "Footer",
@@ -1358,18 +1316,21 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
 
         local doneBtn = instance.create("TextButton", {
             Text = "Done",
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
             TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("row"),
+            BackgroundColor3 = tb:get("input"),
             Size = UDim2.fromOffset(64, 26),
             Position = UDim2.new(1, -64, 0.5, -13),
             ZIndex = 33,
             Parent = foot,
         })
-        instance.corner(doneBtn, 4)
+        instance.corner(doneBtn, style.Radii.Control)
+        local doneStroke = instance.stroke(doneBtn, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(doneBtn, "TextColor3", "text")
-        instance.attachHover(doneBtn, tb, "row", "hover", nil, runtime, function() return win._animations end)
+        tb:bind(doneStroke, "Color", "border")
+        instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
         doneBtn.MouseButton1Click:Connect(function() self:Close() end)
     end, cleanupSettingsDrags, true)
 end
