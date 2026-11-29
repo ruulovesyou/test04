@@ -95,7 +95,9 @@ end
 function registry:register(spec: ControlSpec)
     local flag = spec.flag
     self._controls[flag] = spec
-    self._values[flag] = self:validate(spec, spec.default)
+    if self._values[flag] == nil then
+        self._values[flag] = self:validate(spec, spec.default)
+    end
     if not self._signals[flag] then
         self._signals[flag] = signal.new()
     end

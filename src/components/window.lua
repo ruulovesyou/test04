@@ -14,6 +14,7 @@ local Signal = require(utility.signal)
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
 local popover = require(script.Parent.popover)
+local tooltip = require(script.Parent.tooltip)
 local tab = require(script.Parent.tab)
 
 local window = {}
@@ -112,11 +113,24 @@ function window.new(framework: any, props: { [string]: any })
         BackgroundColor3 = Color3.fromRGB(34, 34, 34),
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(SIDEBAR_EXPANDED, TOPBAR_HEIGHT),
+        ClipsDescendants = true,
         ZIndex = 11,
         Parent = top,
     })
     instance.corner(brand, 5)
     tb:bind(brand, "BackgroundColor3", "panel")
+
+    local brandSlant = instance.create("Frame", {
+        Name = "RightSlant",
+        Size = UDim2.fromOffset(32, 68),
+        Position = UDim2.new(1, -6, 0, -12),
+        Rotation = 22,
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BorderSizePixel = 0,
+        ZIndex = 11,
+        Parent = brand,
+    })
+    tb:bind(brandSlant, "BackgroundColor3", "main")
 
     local brandBottomBridge = instance.create("Frame", {
         Name = "BottomBridge",
@@ -277,6 +291,7 @@ function window.new(framework: any, props: { [string]: any })
     instance.corner(searchPop, 6)
     instance.padding(searchPop, 7, 10, 7, 8)
     local spStroke = instance.stroke(searchPop, Color3.fromRGB(56, 56, 56), 1, 0.25)
+    instance.shadow(searchPop, 26, 0.45, main)
     instance.list(searchPop, { Padding = UDim.new(0, 3) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
     tb:bind(spStroke, "Color", "hover")
@@ -532,6 +547,7 @@ function window.new(framework: any, props: { [string]: any })
         _textSize = textSize,
         _reopenBtn = reopen,
         _brand = brand,
+        _brandSlant = brandSlant,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
         _logoPx = logoPx,
@@ -558,6 +574,8 @@ function window.new(framework: any, props: { [string]: any })
         _categories = {},
         _connections = {} :: { RBXScriptConnection },
         _controlEntries = {} :: { any },
+        _entriesByFlag = {} :: { [string]: any },
+        _recentSearches = {} :: { any },
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
@@ -576,10 +594,12 @@ function window.new(framework: any, props: { [string]: any })
     end
 
     local popMgr = popover.new(self)
+    local tipMgr = tooltip.new(self)
     local notifStack = notification.new(main, tb, function()
         return self._animations
     end)
     self._popover = popMgr
+    self._tooltip = tipMgr
     self._notification = notifStack
 
     local ws = game:GetService("Workspace")
@@ -665,6 +685,12 @@ function window.new(framework: any, props: { [string]: any })
     local MAX_SEARCH_SLOTS = 12
     local kindIconMap: { [string]: string } = {
         toggle = "toggle-right",
+        checkbox = "check-square",
+        segmented = "columns-2",
+        input = "text-cursor-input",
+        stepper = "sliders-horizontal",
+        progress = "loader",
+        status = "activity",
         slider = "sliders-horizontal",
         dual = "sliders-horizontal",
         dropdown = "chevron-down",
@@ -673,6 +699,7 @@ function window.new(framework: any, props: { [string]: any })
         keybind = "keyboard",
         button = "mouse-pointer-click",
         paragraph = "file-text",
+        tab = "folder",
         control = "search",
     }
 
@@ -739,6 +766,63 @@ function window.new(framework: any, props: { [string]: any })
         targetEntry: any,
     }
     local searchPool: { SearchSlot } = {}
+    local activeSearchIdx = 1
+    local currentMatchCount = 0
+
+    local function highlightSearchSlot(idx: number)
+        activeSearchIdx = idx
+        for i = 1, MAX_SEARCH_SLOTS do
+            local slot = searchPool[i]
+            if slot.btn.Visible then
+                local isSel = (i == activeSearchIdx)
+                slot.btn.BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row")
+                slot.btn.BackgroundTransparency = if isSel then 0 else 0.4
+            end
+        end
+    end
+
+    local function activateSearchEntry(entry: any)
+        if not entry then return end
+        -- Push to recent searches (max 5, deduplicated)
+        for i = #self._recentSearches, 1, -1 do
+            if self._recentSearches[i] == entry then
+                table.remove(self._recentSearches, i)
+            end
+        end
+        table.insert(self._recentSearches, 1, entry)
+        if #self._recentSearches > 5 then
+            table.remove(self._recentSearches, #self._recentSearches)
+        end
+
+        searchPop.Visible = false
+        searchBox.Text = ""
+        if entry.kind == "tab" then
+            if entry.tab._category then
+                self:_expandCategory(entry.tab._category)
+            end
+            entry.tab:Select()
+            return
+        end
+        entry.group:SetFolded(false)
+        if entry.tab._category then
+            self:_expandCategory(entry.tab._category)
+        end
+        entry.tab:Select()
+        if entry.row and entry.row.Parent then
+            local page = entry.tab._page
+            if page then
+                local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
+                page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
+            end
+            local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
+            runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Transparency = 1,
+            }, self._animations)
+            task.delay(1.25, function()
+                if hl and hl.Parent then hl:Destroy() end
+            end)
+        end
+    end
 
     for slotIdx = 1, MAX_SEARCH_SLOTS do
         local resBtn = instance.create("TextButton", {
@@ -821,65 +905,65 @@ function window.new(framework: any, props: { [string]: any })
         searchPool[slotIdx] = slot
 
         resBtn.MouseEnter:Connect(function()
-            runtime.tween(resBtn, runtime.Presets.Fast, {
-                BackgroundColor3 = tb:get("hover"),
-                BackgroundTransparency = 0,
-            }, self._animations)
-        end)
-        resBtn.MouseLeave:Connect(function()
-            runtime.tween(resBtn, runtime.Presets.Fast, {
-                BackgroundColor3 = if slotIdx == 1 then tb:get("hover") else tb:get("row"),
-                BackgroundTransparency = if slotIdx == 1 then 0 else 0.4,
-            }, self._animations)
+            highlightSearchSlot(slotIdx)
         end)
 
         resBtn.MouseButton1Click:Connect(function()
-            local entry = slot.targetEntry
-            if not entry then return end
-            searchPop.Visible = false
-            searchBox.Text = ""
-            entry.group:SetFolded(false)
-            entry.tab:Select()
-            if entry.row and entry.row.Parent then
-                local page = entry.tab._page
-                if page then
-                    local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
-                    page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
-                end
-                local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
-                runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Transparency = 1,
-                }, self._animations)
-                task.delay(1.25, function()
-                    if hl and hl.Parent then hl:Destroy() end
-                end)
-            end
+            activateSearchEntry(slot.targetEntry)
         end)
     end
 
-    local function paintSearch()
+    local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
         searchClearBtn.Visible = (rawText ~= "")
         local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
-        if q == "" then
-            searchPop.Visible = false
-            return
-        end
 
         local matches = {}
         local totalMatches = 0
-        for _, entry in ipairs(self._controlEntries) do
-            local catName = if entry.tab._category then entry.tab._category._name else ""
-            local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
-            if hay:find(q, 1, true) then
-                totalMatches += 1
-                if #matches < MAX_SEARCH_SLOTS then
+        local isRecentMode = false
+
+        if q == "" then
+            if showRecentsOnEmpty and #self._recentSearches > 0 then
+                isRecentMode = true
+                for _, entry in ipairs(self._recentSearches) do
+                    totalMatches += 1
                     table.insert(matches, entry)
+                end
+            else
+                searchPop.Visible = false
+                return
+            end
+        else
+            for _, t in ipairs(self._tabs) do
+                local catName = if t._category then t._category._name else ""
+                local hay = (t._name .. " " .. catName):lower()
+                if hay:find(q, 1, true) then
+                    totalMatches += 1
+                    if #matches < MAX_SEARCH_SLOTS then
+                        table.insert(matches, {
+                            label = t._name,
+                            tab = t,
+                            kind = "tab",
+                        })
+                    end
+                end
+            end
+            for _, entry in ipairs(self._controlEntries) do
+                if entry.row and entry.row.Visible ~= false then
+                    local catName = if entry.tab._category then entry.tab._category._name else ""
+                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
+                    if hay:find(q, 1, true) then
+                        totalMatches += 1
+                        if #matches < MAX_SEARCH_SLOTS then
+                            table.insert(matches, entry)
+                        end
+                    end
                 end
             end
         end
 
         local popW = math.min(420, math.max(260, searchWrap.AbsoluteSize.X / math.max(0.5, self._scale)))
+        currentMatchCount = #matches
         if #matches == 0 then
             searchHeader.Visible = false
             searchEmpty.Visible = true
@@ -895,7 +979,10 @@ function window.new(framework: any, props: { [string]: any })
 
         searchEmpty.Visible = false
         searchHeader.Visible = true
-        searchHdrCount.Text = tostring(totalMatches) .. (if totalMatches == 1 then " match" else " matches")
+        searchHdrTitle.Text = if isRecentMode then "RECENT" else "MATCHING CONTROLS"
+        searchHdrCount.Text = if isRecentMode
+            then (tostring(totalMatches) .. " recent")
+            else (tostring(totalMatches) .. (if totalMatches == 1 then " match" else " matches"))
 
         for i = 1, MAX_SEARCH_SLOTS do
             local slot = searchPool[i]
@@ -904,20 +991,19 @@ function window.new(framework: any, props: { [string]: any })
                 slot.targetEntry = entry
                 slot.label.Text = entry.label
                 local catPrefix = if entry.tab._category then (entry.tab._category._name .. " / ") else ""
-                slot.badge.Text = catPrefix .. entry.tab._name
+                slot.badge.Text = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
                 local asset = icons.get(iconName)
                 if slot.icon and asset then
                     slot.icon.Image = asset
                 end
-                slot.btn.BackgroundColor3 = if i == 1 then tb:get("hover") else tb:get("row")
-                slot.btn.BackgroundTransparency = if i == 1 then 0 else 0.4
                 slot.btn.Visible = true
             else
                 slot.btn.Visible = false
                 slot.targetEntry = nil
             end
         end
+        highlightSearchSlot(1)
 
         local contentH = 26 + (#matches * 39) + 14
         local h = math.min(296, contentH)
@@ -931,19 +1017,50 @@ function window.new(framework: any, props: { [string]: any })
         searchPop.Visible = false
     end)
 
-    searchBox:GetPropertyChangedSignal("Text"):Connect(paintSearch)
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        paintSearch(true)
+    end)
     searchBox.Focused:Connect(function()
         runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, self._animations)
-        paintSearch()
+        paintSearch(true)
     end)
-    searchBox.FocusLost:Connect(function()
+    searchBox.FocusLost:Connect(function(enterPressed)
         runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, self._animations)
+        if enterPressed and searchPop.Visible and currentMatchCount > 0 then
+            local slot = searchPool[activeSearchIdx]
+            if slot and slot.targetEntry then
+                activateSearchEntry(slot.targetEntry)
+                return
+            end
+        end
         task.delay(0.15, function()
             if not searchBox:IsFocused() then
                 searchPop.Visible = false
             end
         end)
     end)
+
+    if runtime.UserInputService then
+        self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            local uis = runtime.UserInputService
+            local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible then
+                searchBox:CaptureFocus()
+                return
+            end
+            if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
+                if input.KeyCode == Enum.KeyCode.Down then
+                    highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
+                elseif input.KeyCode == Enum.KeyCode.Up then
+                    highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
+                elseif input.KeyCode == Enum.KeyCode.Escape then
+                    searchPop.Visible = false
+                    searchBox:ReleaseFocus()
+                end
+            end
+        end))
+    end
 
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
@@ -978,8 +1095,8 @@ function window:_rowHeight(base: number?): number
     return b
 end
 
-function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?)
-    table.insert(self._controlEntries, {
+function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
+    local entry: any = {
         row = row,
         flag = flag,
         label = label,
@@ -987,13 +1104,56 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         tab = grp._tab,
         elem = elem,
         kind = kind or "control",
-    })
+        props = props,
+        _visibleOverride = nil :: boolean?,
+        _disabledOverlay = nil :: TextButton?,
+    }
+    table.insert(self._controlEntries, entry)
+    if flag and flag ~= "" then
+        self._entriesByFlag[flag] = entry
+    end
+
+    local p = props or (if elem and elem._props then elem._props else nil)
+    if p then
+        local tipText = p.Tooltip or p.tooltip
+        if typeof(tipText) == "string" and tipText ~= "" and self._tooltip then
+            self._tooltip:Attach(row, tipText)
+        end
+
+        local dep = p.Depends or p.depends
+        if typeof(dep) == "table" and dep.flag then
+            local function evalDepends()
+                if entry._visibleOverride ~= nil then
+                    row.Visible = entry._visibleOverride
+                    return
+                end
+                local curVal = self._registry:get(dep.flag)
+                local match = true
+                if dep.equals ~= nil then
+                    match = (curVal == dep.equals)
+                elseif dep.notEquals ~= nil then
+                    match = (curVal ~= dep.notEquals)
+                else
+                    match = curVal ~= nil and curVal ~= false
+                end
+                row.Visible = match
+            end
+            evalDepends()
+            self:_trackConnection(self._registry:on(dep.flag, function()
+                evalDepends()
+            end))
+        end
+
+        if p.Disabled == true or p.disabled == true then
+            self:SetControlDisabled(flag or "", true, entry)
+        end
+    end
 
     if flag and flag ~= "" then
         row.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton2 then
                 local pinned = self._pins[flag] == true
-                self._popover:OpenContextMenu(row, {
+                local items: { any } = {
                     {
                         label = if pinned then "Remove favorite" else "Add to favorites",
                         icon = "star",
@@ -1008,17 +1168,60 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                             if self._favActive then self:_renderFavorites() end
                         end,
                     },
-                    {
-                        label = "Reset defaults",
-                        icon = "rotate-ccw",
+                }
+                if elem and elem._openSettings then
+                    table.insert(items, {
+                        label = "Settings",
+                        icon = "settings",
                         onClick = function()
-                            self:Reset(flag)
-                            self:Notify("Default value restored")
+                            elem:_openSettings()
                         end,
-                    },
+                    })
+                end
+                table.insert(items, {
+                    label = "Reset defaults",
+                    icon = "rotate-ccw",
+                    onClick = function()
+                        self:Reset(flag)
+                        self:Notify("Default value restored")
+                    end,
                 })
+                self._popover:OpenContextMenu(row, items)
             end
         end)
+    end
+end
+
+function window:SetControlVisible(flag: string, visible: boolean)
+    local entry = self._entriesByFlag[flag]
+    if not entry or not entry.row then return end
+    entry._visibleOverride = visible
+    entry.row.Visible = visible
+end
+
+function window:SetControlDisabled(flag: string, disabled: boolean, entryOverride: any?)
+    local entry = entryOverride or self._entriesByFlag[flag]
+    if not entry or not entry.row then return end
+    local tb = self._themeBinder
+    if disabled then
+        if not entry._disabledOverlay then
+            local blocker = instance.create("TextButton", {
+                Name = "DisabledOverlay",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundColor3 = tb:get("row"),
+                BackgroundTransparency = 0.45,
+                Size = UDim2.fromScale(1, 1),
+                ZIndex = 20,
+                Parent = entry.row,
+            }) :: TextButton
+            instance.corner(blocker, 5)
+            tb:bind(blocker, "BackgroundColor3", "row")
+            entry._disabledOverlay = blocker
+        end
+        entry._disabledOverlay.Visible = true
+    elseif entry._disabledOverlay then
+        entry._disabledOverlay.Visible = false
     end
 end
 
@@ -1082,45 +1285,101 @@ function window:_renderFavorites()
     tb:bind(hdr, "TextColor3", "text")
 
     for _, entry in ipairs(pinnedList) do
-        local jumpRow = instance.create("TextButton", {
-            Text = "",
-            BackgroundColor3 = tb:get("row"),
-            Size = UDim2.new(1, 0, 0, 38),
-            Parent = card,
-        })
-        instance.corner(jumpRow, 5)
-        instance.padding(jumpRow, 0, 10, 0, 10)
-        instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return self._animations end)
+        local renderedLive = false
+        if entry.props and entry.group and entry.group._buildLiveClone then
+            local cloneHolder = instance.create("Frame", {
+                Name = "FavLiveItem",
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Parent = card,
+            })
+            local ok, cloned = pcall(function()
+                return entry.group:_buildLiveClone(cloneHolder, entry.kind, entry.props)
+            end)
+            if ok and cloned and cloned._row then
+                renderedLive = true
+                local jumpMini = instance.create("TextButton", {
+                    Name = "JumpToSource",
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(20, 20),
+                    Position = UDim2.new(0, 0, 0, 0),
+                    ZIndex = 12,
+                    Parent = cloneHolder,
+                }) :: TextButton
+                -- Subtle unpin/jump on right click of favorite row
+                cloned._row.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                        self._popover:OpenContextMenu(cloned._row, {
+                            {
+                                label = "Go to " .. entry.tab._name,
+                                icon = "arrow-right",
+                                onClick = function()
+                                    entry.group:SetFolded(false)
+                                    entry.tab:Select()
+                                end,
+                            },
+                            {
+                                label = "Remove favorite",
+                                icon = "star",
+                                onClick = function()
+                                    self._pins[entry.flag] = nil
+                                    self:_renderFavorites()
+                                    self:Notify("Removed from favorites")
+                                end,
+                            },
+                        })
+                    end
+                end)
+                jumpMini.Visible = false
+            elseif cloneHolder and cloneHolder.Parent then
+                cloneHolder:Destroy()
+            end
+        end
 
-        local lbl = instance.create("TextLabel", {
-            Text = entry.label,
-            Font = Enum.Font.GothamMedium,
-            TextSize = self:_fontSize(0),
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(0.65, 1),
-            Parent = jumpRow,
-        })
-        tb:bind(lbl, "TextColor3", "text")
+        if not renderedLive then
+            local jumpRow = instance.create("TextButton", {
+                Text = "",
+                BackgroundColor3 = tb:get("row"),
+                Size = UDim2.new(1, 0, 0, 38),
+                Parent = card,
+            })
+            instance.corner(jumpRow, 5)
+            instance.padding(jumpRow, 0, 10, 0, 10)
+            instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return self._animations end)
 
-        local tabLbl = instance.create("TextLabel", {
-            Text = entry.tab._name .. " >",
-            Font = Enum.Font.Gotham,
-            TextSize = self:_fontSize(-2),
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromScale(0.65, 0),
-            Size = UDim2.fromScale(0.35, 1),
-            Parent = jumpRow,
-        })
-        tb:bind(tabLbl, "TextColor3", "muted")
+            local lbl = instance.create("TextLabel", {
+                Text = entry.label,
+                Font = Enum.Font.GothamMedium,
+                TextSize = self:_fontSize(0),
+                TextColor3 = tb:get("text"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0.65, 1),
+                Parent = jumpRow,
+            })
+            tb:bind(lbl, "TextColor3", "text")
 
-        jumpRow.MouseButton1Click:Connect(function()
-            entry.group:SetFolded(false)
-            entry.tab:Select()
-        end)
+            local tabLbl = instance.create("TextLabel", {
+                Text = entry.tab._name .. " >",
+                Font = Enum.Font.Gotham,
+                TextSize = self:_fontSize(-2),
+                TextColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Right,
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(0.65, 0),
+                Size = UDim2.fromScale(0.35, 1),
+                Parent = jumpRow,
+            })
+            tb:bind(tabLbl, "TextColor3", "muted")
+
+            jumpRow.MouseButton1Click:Connect(function()
+                entry.group:SetFolded(false)
+                entry.tab:Select()
+            end)
+        end
     end
 end
 
@@ -1328,6 +1587,9 @@ function window:SetCollapsed(collapsed: boolean)
     local info = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
     self._brandLabel.Visible = not collapsed
+    if self._brandSlant then
+        self._brandSlant.Visible = not collapsed
+    end
     self._identityHolder.Visible = not collapsed
     self._favLabel.Visible = not collapsed
 
@@ -1466,6 +1728,7 @@ function window:Destroy()
     end
     table.clear(self._connections)
     self._popover:Destroy()
+    if self._tooltip then self._tooltip:Destroy() end
     self._layoutSignal:Destroy()
     self._themeBinder:destroy()
     self._registry:destroy()

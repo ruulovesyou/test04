@@ -133,6 +133,144 @@ end
 return button
 end
 
+__getNode("src/components/checkbox")
+__modules["src/components/checkbox"] = function(script, require)
+-- src/components/checkbox.lua
+-- V18 crisp 16x16 rounded checkbox with animated check icon
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+
+local checkbox = {}
+checkbox.__index = checkbox
+
+function checkbox.new(parentGroup: any, props: { [string]: any })
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Checkbox")
+    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    registry:register({
+        flag = flag,
+        type = "check",
+        default = defaultVal,
+    })
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(38)),
+        BackgroundColor3 = tb:get("row"),
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
+    tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 23 else 0
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = props.Title or props.title or props.Name or props.name or "Checkbox",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 30), 1, 0),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local box = instance.create("TextButton", {
+        Name = "CheckBox",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("input"),
+        Size = UDim2.fromOffset(18, 18),
+        Position = UDim2.new(1, -18, 0.5, -9),
+        Parent = row,
+    }) :: TextButton
+    instance.corner(box, 4)
+    local boxStroke = instance.stroke(box, tb:get("hover"), 1, 0.15)
+
+    local checkIcon = icons.create("check", {
+        Name = "CheckMark",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(13, 13),
+        ImageColor3 = tb:get("ink"),
+        ImageTransparency = 1,
+        Parent = box,
+    })
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _box = box,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, checkbox)
+
+    local function updateVisual(val: boolean, animate: boolean?)
+        local anim = if animate ~= nil then (animate and window._animations) else false
+        local targetBg = if val then tb:get("accent") else tb:get("input")
+        local targetStroke = if val then tb:get("accent") else tb:get("hover")
+        local targetTrans = if val then 0 else 1
+
+        runtime.tween(box, runtime.Presets.Fast, { BackgroundColor3 = targetBg }, anim)
+        runtime.tween(boxStroke, runtime.Presets.Fast, { Color = targetStroke }, anim)
+        if checkIcon then
+            checkIcon.ImageColor3 = tb:get("ink")
+            runtime.tween(checkIcon, runtime.Presets.Fast, { ImageTransparency = targetTrans }, anim)
+        end
+    end
+
+    box.MouseButton1Click:Connect(function()
+        registry:set(flag, not registry:get(flag))
+    end)
+
+    registry:on(flag, function(val, old)
+        updateVisual(val, true)
+        self._callback(val, old)
+    end)
+
+    tb:onChange(function()
+        updateVisual(registry:get(flag), false)
+    end)
+
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(38))
+    end)
+
+    updateVisual(registry:get(flag), false)
+    return self
+end
+
+function checkbox:Set(val: boolean) self._window._registry:set(self._flag, val) end
+function checkbox:Get(): boolean return self._window._registry:get(self._flag) end
+
+return checkbox
+end
+
 __getNode("src/components/colorpicker")
 __modules["src/components/colorpicker"] = function(script, require)
 -- src/components/colorpicker.lua
@@ -530,6 +668,244 @@ function colorpicker:Get(): Color3 return self._window._registry:get(self._flag)
 function colorpicker:GetHex(): string return toHex(self._window._registry:get(self._flag)) end
 
 return colorpicker
+end
+
+__getNode("src/components/display")
+__modules["src/components/display"] = function(script, require)
+-- src/components/display.lua
+-- V18 live Progress bar (.progressbox) and live Status dot (.statusdot) controls
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+
+local display = {}
+display.__index = display
+
+function display.newProgress(parentGroup: any, props: { [string]: any })
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
+    local min = props.Min or props.min or 0
+    local max = props.Max or props.max or 100
+    local defaultVal = props.Default or props.default or min
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(48)),
+        BackgroundColor3 = tb:get("row"),
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, 5)
+    instance.padding(row, 8, 10, 8, 10)
+    tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0, 1),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 22 else 0
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = props.Title or props.title or props.Name or props.name or "Progress",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(-1),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 52), 0, 18),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local pctLabel = instance.create("TextLabel", {
+        Name = "PctLabel",
+        Text = "0%",
+        TextColor3 = tb:get("muted"),
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(-2),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -50, 0, 0),
+        Size = UDim2.fromOffset(50, 18),
+        Parent = row,
+    })
+    tb:bind(pctLabel, "TextColor3", "muted")
+
+    local rail = instance.create("Frame", {
+        Name = "ProgressRail",
+        Position = UDim2.new(0, 0, 1, -6),
+        Size = UDim2.new(1, 0, 0, 5),
+        BackgroundColor3 = tb:get("rail"),
+        BorderSizePixel = 0,
+        Parent = row,
+    })
+    instance.corner(rail, 3)
+    tb:bind(rail, "BackgroundColor3", "rail")
+
+    local fill = instance.create("Frame", {
+        Name = "ProgressFill",
+        Size = UDim2.fromScale(0, 1),
+        BackgroundColor3 = tb:get("accent"),
+        BorderSizePixel = 0,
+        Parent = rail,
+    })
+    instance.corner(fill, 3)
+    tb:bind(fill, "BackgroundColor3", "accent")
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _min = min,
+        _max = max,
+        _val = defaultVal,
+        _fill = fill,
+        _pctLabel = pctLabel,
+        _props = props,
+    }, display)
+
+    function self:Set(val: number)
+        local clamped = math.clamp(val, self._min, self._max)
+        self._val = clamped
+        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
+        pctLabel.Text = tostring(math.round(pct * 100)) .. "%"
+        runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, window._animations)
+    end
+
+    function self:Get(): number
+        return self._val
+    end
+
+    self:Set(defaultVal)
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(48))
+    end)
+
+    return self
+end
+
+function display.newStatus(parentGroup: any, props: { [string]: any })
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Status")
+    local defaultText = props.Default or props.default or "Idle"
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(36)),
+        BackgroundColor3 = tb:get("row"),
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
+    tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0.5, -7),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 22 else 0
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = props.Title or props.title or props.Name or props.name or "Status",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 110), 1, 0),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local statusHolder = instance.create("Frame", {
+        Name = "StatusRight",
+        Size = UDim2.fromOffset(105, 22),
+        Position = UDim2.new(1, -105, 0.5, -11),
+        BackgroundTransparency = 1,
+        Parent = row,
+    })
+
+    local dot = instance.create("Frame", {
+        Name = "Dot",
+        Size = UDim2.fromOffset(7, 7),
+        Position = UDim2.new(1, -7, 0.5, -3),
+        BackgroundColor3 = tb:get("muted"),
+        BorderSizePixel = 0,
+        Parent = statusHolder,
+    })
+    instance.corner(dot, 4)
+
+    local statusText = instance.create("TextLabel", {
+        Name = "StatusText",
+        Text = tostring(defaultText),
+        TextColor3 = tb:get("muted"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(-1),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, -14, 1, 0),
+        Parent = statusHolder,
+    })
+    tb:bind(statusText, "TextColor3", "muted")
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _val = tostring(defaultText),
+        _props = props,
+    }, display)
+
+    function self:Set(text: string, active: boolean?)
+        self._val = tostring(text)
+        statusText.Text = self._val
+        local isLive = if active ~= nil then active else (self._val ~= "Idle" and self._val ~= "Off")
+        local dotCol = if isLive then tb:get("accent") else tb:get("muted")
+        local txtCol = if isLive then tb:get("text") else tb:get("muted")
+        runtime.tween(dot, runtime.Presets.Fast, { BackgroundColor3 = dotCol }, window._animations)
+        runtime.tween(statusText, runtime.Presets.Fast, { TextColor3 = txtCol }, window._animations)
+    end
+
+    function self:Get(): string
+        return self._val
+    end
+
+    tb:onChange(function()
+        self:Set(self._val)
+    end)
+
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(36))
+    end)
+
+    self:Set(tostring(defaultText))
+    return self
+end
+
+return display
 end
 
 __getNode("src/components/dropdown")
@@ -1278,18 +1654,24 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         return math.clamp(stepped, min, max)
     end
 
+    local uis = runtime.UserInputService
+    local activeIndex: number? = nil
+    local pendingOverlap = false
+    local overlapStartX = 0
+    local grabOffset = 0
+
     local function updateDisplay(val: { number }, animated: boolean?)
         local a, b = val[1], val[2]
         local span = math.max(1e-6, max - min)
         local pA = math.clamp((a - min) / span, 0, 1)
         local pB = math.clamp((b - min) / span, 0, 1)
-        if animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Glide, {
+        if not activeIndex and animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Spring, {
                 Position = UDim2.fromScale(pA, 0),
                 Size = UDim2.new(pB - pA, 0, 1, 0),
             }, true)
-            runtime.tween(handleMin, runtime.Presets.Glide, { Position = UDim2.fromScale(pA, 0.5) }, true)
-            runtime.tween(handleMax, runtime.Presets.Glide, { Position = UDim2.fromScale(pB, 0.5) }, true)
+            runtime.tween(handleMin, runtime.Presets.Spring, { Position = UDim2.fromScale(pA, 0.5) }, true)
+            runtime.tween(handleMax, runtime.Presets.Spring, { Position = UDim2.fromScale(pB, 0.5) }, true)
         else
             fill.Position = UDim2.fromScale(pA, 0)
             fill.Size = UDim2.new(pB - pA, 0, 1, 0)
@@ -1299,9 +1681,6 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         minInput.Text = tostring(a)
         maxInput.Text = tostring(b)
     end
-
-    local uis = runtime.UserInputService
-    local activeIndex: number? = nil
 
     local function animateHandles(idx: number?)
         runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
@@ -1313,11 +1692,17 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local function valueFromX(x: number): number
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
         return snap(min + pct * (max - min))
     end
 
     local applyDrag = runtime.frameThrottle(function(x: number)
+        if pendingOverlap then
+            if math.abs(x - overlapStartX) < 2 then return end
+            activeIndex = if x < overlapStartX then 1 else 2
+            pendingOverlap = false
+            animateHandles(activeIndex)
+        end
         if not activeIndex then return end
         local cur = registry:get(flag)
         local nextVal = { cur[1], cur[2] }
@@ -1333,8 +1718,21 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local cur = registry:get(flag)
+            local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
+            local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
+            if cur[1] == cur[2] and math.abs(input.Position.X - c1) <= 10 then
+                pendingOverlap = true
+                overlapStartX = input.Position.X
+                grabOffset = input.Position.X - c1
+                activeIndex = 1
+                animateHandles(1)
+                return
+            end
+            pendingOverlap = false
             local v = valueFromX(input.Position.X)
             activeIndex = if math.abs(v - cur[1]) <= math.abs(v - cur[2]) then 1 else 2
+            local chosenCenter = if activeIndex == 1 then c1 else c2
+            grabOffset = if math.abs(input.Position.X - chosenCenter) <= 8 then (input.Position.X - chosenCenter) else 0
             animateHandles(activeIndex)
             applyDrag(input.Position.X)
         end
@@ -1342,13 +1740,15 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
 
     if uis then
         window:_trackConnection(uis.InputEnded:Connect(function(input)
-            if activeIndex and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 activeIndex = nil
+                pendingOverlap = false
+                grabOffset = 0
                 animateHandles(nil)
             end
         end))
         window:_trackConnection(uis.InputChanged:Connect(function(input)
-            if activeIndex and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
             end
         end))
@@ -1396,6 +1796,10 @@ local icons = require(utility.icons)
 
 local button = require(script.Parent.button)
 local toggle = require(script.Parent.toggle)
+local checkbox = require(script.Parent.checkbox)
+local segmented = require(script.Parent.segmented)
+local inputCtrl = require(script.Parent.input)
+local display = require(script.Parent.display)
 local slider = require(script.Parent.slider)
 local dualSlider = require(script.Parent.dualSlider)
 local dropdown = require(script.Parent.dropdown)
@@ -1521,35 +1925,89 @@ function group:SetFolded(folded: boolean)
     end
 end
 
-function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?)
+function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
     table.insert(self._elements, elem)
     if elem and elem._row then
-        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control")
+        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
     end
     return elem
 end
 
+function group:_buildLiveClone(container: Frame, kind: string, props: { [string]: any })
+    local cloneProps = table.clone(props)
+    -- Callback is silenced on clone so registry:on doesn't fire the user's callback twice
+    cloneProps.Callback = function() end
+    cloneProps.callback = nil
+    cloneProps.Depends = nil
+    cloneProps.depends = nil
+    local proxy = {
+        _container = container,
+        _tab = self._tab,
+        _window = self._window,
+        _title = self._title,
+    }
+    if kind == "toggle" then
+        return toggle.new(proxy, cloneProps)
+    elseif kind == "checkbox" then
+        return checkbox.new(proxy, cloneProps)
+    elseif kind == "segmented" then
+        return segmented.new(proxy, cloneProps)
+    elseif kind == "slider" then
+        return slider.new(proxy, cloneProps)
+    elseif kind == "dual" then
+        return dualSlider.new(proxy, cloneProps)
+    elseif kind == "dropdown" or kind == "multi" then
+        return dropdown.new(proxy, cloneProps)
+    elseif kind == "input" or kind == "stepper" then
+        return inputCtrl.new(proxy, cloneProps)
+    elseif kind == "color" then
+        return colorpicker.new(proxy, cloneProps)
+    elseif kind == "keybind" then
+        return keybind.new(proxy, cloneProps)
+    end
+    return nil
+end
+
 function group:CreateButton(props: { [string]: any })
-    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name, "button")
+    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name, "button", props)
 end
 function group:CreateToggle(props: { [string]: any })
-    return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "toggle")
+    return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "toggle", props)
+end
+function group:CreateCheckbox(props: { [string]: any })
+    return self:_registerElement(checkbox.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "checkbox", props)
+end
+function group:CreateSegmented(props: { [string]: any })
+    return self:_registerElement(segmented.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "segmented", props)
+end
+function group:CreateNested(props: { [string]: any })
+    return segmented.newNested(self, props)
+end
+function group:CreateInput(props: { [string]: any })
+    local mode = props.Mode or props.mode or "text"
+    return self:_registerElement(inputCtrl.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, if mode == "stepper" then "stepper" else "input", props)
+end
+function group:CreateProgress(props: { [string]: any })
+    return self:_registerElement(display.newProgress(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "progress", props)
+end
+function group:CreateStatus(props: { [string]: any })
+    return self:_registerElement(display.newStatus(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "status", props)
 end
 function group:CreateSlider(props: { [string]: any })
-    return self:_registerElement(slider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "slider")
+    return self:_registerElement(slider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "slider", props)
 end
 function group:CreateDropdown(props: { [string]: any })
     local kind = if props.Multi or props.multi then "multi" else "dropdown"
-    return self:_registerElement(dropdown.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, kind)
+    return self:_registerElement(dropdown.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, kind, props)
 end
 function group:CreateColorPicker(props: { [string]: any })
-    return self:_registerElement(colorpicker.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "color")
+    return self:_registerElement(colorpicker.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "color", props)
 end
 function group:CreateKeybind(props: { [string]: any })
-    return self:_registerElement(keybind.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "keybind")
+    return self:_registerElement(keybind.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "keybind", props)
 end
 function group:CreateParagraph(props: { [string]: any })
-    return self:_registerElement(paragraph.new(self, props), props.Flag or props.flag, props.Title or props.title, "paragraph")
+    return self:_registerElement(paragraph.new(self, props), props.Flag or props.flag, props.Title or props.title, "paragraph", props)
 end
 function group:CreateMulti(props: { [string]: any })
     local p = table.clone(props)
@@ -1557,7 +2015,7 @@ function group:CreateMulti(props: { [string]: any })
     return self:CreateDropdown(p)
 end
 function group:CreateDual(props: { [string]: any })
-    return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "dual")
+    return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "dual", props)
 end
 
 -- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon!)
@@ -1570,14 +2028,51 @@ end
 function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?)
     return self:CreateMulti({ Flag = flag, Title = label, Default = default, Options = options, Callback = callback, Icon = icon })
 end
-function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?)
-    return self:CreateToggle({ Flag = flag, Title = label, Default = default, Callback = callback, Icon = icon })
+function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateToggle(p)
 end
-function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?)
-    return self:CreateSlider({ Flag = flag, Title = label, Default = default, Min = min, Max = max, Step = step or 1, Unit = unit or "", Callback = callback, Icon = icon })
+function group:AddCheckbox(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateCheckbox(p)
 end
-function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?)
-    return self:CreateDual({ Flag = flag, Title = label, Default = default, Min = min, Max = max, Step = step or 1, Unit = unit or "", Callback = callback, Icon = icon })
+function group:AddSegment(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options; p.Callback = callback; p.Icon = icon
+    return self:CreateSegmented(p)
+end
+function group:AddInput(flag: string, label: string, default: string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "text"; p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateInput(p)
+end
+function group:AddNumber(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "number"; p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Callback = callback; p.Icon = icon
+    return self:CreateInput(p)
+end
+function group:AddStepper(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Callback = callback; p.Icon = icon
+    return self:CreateInput(p)
+end
+function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?)
+    return self:CreateProgress({ Flag = flag, Title = label, Default = default or 0, Min = min or 0, Max = max or 100, Icon = icon })
+end
+function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?)
+    return self:CreateStatus({ Flag = flag, Title = label, Default = defaultText or "Idle", Icon = icon })
+end
+function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Unit = unit or ""; p.Callback = callback; p.Icon = icon
+    return self:CreateSlider(p)
+end
+function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Unit = unit or ""; p.Callback = callback; p.Icon = icon
+    return self:CreateDual(p)
 end
 function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?)
     return self:CreateColorPicker({ Flag = flag, Title = label, Default = default, Callback = callback, Icon = icon })
@@ -1590,6 +2085,235 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
 end
 
 return group
+end
+
+__getNode("src/components/input")
+__modules["src/components/input"] = function(script, require)
+-- src/components/input.lua
+-- V18 inline Text Input, Number Input, and Stepper ([- | 10 | +]) controls
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+
+local input = {}
+input.__index = input
+
+function input.new(parentGroup: any, props: { [string]: any })
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+
+    local mode = props.Mode or props.mode or "text" -- "text" | "number" | "stepper"
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Input")
+    local min = props.Min or props.min or -1e9
+    local max = props.Max or props.max or 1e9
+    local step = props.Step or props.step or 1
+    local isNumeric = (mode == "number" or mode == "stepper")
+    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default elseif isNumeric then math.clamp(0, min, max) else ""
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    registry:register({
+        flag = flag,
+        type = if isNumeric then mode else "text",
+        default = defaultVal,
+        min = if isNumeric then min else nil,
+        max = if isNumeric then max else nil,
+        step = if isNumeric then step else nil,
+    })
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
+        BackgroundColor3 = tb:get("row"),
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
+    tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 23 else 0
+
+    local rightW = if mode == "stepper" then 112 elseif mode == "number" then 84 else 148
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = props.Title or props.title or props.Name or props.name or "Input",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + rightW + 10), 1, 0),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local textBox: TextBox
+    local boxFrame: Frame
+
+    local function snapNumber(v: number): number
+        local stepped = min + math.round((v - min) / step) * step
+        return math.clamp(stepped, min, max)
+    end
+
+    if mode == "stepper" then
+        boxFrame = instance.create("Frame", {
+            Name = "Stepper",
+            Size = UDim2.fromOffset(rightW, 28),
+            Position = UDim2.new(1, -rightW, 0.5, -14),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Parent = row,
+        }) :: Frame
+        instance.corner(boxFrame, 4)
+        local stStroke = instance.stroke(boxFrame, tb:get("hover"), 1, 0.35)
+        tb:bind(boxFrame, "BackgroundColor3", "input")
+        tb:bind(stStroke, "Color", "hover")
+
+        local minusBtn = instance.create("TextButton", {
+            Name = "Minus",
+            Text = "-",
+            Font = Enum.Font.GothamBold,
+            TextSize = 15,
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.fromOffset(28, 28),
+            Position = UDim2.fromOffset(0, 0),
+            Parent = boxFrame,
+        }) :: TextButton
+        instance.corner(minusBtn, 4)
+        tb:bind(minusBtn, "TextColor3", "text")
+        instance.attachHover(minusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+        textBox = instance.create("TextBox", {
+            Name = "ValueBox",
+            Text = tostring(registry:get(flag)),
+            Font = Enum.Font.GothamMedium,
+            TextSize = window:_fontSize(-1),
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            ClearTextOnFocus = false,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(28, 0),
+            Size = UDim2.new(1, -56, 1, 0),
+            Parent = boxFrame,
+        }) :: TextBox
+        tb:bind(textBox, "TextColor3", "text")
+
+        local plusBtn = instance.create("TextButton", {
+            Name = "Plus",
+            Text = "+",
+            Font = Enum.Font.GothamBold,
+            TextSize = 15,
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.fromOffset(28, 28),
+            Position = UDim2.new(1, -28, 0, 0),
+            Parent = boxFrame,
+        }) :: TextButton
+        instance.corner(plusBtn, 4)
+        tb:bind(plusBtn, "TextColor3", "text")
+        instance.attachHover(plusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+        minusBtn.MouseButton1Click:Connect(function()
+            local cur = tonumber(registry:get(flag)) or min
+            registry:set(flag, snapNumber(cur - step))
+        end)
+        plusBtn.MouseButton1Click:Connect(function()
+            local cur = tonumber(registry:get(flag)) or min
+            registry:set(flag, snapNumber(cur + step))
+        end)
+    else
+        boxFrame = instance.create("Frame", {
+            Name = "FieldInput",
+            Size = UDim2.fromOffset(rightW, 28),
+            Position = UDim2.new(1, -rightW, 0.5, -14),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Parent = row,
+        }) :: Frame
+        instance.corner(boxFrame, 4)
+        instance.padding(boxFrame, 0, 8, 0, 8)
+        local boxStroke = instance.stroke(boxFrame, tb:get("hover"), 1, 0.35)
+        tb:bind(boxFrame, "BackgroundColor3", "input")
+
+        textBox = instance.create("TextBox", {
+            Name = "InputBox",
+            Text = tostring(registry:get(flag)),
+            PlaceholderText = props.Placeholder or props.placeholder or (if isNumeric then "0" else "Enter text..."),
+            Font = Enum.Font.Gotham,
+            TextSize = window:_fontSize(-1),
+            TextColor3 = tb:get("text"),
+            PlaceholderColor3 = tb:get("muted"),
+            TextXAlignment = if mode == "number" then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Parent = boxFrame,
+        }) :: TextBox
+        tb:bind(textBox, "TextColor3", "text")
+        tb:bind(textBox, "PlaceholderColor3", "muted")
+
+        textBox.Focused:Connect(function()
+            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, window._animations)
+        end)
+        textBox.FocusLost:Connect(function()
+            runtime.tween(boxStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, window._animations)
+        end)
+    end
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, input)
+
+    textBox.FocusLost:Connect(function()
+        if isNumeric then
+            local num = tonumber((textBox.Text:gsub("%s+", "")))
+            if num then
+                registry:set(flag, snapNumber(num))
+            else
+                textBox.Text = tostring(registry:get(flag))
+            end
+        else
+            registry:set(flag, textBox.Text)
+        end
+    end)
+
+    registry:on(flag, function(val, old)
+        textBox.Text = tostring(val)
+        self._callback(val, old)
+    end)
+
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+    end)
+
+    return self
+end
+
+function input:Set(val: any) self._window._registry:set(self._flag, val) end
+function input:Get(): any return self._window._registry:get(self._flag) end
+
+return input
 end
 
 __getNode("src/components/keybind")
@@ -1979,6 +2703,7 @@ function notification:Notify(props: NotifyInput)
         ZIndex = 51,
         Parent = slot,
     })
+    instance.shadow(toast, 22, 0.48)
     instance.corner(toast, 5)
     local stroke = instance.stroke(toast, self._themeBinder:get("hover"), 1, if animated then 1 else 0.4)
     instance.padding(toast, 9, 12, 9, 12)
@@ -2229,13 +2954,14 @@ function popover.new(window: any)
         BackgroundColor3 = tb:get("pop"),
         BorderSizePixel = 0,
         Visible = false,
-        ClipsDescendants = true,
+        ClipsDescendants = false,
         ZIndex = 30,
         Parent = root,
     })
     instance.corner(pop, 6)
     instance.padding(pop, 12, 12, 12, 12)
     local popStroke = instance.stroke(pop, tb:get("hover"), 1, 0.25)
+    instance.shadow(pop, 28, 0.45)
     tb:bind(pop, "BackgroundColor3", "pop")
     tb:bind(popStroke, "Color", "hover")
 
@@ -2315,6 +3041,7 @@ function popover.new(window: any)
     instance.corner(menu, 5)
     instance.padding(menu, 5, 5, 5, 5)
     local menuStroke = instance.stroke(menu, tb:get("hover"), 1, 0.3)
+    instance.shadow(menu, 22, 0.45)
     instance.list(menu, { Padding = UDim.new(0, 2) })
     tb:bind(menu, "BackgroundColor3", "pop")
     tb:bind(menuStroke, "Color", "hover")
@@ -2344,6 +3071,7 @@ function popover.new(window: any)
     instance.corner(dialog, 6)
     instance.padding(dialog, 15, 15, 15, 15)
     local dlgStroke = instance.stroke(dialog, tb:get("hover"), 1, 0.25)
+    instance.shadow(dialog, 30, 0.40)
     instance.list(dialog, { Padding = UDim.new(0, 10) })
     tb:bind(dialog, "BackgroundColor3", "pop")
     tb:bind(dlgStroke, "Color", "hover")
@@ -2501,12 +3229,23 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
     panel.Position = UDim2.fromOffset(math.round(x), math.round(y))
 end
 
+local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
+    if not anchor or not anchor.Parent then return end
+    local icon = anchor:FindFirstChild("Icon")
+    if icon and icon:IsA("ImageLabel") and anchor.Size.X.Offset <= 36 then
+        anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
+        anchor.BackgroundTransparency = if active then 0 else 1
+        icon.ImageColor3 = if active then tb:get("text") else tb:get("muted")
+    end
+end
+
 function popover:Close()
     if self._onClose then
         local fn = self._onClose
         self._onClose = nil
         pcall(fn)
     end
+    setAnchorActive(self._window._themeBinder, self._anchor, false)
     self._pop.Visible = false
     self._menu.Visible = false
     self._backdrop.Visible = false
@@ -2539,6 +3278,7 @@ function popover:Open(
     self._anchor = anchor
     self._kind = kind
     self._onClose = onClose
+    setAnchorActive(self._window._themeBinder, anchor, true)
     self._popTitle.Text = title
     self._popBody.CanvasPosition = Vector2.zero
     self._popBody.ScrollBarThickness = if hideScrollbar then 0 else 2
@@ -3560,6 +4300,304 @@ end
 return popover
 end
 
+__getNode("src/components/segmented")
+__modules["src/components/segmented"] = function(script, require)
+-- src/components/segmented.lua
+-- V18 inline Segmented pill switcher (sliding active pill) & Nested inline sub-tabs
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+
+local segmented = {}
+segmented.__index = segmented
+
+function segmented.new(parentGroup: any, props: { [string]: any })
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Segmented")
+    local options: { string } = props.Options or props.options or { "Option A", "Option B" }
+    local defaultVal = props.Default or props.default or options[1]
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    registry:register({
+        flag = flag,
+        type = "select",
+        default = defaultVal,
+        options = options,
+    })
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(40)),
+        BackgroundColor3 = tb:get("row"),
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, 5)
+    instance.padding(row, 6, 10, 6, 10)
+    tb:bind(row, "BackgroundColor3", "row")
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 0, 0.5, -8),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 23 else 0
+
+    local count = math.max(1, #options)
+    local segW = math.clamp(count * 64, 118, 224)
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = props.Title or props.title or props.Name or props.name or "Segment",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + segW + 10), 1, 0),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local track = instance.create("Frame", {
+        Name = "SegmentTrack",
+        Size = UDim2.fromOffset(segW, 26),
+        Position = UDim2.new(1, -segW, 0.5, -13),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        Parent = row,
+    }) :: Frame
+    instance.corner(track, 5)
+    instance.padding(track, 2, 2, 2, 2)
+    tb:bind(track, "BackgroundColor3", "input")
+
+    local pill = instance.create("Frame", {
+        Name = "ActivePill",
+        Size = UDim2.new(1 / count, 0, 1, 0),
+        Position = UDim2.fromScale(0, 0),
+        BackgroundColor3 = tb:get("hover"),
+        BorderSizePixel = 0,
+        ZIndex = 2,
+        Parent = track,
+    }) :: Frame
+    instance.corner(pill, 4)
+    tb:bind(pill, "BackgroundColor3", "hover")
+
+    local btnRow = instance.create("Frame", {
+        Name = "ButtonRow",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 3,
+        Parent = track,
+    })
+
+    local optionBtns: { TextButton } = {}
+    for i, opt in ipairs(options) do
+        local btn = instance.create("TextButton", {
+            Name = "Opt_" .. opt,
+            Text = opt,
+            Font = Enum.Font.GothamMedium,
+            TextSize = window:_fontSize(-2),
+            TextColor3 = tb:get("muted"),
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1 / count, 1),
+            Position = UDim2.fromScale((i - 1) / count, 0),
+            ZIndex = 4,
+            Parent = btnRow,
+        }) :: TextButton
+        optionBtns[i] = btn
+        btn.MouseButton1Click:Connect(function()
+            registry:set(flag, opt)
+        end)
+    end
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, segmented)
+
+    local function updateVisual(val: string, animate: boolean?)
+        local anim = if animate ~= nil then (animate and window._animations) else false
+        local idx = table.find(options, val) or 1
+        local targetPos = UDim2.fromScale((idx - 1) / count, 0)
+        runtime.tween(pill, runtime.Presets.Spring, { Position = targetPos }, anim)
+
+        for i, btn in ipairs(optionBtns) do
+            local isActive = (i == idx)
+            btn.Font = if isActive then Enum.Font.GothamBold else Enum.Font.GothamMedium
+            runtime.tween(btn, runtime.Presets.Fast, {
+                TextColor3 = if isActive then tb:get("text") else tb:get("muted"),
+            }, anim)
+        end
+    end
+
+    registry:on(flag, function(val, old)
+        updateVisual(val, true)
+        self._callback(val, old)
+    end)
+
+    tb:onChange(function()
+        updateVisual(registry:get(flag), false)
+    end)
+
+    window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+    end)
+
+    updateVisual(registry:get(flag), false)
+    return self
+end
+
+function segmented:Set(val: string) self._window._registry:set(self._flag, val) end
+function segmented:Get(): string return self._window._registry:get(self._flag) end
+
+-- Inline Nested Sub-Tabs card container (e.g. [General | Advanced])
+function segmented.newNested(parentGroup: any, props: { [string]: any })
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local tabsList: { string } = props.Tabs or props.tabs or { "General", "Advanced" }
+    local count = math.max(1, #tabsList)
+
+    local holder = instance.create("Frame", {
+        Name = (props.Title or "Nested") .. "_Nested",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.list(holder, { Padding = UDim.new(0, 6) })
+
+    local bar = instance.create("Frame", {
+        Name = "NestedBar",
+        Size = UDim2.new(1, 0, 0, 30),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
+        Parent = holder,
+    }) :: Frame
+    instance.corner(bar, 5)
+    instance.padding(bar, 3, 3, 3, 3)
+    tb:bind(bar, "BackgroundColor3", "input")
+
+    local pill = instance.create("Frame", {
+        Name = "ActivePill",
+        Size = UDim2.new(1 / count, 0, 1, 0),
+        Position = UDim2.fromScale(0, 0),
+        BackgroundColor3 = tb:get("hover"),
+        BorderSizePixel = 0,
+        ZIndex = 2,
+        Parent = bar,
+    }) :: Frame
+    instance.corner(pill, 4)
+    tb:bind(pill, "BackgroundColor3", "hover")
+
+    local btnLayer = instance.create("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 3,
+        Parent = bar,
+    })
+
+    local pages: { [string]: Frame } = {}
+    local btns: { [string]: TextButton } = {}
+    local activeName = tabsList[1]
+
+    local function selectSubTab(name: string, animate: boolean)
+        activeName = name
+        local idx = table.find(tabsList, name) or 1
+        runtime.tween(pill, runtime.Presets.Spring, { Position = UDim2.fromScale((idx - 1) / count, 0) }, animate and window._animations)
+        for _, tName in ipairs(tabsList) do
+            local isSel = (tName == name)
+            if pages[tName] then pages[tName].Visible = isSel end
+            local b = btns[tName]
+            if b then
+                b.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
+                runtime.tween(b, runtime.Presets.Fast, {
+                    TextColor3 = if isSel then tb:get("text") else tb:get("muted"),
+                }, animate and window._animations)
+            end
+        end
+    end
+
+    for i, tName in ipairs(tabsList) do
+        local btn = instance.create("TextButton", {
+            Name = "NestedTab_" .. tName,
+            Text = tName,
+            Font = Enum.Font.GothamMedium,
+            TextSize = window:_fontSize(-1),
+            TextColor3 = tb:get("muted"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1 / count, 1),
+            Position = UDim2.fromScale((i - 1) / count, 0),
+            ZIndex = 4,
+            Parent = btnLayer,
+        }) :: TextButton
+        btns[tName] = btn
+
+        local subPage = instance.create("Frame", {
+            Name = "NestedPage_" .. tName,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Visible = (i == 1),
+            LayoutOrder = 2,
+            Parent = holder,
+        }) :: Frame
+        instance.list(subPage, { Padding = UDim.new(0, 6) })
+        pages[tName] = subPage
+
+        btn.MouseButton1Click:Connect(function()
+            selectSubTab(tName, true)
+        end)
+    end
+
+    tb:onChange(function()
+        selectSubTab(activeName, false)
+    end)
+
+    selectSubTab(activeName, false)
+
+    local nestedObj: any = {
+        _holder = holder,
+        _pages = pages,
+        _parentGroup = parentGroup,
+        _tab = parentGroup._tab,
+        _window = window,
+    }
+
+    function nestedObj:GetTab(name: string)
+        local page = pages[name] or pages[tabsList[1]]
+        local proxy = setmetatable({
+            _container = page,
+            _tab = parentGroup._tab,
+            _window = window,
+            _title = parentGroup._title,
+        }, { __index = parentGroup })
+        return proxy
+    end
+
+    return nestedObj
+end
+
+return segmented
+end
+
 __getNode("src/components/slider")
 __modules["src/components/slider"] = function(script, require)
 -- src/components/slider.lua
@@ -3735,21 +4773,22 @@ function slider.new(parentGroup: any, props: { [string]: any })
         _callback = props.Callback or props.callback or function() end,
     }, slider)
 
+    local uis = runtime.UserInputService
+    local dragging = false
+    local grabOffset = 0
+
     local function updateDisplay(v: number, animated: boolean?)
         local span = math.max(1e-6, max - min)
         local pct = math.clamp((v - min) / span, 0, 1)
-        if animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Glide, { Size = UDim2.new(pct, 0, 1, 0) }, true)
-            runtime.tween(handle, runtime.Presets.Glide, { Position = UDim2.fromScale(pct, 0.5) }, true)
+        if not dragging and animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Spring, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+            runtime.tween(handle, runtime.Presets.Spring, { Position = UDim2.fromScale(pct, 0.5) }, true)
         else
             fill.Size = UDim2.new(pct, 0, 1, 0)
             handle.Position = UDim2.fromScale(pct, 0.5)
         end
         valueInput.Text = tostring(v)
     end
-
-    local uis = runtime.UserInputService
-    local dragging = false
 
     local function setHandleActive(active: boolean)
         runtime.tween(
@@ -3763,7 +4802,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     local setFromX = runtime.frameThrottle(function(x: number)
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
         local raw = min + pct * (max - min)
         local stepped = min + math.round((raw - min) / step) * step
         registry:set(flag, math.clamp(stepped, min, max))
@@ -3771,6 +4810,8 @@ function slider.new(parentGroup: any, props: { [string]: any })
 
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
+            grabOffset = if math.abs(input.Position.X - handleCenterX) <= 8 then (input.Position.X - handleCenterX) else 0
             dragging = true
             setHandleActive(true)
             setFromX(input.Position.X)
@@ -3781,6 +4822,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
         window:_trackConnection(uis.InputEnded:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 dragging = false
+                grabOffset = 0
                 setHandleActive(false)
             end
         end))
@@ -4196,6 +5238,9 @@ function toggle.new(parentGroup: any, props: { [string]: any })
     end
     local textLeft = if leadIcon then 23 else 0
 
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
+
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Toggle",
@@ -4206,10 +5251,38 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + 48), 1, 0),
+        Size = UDim2.new(1, -(textLeft + (if hasSettings then 78 else 48)), 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
+
+    local gearBtn: TextButton? = nil
+    if hasSettings then
+        gearBtn = instance.create("TextButton", {
+            Name = "GearBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(24, 24),
+            Position = UDim2.new(1, -68, 0.5, -12),
+            Parent = row,
+        }) :: TextButton
+        instance.corner(gearBtn :: TextButton, 4)
+        local gIcon = icons.create("settings", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(14, 14),
+            Parent = gearBtn,
+        })
+        if gIcon then
+            tb:bind(gIcon, "ImageColor3", "muted")
+        end
+        instance.attachHover(gearBtn :: TextButton, tb, "transparent", "hover", nil, runtime, function()
+            return window._animations
+        end)
+    end
 
     local switch = instance.create("TextButton", {
         Name = "Switch",
@@ -4238,8 +5311,17 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         _row = row,
         _switch = switch,
         _knob = knob,
+        _gearBtn = gearBtn,
+        _settingsSpec = settingsSpec,
+        _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, toggle)
+
+    if gearBtn then
+        gearBtn.MouseButton1Click:Connect(function()
+            self:_openSettings()
+        end)
+    end
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
@@ -4278,6 +5360,215 @@ function toggle.new(parentGroup: any, props: { [string]: any })
     return self
 end
 
+function toggle:_openSettings()
+    if not self._settingsSpec then return end
+    local window = self._window
+    local tb = window._themeBinder
+    local reg = window._registry
+    local spec = if typeof(self._settingsSpec) == "table" then self._settingsSpec else {}
+    local title = spec.Title or ((self._props.Title or self._flag) .. " settings")
+    local items: { any } = spec.Controls or {
+        { type = "segmented", flag = self._flag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+        { type = "slider", flag = self._flag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
+        { type = "checkbox", flag = self._flag .. "_extra", title = "Additional option", default = false },
+    }
+    local anchor: GuiObject = self._gearBtn or self._row
+    local popH = math.min(290, 88 + (#items * 44))
+
+    window._popover:Open(title, anchor, "toggle_settings_" .. self._flag, 320, popH, function(body: ScrollingFrame)
+        for _, item in ipairs(items) do
+            local subFlag = item.flag or (self._flag .. "_" .. tostring(item.title or "opt"))
+            local kind = item.type or "toggle"
+            if kind == "segmented" or kind == "dropdown" then
+                local opts = item.options or { "Standard", "Fast" }
+                reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts })
+                local r = instance.create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 36),
+                    BackgroundColor3 = tb:get("row"),
+                    BorderSizePixel = 0,
+                    Parent = body,
+                })
+                instance.corner(r, 4)
+                instance.padding(r, 0, 8, 0, 8)
+                tb:bind(r, "BackgroundColor3", "row")
+                local l = instance.create("TextLabel", {
+                    Text = item.title or "Mode",
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 12,
+                    TextColor3 = tb:get("text"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0.45, 0, 1, 0),
+                    Parent = r,
+                })
+                tb:bind(l, "TextColor3", "text")
+                local btn = instance.create("TextButton", {
+                    Text = tostring(reg:get(subFlag)),
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 11,
+                    TextColor3 = tb:get("text"),
+                    BackgroundColor3 = tb:get("input"),
+                    Size = UDim2.new(0.52, 0, 0, 24),
+                    Position = UDim2.new(0.48, 0, 0.5, -12),
+                    Parent = r,
+                })
+                instance.corner(btn, 4)
+                tb:bind(btn, "BackgroundColor3", "input")
+                tb:bind(btn, "TextColor3", "text")
+                btn.MouseButton1Click:Connect(function()
+                    local cur = reg:get(subFlag)
+                    local idx = table.find(opts, cur) or 1
+                    local nextOpt = opts[(idx % #opts) + 1]
+                    reg:set(subFlag, nextOpt)
+                    btn.Text = nextOpt
+                    if item.callback then item.callback(nextOpt) end
+                end)
+            elseif kind == "slider" then
+                local mn = item.min or 0
+                local mx = item.max or 100
+                local st = item.step or 1
+                local unit = item.unit or ""
+                reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit })
+                local r = instance.create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 38),
+                    BackgroundColor3 = tb:get("row"),
+                    BorderSizePixel = 0,
+                    Parent = body,
+                })
+                instance.corner(r, 4)
+                instance.padding(r, 0, 8, 0, 8)
+                tb:bind(r, "BackgroundColor3", "row")
+                local l = instance.create("TextLabel", {
+                    Text = item.title or "Value",
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 12,
+                    TextColor3 = tb:get("text"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0.42, 0, 1, 0),
+                    Parent = r,
+                })
+                tb:bind(l, "TextColor3", "text")
+                local valLbl = instance.create("TextLabel", {
+                    Text = tostring(reg:get(subFlag)) .. unit,
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 11,
+                    TextColor3 = tb:get("accent"),
+                    TextXAlignment = Enum.TextXAlignment.Right,
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(1, -44, 0, 0),
+                    Size = UDim2.fromOffset(44, 38),
+                    Parent = r,
+                })
+                tb:bind(valLbl, "TextColor3", "accent")
+                local rail = instance.create("TextButton", {
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundColor3 = tb:get("rail"),
+                    Size = UDim2.new(0.55, -50, 0, 6),
+                    Position = UDim2.new(0.42, 0, 0.5, -3),
+                    Parent = r,
+                })
+                instance.corner(rail, 3)
+                tb:bind(rail, "BackgroundColor3", "rail")
+                local fill = instance.create("Frame", {
+                    BackgroundColor3 = tb:get("accent"),
+                    Size = UDim2.fromScale(math.clamp((reg:get(subFlag) - mn) / math.max(1e-6, mx - mn), 0, 1), 1),
+                    BorderSizePixel = 0,
+                    Parent = rail,
+                })
+                instance.corner(fill, 3)
+                tb:bind(fill, "BackgroundColor3", "accent")
+                rail.InputBegan:Connect(function(inp)
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                        local pct = math.clamp((inp.Position.X - rail.AbsolutePosition.X) / math.max(1, rail.AbsoluteSize.X), 0, 1)
+                        local v = math.clamp(mn + math.round((pct * (mx - mn)) / st) * st, mn, mx)
+                        reg:set(subFlag, v)
+                        fill.Size = UDim2.fromScale((v - mn) / math.max(1e-6, mx - mn), 1)
+                        valLbl.Text = tostring(v) .. unit
+                        if item.callback then item.callback(v) end
+                    end
+                end)
+            else
+                reg:register({ flag = subFlag, type = "toggle", default = item.default == true })
+                local r = instance.create("TextButton", {
+                    Text = "",
+                    AutoButtonColor = false,
+                    Size = UDim2.new(1, 0, 0, 34),
+                    BackgroundColor3 = tb:get("row"),
+                    BorderSizePixel = 0,
+                    Parent = body,
+                })
+                instance.corner(r, 4)
+                instance.padding(r, 0, 8, 0, 8)
+                tb:bind(r, "BackgroundColor3", "row")
+                local l = instance.create("TextLabel", {
+                    Text = item.title or "Option",
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 12,
+                    TextColor3 = tb:get("text"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, -34, 1, 0),
+                    Parent = r,
+                })
+                tb:bind(l, "TextColor3", "text")
+                local chk = instance.create("Frame", {
+                    Size = UDim2.fromOffset(16, 16),
+                    Position = UDim2.new(1, -16, 0.5, -8),
+                    BackgroundColor3 = if reg:get(subFlag) then tb:get("accent") else tb:get("input"),
+                    BorderSizePixel = 0,
+                    Parent = r,
+                })
+                instance.corner(chk, 4)
+                r.MouseButton1Click:Connect(function()
+                    local nv = not reg:get(subFlag)
+                    reg:set(subFlag, nv)
+                    chk.BackgroundColor3 = if nv then tb:get("accent") else tb:get("input")
+                    if item.callback then item.callback(nv) end
+                end)
+            end
+        end
+
+        local foot = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 30),
+            BackgroundTransparency = 1,
+            Parent = body,
+        })
+        local resetBtn = instance.create("TextButton", {
+            Text = "Reset defaults",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextColor3 = tb:get("muted"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(92, 26),
+            Position = UDim2.fromOffset(0, 2),
+            Parent = foot,
+        })
+        resetBtn.MouseButton1Click:Connect(function()
+            for _, item in ipairs(items) do
+                if item.flag then reg:reset(item.flag) end
+            end
+            window:Notify("Sub-settings reset")
+            window._popover:Close()
+        end)
+        local doneBtn = instance.create("TextButton", {
+            Text = "Done",
+            Font = Enum.Font.GothamBold,
+            TextSize = 11,
+            TextColor3 = tb:get("ink"),
+            BackgroundColor3 = tb:get("accent"),
+            Size = UDim2.fromOffset(64, 26),
+            Position = UDim2.new(1, -64, 0, 2),
+            Parent = foot,
+        })
+        instance.corner(doneBtn, 4)
+        doneBtn.MouseButton1Click:Connect(function()
+            window._popover:Close()
+        end)
+    end)
+end
+
 function toggle:Set(val: boolean)
     self._window._registry:set(self._flag, val)
 end
@@ -4287,6 +5578,129 @@ function toggle:Get(): boolean
 end
 
 return toggle
+end
+
+__getNode("src/components/tooltip")
+__modules["src/components/tooltip"] = function(script, require)
+-- src/components/tooltip.lua
+-- Shared floating hover tooltip (450ms delay, soft elevation shadow, viewport-clamped)
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+
+local tooltip = {}
+tooltip.__index = tooltip
+
+function tooltip.new(window: any)
+    local tb = window._themeBinder
+    local root = window._mainFrame
+
+    local frame = instance.create("Frame", {
+        Name = "SharedTooltip",
+        Size = UDim2.fromOffset(0, 26),
+        AutomaticSize = Enum.AutomaticSize.XY,
+        BackgroundColor3 = tb:get("pop"),
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 60,
+        Parent = root,
+    }) :: Frame
+    instance.corner(frame, 4)
+    instance.padding(frame, 5, 9, 5, 9)
+    local stroke = instance.stroke(frame, tb:get("hover"), 1, 0.25)
+    instance.shadow(frame, 20, 0.5)
+    tb:bind(frame, "BackgroundColor3", "pop")
+    tb:bind(stroke, "Color", "hover")
+
+    local label = instance.create("TextLabel", {
+        Name = "TipText",
+        Text = "",
+        Font = Enum.Font.Gotham,
+        TextSize = window:_fontSize(-2),
+        TextColor3 = tb:get("text"),
+        TextWrapped = true,
+        AutomaticSize = Enum.AutomaticSize.XY,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(0, 0),
+        ZIndex = 61,
+        Parent = frame,
+    }) :: TextLabel
+    tb:bind(label, "TextColor3", "text")
+
+    instance.create("UISizeConstraint", {
+        MaxSize = Vector2.new(260, 120),
+        Parent = label,
+    })
+
+    local self = setmetatable({
+        _window = window,
+        _frame = frame,
+        _label = label,
+        _token = 0,
+    }, tooltip)
+
+    return self
+end
+
+function tooltip:Show(target: GuiObject, text: string)
+    if not text or text == "" then return end
+    local root = self._window._mainFrame
+    local s = math.max(0.5, self._window._scale or 1)
+    self._label.Text = text
+
+    local relX = (target.AbsolutePosition.X - root.AbsolutePosition.X) / s
+    local relY = (target.AbsolutePosition.Y - root.AbsolutePosition.Y) / s
+    local targetH = target.AbsoluteSize.Y / s
+    local rootW = root.AbsoluteSize.X / s
+    local rootH = root.AbsoluteSize.Y / s
+
+    self._frame.Visible = true
+    local tipW = math.max(80, self._frame.AbsoluteSize.X / s)
+    local tipH = math.max(24, self._frame.AbsoluteSize.Y / s)
+
+    local x = math.clamp(relX + 8, 8, math.max(8, rootW - tipW - 8))
+    local y = relY + targetH + 6
+    if y + tipH > rootH - 8 then
+        y = math.max(8, relY - tipH - 6)
+    end
+    self._frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
+end
+
+function tooltip:Hide()
+    self._token += 1
+    self._frame.Visible = false
+end
+
+function tooltip:Attach(target: GuiObject, text: string?)
+    if not text or text == "" then return end
+    target.MouseEnter:Connect(function()
+        self._token += 1
+        local myToken = self._token
+        task.delay(0.45, function()
+            if self._token == myToken and target.Parent then
+                self:Show(target, text)
+            end
+        end)
+    end)
+    target.MouseLeave:Connect(function()
+        self:Hide()
+    end)
+    target.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
+            self:Hide()
+        end
+    end)
+end
+
+function tooltip:Destroy()
+    self._token += 1
+    if self._frame and self._frame.Parent then
+        self._frame:Destroy()
+    end
+end
+
+return tooltip
 end
 
 __getNode("src/components/window")
@@ -4306,6 +5720,7 @@ local Signal = require(utility.signal)
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
 local popover = require(script.Parent.popover)
+local tooltip = require(script.Parent.tooltip)
 local tab = require(script.Parent.tab)
 
 local window = {}
@@ -4404,11 +5819,24 @@ function window.new(framework: any, props: { [string]: any })
         BackgroundColor3 = Color3.fromRGB(34, 34, 34),
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(SIDEBAR_EXPANDED, TOPBAR_HEIGHT),
+        ClipsDescendants = true,
         ZIndex = 11,
         Parent = top,
     })
     instance.corner(brand, 5)
     tb:bind(brand, "BackgroundColor3", "panel")
+
+    local brandSlant = instance.create("Frame", {
+        Name = "RightSlant",
+        Size = UDim2.fromOffset(32, 68),
+        Position = UDim2.new(1, -6, 0, -12),
+        Rotation = 22,
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BorderSizePixel = 0,
+        ZIndex = 11,
+        Parent = brand,
+    })
+    tb:bind(brandSlant, "BackgroundColor3", "main")
 
     local brandBottomBridge = instance.create("Frame", {
         Name = "BottomBridge",
@@ -4569,6 +5997,7 @@ function window.new(framework: any, props: { [string]: any })
     instance.corner(searchPop, 6)
     instance.padding(searchPop, 7, 10, 7, 8)
     local spStroke = instance.stroke(searchPop, Color3.fromRGB(56, 56, 56), 1, 0.25)
+    instance.shadow(searchPop, 26, 0.45, main)
     instance.list(searchPop, { Padding = UDim.new(0, 3) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
     tb:bind(spStroke, "Color", "hover")
@@ -4824,6 +6253,7 @@ function window.new(framework: any, props: { [string]: any })
         _textSize = textSize,
         _reopenBtn = reopen,
         _brand = brand,
+        _brandSlant = brandSlant,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
         _logoPx = logoPx,
@@ -4850,6 +6280,8 @@ function window.new(framework: any, props: { [string]: any })
         _categories = {},
         _connections = {} :: { RBXScriptConnection },
         _controlEntries = {} :: { any },
+        _entriesByFlag = {} :: { [string]: any },
+        _recentSearches = {} :: { any },
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
@@ -4868,10 +6300,12 @@ function window.new(framework: any, props: { [string]: any })
     end
 
     local popMgr = popover.new(self)
+    local tipMgr = tooltip.new(self)
     local notifStack = notification.new(main, tb, function()
         return self._animations
     end)
     self._popover = popMgr
+    self._tooltip = tipMgr
     self._notification = notifStack
 
     local ws = game:GetService("Workspace")
@@ -4957,6 +6391,12 @@ function window.new(framework: any, props: { [string]: any })
     local MAX_SEARCH_SLOTS = 12
     local kindIconMap: { [string]: string } = {
         toggle = "toggle-right",
+        checkbox = "check-square",
+        segmented = "columns-2",
+        input = "text-cursor-input",
+        stepper = "sliders-horizontal",
+        progress = "loader",
+        status = "activity",
         slider = "sliders-horizontal",
         dual = "sliders-horizontal",
         dropdown = "chevron-down",
@@ -4965,6 +6405,7 @@ function window.new(framework: any, props: { [string]: any })
         keybind = "keyboard",
         button = "mouse-pointer-click",
         paragraph = "file-text",
+        tab = "folder",
         control = "search",
     }
 
@@ -5031,6 +6472,63 @@ function window.new(framework: any, props: { [string]: any })
         targetEntry: any,
     }
     local searchPool: { SearchSlot } = {}
+    local activeSearchIdx = 1
+    local currentMatchCount = 0
+
+    local function highlightSearchSlot(idx: number)
+        activeSearchIdx = idx
+        for i = 1, MAX_SEARCH_SLOTS do
+            local slot = searchPool[i]
+            if slot.btn.Visible then
+                local isSel = (i == activeSearchIdx)
+                slot.btn.BackgroundColor3 = if isSel then tb:get("hover") else tb:get("row")
+                slot.btn.BackgroundTransparency = if isSel then 0 else 0.4
+            end
+        end
+    end
+
+    local function activateSearchEntry(entry: any)
+        if not entry then return end
+        -- Push to recent searches (max 5, deduplicated)
+        for i = #self._recentSearches, 1, -1 do
+            if self._recentSearches[i] == entry then
+                table.remove(self._recentSearches, i)
+            end
+        end
+        table.insert(self._recentSearches, 1, entry)
+        if #self._recentSearches > 5 then
+            table.remove(self._recentSearches, #self._recentSearches)
+        end
+
+        searchPop.Visible = false
+        searchBox.Text = ""
+        if entry.kind == "tab" then
+            if entry.tab._category then
+                self:_expandCategory(entry.tab._category)
+            end
+            entry.tab:Select()
+            return
+        end
+        entry.group:SetFolded(false)
+        if entry.tab._category then
+            self:_expandCategory(entry.tab._category)
+        end
+        entry.tab:Select()
+        if entry.row and entry.row.Parent then
+            local page = entry.tab._page
+            if page then
+                local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
+                page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
+            end
+            local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
+            runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Transparency = 1,
+            }, self._animations)
+            task.delay(1.25, function()
+                if hl and hl.Parent then hl:Destroy() end
+            end)
+        end
+    end
 
     for slotIdx = 1, MAX_SEARCH_SLOTS do
         local resBtn = instance.create("TextButton", {
@@ -5113,65 +6611,65 @@ function window.new(framework: any, props: { [string]: any })
         searchPool[slotIdx] = slot
 
         resBtn.MouseEnter:Connect(function()
-            runtime.tween(resBtn, runtime.Presets.Fast, {
-                BackgroundColor3 = tb:get("hover"),
-                BackgroundTransparency = 0,
-            }, self._animations)
-        end)
-        resBtn.MouseLeave:Connect(function()
-            runtime.tween(resBtn, runtime.Presets.Fast, {
-                BackgroundColor3 = if slotIdx == 1 then tb:get("hover") else tb:get("row"),
-                BackgroundTransparency = if slotIdx == 1 then 0 else 0.4,
-            }, self._animations)
+            highlightSearchSlot(slotIdx)
         end)
 
         resBtn.MouseButton1Click:Connect(function()
-            local entry = slot.targetEntry
-            if not entry then return end
-            searchPop.Visible = false
-            searchBox.Text = ""
-            entry.group:SetFolded(false)
-            entry.tab:Select()
-            if entry.row and entry.row.Parent then
-                local page = entry.tab._page
-                if page then
-                    local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
-                    page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
-                end
-                local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
-                runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Transparency = 1,
-                }, self._animations)
-                task.delay(1.25, function()
-                    if hl and hl.Parent then hl:Destroy() end
-                end)
-            end
+            activateSearchEntry(slot.targetEntry)
         end)
     end
 
-    local function paintSearch()
+    local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
         searchClearBtn.Visible = (rawText ~= "")
         local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
-        if q == "" then
-            searchPop.Visible = false
-            return
-        end
 
         local matches = {}
         local totalMatches = 0
-        for _, entry in ipairs(self._controlEntries) do
-            local catName = if entry.tab._category then entry.tab._category._name else ""
-            local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
-            if hay:find(q, 1, true) then
-                totalMatches += 1
-                if #matches < MAX_SEARCH_SLOTS then
+        local isRecentMode = false
+
+        if q == "" then
+            if showRecentsOnEmpty and #self._recentSearches > 0 then
+                isRecentMode = true
+                for _, entry in ipairs(self._recentSearches) do
+                    totalMatches += 1
                     table.insert(matches, entry)
+                end
+            else
+                searchPop.Visible = false
+                return
+            end
+        else
+            for _, t in ipairs(self._tabs) do
+                local catName = if t._category then t._category._name else ""
+                local hay = (t._name .. " " .. catName):lower()
+                if hay:find(q, 1, true) then
+                    totalMatches += 1
+                    if #matches < MAX_SEARCH_SLOTS then
+                        table.insert(matches, {
+                            label = t._name,
+                            tab = t,
+                            kind = "tab",
+                        })
+                    end
+                end
+            end
+            for _, entry in ipairs(self._controlEntries) do
+                if entry.row and entry.row.Visible ~= false then
+                    local catName = if entry.tab._category then entry.tab._category._name else ""
+                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
+                    if hay:find(q, 1, true) then
+                        totalMatches += 1
+                        if #matches < MAX_SEARCH_SLOTS then
+                            table.insert(matches, entry)
+                        end
+                    end
                 end
             end
         end
 
         local popW = math.min(420, math.max(260, searchWrap.AbsoluteSize.X / math.max(0.5, self._scale)))
+        currentMatchCount = #matches
         if #matches == 0 then
             searchHeader.Visible = false
             searchEmpty.Visible = true
@@ -5187,7 +6685,10 @@ function window.new(framework: any, props: { [string]: any })
 
         searchEmpty.Visible = false
         searchHeader.Visible = true
-        searchHdrCount.Text = tostring(totalMatches) .. (if totalMatches == 1 then " match" else " matches")
+        searchHdrTitle.Text = if isRecentMode then "RECENT" else "MATCHING CONTROLS"
+        searchHdrCount.Text = if isRecentMode
+            then (tostring(totalMatches) .. " recent")
+            else (tostring(totalMatches) .. (if totalMatches == 1 then " match" else " matches"))
 
         for i = 1, MAX_SEARCH_SLOTS do
             local slot = searchPool[i]
@@ -5196,20 +6697,19 @@ function window.new(framework: any, props: { [string]: any })
                 slot.targetEntry = entry
                 slot.label.Text = entry.label
                 local catPrefix = if entry.tab._category then (entry.tab._category._name .. " / ") else ""
-                slot.badge.Text = catPrefix .. entry.tab._name
+                slot.badge.Text = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
                 local asset = icons.get(iconName)
                 if slot.icon and asset then
                     slot.icon.Image = asset
                 end
-                slot.btn.BackgroundColor3 = if i == 1 then tb:get("hover") else tb:get("row")
-                slot.btn.BackgroundTransparency = if i == 1 then 0 else 0.4
                 slot.btn.Visible = true
             else
                 slot.btn.Visible = false
                 slot.targetEntry = nil
             end
         end
+        highlightSearchSlot(1)
 
         local contentH = 26 + (#matches * 39) + 14
         local h = math.min(296, contentH)
@@ -5223,19 +6723,50 @@ function window.new(framework: any, props: { [string]: any })
         searchPop.Visible = false
     end)
 
-    searchBox:GetPropertyChangedSignal("Text"):Connect(paintSearch)
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        paintSearch(true)
+    end)
     searchBox.Focused:Connect(function()
         runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0 }, self._animations)
-        paintSearch()
+        paintSearch(true)
     end)
-    searchBox.FocusLost:Connect(function()
+    searchBox.FocusLost:Connect(function(enterPressed)
         runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("hover"), Transparency = 0.35 }, self._animations)
+        if enterPressed and searchPop.Visible and currentMatchCount > 0 then
+            local slot = searchPool[activeSearchIdx]
+            if slot and slot.targetEntry then
+                activateSearchEntry(slot.targetEntry)
+                return
+            end
+        end
         task.delay(0.15, function()
             if not searchBox:IsFocused() then
                 searchPop.Visible = false
             end
         end)
     end)
+
+    if runtime.UserInputService then
+        self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            local uis = runtime.UserInputService
+            local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible then
+                searchBox:CaptureFocus()
+                return
+            end
+            if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
+                if input.KeyCode == Enum.KeyCode.Down then
+                    highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
+                elseif input.KeyCode == Enum.KeyCode.Up then
+                    highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
+                elseif input.KeyCode == Enum.KeyCode.Escape then
+                    searchPop.Visible = false
+                    searchBox:ReleaseFocus()
+                end
+            end
+        end))
+    end
 
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
@@ -5270,8 +6801,8 @@ function window:_rowHeight(base: number?): number
     return b
 end
 
-function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?)
-    table.insert(self._controlEntries, {
+function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
+    local entry: any = {
         row = row,
         flag = flag,
         label = label,
@@ -5279,13 +6810,56 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         tab = grp._tab,
         elem = elem,
         kind = kind or "control",
-    })
+        props = props,
+        _visibleOverride = nil :: boolean?,
+        _disabledOverlay = nil :: TextButton?,
+    }
+    table.insert(self._controlEntries, entry)
+    if flag and flag ~= "" then
+        self._entriesByFlag[flag] = entry
+    end
+
+    local p = props or (if elem and elem._props then elem._props else nil)
+    if p then
+        local tipText = p.Tooltip or p.tooltip
+        if typeof(tipText) == "string" and tipText ~= "" and self._tooltip then
+            self._tooltip:Attach(row, tipText)
+        end
+
+        local dep = p.Depends or p.depends
+        if typeof(dep) == "table" and dep.flag then
+            local function evalDepends()
+                if entry._visibleOverride ~= nil then
+                    row.Visible = entry._visibleOverride
+                    return
+                end
+                local curVal = self._registry:get(dep.flag)
+                local match = true
+                if dep.equals ~= nil then
+                    match = (curVal == dep.equals)
+                elseif dep.notEquals ~= nil then
+                    match = (curVal ~= dep.notEquals)
+                else
+                    match = curVal ~= nil and curVal ~= false
+                end
+                row.Visible = match
+            end
+            evalDepends()
+            self:_trackConnection(self._registry:on(dep.flag, function()
+                evalDepends()
+            end))
+        end
+
+        if p.Disabled == true or p.disabled == true then
+            self:SetControlDisabled(flag or "", true, entry)
+        end
+    end
 
     if flag and flag ~= "" then
         row.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton2 then
                 local pinned = self._pins[flag] == true
-                self._popover:OpenContextMenu(row, {
+                local items: { any } = {
                     {
                         label = if pinned then "Remove favorite" else "Add to favorites",
                         icon = "star",
@@ -5300,17 +6874,60 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                             if self._favActive then self:_renderFavorites() end
                         end,
                     },
-                    {
-                        label = "Reset defaults",
-                        icon = "rotate-ccw",
+                }
+                if elem and elem._openSettings then
+                    table.insert(items, {
+                        label = "Settings",
+                        icon = "settings",
                         onClick = function()
-                            self:Reset(flag)
-                            self:Notify("Default value restored")
+                            elem:_openSettings()
                         end,
-                    },
+                    })
+                end
+                table.insert(items, {
+                    label = "Reset defaults",
+                    icon = "rotate-ccw",
+                    onClick = function()
+                        self:Reset(flag)
+                        self:Notify("Default value restored")
+                    end,
                 })
+                self._popover:OpenContextMenu(row, items)
             end
         end)
+    end
+end
+
+function window:SetControlVisible(flag: string, visible: boolean)
+    local entry = self._entriesByFlag[flag]
+    if not entry or not entry.row then return end
+    entry._visibleOverride = visible
+    entry.row.Visible = visible
+end
+
+function window:SetControlDisabled(flag: string, disabled: boolean, entryOverride: any?)
+    local entry = entryOverride or self._entriesByFlag[flag]
+    if not entry or not entry.row then return end
+    local tb = self._themeBinder
+    if disabled then
+        if not entry._disabledOverlay then
+            local blocker = instance.create("TextButton", {
+                Name = "DisabledOverlay",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundColor3 = tb:get("row"),
+                BackgroundTransparency = 0.45,
+                Size = UDim2.fromScale(1, 1),
+                ZIndex = 20,
+                Parent = entry.row,
+            }) :: TextButton
+            instance.corner(blocker, 5)
+            tb:bind(blocker, "BackgroundColor3", "row")
+            entry._disabledOverlay = blocker
+        end
+        entry._disabledOverlay.Visible = true
+    elseif entry._disabledOverlay then
+        entry._disabledOverlay.Visible = false
     end
 end
 
@@ -5374,45 +6991,101 @@ function window:_renderFavorites()
     tb:bind(hdr, "TextColor3", "text")
 
     for _, entry in ipairs(pinnedList) do
-        local jumpRow = instance.create("TextButton", {
-            Text = "",
-            BackgroundColor3 = tb:get("row"),
-            Size = UDim2.new(1, 0, 0, 38),
-            Parent = card,
-        })
-        instance.corner(jumpRow, 5)
-        instance.padding(jumpRow, 0, 10, 0, 10)
-        instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return self._animations end)
+        local renderedLive = false
+        if entry.props and entry.group and entry.group._buildLiveClone then
+            local cloneHolder = instance.create("Frame", {
+                Name = "FavLiveItem",
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Parent = card,
+            })
+            local ok, cloned = pcall(function()
+                return entry.group:_buildLiveClone(cloneHolder, entry.kind, entry.props)
+            end)
+            if ok and cloned and cloned._row then
+                renderedLive = true
+                local jumpMini = instance.create("TextButton", {
+                    Name = "JumpToSource",
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(20, 20),
+                    Position = UDim2.new(0, 0, 0, 0),
+                    ZIndex = 12,
+                    Parent = cloneHolder,
+                }) :: TextButton
+                -- Subtle unpin/jump on right click of favorite row
+                cloned._row.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                        self._popover:OpenContextMenu(cloned._row, {
+                            {
+                                label = "Go to " .. entry.tab._name,
+                                icon = "arrow-right",
+                                onClick = function()
+                                    entry.group:SetFolded(false)
+                                    entry.tab:Select()
+                                end,
+                            },
+                            {
+                                label = "Remove favorite",
+                                icon = "star",
+                                onClick = function()
+                                    self._pins[entry.flag] = nil
+                                    self:_renderFavorites()
+                                    self:Notify("Removed from favorites")
+                                end,
+                            },
+                        })
+                    end
+                end)
+                jumpMini.Visible = false
+            elseif cloneHolder and cloneHolder.Parent then
+                cloneHolder:Destroy()
+            end
+        end
 
-        local lbl = instance.create("TextLabel", {
-            Text = entry.label,
-            Font = Enum.Font.GothamMedium,
-            TextSize = self:_fontSize(0),
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(0.65, 1),
-            Parent = jumpRow,
-        })
-        tb:bind(lbl, "TextColor3", "text")
+        if not renderedLive then
+            local jumpRow = instance.create("TextButton", {
+                Text = "",
+                BackgroundColor3 = tb:get("row"),
+                Size = UDim2.new(1, 0, 0, 38),
+                Parent = card,
+            })
+            instance.corner(jumpRow, 5)
+            instance.padding(jumpRow, 0, 10, 0, 10)
+            instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return self._animations end)
 
-        local tabLbl = instance.create("TextLabel", {
-            Text = entry.tab._name .. " >",
-            Font = Enum.Font.Gotham,
-            TextSize = self:_fontSize(-2),
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromScale(0.65, 0),
-            Size = UDim2.fromScale(0.35, 1),
-            Parent = jumpRow,
-        })
-        tb:bind(tabLbl, "TextColor3", "muted")
+            local lbl = instance.create("TextLabel", {
+                Text = entry.label,
+                Font = Enum.Font.GothamMedium,
+                TextSize = self:_fontSize(0),
+                TextColor3 = tb:get("text"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0.65, 1),
+                Parent = jumpRow,
+            })
+            tb:bind(lbl, "TextColor3", "text")
 
-        jumpRow.MouseButton1Click:Connect(function()
-            entry.group:SetFolded(false)
-            entry.tab:Select()
-        end)
+            local tabLbl = instance.create("TextLabel", {
+                Text = entry.tab._name .. " >",
+                Font = Enum.Font.Gotham,
+                TextSize = self:_fontSize(-2),
+                TextColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Right,
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(0.65, 0),
+                Size = UDim2.fromScale(0.35, 1),
+                Parent = jumpRow,
+            })
+            tb:bind(tabLbl, "TextColor3", "muted")
+
+            jumpRow.MouseButton1Click:Connect(function()
+                entry.group:SetFolded(false)
+                entry.tab:Select()
+            end)
+        end
     end
 end
 
@@ -5620,6 +7293,9 @@ function window:SetCollapsed(collapsed: boolean)
     local info = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
     self._brandLabel.Visible = not collapsed
+    if self._brandSlant then
+        self._brandSlant.Visible = not collapsed
+    end
     self._identityHolder.Visible = not collapsed
     self._favLabel.Visible = not collapsed
 
@@ -5758,6 +7434,7 @@ function window:Destroy()
     end
     table.clear(self._connections)
     self._popover:Destroy()
+    if self._tooltip then self._tooltip:Destroy() end
     self._layoutSignal:Destroy()
     self._themeBinder:destroy()
     self._registry:destroy()
@@ -5800,6 +7477,10 @@ SubUI = {
         Tab = require(script.components.tab),
         Group = require(script.components.group),
         Toggle = require(script.components.toggle),
+        Checkbox = require(script.components.checkbox),
+        Segmented = require(script.components.segmented),
+        Input = require(script.components.input),
+        Display = require(script.components.display),
         Slider = require(script.components.slider),
         DualSlider = require(script.components.dualSlider),
         Dropdown = require(script.components.dropdown),
@@ -5808,6 +7489,7 @@ SubUI = {
         Button = require(script.components.button),
         Paragraph = require(script.components.paragraph),
         Popover = require(script.components.popover),
+        Tooltip = require(script.components.tooltip),
         Notification = require(script.components.notification),
     },
     _activeWindow = nil :: any,
@@ -8477,6 +10159,73 @@ function instance.attachHover(
     return paint
 end
 
+function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): ImageLabel
+    local spread = sizeOffset or 26
+    local trans = transparency or 0.48
+    local targetHost = hostOverride or parent
+    local isSibling = targetHost ~= parent
+
+    local shadow = instance.create("ImageLabel", {
+        Name = parent.Name .. "_Shadow",
+        AnchorPoint = if isSibling then parent.AnchorPoint else Vector2.new(0.5, 0.5),
+        Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
+        Size = if isSibling
+            then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
+            else UDim2.new(1, spread, 1, spread),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://6014261993",
+        ImageColor3 = Color3.new(0, 0, 0),
+        ImageTransparency = trans,
+        ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(49, 49, 450, 450),
+        Visible = if isSibling then parent.Visible else true,
+        ZIndex = math.max(1, parent.ZIndex - 1),
+        Parent = targetHost,
+    }) :: ImageLabel
+
+    if isSibling then
+        local function sync()
+            shadow.Visible = parent.Visible
+            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset - math.floor(spread / 2), parent.Position.Y.Scale, parent.Position.Y.Offset - math.floor(spread / 2) + 3)
+            shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
+        end
+        parent:GetPropertyChangedSignal("Visible"):Connect(sync)
+        parent:GetPropertyChangedSignal("Position"):Connect(sync)
+        parent:GetPropertyChangedSignal("Size"):Connect(sync)
+        sync()
+    end
+
+    return shadow
+end
+
+function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: (() -> boolean)?)
+    if not runtimeMod then return end
+    local baseColor: Color3? = nil
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            baseColor = btn.BackgroundColor3
+            if animatedFn and not animatedFn() then return end
+            local darkened = baseColor:Lerp(Color3.new(0, 0, 0), 0.12)
+            runtimeMod.tween(btn, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = darkened,
+            }, true)
+        end
+    end)
+    btn.InputEnded:Connect(function(input)
+        if baseColor and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            local restore = baseColor
+            baseColor = nil
+            if animatedFn and not animatedFn() then
+                btn.BackgroundColor3 = restore
+                return
+            end
+            runtimeMod.tween(btn, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = restore,
+            }, true)
+        end
+    end)
+end
+
 return instance
 end
 
@@ -8578,7 +10327,9 @@ end
 function registry:register(spec: ControlSpec)
     local flag = spec.flag
     self._controls[flag] = spec
-    self._values[flag] = self:validate(spec, spec.default)
+    if self._values[flag] == nil then
+        self._values[flag] = self:validate(spec, spec.default)
+    end
     if not self._signals[flag] then
         self._signals[flag] = signal.new()
     end

@@ -9,6 +9,10 @@ local icons = require(utility.icons)
 
 local button = require(script.Parent.button)
 local toggle = require(script.Parent.toggle)
+local checkbox = require(script.Parent.checkbox)
+local segmented = require(script.Parent.segmented)
+local inputCtrl = require(script.Parent.input)
+local display = require(script.Parent.display)
 local slider = require(script.Parent.slider)
 local dualSlider = require(script.Parent.dualSlider)
 local dropdown = require(script.Parent.dropdown)
@@ -134,35 +138,89 @@ function group:SetFolded(folded: boolean)
     end
 end
 
-function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?)
+function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
     table.insert(self._elements, elem)
     if elem and elem._row then
-        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control")
+        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
     end
     return elem
 end
 
+function group:_buildLiveClone(container: Frame, kind: string, props: { [string]: any })
+    local cloneProps = table.clone(props)
+    -- Callback is silenced on clone so registry:on doesn't fire the user's callback twice
+    cloneProps.Callback = function() end
+    cloneProps.callback = nil
+    cloneProps.Depends = nil
+    cloneProps.depends = nil
+    local proxy = {
+        _container = container,
+        _tab = self._tab,
+        _window = self._window,
+        _title = self._title,
+    }
+    if kind == "toggle" then
+        return toggle.new(proxy, cloneProps)
+    elseif kind == "checkbox" then
+        return checkbox.new(proxy, cloneProps)
+    elseif kind == "segmented" then
+        return segmented.new(proxy, cloneProps)
+    elseif kind == "slider" then
+        return slider.new(proxy, cloneProps)
+    elseif kind == "dual" then
+        return dualSlider.new(proxy, cloneProps)
+    elseif kind == "dropdown" or kind == "multi" then
+        return dropdown.new(proxy, cloneProps)
+    elseif kind == "input" or kind == "stepper" then
+        return inputCtrl.new(proxy, cloneProps)
+    elseif kind == "color" then
+        return colorpicker.new(proxy, cloneProps)
+    elseif kind == "keybind" then
+        return keybind.new(proxy, cloneProps)
+    end
+    return nil
+end
+
 function group:CreateButton(props: { [string]: any })
-    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name, "button")
+    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name, "button", props)
 end
 function group:CreateToggle(props: { [string]: any })
-    return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "toggle")
+    return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "toggle", props)
+end
+function group:CreateCheckbox(props: { [string]: any })
+    return self:_registerElement(checkbox.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "checkbox", props)
+end
+function group:CreateSegmented(props: { [string]: any })
+    return self:_registerElement(segmented.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "segmented", props)
+end
+function group:CreateNested(props: { [string]: any })
+    return segmented.newNested(self, props)
+end
+function group:CreateInput(props: { [string]: any })
+    local mode = props.Mode or props.mode or "text"
+    return self:_registerElement(inputCtrl.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, if mode == "stepper" then "stepper" else "input", props)
+end
+function group:CreateProgress(props: { [string]: any })
+    return self:_registerElement(display.newProgress(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "progress", props)
+end
+function group:CreateStatus(props: { [string]: any })
+    return self:_registerElement(display.newStatus(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "status", props)
 end
 function group:CreateSlider(props: { [string]: any })
-    return self:_registerElement(slider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "slider")
+    return self:_registerElement(slider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "slider", props)
 end
 function group:CreateDropdown(props: { [string]: any })
     local kind = if props.Multi or props.multi then "multi" else "dropdown"
-    return self:_registerElement(dropdown.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, kind)
+    return self:_registerElement(dropdown.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, kind, props)
 end
 function group:CreateColorPicker(props: { [string]: any })
-    return self:_registerElement(colorpicker.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "color")
+    return self:_registerElement(colorpicker.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "color", props)
 end
 function group:CreateKeybind(props: { [string]: any })
-    return self:_registerElement(keybind.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "keybind")
+    return self:_registerElement(keybind.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "keybind", props)
 end
 function group:CreateParagraph(props: { [string]: any })
-    return self:_registerElement(paragraph.new(self, props), props.Flag or props.flag, props.Title or props.title, "paragraph")
+    return self:_registerElement(paragraph.new(self, props), props.Flag or props.flag, props.Title or props.title, "paragraph", props)
 end
 function group:CreateMulti(props: { [string]: any })
     local p = table.clone(props)
@@ -170,7 +228,7 @@ function group:CreateMulti(props: { [string]: any })
     return self:CreateDropdown(p)
 end
 function group:CreateDual(props: { [string]: any })
-    return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "dual")
+    return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "dual", props)
 end
 
 -- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon!)
@@ -183,14 +241,51 @@ end
 function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?)
     return self:CreateMulti({ Flag = flag, Title = label, Default = default, Options = options, Callback = callback, Icon = icon })
 end
-function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?)
-    return self:CreateToggle({ Flag = flag, Title = label, Default = default, Callback = callback, Icon = icon })
+function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateToggle(p)
 end
-function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?)
-    return self:CreateSlider({ Flag = flag, Title = label, Default = default, Min = min, Max = max, Step = step or 1, Unit = unit or "", Callback = callback, Icon = icon })
+function group:AddCheckbox(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateCheckbox(p)
 end
-function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?)
-    return self:CreateDual({ Flag = flag, Title = label, Default = default, Min = min, Max = max, Step = step or 1, Unit = unit or "", Callback = callback, Icon = icon })
+function group:AddSegment(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options; p.Callback = callback; p.Icon = icon
+    return self:CreateSegmented(p)
+end
+function group:AddInput(flag: string, label: string, default: string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "text"; p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateInput(p)
+end
+function group:AddNumber(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "number"; p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Callback = callback; p.Icon = icon
+    return self:CreateInput(p)
+end
+function group:AddStepper(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Callback = callback; p.Icon = icon
+    return self:CreateInput(p)
+end
+function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?)
+    return self:CreateProgress({ Flag = flag, Title = label, Default = default or 0, Min = min or 0, Max = max or 100, Icon = icon })
+end
+function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?)
+    return self:CreateStatus({ Flag = flag, Title = label, Default = defaultText or "Idle", Icon = icon })
+end
+function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Unit = unit or ""; p.Callback = callback; p.Icon = icon
+    return self:CreateSlider(p)
+end
+function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Unit = unit or ""; p.Callback = callback; p.Icon = icon
+    return self:CreateDual(p)
 end
 function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?)
     return self:CreateColorPicker({ Flag = flag, Title = label, Default = default, Callback = callback, Icon = icon })

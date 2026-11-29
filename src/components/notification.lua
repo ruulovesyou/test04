@@ -83,6 +83,7 @@ function notification:Notify(props: NotifyInput)
         ZIndex = 51,
         Parent = slot,
     })
+    instance.shadow(toast, 22, 0.48)
     instance.corner(toast, 5)
     local stroke = instance.stroke(toast, self._themeBinder:get("hover"), 1, if animated then 1 else 0.4)
     instance.padding(toast, 9, 12, 9, 12)

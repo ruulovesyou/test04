@@ -146,4 +146,71 @@ function instance.attachHover(
     return paint
 end
 
+function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): ImageLabel
+    local spread = sizeOffset or 26
+    local trans = transparency or 0.48
+    local targetHost = hostOverride or parent
+    local isSibling = targetHost ~= parent
+
+    local shadow = instance.create("ImageLabel", {
+        Name = parent.Name .. "_Shadow",
+        AnchorPoint = if isSibling then parent.AnchorPoint else Vector2.new(0.5, 0.5),
+        Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
+        Size = if isSibling
+            then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
+            else UDim2.new(1, spread, 1, spread),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://6014261993",
+        ImageColor3 = Color3.new(0, 0, 0),
+        ImageTransparency = trans,
+        ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(49, 49, 450, 450),
+        Visible = if isSibling then parent.Visible else true,
+        ZIndex = math.max(1, parent.ZIndex - 1),
+        Parent = targetHost,
+    }) :: ImageLabel
+
+    if isSibling then
+        local function sync()
+            shadow.Visible = parent.Visible
+            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset - math.floor(spread / 2), parent.Position.Y.Scale, parent.Position.Y.Offset - math.floor(spread / 2) + 3)
+            shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
+        end
+        parent:GetPropertyChangedSignal("Visible"):Connect(sync)
+        parent:GetPropertyChangedSignal("Position"):Connect(sync)
+        parent:GetPropertyChangedSignal("Size"):Connect(sync)
+        sync()
+    end
+
+    return shadow
+end
+
+function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: (() -> boolean)?)
+    if not runtimeMod then return end
+    local baseColor: Color3? = nil
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            baseColor = btn.BackgroundColor3
+            if animatedFn and not animatedFn() then return end
+            local darkened = baseColor:Lerp(Color3.new(0, 0, 0), 0.12)
+            runtimeMod.tween(btn, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = darkened,
+            }, true)
+        end
+    end)
+    btn.InputEnded:Connect(function(input)
+        if baseColor and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            local restore = baseColor
+            baseColor = nil
+            if animatedFn and not animatedFn() then
+                btn.BackgroundColor3 = restore
+                return
+            end
+            runtimeMod.tween(btn, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = restore,
+            }, true)
+        end
+    end)
+end
+
 return instance

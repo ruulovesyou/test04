@@ -39,13 +39,14 @@ function popover.new(window: any)
         BackgroundColor3 = tb:get("pop"),
         BorderSizePixel = 0,
         Visible = false,
-        ClipsDescendants = true,
+        ClipsDescendants = false,
         ZIndex = 30,
         Parent = root,
     })
     instance.corner(pop, 6)
     instance.padding(pop, 12, 12, 12, 12)
     local popStroke = instance.stroke(pop, tb:get("hover"), 1, 0.25)
+    instance.shadow(pop, 28, 0.45)
     tb:bind(pop, "BackgroundColor3", "pop")
     tb:bind(popStroke, "Color", "hover")
 
@@ -125,6 +126,7 @@ function popover.new(window: any)
     instance.corner(menu, 5)
     instance.padding(menu, 5, 5, 5, 5)
     local menuStroke = instance.stroke(menu, tb:get("hover"), 1, 0.3)
+    instance.shadow(menu, 22, 0.45)
     instance.list(menu, { Padding = UDim.new(0, 2) })
     tb:bind(menu, "BackgroundColor3", "pop")
     tb:bind(menuStroke, "Color", "hover")
@@ -154,6 +156,7 @@ function popover.new(window: any)
     instance.corner(dialog, 6)
     instance.padding(dialog, 15, 15, 15, 15)
     local dlgStroke = instance.stroke(dialog, tb:get("hover"), 1, 0.25)
+    instance.shadow(dialog, 30, 0.40)
     instance.list(dialog, { Padding = UDim.new(0, 10) })
     tb:bind(dialog, "BackgroundColor3", "pop")
     tb:bind(dlgStroke, "Color", "hover")
@@ -311,12 +314,23 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
     panel.Position = UDim2.fromOffset(math.round(x), math.round(y))
 end
 
+local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
+    if not anchor or not anchor.Parent then return end
+    local icon = anchor:FindFirstChild("Icon")
+    if icon and icon:IsA("ImageLabel") and anchor.Size.X.Offset <= 36 then
+        anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
+        anchor.BackgroundTransparency = if active then 0 else 1
+        icon.ImageColor3 = if active then tb:get("text") else tb:get("muted")
+    end
+end
+
 function popover:Close()
     if self._onClose then
         local fn = self._onClose
         self._onClose = nil
         pcall(fn)
     end
+    setAnchorActive(self._window._themeBinder, self._anchor, false)
     self._pop.Visible = false
     self._menu.Visible = false
     self._backdrop.Visible = false
@@ -349,6 +363,7 @@ function popover:Open(
     self._anchor = anchor
     self._kind = kind
     self._onClose = onClose
+    setAnchorActive(self._window._themeBinder, anchor, true)
     self._popTitle.Text = title
     self._popBody.CanvasPosition = Vector2.zero
     self._popBody.ScrollBarThickness = if hideScrollbar then 0 else 2

@@ -215,18 +215,24 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         return math.clamp(stepped, min, max)
     end
 
+    local uis = runtime.UserInputService
+    local activeIndex: number? = nil
+    local pendingOverlap = false
+    local overlapStartX = 0
+    local grabOffset = 0
+
     local function updateDisplay(val: { number }, animated: boolean?)
         local a, b = val[1], val[2]
         local span = math.max(1e-6, max - min)
         local pA = math.clamp((a - min) / span, 0, 1)
         local pB = math.clamp((b - min) / span, 0, 1)
-        if animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Glide, {
+        if not activeIndex and animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Spring, {
                 Position = UDim2.fromScale(pA, 0),
                 Size = UDim2.new(pB - pA, 0, 1, 0),
             }, true)
-            runtime.tween(handleMin, runtime.Presets.Glide, { Position = UDim2.fromScale(pA, 0.5) }, true)
-            runtime.tween(handleMax, runtime.Presets.Glide, { Position = UDim2.fromScale(pB, 0.5) }, true)
+            runtime.tween(handleMin, runtime.Presets.Spring, { Position = UDim2.fromScale(pA, 0.5) }, true)
+            runtime.tween(handleMax, runtime.Presets.Spring, { Position = UDim2.fromScale(pB, 0.5) }, true)
         else
             fill.Position = UDim2.fromScale(pA, 0)
             fill.Size = UDim2.new(pB - pA, 0, 1, 0)
@@ -236,9 +242,6 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         minInput.Text = tostring(a)
         maxInput.Text = tostring(b)
     end
-
-    local uis = runtime.UserInputService
-    local activeIndex: number? = nil
 
     local function animateHandles(idx: number?)
         runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(6, if idx == 1 then 22 else 18) }, window._animations)
@@ -250,11 +253,17 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     local function valueFromX(x: number): number
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
         return snap(min + pct * (max - min))
     end
 
     local applyDrag = runtime.frameThrottle(function(x: number)
+        if pendingOverlap then
+            if math.abs(x - overlapStartX) < 2 then return end
+            activeIndex = if x < overlapStartX then 1 else 2
+            pendingOverlap = false
+            animateHandles(activeIndex)
+        end
         if not activeIndex then return end
         local cur = registry:get(flag)
         local nextVal = { cur[1], cur[2] }
@@ -270,8 +279,21 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local cur = registry:get(flag)
+            local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
+            local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
+            if cur[1] == cur[2] and math.abs(input.Position.X - c1) <= 10 then
+                pendingOverlap = true
+                overlapStartX = input.Position.X
+                grabOffset = input.Position.X - c1
+                activeIndex = 1
+                animateHandles(1)
+                return
+            end
+            pendingOverlap = false
             local v = valueFromX(input.Position.X)
             activeIndex = if math.abs(v - cur[1]) <= math.abs(v - cur[2]) then 1 else 2
+            local chosenCenter = if activeIndex == 1 then c1 else c2
+            grabOffset = if math.abs(input.Position.X - chosenCenter) <= 8 then (input.Position.X - chosenCenter) else 0
             animateHandles(activeIndex)
             applyDrag(input.Position.X)
         end
@@ -279,13 +301,15 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
 
     if uis then
         window:_trackConnection(uis.InputEnded:Connect(function(input)
-            if activeIndex and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 activeIndex = nil
+                pendingOverlap = false
+                grabOffset = 0
                 animateHandles(nil)
             end
         end))
         window:_trackConnection(uis.InputChanged:Connect(function(input)
-            if activeIndex and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
             end
         end))

@@ -172,21 +172,22 @@ function slider.new(parentGroup: any, props: { [string]: any })
         _callback = props.Callback or props.callback or function() end,
     }, slider)
 
+    local uis = runtime.UserInputService
+    local dragging = false
+    local grabOffset = 0
+
     local function updateDisplay(v: number, animated: boolean?)
         local span = math.max(1e-6, max - min)
         local pct = math.clamp((v - min) / span, 0, 1)
-        if animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Glide, { Size = UDim2.new(pct, 0, 1, 0) }, true)
-            runtime.tween(handle, runtime.Presets.Glide, { Position = UDim2.fromScale(pct, 0.5) }, true)
+        if not dragging and animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Spring, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+            runtime.tween(handle, runtime.Presets.Spring, { Position = UDim2.fromScale(pct, 0.5) }, true)
         else
             fill.Size = UDim2.new(pct, 0, 1, 0)
             handle.Position = UDim2.fromScale(pct, 0.5)
         end
         valueInput.Text = tostring(v)
     end
-
-    local uis = runtime.UserInputService
-    local dragging = false
 
     local function setHandleActive(active: boolean)
         runtime.tween(
@@ -200,7 +201,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     local setFromX = runtime.frameThrottle(function(x: number)
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
         local raw = min + pct * (max - min)
         local stepped = min + math.round((raw - min) / step) * step
         registry:set(flag, math.clamp(stepped, min, max))
@@ -208,6 +209,8 @@ function slider.new(parentGroup: any, props: { [string]: any })
 
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
+            grabOffset = if math.abs(input.Position.X - handleCenterX) <= 8 then (input.Position.X - handleCenterX) else 0
             dragging = true
             setHandleActive(true)
             setFromX(input.Position.X)
@@ -218,6 +221,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
         window:_trackConnection(uis.InputEnded:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 dragging = false
+                grabOffset = 0
                 setHandleActive(false)
             end
         end))
