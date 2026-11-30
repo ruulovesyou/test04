@@ -111,8 +111,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Parent = row,
         }) :: TextButton
         instance.corner(trigger, style.Radii.Input)
-        local mTrigStroke = instance.stroke(trigger, tb:get("border"), 1, style.Alpha.Border)
-        tb:bind(mTrigStroke, "Color", "border")
         instance.padding(trigger, 6, 26, 6, 6)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
@@ -190,8 +188,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Parent = row,
         }) :: TextButton
         instance.corner(trigger, style.Radii.Input)
-        local sTrigStroke = instance.stroke(trigger, tb:get("border"), 1, style.Alpha.Border)
-        tb:bind(sTrigStroke, "Color", "border")
         instance.padding(trigger, 0, 24, 0, 9)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations

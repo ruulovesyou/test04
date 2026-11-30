@@ -227,10 +227,16 @@ function toggle:_openSettings()
         { type = "checkbox", flag = self._flag .. "_extra", title = "Additional option", default = false },
     }
     local anchor: GuiObject = self._gearBtn or self._row
-    local popH = math.min(290, 88 + (#items * 44))
+    local baseH = 92 + (#items * 46)
+    local popH = math.min(340, baseH)
+    local dragConns: { RBXScriptConnection } = {}
+    local function cleanupDrags()
+        for _, c in ipairs(dragConns) do c:Disconnect() end
+        table.clear(dragConns)
+    end
 
-    window._popover:Open(title, anchor, "toggle_settings_" .. self._flag, 320, popH, function(body: ScrollingFrame)
-        for _, item in ipairs(items) do
+    window._popover:Open(title, anchor, "toggle_settings_" .. self._flag, 326, popH, function(body: ScrollingFrame)
+        for idx, item in ipairs(items) do
             local subFlag = item.flag or (self._flag .. "_" .. tostring(item.title or "opt"))
             local kind = item.type or "toggle"
             if kind == "segmented" or kind == "dropdown" then
@@ -241,12 +247,14 @@ function toggle:_openSettings()
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     BorderSizePixel = 0,
+                    ClipsDescendants = true,
+                    LayoutOrder = idx,
                     Parent = body,
                 })
                 instance.list(r, { Padding = UDim.new(0, 4) })
 
                 local headRow = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 36),
+                    Size = UDim2.new(1, 0, 0, 38),
                     BackgroundColor3 = tb:get("hover"),
                     BackgroundTransparency = 1,
                     BorderSizePixel = 0,
@@ -279,8 +287,6 @@ function toggle:_openSettings()
                 }) :: TextButton
                 instance.corner(dropBtn, style.Radii.Input)
                 instance.padding(dropBtn, 0, 22, 0, 9)
-                local dStroke = instance.stroke(dropBtn, tb:get("border"), 1, style.Alpha.Border)
-                tb:bind(dStroke, "Color", "border")
                 instance.attachHover(dropBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
 
                 local dropVal = instance.create("TextLabel", {
@@ -314,8 +320,13 @@ function toggle:_openSettings()
                 instance.corner(optDrawer, style.Radii.Control)
                 instance.padding(optDrawer, 4, 4, 4, 4)
                 instance.list(optDrawer, { Padding = UDim.new(0, 2) })
-                local drStroke = instance.stroke(optDrawer, tb:get("border"), 1, style.Alpha.Border)
-                tb:bind(drStroke, "Color", "border")
+
+                local function syncDrawerHeight(open: boolean)
+                    local extra = if open then (#opts * 30 + 12) else 0
+                    if window._popover.ResizeHeight then
+                        window._popover:ResizeHeight(math.min(420, popH + extra))
+                    end
+                end
 
                 local function rebuildDrawer()
                     for _, ch in ipairs(optDrawer:GetChildren()) do
@@ -334,7 +345,7 @@ function toggle:_openSettings()
                         }) :: TextButton
                         instance.corner(oBtn, 4)
                         instance.padding(oBtn, 0, 8, 0, 8)
-                        local oLbl = instance.create("TextLabel", {
+                        instance.create("TextLabel", {
                             Text = opt,
                             Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium,
                             TextSize = style.Text.Meta,
@@ -356,6 +367,7 @@ function toggle:_openSettings()
                             reg:set(subFlag, opt)
                             dropVal.Text = opt
                             optDrawer.Visible = false
+                            syncDrawerHeight(false)
                             if item.callback then item.callback(opt) end
                         end)
                     end
@@ -364,6 +376,7 @@ function toggle:_openSettings()
                 dropBtn.MouseButton1Click:Connect(function()
                     optDrawer.Visible = not optDrawer.Visible
                     if optDrawer.Visible then rebuildDrawer() end
+                    syncDrawerHeight(optDrawer.Visible)
                 end)
             elseif kind == "slider" then
                 local mn = item.min or 0
@@ -372,74 +385,122 @@ function toggle:_openSettings()
                 local unit = item.unit or ""
                 reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit })
                 local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 38),
-                    BackgroundColor3 = tb:get("row"),
+                    Size = UDim2.new(1, 0, 0, 48),
+                    BackgroundColor3 = tb:get("hover"),
+                    BackgroundTransparency = 1,
                     BorderSizePixel = 0,
+                    LayoutOrder = idx,
                     Parent = body,
                 })
-                instance.corner(r, 4)
-                instance.padding(r, 0, 8, 0, 8)
-                tb:bind(r, "BackgroundColor3", "row")
+                instance.corner(r, style.Radii.Control)
+                instance.padding(r, 6, 6, 6, 6)
+                instance.attachRowHover(r, tb, runtime, function() return window._animations end)
+
                 local l = instance.create("TextLabel", {
                     Text = item.title or "Value",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
+                    TextSize = style.Text.Label,
                     TextColor3 = tb:get("text"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
-                    Size = UDim2.new(0.42, 0, 1, 0),
+                    Size = UDim2.new(0.7, 0, 0, 18),
                     Parent = r,
                 })
                 tb:bind(l, "TextColor3", "text")
+
                 local valLbl = instance.create("TextLabel", {
                     Text = tostring(reg:get(subFlag)) .. unit,
                     Font = Enum.Font.GothamBold,
-                    TextSize = 11,
+                    TextSize = style.Text.Meta,
                     TextColor3 = tb:get("accent"),
                     TextXAlignment = Enum.TextXAlignment.Right,
                     BackgroundTransparency = 1,
-                    Position = UDim2.new(1, -44, 0, 0),
-                    Size = UDim2.fromOffset(44, 38),
+                    Position = UDim2.new(0.7, 0, 0, 0),
+                    Size = UDim2.new(0.3, 0, 0, 18),
                     Parent = r,
                 })
                 tb:bind(valLbl, "TextColor3", "accent")
-                local rail = instance.create("TextButton", {
+
+                local track = instance.create("TextButton", {
                     Text = "",
                     AutoButtonColor = false,
-                    BackgroundColor3 = tb:get("rail"),
-                    Size = UDim2.new(0.55, -50, 0, 6),
-                    Position = UDim2.new(0.42, 0, 0.5, -3),
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(0, 0, 1, -18),
+                    Size = UDim2.new(1, 0, 0, 18),
                     Parent = r,
+                })
+                local rail = instance.create("Frame", {
+                    Position = UDim2.new(0, 4, 0.5, -3),
+                    Size = UDim2.new(1, -8, 0, 6),
+                    BackgroundColor3 = tb:get("rail"),
+                    BorderSizePixel = 0,
+                    Parent = track,
                 })
                 instance.corner(rail, 3)
                 tb:bind(rail, "BackgroundColor3", "rail")
+
+                local initPct = math.clamp((reg:get(subFlag) - mn) / math.max(1e-6, mx - mn), 0, 1)
                 local fill = instance.create("Frame", {
-                    BackgroundColor3 = tb:get("accent"),
-                    Size = UDim2.fromScale(math.clamp((reg:get(subFlag) - mn) / math.max(1e-6, mx - mn), 0, 1), 1),
+                    BackgroundColor3 = tb:get("fill"),
+                    Size = UDim2.fromScale(initPct, 1),
                     BorderSizePixel = 0,
                     Parent = rail,
                 })
                 instance.corner(fill, 3)
-                tb:bind(fill, "BackgroundColor3", "accent")
-                rail.InputBegan:Connect(function(inp)
+                tb:bind(fill, "BackgroundColor3", "fill")
+
+                local thumb = instance.create("Frame", {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(initPct, 0.5),
+                    Size = UDim2.fromOffset(8, 14),
+                    BackgroundColor3 = tb:get("accent"),
+                    BorderSizePixel = 0,
+                    ZIndex = 3,
+                    Parent = rail,
+                })
+                instance.corner(thumb, style.Radii.Thumb)
+                tb:bind(thumb, "BackgroundColor3", "accent")
+
+                local draggingSub = false
+                local setSubFromX = runtime.frameThrottle(function(x: number)
+                    local pct = math.clamp((x - rail.AbsolutePosition.X) / math.max(1, rail.AbsoluteSize.X), 0, 1)
+                    local v = math.clamp(mn + math.round((pct * (mx - mn)) / st) * st, mn, mx)
+                    local p = math.clamp((v - mn) / math.max(1e-6, mx - mn), 0, 1)
+                    reg:set(subFlag, v)
+                    fill.Size = UDim2.fromScale(p, 1)
+                    thumb.Position = UDim2.fromScale(p, 0.5)
+                    valLbl.Text = tostring(v) .. unit
+                    if item.callback then item.callback(v) end
+                end)
+
+                track.InputBegan:Connect(function(inp)
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                        local pct = math.clamp((inp.Position.X - rail.AbsolutePosition.X) / math.max(1, rail.AbsoluteSize.X), 0, 1)
-                        local v = math.clamp(mn + math.round((pct * (mx - mn)) / st) * st, mn, mx)
-                        reg:set(subFlag, v)
-                        fill.Size = UDim2.fromScale((v - mn) / math.max(1e-6, mx - mn), 1)
-                        valLbl.Text = tostring(v) .. unit
-                        if item.callback then item.callback(v) end
+                        draggingSub = true
+                        setSubFromX(inp.Position.X)
                     end
                 end)
+                if runtime.UserInputService then
+                    table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(inp)
+                        if draggingSub and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                            draggingSub = false
+                        end
+                    end))
+                    table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(inp)
+                        if draggingSub and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                            setSubFromX(inp.Position.X)
+                        end
+                    end))
+                end
             else
                 reg:register({ flag = subFlag, type = "check", default = item.default == true })
                 local r = instance.create("TextButton", {
                     Text = "",
                     AutoButtonColor = false,
-                    Size = UDim2.new(1, 0, 0, 36),
+                    Size = UDim2.new(1, 0, 0, 38),
                     BackgroundColor3 = tb:get("hover"),
                     BackgroundTransparency = 1,
                     BorderSizePixel = 0,
+                    LayoutOrder = idx,
                     Parent = body,
                 })
                 instance.corner(r, style.Radii.Control)
@@ -486,19 +547,30 @@ function toggle:_openSettings()
             end
         end
 
+        local div = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = style.Alpha.Divider,
+            BorderSizePixel = 0,
+            LayoutOrder = 98,
+            Parent = body,
+        })
+        tb:bind(div, "BackgroundColor3", "border")
+
         local foot = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 30),
             BackgroundTransparency = 1,
+            LayoutOrder = 99,
             Parent = body,
         })
         local resetBtn = instance.create("TextButton", {
             Text = "Reset defaults",
             Font = Enum.Font.GothamMedium,
-            TextSize = 11,
+            TextSize = style.Text.Meta,
             TextColor3 = tb:get("muted"),
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(92, 26),
-            Position = UDim2.fromOffset(0, 2),
+            Position = UDim2.fromOffset(2, 2),
             Parent = foot,
         })
         resetBtn.MouseButton1Click:Connect(function()
@@ -510,19 +582,20 @@ function toggle:_openSettings()
         end)
         local doneBtn = instance.create("TextButton", {
             Text = "Done",
+            AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
-            TextSize = 11,
+            TextSize = style.Text.Meta,
             TextColor3 = tb:get("ink"),
             BackgroundColor3 = tb:get("accent"),
             Size = UDim2.fromOffset(64, 26),
             Position = UDim2.new(1, -64, 0, 2),
             Parent = foot,
         })
-        instance.corner(doneBtn, 4)
+        instance.corner(doneBtn, style.Radii.Control)
         doneBtn.MouseButton1Click:Connect(function()
             window._popover:Close()
         end)
-    end)
+    end, cleanupDrags, true)
 end
 
 function toggle:Set(val: boolean)

@@ -99,17 +99,21 @@ function input.new(parentGroup: any, props: { [string]: any })
 
         local minusBtn = instance.create("TextButton", {
             Name = "Minus",
-            Text = "-",
-            Font = Enum.Font.GothamBold,
-            TextSize = 15,
-            TextColor3 = tb:get("text"),
+            Text = "",
+            AutoButtonColor = false,
             BackgroundColor3 = tb:get("input"),
             Size = UDim2.fromOffset(28, 28),
             Position = UDim2.fromOffset(0, 0),
             Parent = boxFrame,
         }) :: TextButton
         instance.corner(minusBtn, 4)
-        tb:bind(minusBtn, "TextColor3", "text")
+        local minusIc = icons.create("minus", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(13, 13),
+            Parent = minusBtn,
+        })
+        if minusIc then tb:bind(minusIc, "ImageColor3", "text") end
         instance.attachHover(minusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
 
         textBox = instance.create("TextBox", {
@@ -129,17 +133,21 @@ function input.new(parentGroup: any, props: { [string]: any })
 
         local plusBtn = instance.create("TextButton", {
             Name = "Plus",
-            Text = "+",
-            Font = Enum.Font.GothamBold,
-            TextSize = 15,
-            TextColor3 = tb:get("text"),
+            Text = "",
+            AutoButtonColor = false,
             BackgroundColor3 = tb:get("input"),
             Size = UDim2.fromOffset(28, 28),
             Position = UDim2.new(1, -28, 0, 0),
             Parent = boxFrame,
         }) :: TextButton
         instance.corner(plusBtn, 4)
-        tb:bind(plusBtn, "TextColor3", "text")
+        local plusIc = icons.create("plus", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(13, 13),
+            Parent = plusBtn,
+        })
+        if plusIc then tb:bind(plusIc, "ImageColor3", "text") end
         instance.attachHover(plusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
 
         minusBtn.MouseButton1Click:Connect(function()

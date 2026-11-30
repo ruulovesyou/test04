@@ -12,7 +12,7 @@ tooltip.__index = tooltip
 
 function tooltip.new(window: any)
     local tb = window._themeBinder
-    local root = window._mainFrame
+    local root = window._overlayRoot or window._mainFrame
 
     local frame = instance.create("Frame", {
         Name = "SharedTooltip",
@@ -22,7 +22,7 @@ function tooltip.new(window: any)
         BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
         Visible = false,
-        ZIndex = 60,
+        ZIndex = 95,
         Parent = root,
     }) :: Frame
     instance.corner(frame, style.Radii.Control)
@@ -64,7 +64,7 @@ end
 
 function tooltip:Show(target: GuiObject, text: string)
     if not text or text == "" then return end
-    local root = self._window._mainFrame
+    local root = self._window._overlayRoot or self._window._mainFrame
     local s = math.max(0.5, self._window._scale or 1)
     self._label.Text = text
 

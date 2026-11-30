@@ -288,7 +288,7 @@ function window.new(framework: any, props: { [string]: any })
     local searchBox = instance.create("TextBox", {
         Name = "SearchInput",
         Text = "",
-        PlaceholderText = "Search features (Ctrl+K)...",
+        PlaceholderText = "Search features...",
         Font = Enum.Font.Gotham,
         TextSize = textSize - 1,
         TextColor3 = Color3.fromRGB(232, 232, 232),
@@ -573,22 +573,79 @@ function window.new(framework: any, props: { [string]: any })
 
     local reopen = instance.create("TextButton", {
         Name = "ReopenPill",
-        Text = "Show interface",
-        Font = Enum.Font.GothamMedium,
-        TextSize = 13,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
+        Text = "",
+        AutoButtonColor = false,
+        AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(136, 36),
-        Position = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(172, 36),
+        Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
+        ZIndex = 90,
+        Parent = screenGui,
+    }) :: TextButton
+    instance.corner(reopen, 18)
+    local reopenStroke = instance.stroke(reopen, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
+    instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
+    tb:bind(reopen, "BackgroundColor3", "pop")
+    tb:bind(reopenStroke, "Color", "border")
+    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function() return self._animations end)
+
+    local reopenScale = instance.create("UIScale", {
+        Name = "ReopenScale",
+        Scale = 1,
+        Parent = reopen,
+    }) :: UIScale
+
+    local reopenLead = icons.create(logoInput, {
+        Name = "LeadIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 13, 0.5, -7),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
+
+    local reopenLabel = instance.create("TextLabel", {
+        Name = "Title",
+        Text = winTitle,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(34, 0),
+        Size = UDim2.new(1, -64, 1, 0),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    tb:bind(reopenLabel, "TextColor3", "text")
+
+    local reopenMax = icons.create("maximize-2", {
+        Name = "RestoreIcon",
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(1, -24, 0.5, -6),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
+
+    local overlayRoot = instance.create("Frame", {
+        Name = "OverlayRoot",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 60,
         Parent = screenGui,
     })
-    instance.corner(reopen, style.Radii.Overlay)
-    local reopenStroke = instance.stroke(reopen, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
-    tb:bind(reopen, "BackgroundColor3", "pop")
-    tb:bind(reopen, "TextColor3", "text")
-    tb:bind(reopenStroke, "Color", "border")
+    local overlayScale = instance.create("UIScale", {
+        Name = "OverlayScale",
+        Scale = startScale,
+        Parent = overlayRoot,
+    }) :: UIScale
+    uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
+        overlayScale.Scale = uiScale.Scale
+    end)
 
     local self = setmetatable({
         _gui = screenGui,
@@ -600,6 +657,8 @@ function window.new(framework: any, props: { [string]: any })
         _scale = startScale,
         _textSize = textSize,
         _reopenBtn = reopen,
+        _reopenScale = reopenScale,
+        _overlayRoot = overlayRoot,
         _brand = brand,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
@@ -649,7 +708,7 @@ function window.new(framework: any, props: { [string]: any })
 
     local popMgr = popover.new(self)
     local tipMgr = tooltip.new(self)
-    local notifStack = notification.new(main, tb, function()
+    local notifStack = notification.new(screenGui, tb, function()
         return self._animations
     end)
     self._popover = popMgr
@@ -1238,21 +1297,33 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     end
 
     if flag and flag ~= "" then
-        -- Hover Favorites Star in reserved right gutter (zero overlap with control widgets)
+        -- Hover Favorites Star in reserved right gutter (parent to Head on UIListLayout rows so it never drops below controls)
         if kind ~= "paragraph" then
-            local rowPad = row:FindFirstChildOfClass("UIPadding")
-            if rowPad then
-                (rowPad :: UIPadding).PaddingRight = UDim.new(0, style.Layout.FavStarGutter)
+            local hasList = row:FindFirstChildOfClass("UIListLayout") ~= nil
+            local headHost = if hasList then row:FindFirstChild("Head") else nil
+            local starHost: GuiObject = (headHost or row) :: GuiObject
+
+            if not hasList then
+                local rowPad = row:FindFirstChildOfClass("UIPadding")
+                if rowPad then
+                    (rowPad :: UIPadding).PaddingRight = UDim.new(0, style.Layout.FavStarGutter)
+                end
+            elseif headHost then
+                local cntLbl = headHost:FindFirstChild("Count")
+                if cntLbl and cntLbl:IsA("TextLabel") then
+                    cntLbl.Position = UDim2.new(0.65, -26, 0, 0)
+                end
             end
+
             local starBtn = instance.create("TextButton", {
                 Name = "FavStarBtn",
                 Text = "",
                 AutoButtonColor = false,
                 BackgroundTransparency = 1,
                 Size = UDim2.fromOffset(24, 24),
-                Position = UDim2.new(1, 2, 0.5, -12),
+                Position = if hasList then UDim2.new(1, -22, 0.5, -12) else UDim2.new(1, 2, 0.5, -12),
                 ZIndex = 12,
-                Parent = row,
+                Parent = starHost,
             }) :: TextButton
             local starIcon = icons.create("star", {
                 Name = "StarIcon",
@@ -1505,7 +1576,7 @@ function window:_renderFavorites()
     })
     tb:bind(hdr, "TextColor3", "text")
 
-    for _, entry in ipairs(pinnedList) do
+    for favIdx, entry in ipairs(pinnedList) do
         local renderedLive = false
         if entry.props and entry.group and entry.group._buildLiveClone then
             local cloneHolder = instance.create("Frame", {
@@ -1513,6 +1584,7 @@ function window:_renderFavorites()
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
+                LayoutOrder = favIdx,
                 Parent = card,
             })
             local ok, cloned = pcall(function()
@@ -1923,8 +1995,15 @@ end
 function window:SetVisible(visible: boolean)
     self._popover:Close()
     self._searchPop.Visible = false
-    self._reopenBtn.Visible = not visible
     if visible then
+        if self._reopenBtn.Visible and self._animations then
+            runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
+            task.delay(style.Timing.Tab, function()
+                if self._mainFrame.Visible then self._reopenBtn.Visible = false end
+            end)
+        else
+            self._reopenBtn.Visible = false
+        end
         self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         if self._animations then
@@ -1935,6 +2014,18 @@ function window:SetVisible(visible: boolean)
         end
     else
         self._mainFrame.Visible = false
+        self._reopenBtn.Visible = true
+        if self._animations then
+            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, -44)
+            self._reopenScale.Scale = 0.92
+            runtime.tween(self._reopenBtn, TweenInfo.new(0.22, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0.5, 0, 0, 18),
+            }, true)
+            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, true)
+        else
+            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, 18)
+            self._reopenScale.Scale = 1
+        end
     end
 end
 

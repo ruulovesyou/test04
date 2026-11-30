@@ -33,10 +33,10 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
     local holder = instance.create("Frame", {
         Name = "NotificationHolder",
         AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -14, 1, -16),
-        Size = UDim2.fromOffset(316, 320),
+        Position = UDim2.new(1, -20, 1, -20),
+        Size = UDim2.fromOffset(320, 340),
         BackgroundTransparency = 1,
-        ZIndex = 50,
+        ZIndex = 100,
         Parent = parentGui,
     })
 

@@ -22,7 +22,7 @@ end
 
 function popover.new(window: any)
     local tb = window._themeBinder
-    local root = window._mainFrame
+    local root = window._overlayRoot or window._mainFrame
 
     local backdrop = instance.create("TextButton", {
         Name = "OverlayBackdrop",
@@ -30,7 +30,7 @@ function popover.new(window: any)
         BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
         Visible = false,
-        ZIndex = 29,
+        ZIndex = 60,
         Parent = root,
     })
 
@@ -42,7 +42,7 @@ function popover.new(window: any)
         BorderSizePixel = 0,
         Visible = false,
         ClipsDescendants = false,
-        ZIndex = 30,
+        ZIndex = 62,
         Parent = root,
     })
     instance.corner(pop, style.Radii.Overlay)
@@ -297,8 +297,15 @@ function popover.new(window: any)
     return self
 end
 
+function popover:ResizeHeight(newHeight: number)
+    if not self._pop or not self._pop.Visible then return end
+    local curW = self._pop.Size.X.Offset
+    local targetH = math.max(80, math.round(newHeight))
+    runtime.tween(self._pop, runtime.Presets.Fast, { Size = UDim2.fromOffset(curW, targetH) }, self._window._animations)
+end
+
 function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, height: number)
-    local root = self._window._mainFrame
+    local root = self._window._overlayRoot or self._window._mainFrame
     local scale = math.max(0.5, self._window._scale or 1)
     local rootPos = root.AbsolutePosition
     local rootW = root.AbsoluteSize.X / scale
@@ -313,11 +320,11 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
 
     local maxW = math.max(168, rootW - 20)
     local w = math.min(width, maxW)
-    local maxH = math.max(80, rootH - 58)
+    local maxH = math.max(80, rootH - 24)
     local h = math.min(height, maxH)
 
-    local pad = 10
-    local topFloor = style.Layout.TopbarHeight + 6
+    local pad = 12
+    local topFloor = 12
     local x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
     local y: number
 
