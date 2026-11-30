@@ -5,7 +5,7 @@ Modular Roblox UI library structured like Rayfield Gen2, with 818 verified Lucid
 ## Quick Start (GitHub Raw)
 
 ```lua
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
+local SubUI = loadstring(game:HttpGet("https://github.com/ruulovesyou/test04/raw/refs/heads/main/dist/SubUI.lua"))()
 
 local Window = SubUI:CreateWindow({
     Title = "UI Framework V18",

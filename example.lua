@@ -3,7 +3,7 @@
     Supports any Lucide icon name (https://lucide.dev/icons/) OR custom "rbxassetid://..."
 ]]
 
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
+local SubUI = loadstring(game:HttpGet("https://github.com/ruulovesyou/test04/raw/refs/heads/main/dist/SubUI.lua"))()
 
 -- 1. Create the main window (auto-scales cleanly for PC & Mobile when Scale = SubUI.Scale.Window or omitted)
 local Window = SubUI:CreateWindow({
