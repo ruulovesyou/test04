@@ -1,6 +1,6 @@
 --!strict
 -- src/themes/init.lua
--- Complete 6-theme catalog from UI Framework V18
+-- Complete 6-theme catalog from UI Framework V19
 
 local original = require(script.original)
 local obsidian = require(script.obsidian)

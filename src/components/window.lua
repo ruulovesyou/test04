@@ -1,6 +1,6 @@
 --!strict
 -- src/components/window.lua
--- Scaled responsive UI Framework V18 Window (PC/Mobile auto-scale, Logo/Keybind/TextSize, 1,835 Lucide + rbxassetid icons)
+-- Scaled responsive UI Framework V19 Window (PC/Mobile auto-scale, Logo/Keybind/TextSize, 1,835 Lucide + rbxassetid icons)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -50,7 +50,7 @@ end
 
 function window.new(framework: any, props: { [string]: any })
     props = props or {}
-    local winTitle = props.Title or props.title or props.Name or props.name or "UI Framework V18"
+    local winTitle = props.Title or props.title or props.Name or props.name or "UI Framework V19"
     local initialTheme = props.Theme or props.theme or "Original"
     local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
     local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind

@@ -1,5 +1,5 @@
 -- tests/verify.luau
--- Unit test suite for FrameworkV18 pure modules (Signal, Registry, Themes)
+-- Unit test suite for FrameworkV19 pure modules (Signal, Registry, Themes)
 
 local function assertEq(actual, expected, msg)
     if actual ~= expected then
@@ -47,7 +47,7 @@ assertEq(midnight.name, "Midnight", "Midnight theme should be loaded")
 assertEq(titanium.name, "Titanium", "Titanium theme should be loaded")
 assertEq(porcelain.name, "Porcelain", "Porcelain theme should be loaded")
 assertEq(porcelain.isLight, true, "Porcelain should be light theme")
-print("  ✓ All 6 V18 themes passed!")
+print("  ✓ All 6 V19 themes passed!")
 
 print("[3/3] Testing Registry module...")
 local Registry = require("../src/utility/registry")

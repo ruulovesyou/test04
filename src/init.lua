@@ -1,6 +1,6 @@
 --!strict
 -- src/init.lua
--- Main entry point for SubUI / FrameworkV18 (Rayfield Gen2 modular architecture)
+-- Main entry point for SubUI / FrameworkV19 (Rayfield Gen2 modular architecture)
 
 local utility = require(script.utility)
 local themes = require(script.themes)

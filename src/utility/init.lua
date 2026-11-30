@@ -1,6 +1,6 @@
 --!strict
 -- src/utility/init.lua
--- Barrel export for FrameworkV18 utility helpers
+-- Barrel export for FrameworkV19 utility helpers
 
 local instance = require(script.instance)
 local signal = require(script.signal)

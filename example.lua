@@ -1,5 +1,5 @@
 --[[
-    Sub UI / UI Framework V18 - Full Live Prototype Showcase
+    Sub UI / UI Framework V19 - Full Live Prototype Showcase
     Supports any Lucide icon name (https://lucide.dev/icons/) OR custom "rbxassetid://..."
 ]]
 
@@ -15,7 +15,7 @@ local Window = SubUI:CreateWindow({
     Theme = "Original",
 })
 
--- 2. Categories carry Lucide icons while sub-tabs show the clean V18 double-dot indicator
+-- 2. Categories carry Lucide icons while sub-tabs show the clean V19 double-dot indicator
 local CatFarming = Window:CreateCategory("Farming", "zap")
 local TabGeneral = CatFarming:CreateTab("General")
 local TabFeatures = CatFarming:CreateTab("Features")
@@ -203,7 +203,7 @@ nestedAdv:AddStepper("nested_threads", "Worker count", 4, 1, 16, 1, function(v) 
 -- 7. Miscellaneous -> Status
 local GroupStatus = TabStatus:CreateGroup("System", "activity")
 GroupStatus:AddStatus("ui_state", "Framework state", "Live", true)
-GroupStatus:AddParagraph("about", "UI Framework V18", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
+GroupStatus:AddParagraph("about", "UI Framework V19", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
 
 SubUI.Notifier.new({
     Title = "SubUI V19",

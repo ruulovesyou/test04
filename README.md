@@ -1,6 +1,6 @@
-# SubUI (FrameworkV18 Modular)
+# SubUI (FrameworkV19 Modular)
 
-Modular Roblox UI library structured like Rayfield Gen2, with 818 verified Lucide icons, 4 themes (`Original`, `Obsidian`, `Midnight`, `Porcelain`), and a single-file bundler for GitHub `loadstring` distribution.
+Modular Roblox UI library structured like Rayfield Gen2, with 1,835 verified Lucide icons, 6 themes (`Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, `Porcelain`), and a single-file bundler for GitHub `loadstring` distribution.
 
 ## Quick Start (GitHub Raw)
 
@@ -8,7 +8,7 @@ Modular Roblox UI library structured like Rayfield Gen2, with 818 verified Lucid
 local SubUI = loadstring(game:HttpGet("https://github.com/ruulovesyou/test04/raw/refs/heads/main/dist/SubUI.lua"))()
 
 local Window = SubUI:CreateWindow({
-    Title = "UI Framework V18",
+    Title = "UI Framework V19",
     Size = UDim2.fromOffset(920, 590),
     ToggleKey = Enum.KeyCode.RightShift,
 })
@@ -20,7 +20,7 @@ Group:AddToggle("autofarm", "Autofarm", false, function(val)
     print("Autofarm:", val)
 end)
 
-SubUI:Notify("UI Framework V18 loaded successfully.")
+SubUI:Notify("UI Framework V19 loaded successfully.")
 ```
 
 See [example.lua](example.lua) for a full showcase.
