@@ -19,6 +19,36 @@ runtime.HttpService = safeGetService("HttpService") :: HttpService
 runtime.TextService = safeGetService("TextService") :: TextService
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
+-- One active tween per instance/property group. Roblox does not replace an
+-- existing tween when a new one targets the same property, so keep ownership
+-- here to prevent stale transitions from winning after rapid interaction.
+local activeTweens: { [Instance]: { [string]: Tween } } = {}
+
+function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
+    local byProperty = activeTweens[inst]
+    if not byProperty then return end
+
+    local cancelSet: { [Tween]: boolean } = {}
+    for property, tween in pairs(byProperty) do
+        if props == nil or props[property] ~= nil then
+            cancelSet[tween] = true
+        end
+    end
+
+    for tween in pairs(cancelSet) do
+        for property, active in pairs(byProperty) do
+            if active == tween then
+                byProperty[property] = nil
+            end
+        end
+        pcall(function() tween:Cancel() end)
+    end
+
+    if next(byProperty) == nil then
+        activeTweens[inst] = nil
+    end
+end
+
 local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
         return TweenInfo.new(duration, (Enum.EasingStyle :: any)[styleName], (Enum.EasingDirection :: any)[dirName])
@@ -91,6 +121,7 @@ function runtime.tween(
     props: { [string]: any },
     animated: boolean?
 ): Tween?
+    runtime.cancelTweens(inst, props)
     if animated == false or not runtime.TweenService then
         for k, v in pairs(props) do
             (inst :: any)[k] = v
@@ -99,6 +130,23 @@ function runtime.tween(
     end
 
     local tw = runtime.TweenService:Create(inst, info, props)
+    local byProperty = activeTweens[inst] or {}
+    activeTweens[inst] = byProperty
+    for property in pairs(props) do
+        byProperty[property] = tw
+    end
+    tw.Completed:Connect(function()
+        local current = activeTweens[inst]
+        if not current then return end
+        for property in pairs(props) do
+            if current[property] == tw then
+                current[property] = nil
+            end
+        end
+        if next(current) == nil then
+            activeTweens[inst] = nil
+        end
+    end)
     tw:Play()
     return tw
 end

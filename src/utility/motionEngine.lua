@@ -28,6 +28,8 @@ function motionEngine.open(
     expectedToken: number,
     getToken: () -> number
 )
+    runtime.cancelTweens(panel, { Position = true, BackgroundTransparency = true })
+    if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
     if not animated then
         panel.Position = targetPos
         panel.BackgroundTransparency = targetBgTrans
@@ -75,6 +77,8 @@ function motionEngine.close(
     expectedToken: number,
     getToken: () -> number
 )
+    runtime.cancelTweens(panel, { Position = true, BackgroundTransparency = true })
+    if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
     if not animated or not panel.Visible then
         panel.Visible = false
         onDone()
