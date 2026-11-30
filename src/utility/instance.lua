@@ -117,11 +117,11 @@ function instance.attachHover(
             else themeBinder:get(normTok)
         local targetTrans = if not hovered and not isSel and normalToken == "transparent" then 1 else 0
 
-        if runtimeMod and animated and (not animatedFn or animatedFn()) then
+        if runtimeMod then
             runtimeMod.tween(btn, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
-            }, true)
+            }, animated and (not animatedFn or animatedFn()))
         else
             btn.BackgroundColor3 = targetColor
             btn.BackgroundTransparency = targetTrans
@@ -161,11 +161,11 @@ function instance.attachRowHover(
         local targetColor = if active then themeBinder:get("selected") else themeBinder:get("hover")
         local targetTrans = if active then 0.15 elseif hovered then 0.3 else 1
 
-        if runtimeMod and animated and (not animatedFn or animatedFn()) then
+        if runtimeMod then
             runtimeMod.tween(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
-            }, true)
+            }, animated and (not animatedFn or animatedFn()))
         else
             row.BackgroundColor3 = targetColor
             row.BackgroundTransparency = targetTrans
