@@ -10,6 +10,8 @@ local registry = require(script.registry)
 local drag = require(script.drag)
 local icons = require(script.icons)
 local style = require(script.style)
+local positionEngine = require(script.positionEngine)
+local motionEngine = require(script.motionEngine)
 
 return {
     Instance = instance,
@@ -20,6 +22,8 @@ return {
     Drag = drag,
     Icons = icons,
     Style = style,
+    PositionEngine = positionEngine,
+    MotionEngine = motionEngine,
 
     -- Convenience shortcuts
     create = instance.create,

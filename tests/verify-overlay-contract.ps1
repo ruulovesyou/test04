@@ -1,0 +1,67 @@
+$ErrorActionPreference = 'Stop'
+
+function Assert-Contains([string]$path, [string]$needle) {
+    $text = Get-Content -LiteralPath $path -Raw
+    if ($text.IndexOf($needle, [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Expected '$needle' in $path"
+    }
+}
+
+function Assert-NotContains([string]$path, [string]$needle) {
+    $text = Get-Content -LiteralPath $path -Raw
+    if ($text.IndexOf($needle, [System.StringComparison]::Ordinal) -ge 0) {
+        throw "Did not expect '$needle' in $path"
+    }
+}
+
+$root = Split-Path -Parent $PSScriptRoot
+$themes = @(
+    'original.lua', 'obsidian.lua', 'graphite.lua',
+    'midnight.lua', 'titanium.lua', 'porcelain.lua'
+)
+
+foreach ($theme in $themes) {
+    $path = Join-Path $root "src\themes\$theme"
+    Assert-Contains $path 'filledSection'
+    Assert-Contains $path 'overlayTrack'
+    Assert-Contains $path 'selectionChip'
+    Assert-Contains $path 'hairline'
+}
+
+$position = Join-Path $root 'src\utility\positionEngine.lua'
+$motion = Join-Path $root 'src\utility\motionEngine.lua'
+Assert-Contains $position 'adaptive_right'
+Assert-Contains $position 'adaptive_below'
+Assert-Contains $position 'right_aligned'
+Assert-Contains $position 'below_left'
+Assert-Contains $position 'bindAnchorLifecycle'
+Assert-Contains $motion 'expectedToken'
+Assert-Contains $motion 'BackgroundTransparency'
+
+$popover = Join-Path $root 'src\components\popover.lua'
+$toggle = Join-Path $root 'src\components\toggle.lua'
+$dropdown = Join-Path $root 'src\components\dropdown.lua'
+$window = Join-Path $root 'src\components\window.lua'
+
+Assert-Contains $popover 'SetExternalDimming'
+Assert-Contains $popover 'OpenOptions'
+Assert-Contains $toggle 'dimTransparency = 0.40'
+Assert-Contains $toggle 'duration = 0.10'
+Assert-Contains $toggle 'placement = "adaptive_right"'
+Assert-Contains $toggle 'cornerRadius = 10'
+Assert-Contains $toggle '"toggle_nested_"'
+Assert-Contains $dropdown 'gap = 16'
+Assert-Contains $dropdown 'gap = 0'
+Assert-Contains $dropdown 'cornerRadius = 14'
+Assert-Contains $window 'Size = UDim2.fromOffset(380'
+Assert-Contains $window 'RichText = true'
+Assert-Contains $window 'Size = UDim2.new(1, 0, 0, 38)'
+Assert-NotContains $window 'MATCHING CONTROLS'
+Assert-NotContains $window 'SelectionBar'
+
+$dist = Join-Path $root 'dist\SubUI.lua'
+Assert-Contains $dist 'src/utility/positionEngine'
+Assert-Contains $dist 'src/utility/motionEngine'
+Assert-Contains $dist 'OutsideCatcher'
+
+Write-Output 'Overlay contract passed.'

@@ -11,6 +11,7 @@ local drag = require(utility.drag)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
 local style = require(utility.style)
+local positionEngine = require(utility.positionEngine)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -306,25 +307,23 @@ function window.new(framework: any, props: { [string]: any })
 
     local searchPop = instance.create("ScrollingFrame", {
         Name = "SearchPopup",
-        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 44, TOPBAR_HEIGHT + 6),
-        Size = UDim2.fromOffset(420, 0),
+        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 44, TOPBAR_HEIGHT + 4),
+        Size = UDim2.fromOffset(380, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
-        BackgroundTransparency = style.Alpha.Overlay,
+        BackgroundTransparency = 0,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
-        ZIndex = 36,
+        ZIndex = 70,
         Parent = main,
     })
-    instance.corner(searchPop, style.Radii.Overlay)
+    instance.corner(searchPop, 15)
     instance.padding(searchPop, 8, 8, 8, 8)
-    local spStroke = instance.stroke(searchPop, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
     instance.shadow(searchPop, 24, 0.48, main)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
-    tb:bind(spStroke, "Color", "border")
     tb:bind(searchPop, "ScrollBarImageColor3", "muted")
 
     local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -142, 0.5, -15))
@@ -667,7 +666,9 @@ function window.new(framework: any, props: { [string]: any })
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
+        _searchIcon = searchIcon,
         _searchBox = searchBox,
+        _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
         _sidebar = sidebar,
         _sidebarNav = nav,
@@ -737,6 +738,11 @@ function window.new(framework: any, props: { [string]: any })
         onStart = function()
             popMgr:Close()
             searchPop.Visible = false
+            searchWrap.ZIndex = 12
+            searchIcon.ZIndex = 13
+            searchBox.ZIndex = 13
+            searchClearBtn.ZIndex = 14
+            popMgr:SetExternalDimming(nil)
         end,
     })
     self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
@@ -744,6 +750,11 @@ function window.new(framework: any, props: { [string]: any })
         onStart = function()
             popMgr:Close()
             searchPop.Visible = false
+            searchWrap.ZIndex = 12
+            searchIcon.ZIndex = 13
+            searchBox.ZIndex = 13
+            searchClearBtn.ZIndex = 14
+            popMgr:SetExternalDimming(nil)
         end,
         onResize = function()
             for _, t in ipairs(self._tabs) do
@@ -755,10 +766,20 @@ function window.new(framework: any, props: { [string]: any })
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
         searchPop.Visible = false
+        searchWrap.ZIndex = 12
+        searchIcon.ZIndex = 13
+        searchBox.ZIndex = 13
+        searchClearBtn.ZIndex = 14
+        popMgr:SetExternalDimming(nil)
         popMgr:OpenSettings(settingsBtn)
     end)
     updateBtn.MouseButton1Click:Connect(function()
         searchPop.Visible = false
+        searchWrap.ZIndex = 12
+        searchIcon.ZIndex = 13
+        searchBox.ZIndex = 13
+        searchClearBtn.ZIndex = 14
+        popMgr:SetExternalDimming(nil)
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
         end)
@@ -828,7 +849,7 @@ function window.new(framework: any, props: { [string]: any })
     instance.padding(searchHeader, 0, 6, 0, 6)
 
     local searchHdrTitle = instance.create("TextLabel", {
-        Text = "MATCHING CONTROLS",
+        Text = "",
         Font = Enum.Font.GothamBold,
         TextSize = 10,
         TextColor3 = tb:get("muted"),
@@ -841,7 +862,7 @@ function window.new(framework: any, props: { [string]: any })
     tb:bind(searchHdrTitle, "TextColor3", "muted")
 
     local searchHdrCount = instance.create("TextLabel", {
-        Text = "0 results",
+        Text = "",
         Font = Enum.Font.GothamMedium,
         TextSize = 10,
         TextColor3 = tb:get("muted"),
@@ -882,6 +903,57 @@ function window.new(framework: any, props: { [string]: any })
     local searchPool: { SearchSlot } = {}
     local activeSearchIdx = 1
     local currentMatchCount = 0
+    local suppressSearchPaint = false
+
+    local function escapeRichText(text: string): string
+        return text
+            :gsub("&", "&amp;")
+            :gsub("<", "&lt;")
+            :gsub(">", "&gt;")
+            :gsub('"', "&quot;")
+            :gsub("'", "&apos;")
+    end
+
+    local function emphasizeMatch(text: string, query: string): string
+        if query == "" then return escapeRichText(text) end
+        local lowerText = text:lower()
+        local lowerQuery = query:lower()
+        local cursor = 1
+        local pieces: { string } = {}
+        while cursor <= #text do
+            local startPos, endPos = lowerText:find(lowerQuery, cursor, true)
+            if not startPos then
+                table.insert(pieces, escapeRichText(text:sub(cursor)))
+                break
+            end
+            if startPos > cursor then
+                table.insert(pieces, escapeRichText(text:sub(cursor, startPos - 1)))
+            end
+            table.insert(pieces, "<b>" .. escapeRichText(text:sub(startPos, endPos)) .. "</b>")
+            cursor = endPos + 1
+        end
+        return table.concat(pieces)
+    end
+
+    local function setSearchVisible(visible: boolean)
+        searchPop.Visible = visible
+        if visible then
+            searchWrap.ZIndex = 68
+            searchIcon.ZIndex = 69
+            searchBox.ZIndex = 69
+            searchClearBtn.ZIndex = 70
+            self._popover:SetExternalDimming(0.75, function()
+                setSearchVisible(false)
+                searchBox:ReleaseFocus()
+            end)
+        else
+            searchWrap.ZIndex = 12
+            searchIcon.ZIndex = 13
+            searchBox.ZIndex = 13
+            searchClearBtn.ZIndex = 14
+            self._popover:SetExternalDimming(nil)
+        end
+    end
 
     local function highlightSearchSlot(idx: number)
         activeSearchIdx = idx
@@ -890,9 +962,9 @@ function window.new(framework: any, props: { [string]: any })
             if slot.btn.Visible then
                 local isSel = (i == activeSearchIdx)
                 slot.btn.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
-                slot.btn.BackgroundTransparency = if isSel then 0.1 else 1
+                slot.btn.BackgroundTransparency = if isSel then 0 else 1
                 slot.accentBar.BackgroundColor3 = tb:get("accent")
-                slot.accentBar.BackgroundTransparency = if isSel then 0 else 1
+                slot.accentBar.BackgroundTransparency = 1
                 slot.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
                 if slot.icon then
                     slot.icon.ImageColor3 = if isSel then tb:get("accent") else tb:get("muted")
@@ -914,8 +986,10 @@ function window.new(framework: any, props: { [string]: any })
             table.remove(self._recentSearches, #self._recentSearches)
         end
 
-        searchPop.Visible = false
+        suppressSearchPaint = true
+        setSearchVisible(false)
         searchBox.Text = ""
+        suppressSearchPaint = false
         if entry.kind == "tab" then
             if entry.tab._category then
                 self:_expandCategory(entry.tab._category)
@@ -951,9 +1025,9 @@ function window.new(framework: any, props: { [string]: any })
             AutoButtonColor = false,
             BackgroundColor3 = tb:get("selected"),
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 34),
+            Size = UDim2.new(1, 0, 0, 38),
             Visible = false,
-            LayoutOrder = slotIdx + 1,
+            LayoutOrder = slotIdx,
             ZIndex = 37,
             Parent = searchPop,
         }) :: TextButton
@@ -961,12 +1035,13 @@ function window.new(framework: any, props: { [string]: any })
         instance.padding(resBtn, 0, 10, 0, 12)
 
         local selBar = instance.create("Frame", {
-            Name = "SelectionBar",
+            Name = "FocusMarker",
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, -10, 0.5, 0),
             Size = UDim2.fromOffset(2, 16),
             BackgroundColor3 = tb:get("accent"),
             BackgroundTransparency = 1,
+            Visible = false,
             BorderSizePixel = 0,
             ZIndex = 38,
             Parent = resBtn,
@@ -986,6 +1061,7 @@ function window.new(framework: any, props: { [string]: any })
             Text = "",
             Font = Enum.Font.GothamMedium,
             TextSize = 13,
+            RichText = true,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1002,6 +1078,7 @@ function window.new(framework: any, props: { [string]: any })
             Text = "",
             Font = Enum.Font.Gotham,
             TextSize = 11,
+            RichText = true,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1032,6 +1109,20 @@ function window.new(framework: any, props: { [string]: any })
         end)
     end
 
+    local function placeSearch(height: number)
+        local x, y, w, h = positionEngine.compute(
+            main,
+            searchWrap,
+            380,
+            height,
+            self._scale or 1,
+            4,
+            "below_left"
+        )
+        searchPop.Position = UDim2.fromOffset(x, y)
+        searchPop.Size = UDim2.fromOffset(w, h)
+    end
+
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
         searchClearBtn.Visible = (rawText ~= "")
@@ -1049,7 +1140,7 @@ function window.new(framework: any, props: { [string]: any })
                     table.insert(matches, entry)
                 end
             else
-                searchPop.Visible = false
+                setSearchVisible(false)
                 return
             end
         else
@@ -1081,7 +1172,6 @@ function window.new(framework: any, props: { [string]: any })
             end
         end
 
-        local popW = math.min(420, math.max(260, searchWrap.AbsoluteSize.X / math.max(0.5, self._scale)))
         currentMatchCount = #matches
         if #matches == 0 then
             searchHeader.Visible = false
@@ -1091,26 +1181,23 @@ function window.new(framework: any, props: { [string]: any })
                 searchPool[i].targetEntry = nil
             end
             searchPop.ScrollBarThickness = 0
-            searchPop.Size = UDim2.fromOffset(popW, 48)
-            searchPop.Visible = true
+            placeSearch(48)
+            setSearchVisible(true)
             return
         end
 
         searchEmpty.Visible = false
-        searchHeader.Visible = true
-        searchHdrTitle.Text = if isRecentMode then "RECENT" else "MATCHING CONTROLS"
-        searchHdrCount.Text = if isRecentMode
-            then (tostring(totalMatches) .. " recent")
-            else (tostring(totalMatches) .. (if totalMatches == 1 then " match" else " matches"))
+        searchHeader.Visible = false
 
         for i = 1, MAX_SEARCH_SLOTS do
             local slot = searchPool[i]
             local entry = matches[i]
             if entry then
                 slot.targetEntry = entry
-                slot.label.Text = entry.label
+                slot.label.Text = emphasizeMatch(entry.label, q)
                 local catPrefix = if entry.tab._category then (entry.tab._category._name .. " / ") else ""
-                slot.badge.Text = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
+                local pathText = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
+                slot.badge.Text = emphasizeMatch(pathText, q)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
                 local asset = icons.get(iconName)
                 if slot.icon and asset then
@@ -1124,19 +1211,22 @@ function window.new(framework: any, props: { [string]: any })
         end
         highlightSearchSlot(1)
 
-        local contentH = 26 + (#matches * 39) + 14
-        local h = math.min(296, contentH)
-        searchPop.ScrollBarThickness = if contentH > 296 then 2 else 0
-        searchPop.Size = UDim2.fromOffset(popW, h)
-        searchPop.Visible = true
+        local contentH = (#matches * 38) + 16
+        local h = math.min(168, contentH)
+        searchPop.ScrollBarThickness = if contentH > 168 then 2 else 0
+        placeSearch(h)
+        setSearchVisible(true)
     end
 
     searchClearBtn.MouseButton1Click:Connect(function()
+        suppressSearchPaint = true
         searchBox.Text = ""
-        searchPop.Visible = false
+        setSearchVisible(false)
+        suppressSearchPaint = false
     end)
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        if suppressSearchPaint then return end
         paintSearch(true)
     end)
     searchBox.Focused:Connect(function()
@@ -1154,7 +1244,7 @@ function window.new(framework: any, props: { [string]: any })
         end
         task.delay(0.15, function()
             if not searchBox:IsFocused() then
-                searchPop.Visible = false
+                setSearchVisible(false)
             end
         end)
     end)
@@ -1174,7 +1264,7 @@ function window.new(framework: any, props: { [string]: any })
                 elseif input.KeyCode == Enum.KeyCode.Up then
                     highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
                 elseif input.KeyCode == Enum.KeyCode.Escape then
-                    searchPop.Visible = false
+                    setSearchVisible(false)
                     searchBox:ReleaseFocus()
                 end
             end
@@ -1962,7 +2052,7 @@ function window:SetCollapsed(collapsed: boolean)
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
-    self._searchPop.Position = UDim2.fromOffset(sideW + 44, TOPBAR_HEIGHT + 6)
+    self._searchPop.Position = UDim2.fromOffset(sideW + 44, TOPBAR_HEIGHT + 4)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
     runtime.tween(self._contentArea, info, {
         Position = UDim2.fromOffset(sideW, 0),
@@ -1995,6 +2085,10 @@ end
 function window:SetVisible(visible: boolean)
     self._popover:Close()
     self._searchPop.Visible = false
+    self._searchWrap.ZIndex = 12
+    self._searchIcon.ZIndex = 13
+    self._searchBox.ZIndex = 13
+    self._searchClearBtn.ZIndex = 14
     if visible then
         if self._reopenBtn.Visible and self._animations then
             runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)

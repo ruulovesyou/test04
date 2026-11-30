@@ -33,6 +33,10 @@ return {
     statusActive = fromHex("#4ADE80"),
     ink = fromHex("#141820"),
     pop = fromHex("#1c212b"),
+    filledSection = fromHex("#252c38"),
+    overlayTrack = fromHex("#3c4657"),
+    selectionChip = fromHex("#3c4657"),
+    hairline = fromHex("#2c3442"),
     fill = fromHex("#b5becb"),
     rail = fromHex("#202631"),
 }

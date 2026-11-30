@@ -1,0 +1,191 @@
+--!strict
+-- src/utility/positionEngine.lua
+-- Shared non-overlapping overlay positioning engine (UIScale, GuiInset, viewport bounds, anchor lifecycle)
+
+local positionEngine = {}
+
+export type PlacementMode = "adaptive_below" | "adaptive_right" | "right_aligned" | "below_left"
+
+local function getViewportSize(): Vector2
+    local ok, viewport = pcall(function()
+        local ws = game:GetService("Workspace")
+        local cam = ws and ws.CurrentCamera
+        return if cam then cam.ViewportSize else nil
+    end)
+    if ok and viewport then
+        return viewport
+    end
+    return Vector2.new(1920, 1080)
+end
+
+local function getGuiInsetTop(): number
+    local ok, gs = pcall(function()
+        return game:GetService("GuiService")
+    end)
+    if ok and gs and typeof((gs :: any).GetGuiInset) == "function" then
+        local okInset, tl = pcall(function()
+            return (gs :: any):GetGuiInset()
+        end)
+        if okInset and tl then
+            return tl.Y or 0
+        end
+    end
+    return 0
+end
+
+function positionEngine.compute(
+    overlayRoot: GuiObject,
+    anchor: GuiObject,
+    width: number,
+    height: number,
+    scale: number,
+    gap: number,
+    mode: PlacementMode?
+): (number, number, number, number)
+    local s = math.max(0.5, scale or 1)
+    local rootPos = overlayRoot.AbsolutePosition
+    local rootAbs = overlayRoot.AbsoluteSize
+    local vp = getViewportSize()
+
+    -- Fall back to viewport size if mock/headless root AbsoluteSize is zero
+    local rootW = if rootAbs.X > 0 then (rootAbs.X / s) else (vp.X / s)
+    local rootH = if rootAbs.Y > 0 then (rootAbs.Y / s) else (vp.Y / s)
+
+    local aPos = anchor.AbsolutePosition
+    local aSize = anchor.AbsoluteSize
+
+    local relLeft = (aPos.X - rootPos.X) / s
+    local relRight = (aPos.X + aSize.X - rootPos.X) / s
+    local relTop = (aPos.Y - rootPos.Y) / s
+    local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
+
+    local pad = 10
+    local topFloor = math.max(pad, getGuiInsetTop() / s)
+    local maxW = math.max(1, rootW - pad * 2)
+    local w = math.max(1, math.min(width, maxW))
+    local maxH = math.max(1, rootH - topFloor - pad)
+    local h = math.max(1, math.min(height, maxH))
+    local g = gap or 0
+
+    local placement = mode or "adaptive_below"
+    local x: number
+    local y: number
+
+    if placement == "right_aligned" then
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        if relBottom + g + h <= rootH - pad then
+            y = relBottom + g
+        elseif relTop - g - h >= topFloor then
+            y = relTop - g - h
+        else
+            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
+        end
+    elseif placement == "below_left" then
+        x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+        if relBottom + g + h <= rootH - pad then
+            y = relBottom + g
+        elseif relTop - g - h >= topFloor then
+            y = relTop - g - h
+        else
+            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
+        end
+    elseif placement == "adaptive_right" then
+        y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+        if relRight + g + w <= rootW - pad then
+            x = relRight + g
+        elseif relLeft - g - w >= pad then
+            x = relLeft - g - w
+        elseif relBottom + g + h <= rootH - pad then
+            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+            y = relBottom + g
+        elseif relTop - g - h >= topFloor then
+            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+            y = relTop - g - h
+        else
+            local rightSpace = (rootW - pad) - (relRight + g)
+            local leftSpace = (relLeft - g) - pad
+            if rightSpace >= leftSpace then
+                x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
+            else
+                x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
+            end
+        end
+    else
+        -- adaptive_below (prefer below -> above -> right -> left)
+        x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+        if relBottom + g + h <= rootH - pad then
+            y = relBottom + g
+        elseif relTop - g - h >= topFloor then
+            y = relTop - g - h
+        elseif relRight + math.max(8, g) + w <= rootW - pad then
+            x = relRight + math.max(8, g)
+            y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+        elseif relLeft - math.max(8, g) - w >= pad then
+            x = relLeft - math.max(8, g) - w
+            y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+        else
+            local belowSpace = math.max(60, (rootH - pad) - (relBottom + g))
+            local aboveSpace = math.max(60, (relTop - g) - topFloor)
+            if belowSpace >= aboveSpace then
+                h = math.min(h, belowSpace)
+                y = relBottom + g
+            else
+                h = math.min(h, aboveSpace)
+                y = relTop - g - h
+            end
+        end
+    end
+
+    x = math.clamp(x, pad, math.max(pad, rootW - w - pad))
+    y = math.clamp(y, topFloor, math.max(topFloor, rootH - h - pad))
+    return math.round(x), math.round(y), math.round(w), math.round(h)
+end
+
+function positionEngine.bindAnchorLifecycle(
+    anchor: GuiObject,
+    onReposition: () -> (),
+    onInvalid: () -> (),
+    root: GuiObject?,
+    scaleObj: UIScale?
+): () -> ()
+    local conns: { RBXScriptConnection } = {}
+    local active = true
+
+    local function safeReposition()
+        if not active then return end
+        if not anchor or not anchor.Parent then
+            active = false
+            onInvalid()
+            return
+        end
+        onReposition()
+    end
+
+    table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
+    table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+    if root then
+        table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
+        table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+    end
+    if scaleObj then
+        table.insert(conns, scaleObj:GetPropertyChangedSignal("Scale"):Connect(safeReposition))
+    end
+    if typeof((anchor :: any).AncestryChanged) ~= "nil" then
+        table.insert(conns, (anchor :: any).AncestryChanged:Connect(function(_, parent)
+            if not parent and active then
+                active = false
+                onInvalid()
+            end
+        end))
+    end
+
+    return function()
+        active = false
+        for _, c in ipairs(conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(conns)
+    end
+end
+
+return positionEngine

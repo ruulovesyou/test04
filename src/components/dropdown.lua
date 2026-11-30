@@ -1,6 +1,6 @@
 --!strict
 -- src/components/dropdown.lua
--- Scaled V18 Single Select (.drop) & Multi-Select (.multi + chips) with 300px searchable popover
+-- SubUI V19 Component B (Single Select) & Component D (Multi-Select)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -10,6 +10,221 @@ local style = require(utility.style)
 
 local dropdown = {}
 dropdown.__index = dropdown
+
+-- Reusable Component B primitive (also invoked as nested overlay from Component C Feature Settings)
+function dropdown.openSingleMenu(
+    window: any,
+    anchor: GuiObject,
+    titleText: string,
+    kindKey: string,
+    options: { string },
+    getValue: () -> string,
+    onSelect: (opt: string) -> (),
+    nested: boolean?
+)
+    local tb = window._themeBinder
+    local showSearch = (#options >= 5)
+    local compactMenu = not showSearch
+    local visibleRows = math.min(5, math.max(1, #options))
+    local popH = if compactMenu
+        then (visibleRows * 32 + 16)
+        else math.min(266, 76 + visibleRows * 32)
+
+    local keyConn: RBXScriptConnection? = nil
+    local function cleanup()
+        if keyConn then
+            keyConn:Disconnect()
+            keyConn = nil
+        end
+    end
+
+    window._popover:Open(titleText, anchor, kindKey, 175, popH, function(body: ScrollingFrame)
+        local filterBox: TextBox? = nil
+        if showSearch then
+            filterBox = instance.create("TextBox", {
+                Name = "Filter",
+                Text = "",
+                PlaceholderText = "Search...",
+                Font = Enum.Font.Gotham,
+                TextSize = 12,
+                TextColor3 = tb:get("text"),
+                PlaceholderColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ClearTextOnFocus = false,
+                BackgroundColor3 = tb:get("filledSection"),
+                Size = UDim2.new(1, 0, 0, 28),
+                LayoutOrder = 1,
+                ZIndex = 65,
+                Parent = body,
+            }) :: TextBox
+            instance.corner(filterBox :: TextBox, 6)
+            instance.padding(filterBox :: TextBox, 0, 8, 0, 8)
+            tb:bind(filterBox :: TextBox, "BackgroundColor3", "filledSection")
+            tb:bind(filterBox :: TextBox, "TextColor3", "text")
+            tb:bind(filterBox :: TextBox, "PlaceholderColor3", "muted")
+        end
+
+        local optsHolder = instance.create("Frame", {
+            Name = "OptionsList",
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder = 2,
+            ZIndex = 65,
+            Parent = body,
+        })
+        instance.list(optsHolder, { Padding = UDim.new(0, 0) })
+
+        local visibleBtns: { { btn: TextButton, opt: string } } = {}
+        local focusIdx = 0
+
+        local function paintFocus()
+            local cur = getValue()
+            for idx, item in ipairs(visibleBtns) do
+                local isFocused = (idx == focusIdx)
+                local isSel = (cur == item.opt)
+                item.btn.BackgroundColor3 = tb:get("hover")
+                item.btn.BackgroundTransparency = if isFocused then 0.35 else 1
+                local lbl = item.btn:FindFirstChild("OptLabel")
+                if lbl and lbl:IsA("TextLabel") then
+                    lbl.TextColor3 = if isSel or isFocused then tb:get("text") else tb:get("muted")
+                end
+            end
+        end
+
+        local function renderOpts()
+            table.clear(visibleBtns)
+            focusIdx = 0
+            for _, ch in ipairs(optsHolder:GetChildren()) do
+                if ch:IsA("GuiObject") then ch:Destroy() end
+            end
+
+            local q = if filterBox then filterBox.Text:lower() else ""
+            local current = getValue()
+
+            for idx, opt in ipairs(options) do
+                if q == "" or opt:lower():find(q, 1, true) then
+                    local selected = (current == opt)
+
+                    -- Transparent resting row, 32px height, 2px white left side indicator, no permanent selected bg, no checkmark
+                    local optBtn = instance.create("TextButton", {
+                        Name = "Opt_" .. tostring(idx),
+                        Text = "",
+                        AutoButtonColor = false,
+                        BackgroundColor3 = tb:get("hover"),
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(1, 0, 0, 32),
+                        LayoutOrder = idx,
+                        ZIndex = 66,
+                        Parent = optsHolder,
+                    }) :: TextButton
+                    instance.corner(optBtn, 6)
+                    instance.padding(optBtn, 0, 8, 0, 10)
+
+                    local sideBar = instance.create("Frame", {
+                        Name = "SideIndicator",
+                        AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, -8, 0.5, 0),
+                        Size = UDim2.fromOffset(2, 16),
+                        BackgroundColor3 = tb:get("accent"),
+                        BackgroundTransparency = if selected then 0 else 1,
+                        BorderSizePixel = 0,
+                        ZIndex = 67,
+                        Parent = optBtn,
+                    })
+                    instance.corner(sideBar, 1)
+
+                    local oLbl = instance.create("TextLabel", {
+                        Name = "OptLabel",
+                        Text = opt,
+                        Font = if selected then Enum.Font.GothamBold else Enum.Font.GothamMedium,
+                        TextSize = 13,
+                        TextColor3 = if selected then tb:get("text") else tb:get("muted"),
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        TextTruncate = Enum.TextTruncate.AtEnd,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.fromOffset(2, 0),
+                        Size = UDim2.new(1, -2, 1, 0),
+                        ZIndex = 67,
+                        Parent = optBtn,
+                    }) :: TextLabel
+
+                    table.insert(visibleBtns, { btn = optBtn, opt = opt })
+                    local myVIdx = #visibleBtns
+
+                    optBtn.MouseEnter:Connect(function()
+                        focusIdx = myVIdx
+                        paintFocus()
+                    end)
+                    optBtn.MouseLeave:Connect(function()
+                        if focusIdx == myVIdx then
+                            focusIdx = 0
+                            paintFocus()
+                        end
+                    end)
+                    optBtn.MouseButton1Click:Connect(function()
+                        onSelect(opt)
+                        if nested then
+                            window._popover:CloseTop()
+                        else
+                            window._popover:Close()
+                        end
+                    end)
+                end
+            end
+
+            if #visibleBtns == 0 then
+                local empty = instance.create("TextLabel", {
+                    Text = "No matching options",
+                    Font = Enum.Font.Gotham,
+                    TextSize = 12,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, 32),
+                    ZIndex = 66,
+                    Parent = optsHolder,
+                })
+                instance.padding(empty, 0, 8, 0, 8)
+            end
+        end
+
+        if filterBox then
+            filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+        end
+        renderOpts()
+
+        if runtime.UserInputService then
+            keyConn = runtime.UserInputService.InputBegan:Connect(function(input, gp)
+                if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
+                if input.KeyCode == Enum.KeyCode.Down then
+                    focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
+                    paintFocus()
+                elseif input.KeyCode == Enum.KeyCode.Up then
+                    focusIdx = if focusIdx <= 1 then #visibleBtns else focusIdx - 1
+                    paintFocus()
+                elseif input.KeyCode == Enum.KeyCode.Return and focusIdx >= 1 and visibleBtns[focusIdx] then
+                    onSelect(visibleBtns[focusIdx].opt)
+                    if nested then
+                        window._popover:CloseTop()
+                    else
+                        window._popover:Close()
+                    end
+                end
+            end)
+        end
+    end, cleanup, {
+        hideHeader = compactMenu,
+        hideScrollbar = false,
+        nested = nested == true,
+        dimTransparency = 0.75, -- 25% dimming
+        duration = 0.27, -- 270ms
+        animType = "slide",
+        gap = 16,
+        placement = "adaptive_below",
+        cornerRadius = 14,
+    })
+end
 
 function dropdown.new(parentGroup: any, props: { [string]: any })
     local window = parentGroup._tab._window
@@ -75,7 +290,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = "Label",
             Text = titleText,
             Font = Enum.Font.GothamMedium,
-            TextSize = window:_fontSize(0),
+            TextSize = style.Text.Label,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -89,7 +304,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = "Count",
             Text = "0 selected",
             Font = Enum.Font.Gotham,
-            TextSize = window:_fontSize(-2),
+            TextSize = style.Text.Meta,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
@@ -103,34 +318,31 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = "MultiTrigger",
             Text = "",
             AutoButtonColor = false,
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 0, 32),
             BackgroundColor3 = tb:get("input"),
             BorderSizePixel = 0,
+            ClipsDescendants = true,
             LayoutOrder = 2,
             Parent = row,
         }) :: TextButton
         instance.corner(trigger, style.Radii.Input)
-        instance.padding(trigger, 6, 26, 6, 6)
+        instance.padding(trigger, 4, 26, 4, 6)
         instance.attachHover(trigger, tb, "input", "hover", nil, runtime, function()
             return window._animations
         end)
 
         chipsFlow = instance.create("Frame", {
             Name = "Chips",
-            Size = UDim2.new(1, 0, 0, 24),
-            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 1, 0),
             BackgroundTransparency = 1,
+            ClipsDescendants = true,
             Parent = trigger,
         }) :: Frame
-        local chipsLayout = instance.list(chipsFlow, {
+        instance.list(chipsFlow, {
             FillDirection = Enum.FillDirection.Horizontal,
-            Padding = UDim.new(0, 5),
+            Padding = UDim.new(0, 4),
             VerticalAlignment = Enum.VerticalAlignment.Center,
         })
-        pcall(function()
-            (chipsLayout :: any).Wraps = true
-        end)
 
         local chev = icons.create("chevron-down", {
             Name = "Chevron",
@@ -168,7 +380,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Text = titleText,
             TextColor3 = tb:get("text"),
             Font = Enum.Font.GothamMedium,
-            TextSize = window:_fontSize(0),
+            TextSize = style.Text.Label,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
@@ -197,7 +409,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             Name = "ValueText",
             Text = tostring(registry:get(flag)),
             Font = Enum.Font.GothamMedium,
-            TextSize = window:_fontSize(-2),
+            TextSize = style.Text.Meta,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -241,35 +453,67 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             end
             if #list == 0 then
                 local placeholder = instance.create("TextLabel", {
-                    Text = "Select options...",
+                    Text = "Select options",
                     Font = Enum.Font.Gotham,
-                    TextSize = window:_fontSize(-2),
+                    TextSize = 12,
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(130, 24),
+                    Size = UDim2.fromOffset(130, 22),
                     Parent = chipsFlow,
                 })
                 tb:bind(placeholder, "TextColor3", "muted")
             else
+                -- Compact chips with +N overflow counter so chips never overlap chevron
+                local availW = math.max(120, (trigger.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 34)
+                local usedW = 0
+                local shownCount = 0
                 for idx, item in ipairs(list) do
-                    local chip = instance.create("TextLabel", {
-                        Name = "Chip_" .. tostring(idx),
-                        Text = item,
-                        Font = Enum.Font.GothamMedium,
-                        TextSize = window:_fontSize(-2),
+                    local estW = math.min(92, (#item * 7) + 16)
+                    local reserveMore = if idx < #list then 34 else 0
+                    if shownCount == 0 or (usedW + estW + reserveMore <= availW) then
+                        usedW += estW + 4
+                        shownCount += 1
+                        local chip = instance.create("TextLabel", {
+                            Name = "Chip_" .. tostring(idx),
+                            Text = item,
+                            Font = Enum.Font.GothamMedium,
+                            TextSize = 11,
+                            TextColor3 = tb:get("text"),
+                            BackgroundColor3 = tb:get("selectionChip"),
+                            BorderSizePixel = 0,
+                            AutomaticSize = Enum.AutomaticSize.X,
+                            Size = UDim2.fromOffset(0, 22),
+                            LayoutOrder = idx,
+                            Parent = chipsFlow,
+                        })
+                        instance.corner(chip, 5)
+                        instance.padding(chip, 0, 7, 0, 7)
+                        tb:bind(chip, "BackgroundColor3", "selectionChip")
+                        tb:bind(chip, "TextColor3", "text")
+                    else
+                        break
+                    end
+                end
+                local remaining = #list - shownCount
+                if remaining > 0 then
+                    local moreChip = instance.create("TextLabel", {
+                        Name = "OverflowChip",
+                        Text = "+" .. tostring(remaining),
+                        Font = Enum.Font.GothamBold,
+                        TextSize = 11,
                         TextColor3 = tb:get("text"),
-                        BackgroundColor3 = tb:get("hover"),
+                        BackgroundColor3 = tb:get("selected"),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X,
-                        Size = UDim2.fromOffset(0, 24),
-                        LayoutOrder = idx,
+                        Size = UDim2.fromOffset(0, 22),
+                        LayoutOrder = 999,
                         Parent = chipsFlow,
                     })
-                    instance.corner(chip, 4)
-                    instance.padding(chip, 0, 8, 0, 8)
-                    tb:bind(chip, "BackgroundColor3", "hover")
-                    tb:bind(chip, "TextColor3", "text")
+                    instance.corner(moreChip, 5)
+                    instance.padding(moreChip, 0, 7, 0, 7)
+                    tb:bind(moreChip, "BackgroundColor3", "selected")
+                    tb:bind(moreChip, "TextColor3", "text")
                 end
             end
         elseif singleValueLabel then
@@ -278,37 +522,47 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     local function openPopover()
-        local showSearch = (#self._options > 7)
-        local compactMenu = (not isMulti) and (not showSearch)
-        local triggerW = trigger.AbsoluteSize.X / math.max(0.5, window._scale or 1)
-        local popW = if compactMenu then math.max(176, math.round(triggerW)) else 300
-        local rowCount = math.min(7, math.max(1, #self._options))
-        local popH = if compactMenu
-            then (rowCount * 34 + 14)
-            else math.min(316, (if showSearch then 100 else 64) + rowCount * 34 + (if isMulti then 36 else 0))
+        if not isMulti then
+            dropdown.openSingleMenu(
+                window,
+                trigger,
+                titleText,
+                "drop_" .. flag,
+                self._options,
+                function() return tostring(registry:get(flag)) end,
+                function(opt) registry:set(flag, opt) end,
+                false
+            )
+            return
+        end
 
-        window._popover:Open(titleText, trigger, "drop_" .. flag, popW, popH, function(body)
+        -- Component D — Multi-Select (175px, 14px radius, 32px rows, 0px gap, 25% dim, 270ms slide+fade, search >= 5, Clear all + Done)
+        local showSearch = (#self._options >= 5)
+        local visibleRows = math.min(5, math.max(1, #self._options))
+        local popH = math.min(316, (if showSearch then 104 else 70) + visibleRows * 32)
+
+        window._popover:Open(titleText, trigger, "multi_" .. flag, 175, popH, function(body)
             local filterBox: TextBox? = nil
             if showSearch then
                 filterBox = instance.create("TextBox", {
                     Name = "Filter",
                     Text = "",
-                    PlaceholderText = "Search options...",
+                    PlaceholderText = "Search...",
                     Font = Enum.Font.Gotham,
-                    TextSize = style.Text.Label,
+                    TextSize = 12,
                     TextColor3 = tb:get("text"),
                     PlaceholderColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     ClearTextOnFocus = false,
-                    BackgroundColor3 = tb:get("input"),
-                    Size = UDim2.new(1, 0, 0, 32),
+                    BackgroundColor3 = tb:get("filledSection"),
+                    Size = UDim2.new(1, 0, 0, 28),
                     LayoutOrder = 1,
-                    ZIndex = 32,
+                    ZIndex = 65,
                     Parent = body,
                 }) :: TextBox
-                instance.corner(filterBox :: TextBox, style.Radii.Input)
-                instance.padding(filterBox :: TextBox, 0, 9, 0, 9)
-                tb:bind(filterBox :: TextBox, "BackgroundColor3", "input")
+                instance.corner(filterBox :: TextBox, 6)
+                instance.padding(filterBox :: TextBox, 0, 8, 0, 8)
+                tb:bind(filterBox :: TextBox, "BackgroundColor3", "filledSection")
                 tb:bind(filterBox :: TextBox, "TextColor3", "text")
                 tb:bind(filterBox :: TextBox, "PlaceholderColor3", "muted")
             end
@@ -319,10 +573,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
                 LayoutOrder = 2,
-                ZIndex = 32,
+                ZIndex = 65,
                 Parent = body,
             })
-            instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+            instance.list(optsHolder, { Padding = UDim.new(0, 0) })
 
             local function renderOpts()
                 for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -335,109 +589,85 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 for idx, opt in ipairs(self._options) do
                     if q == "" or opt:lower():find(q, 1, true) then
                         shown += 1
-                        local selected = if isMulti
-                            then (typeof(current) == "table" and table.find(current, opt) ~= nil)
-                            else (current == opt)
+                        local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
 
                         local optBtn = instance.create("TextButton", {
                             Name = "Opt_" .. tostring(idx),
                             Text = "",
                             AutoButtonColor = false,
-                            BackgroundColor3 = if selected then tb:get("hover") else tb:get("pop"),
-                            BackgroundTransparency = if selected then 0 else 1,
+                            BackgroundColor3 = tb:get("hover"),
+                            BackgroundTransparency = 1,
                             Size = UDim2.new(1, 0, 0, 32),
                             LayoutOrder = idx,
-                            ZIndex = 33,
+                            ZIndex = 66,
                             Parent = optsHolder,
-                        })
-                        instance.corner(optBtn, 4)
-                        instance.padding(optBtn, 0, 9, 0, 9)
-                        instance.attachHover(optBtn, tb, "transparent", "hover", function()
-                            local cur = registry:get(flag)
-                            return if isMulti
-                                then (typeof(cur) == "table" and table.find(cur, opt) ~= nil)
-                                else (cur == opt)
-                        end, runtime, function() return window._animations end)
+                        }) :: TextButton
+                        instance.corner(optBtn, 6)
+                        instance.padding(optBtn, 0, 8, 0, 8)
+                        instance.attachRowHover(optBtn, tb, runtime, function() return window._animations end)
 
-                        local textOffset = 0
-                        if isMulti then
-                            textOffset = 24
-                            local box = instance.create("Frame", {
-                                Size = UDim2.fromOffset(16, 16),
-                                Position = UDim2.new(0, 0, 0.5, -8),
-                                BackgroundColor3 = if selected then tb:get("accent") else tb:get("input"),
-                                BorderSizePixel = 0,
-                                ZIndex = 34,
-                                Parent = optBtn,
+                        -- Left-aligned checkbox: white filled + dark check when selected, dark + subtle outline when unselected
+                        local box = instance.create("Frame", {
+                            Size = UDim2.fromOffset(16, 16),
+                            Position = UDim2.new(0, 0, 0.5, -8),
+                            BackgroundColor3 = if selected then tb:get("accent") else tb:get("filledSection"),
+                            BorderSizePixel = 0,
+                            ZIndex = 67,
+                            Parent = optBtn,
+                        })
+                        instance.corner(box, 4)
+                        if not selected then
+                            instance.stroke(box, tb:get("muted"), 1, 0.45)
+                        else
+                            local chk = icons.create("check", {
+                                AnchorPoint = Vector2.new(0.5, 0.5),
+                                Position = UDim2.fromScale(0.5, 0.5),
+                                Size = UDim2.fromOffset(11, 11),
+                                ImageColor3 = tb:get("ink"),
+                                ZIndex = 68,
+                                Parent = box,
                             })
-                            instance.corner(box, 3)
-                            instance.stroke(box, tb:get("muted"), 1, 0.4)
-                            if selected then
-                                local chk = icons.create("check", {
-                                    AnchorPoint = Vector2.new(0.5, 0.5),
-                                    Position = UDim2.fromScale(0.5, 0.5),
-                                    Size = UDim2.fromOffset(12, 12),
-                                    ImageColor3 = tb:get("ink"),
-                                    ZIndex = 35,
-                                    Parent = box,
-                                })
-                                if chk then tb:bind(chk, "ImageColor3", "ink") end
-                            end
+                            if chk then tb:bind(chk, "ImageColor3", "ink") end
                         end
 
                         local oLbl = instance.create("TextLabel", {
                             Text = opt,
                             Font = if selected then Enum.Font.GothamBold else Enum.Font.GothamMedium,
                             TextSize = 13,
-                            TextColor3 = tb:get("text"),
+                            TextColor3 = if selected then tb:get("text") else tb:get("muted"),
                             TextXAlignment = Enum.TextXAlignment.Left,
+                            TextTruncate = Enum.TextTruncate.AtEnd,
                             BackgroundTransparency = 1,
-                            Position = UDim2.fromOffset(textOffset, 0),
-                            Size = UDim2.new(1, -(textOffset + 20), 1, 0),
-                            ZIndex = 34,
+                            Position = UDim2.fromOffset(24, 0),
+                            Size = UDim2.new(1, -24, 1, 0),
+                            ZIndex = 67,
                             Parent = optBtn,
                         })
-                        tb:bind(oLbl, "TextColor3", "text")
-
-                        if not isMulti and selected then
-                            local chk = icons.create("check", {
-                                Size = UDim2.fromOffset(15, 15),
-                                Position = UDim2.new(1, -15, 0.5, -7),
-                                ZIndex = 34,
-                                Parent = optBtn,
-                            })
-                            if chk then tb:bind(chk, "ImageColor3", "text") end
-                        end
 
                         optBtn.MouseButton1Click:Connect(function()
-                            if isMulti then
-                                local cur = registry:get(flag)
-                                local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
-                                local existing = table.find(nextList, opt)
-                                if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
-                                registry:set(flag, nextList)
-                                renderOpts()
-                            else
-                                registry:set(flag, opt)
-                                window._popover:Close()
-                            end
+                            local cur = registry:get(flag)
+                            local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
+                            local existing = table.find(nextList, opt)
+                            if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
+                            registry:set(flag, nextList)
+                            renderOpts()
                         end)
                     end
                 end
 
                 if shown == 0 then
                     local empty = instance.create("TextLabel", {
-                        Text = "No matches.",
+                        Text = "No matching options",
                         Font = Enum.Font.Gotham,
-                        TextSize = 13,
+                        TextSize = 12,
                         TextColor3 = tb:get("muted"),
                         TextXAlignment = Enum.TextXAlignment.Left,
                         BackgroundTransparency = 1,
                         Size = UDim2.new(1, 0, 0, 32),
-                        ZIndex = 33,
+                        ZIndex = 66,
                         Parent = optsHolder,
                     })
-                    instance.padding(empty, 0, 9, 0, 9)
+                    instance.padding(empty, 0, 8, 0, 8)
                 end
             end
 
@@ -446,71 +676,64 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
             end
             renderOpts()
 
-            if isMulti then
-                local foot = instance.create("Frame", {
-                    Name = "Footer",
-                    Size = UDim2.new(1, 0, 0, 30),
-                    BackgroundTransparency = 1,
-                    LayoutOrder = 3,
-                    ZIndex = 32,
-                    Parent = body,
-                })
+            -- Footer: Clear all + Done
+            local foot = instance.create("Frame", {
+                Name = "Footer",
+                Size = UDim2.new(1, 0, 0, 28),
+                BackgroundTransparency = 1,
+                LayoutOrder = 3,
+                ZIndex = 65,
+                Parent = body,
+            })
 
-                local allBtn = instance.create("TextButton", {
-                    Text = "Select all",
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
-                    TextColor3 = tb:get("text"),
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(76, 26),
-                    Position = UDim2.new(0, 0, 0.5, -13),
-                    ZIndex = 33,
-                    Parent = foot,
-                })
-                instance.corner(allBtn, 4)
-                instance.attachHover(allBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
+            local clearBtn = instance.create("TextButton", {
+                Name = "ClearAllBtn",
+                Text = "Clear all",
+                AutoButtonColor = false,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 11,
+                TextColor3 = tb:get("muted"),
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(64, 24),
+                Position = UDim2.new(0, 2, 0.5, -12),
+                ZIndex = 66,
+                Parent = foot,
+            })
+            tb:bind(clearBtn, "TextColor3", "muted")
+            clearBtn.MouseButton1Click:Connect(function()
+                registry:set(flag, {})
+                renderOpts()
+            end)
 
-                local clearBtn = instance.create("TextButton", {
-                    Text = "Clear",
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
-                    TextColor3 = tb:get("muted"),
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(54, 26),
-                    Position = UDim2.new(0, 80, 0.5, -13),
-                    ZIndex = 33,
-                    Parent = foot,
-                })
-                instance.corner(clearBtn, 4)
-                instance.attachHover(clearBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
-
-                local doneBtn = instance.create("TextButton", {
-                    Text = "Done",
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
-                    TextColor3 = tb:get("text"),
-                    BackgroundColor3 = tb:get("input"),
-                    Size = UDim2.fromOffset(64, 26),
-                    Position = UDim2.new(1, -64, 0.5, -13),
-                    ZIndex = 33,
-                    Parent = foot,
-                })
-                instance.corner(doneBtn, 4)
-                instance.attachHover(doneBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
-
-                allBtn.MouseButton1Click:Connect(function()
-                    registry:set(flag, table.clone(self._options))
-                    renderOpts()
-                end)
-                clearBtn.MouseButton1Click:Connect(function()
-                    registry:set(flag, {})
-                    renderOpts()
-                end)
-                doneBtn.MouseButton1Click:Connect(function()
-                    window._popover:Close()
-                end)
-            end
-        end, nil, { hideHeader = compactMenu, hideScrollbar = compactMenu })
+            local doneBtn = instance.create("TextButton", {
+                Name = "DoneBtn",
+                Text = "Done",
+                AutoButtonColor = false,
+                Font = Enum.Font.GothamBold,
+                TextSize = 11,
+                TextColor3 = tb:get("ink"),
+                BackgroundColor3 = tb:get("accent"),
+                Size = UDim2.fromOffset(56, 24),
+                Position = UDim2.new(1, -56, 0.5, -12),
+                ZIndex = 66,
+                Parent = foot,
+            })
+            instance.corner(doneBtn, 6)
+            tb:bind(doneBtn, "TextColor3", "ink")
+            tb:bind(doneBtn, "BackgroundColor3", "accent")
+            doneBtn.MouseButton1Click:Connect(function()
+                window._popover:Close()
+            end)
+        end, nil, {
+            hideHeader = true,
+            hideScrollbar = false,
+            dimTransparency = 0.75, -- 25% dimming
+            duration = 0.27, -- 270ms
+            animType = "slide",
+            gap = 0, -- edge-to-edge placement
+            placement = "adaptive_below",
+            cornerRadius = 14,
+        })
     end
 
     trigger.MouseButton1Click:Connect(openPopover)

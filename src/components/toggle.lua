@@ -7,6 +7,7 @@ local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local dropdown = require(script.Parent.dropdown)
 
 local toggle = {}
 toggle.__index = toggle
@@ -230,12 +231,13 @@ function toggle:_openSettings()
     local baseH = 92 + (#items * 46)
     local popH = math.min(340, baseH)
     local dragConns: { RBXScriptConnection } = {}
+    local resetVisuals: { () -> () } = {}
     local function cleanupDrags()
         for _, c in ipairs(dragConns) do c:Disconnect() end
         table.clear(dragConns)
     end
 
-    window._popover:Open(title, anchor, "toggle_settings_" .. self._flag, 326, popH, function(body: ScrollingFrame)
+    window._popover:Open(title, anchor, "toggle_settings_" .. self._flag, 280, popH, function(body: ScrollingFrame)
         for idx, item in ipairs(items) do
             local subFlag = item.flag or (self._flag .. "_" .. tostring(item.title or "opt"))
             local kind = item.type or "toggle"
@@ -308,75 +310,24 @@ function toggle:_openSettings()
                 })
                 if dChev then tb:bind(dChev, "ImageColor3", "muted") end
 
-                local optDrawer = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = tb:get("input"),
-                    BorderSizePixel = 0,
-                    Visible = false,
-                    LayoutOrder = 2,
-                    Parent = r,
-                })
-                instance.corner(optDrawer, style.Radii.Control)
-                instance.padding(optDrawer, 4, 4, 4, 4)
-                instance.list(optDrawer, { Padding = UDim.new(0, 2) })
-
-                local function syncDrawerHeight(open: boolean)
-                    local extra = if open then (#opts * 30 + 12) else 0
-                    if window._popover.ResizeHeight then
-                        window._popover:ResizeHeight(math.min(420, popH + extra))
-                    end
-                end
-
-                local function rebuildDrawer()
-                    for _, ch in ipairs(optDrawer:GetChildren()) do
-                        if ch:IsA("GuiObject") then ch:Destroy() end
-                    end
-                    local cur = reg:get(subFlag)
-                    for _, opt in ipairs(opts) do
-                        local isSel = (cur == opt)
-                        local oBtn = instance.create("TextButton", {
-                            Text = "",
-                            AutoButtonColor = false,
-                            BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
-                            BackgroundTransparency = if isSel then 0.2 else 1,
-                            Size = UDim2.new(1, 0, 0, 28),
-                            Parent = optDrawer,
-                        }) :: TextButton
-                        instance.corner(oBtn, 4)
-                        instance.padding(oBtn, 0, 8, 0, 8)
-                        instance.create("TextLabel", {
-                            Text = opt,
-                            Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium,
-                            TextSize = style.Text.Meta,
-                            TextColor3 = tb:get("text"),
-                            TextXAlignment = Enum.TextXAlignment.Left,
-                            BackgroundTransparency = 1,
-                            Size = UDim2.new(1, -18, 1, 0),
-                            Parent = oBtn,
-                        })
-                        if isSel then
-                            local chk = icons.create("check", {
-                                Size = UDim2.fromOffset(13, 13),
-                                Position = UDim2.new(1, -13, 0.5, -6),
-                                Parent = oBtn,
-                            })
-                            if chk then tb:bind(chk, "ImageColor3", "accent") end
-                        end
-                        oBtn.MouseButton1Click:Connect(function()
+                dropBtn.MouseButton1Click:Connect(function()
+                    dropdown.openSingleMenu(
+                        window,
+                        dropBtn,
+                        item.title or "Mode",
+                        "toggle_nested_" .. subFlag,
+                        opts,
+                        function() return tostring(reg:get(subFlag)) end,
+                        function(opt)
                             reg:set(subFlag, opt)
                             dropVal.Text = opt
-                            optDrawer.Visible = false
-                            syncDrawerHeight(false)
                             if item.callback then item.callback(opt) end
-                        end)
-                    end
-                end
-
-                dropBtn.MouseButton1Click:Connect(function()
-                    optDrawer.Visible = not optDrawer.Visible
-                    if optDrawer.Visible then rebuildDrawer() end
-                    syncDrawerHeight(optDrawer.Visible)
+                        end,
+                        true
+                    )
+                end)
+                table.insert(resetVisuals, function()
+                    dropVal.Text = tostring(reg:get(subFlag))
                 end)
             elseif kind == "slider" then
                 local mn = item.min or 0
@@ -432,12 +383,12 @@ function toggle:_openSettings()
                 local rail = instance.create("Frame", {
                     Position = UDim2.new(0, 4, 0.5, -3),
                     Size = UDim2.new(1, -8, 0, 6),
-                    BackgroundColor3 = tb:get("rail"),
+                    BackgroundColor3 = tb:get("overlayTrack"),
                     BorderSizePixel = 0,
                     Parent = track,
                 })
                 instance.corner(rail, 3)
-                tb:bind(rail, "BackgroundColor3", "rail")
+                tb:bind(rail, "BackgroundColor3", "overlayTrack")
 
                 local initPct = math.clamp((reg:get(subFlag) - mn) / math.max(1e-6, mx - mn), 0, 1)
                 local fill = instance.create("Frame", {
@@ -491,6 +442,13 @@ function toggle:_openSettings()
                         end
                     end))
                 end
+                table.insert(resetVisuals, function()
+                    local v = reg:get(subFlag)
+                    local p = math.clamp((v - mn) / math.max(1e-6, mx - mn), 0, 1)
+                    fill.Size = UDim2.fromScale(p, 1)
+                    thumb.Position = UDim2.fromScale(p, 0.5)
+                    valLbl.Text = tostring(v) .. unit
+                end)
             else
                 reg:register({ flag = subFlag, type = "check", default = item.default == true })
                 local r = instance.create("TextButton", {
@@ -544,18 +502,24 @@ function toggle:_openSettings()
                     if chkIcon then chkIcon.ImageTransparency = if nv then 0 else 1 end
                     if item.callback then item.callback(nv) end
                 end)
+                table.insert(resetVisuals, function()
+                    local v = reg:get(subFlag) == true
+                    chk.BackgroundColor3 = if v then tb:get("accent") else tb:get("input")
+                    chkStroke.Color = if v then tb:get("accent") else tb:get("border")
+                    if chkIcon then chkIcon.ImageTransparency = if v then 0 else 1 end
+                end)
             end
         end
 
         local div = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 1),
-            BackgroundColor3 = tb:get("border"),
-            BackgroundTransparency = style.Alpha.Divider,
+            BackgroundColor3 = tb:get("hairline"),
+            BackgroundTransparency = 0,
             BorderSizePixel = 0,
             LayoutOrder = 98,
             Parent = body,
         })
-        tb:bind(div, "BackgroundColor3", "border")
+        tb:bind(div, "BackgroundColor3", "hairline")
 
         local foot = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 30),
@@ -575,10 +539,11 @@ function toggle:_openSettings()
         })
         resetBtn.MouseButton1Click:Connect(function()
             for _, item in ipairs(items) do
-                if item.flag then reg:reset(item.flag) end
+                local subFlag = item.flag or (self._flag .. "_" .. tostring(item.title or "opt"))
+                reg:reset(subFlag)
             end
+            for _, repaint in ipairs(resetVisuals) do repaint() end
             window:Notify("Sub-settings reset")
-            window._popover:Close()
         end)
         local doneBtn = instance.create("TextButton", {
             Text = "Done",
@@ -595,7 +560,16 @@ function toggle:_openSettings()
         doneBtn.MouseButton1Click:Connect(function()
             window._popover:Close()
         end)
-    end, cleanupDrags, true)
+    end, cleanupDrags, {
+        hideHeader = false,
+        hideScrollbar = true,
+        dimTransparency = 0.40,
+        duration = 0.10,
+        animType = "slide",
+        gap = 14,
+        placement = "adaptive_right",
+        cornerRadius = 10,
+    })
 end
 
 function toggle:Set(val: boolean)
