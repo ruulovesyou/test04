@@ -1204,29 +1204,40 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     local function openPopover()
-        local popH = math.min(316, 100 + math.min(6, math.max(1, #self._options)) * 34 + (if isMulti then 36 else 0))
-        window._popover:Open(titleText, trigger, "drop_" .. flag, 300, popH, function(body)
-            local filterBox = instance.create("TextBox", {
-                Name = "Filter",
-                Text = "",
-                PlaceholderText = "Search options...",
-                Font = Enum.Font.Gotham,
-                TextSize = 13,
-                TextColor3 = tb:get("text"),
-                PlaceholderColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                ClearTextOnFocus = false,
-                BackgroundColor3 = tb:get("input"),
-                Size = UDim2.new(1, 0, 0, 32),
-                LayoutOrder = 1,
-                ZIndex = 32,
-                Parent = body,
-            }) :: TextBox
-            instance.corner(filterBox, 4)
-            instance.padding(filterBox, 0, 9, 0, 9)
-            tb:bind(filterBox, "BackgroundColor3", "input")
-            tb:bind(filterBox, "TextColor3", "text")
-            tb:bind(filterBox, "PlaceholderColor3", "muted")
+        local showSearch = (#self._options > 7)
+        local compactMenu = (not isMulti) and (not showSearch)
+        local triggerW = trigger.AbsoluteSize.X / math.max(0.5, window._scale or 1)
+        local popW = if compactMenu then math.max(176, math.round(triggerW)) else 300
+        local rowCount = math.min(7, math.max(1, #self._options))
+        local popH = if compactMenu
+            then (rowCount * 34 + 14)
+            else math.min(316, (if showSearch then 100 else 64) + rowCount * 34 + (if isMulti then 36 else 0))
+
+        window._popover:Open(titleText, trigger, "drop_" .. flag, popW, popH, function(body)
+            local filterBox: TextBox? = nil
+            if showSearch then
+                filterBox = instance.create("TextBox", {
+                    Name = "Filter",
+                    Text = "",
+                    PlaceholderText = "Search options...",
+                    Font = Enum.Font.Gotham,
+                    TextSize = style.Text.Label,
+                    TextColor3 = tb:get("text"),
+                    PlaceholderColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    ClearTextOnFocus = false,
+                    BackgroundColor3 = tb:get("input"),
+                    Size = UDim2.new(1, 0, 0, 32),
+                    LayoutOrder = 1,
+                    ZIndex = 32,
+                    Parent = body,
+                }) :: TextBox
+                instance.corner(filterBox :: TextBox, style.Radii.Input)
+                instance.padding(filterBox :: TextBox, 0, 9, 0, 9)
+                tb:bind(filterBox :: TextBox, "BackgroundColor3", "input")
+                tb:bind(filterBox :: TextBox, "TextColor3", "text")
+                tb:bind(filterBox :: TextBox, "PlaceholderColor3", "muted")
+            end
 
             local optsHolder = instance.create("Frame", {
                 Name = "OptionsList",
@@ -1237,13 +1248,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 ZIndex = 32,
                 Parent = body,
             })
-            instance.list(optsHolder, { Padding = UDim.new(0, 3) })
+            instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function renderOpts()
                 for _, ch in ipairs(optsHolder:GetChildren()) do
                     if ch:IsA("GuiObject") then ch:Destroy() end
                 end
-                local q = filterBox.Text:lower()
+                local q = if filterBox then filterBox.Text:lower() else ""
                 local current = registry:get(flag)
                 local shown = 0
 
@@ -1356,7 +1367,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 end
             end
 
-            filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+            if filterBox then
+                filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+            end
             renderOpts()
 
             if isMulti then
@@ -1423,7 +1436,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                     window._popover:Close()
                 end)
             end
-        end)
+        end, nil, { hideHeader = compactMenu, hideScrollbar = compactMenu })
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
@@ -1892,7 +1905,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Name = "HeaderLabel",
         Text = titleText,
         Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(0),
+        TextSize = style.Text.CardTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -3013,7 +3026,7 @@ function popover.new(window: any)
         Parent = root,
     })
     instance.corner(pop, style.Radii.Overlay)
-    instance.padding(pop, 14, 14, 14, 14)
+    local popPad = instance.padding(pop, 14, 14, 14, 14)
     local popStroke = instance.stroke(pop, tb:get("border"), 1, style.Alpha.OverlayBorder)
     instance.shadow(pop, 30, style.Alpha.Shadow, root)
     tb:bind(pop, "BackgroundColor3", "pop")
@@ -3219,6 +3232,8 @@ function popover.new(window: any)
         _window = window,
         _backdrop = backdrop,
         _pop = pop,
+        _popPad = popPad,
+        _popHead = popHead,
         _popStroke = popStroke,
         _popTitle = popTitle,
         _popBody = popBody,
@@ -3272,20 +3287,45 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
     local aSize = anchor.AbsoluteSize
 
     local relLeft = (aPos.X - rootPos.X) / scale
+    local relRight = (aPos.X + aSize.X - rootPos.X) / scale
     local relTop = (aPos.Y - rootPos.Y) / scale
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / scale
 
-    local maxW = math.max(180, rootW - 20)
+    local maxW = math.max(168, rootW - 20)
     local w = math.min(width, maxW)
-    local maxH = math.max(120, rootH - 58)
+    local maxH = math.max(80, rootH - 58)
     local h = math.min(height, maxH)
 
-    local x = math.clamp(relLeft, 10, math.max(10, rootW - w - 10))
-    local y = relBottom + 6
-    if y + h > rootH - 10 and relTop > h + 6 then
-        y = relTop - h - 6
+    local pad = 10
+    local topFloor = style.Layout.TopbarHeight + 6
+    local x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+    local y: number
+
+    -- 1. Try below anchor
+    if relBottom + 6 + h <= rootH - pad then
+        y = relBottom + 6
+    -- 2. Try above anchor
+    elseif relTop - 6 - h >= topFloor then
+        y = relTop - 6 - h
+    -- 3. Try beside anchor (right, then left) so overlay never covers the control
+    elseif relRight + 8 + w <= rootW - pad then
+        x = relRight + 8
+        y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+    elseif relLeft - 8 - w >= pad then
+        x = relLeft - 8 - w
+        y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+    else
+        -- 4. Ultra-small viewport fallback: clamp height strictly into larger band
+        local belowSpace = math.max(60, (rootH - pad) - (relBottom + 6))
+        local aboveSpace = math.max(60, (relTop - 6) - topFloor)
+        if belowSpace >= aboveSpace then
+            h = math.min(h, belowSpace)
+            y = relBottom + 6
+        else
+            h = math.min(h, aboveSpace)
+            y = relTop - 6 - h
+        end
     end
-    y = math.clamp(y, 50, math.max(50, rootH - h - 10))
 
     panel.Size = UDim2.fromOffset(math.round(w), math.round(h))
     panel.Position = UDim2.fromOffset(math.round(x), math.round(y))
@@ -3329,7 +3369,7 @@ function popover:Open(
     height: number,
     buildFn: (body: ScrollingFrame) -> (),
     onClose: (() -> ())?,
-    hideScrollbar: boolean?
+    hideScrollbarOrOpts: (boolean | { hideHeader: boolean?, hideScrollbar: boolean? })?
 )
     if self:IsOpen(kind, anchor) then
         self:Close()
@@ -3337,11 +3377,31 @@ function popover:Open(
     end
     self:Close()
 
+    local opts = if typeof(hideScrollbarOrOpts) == "table" then hideScrollbarOrOpts else {}
+    local hideScrollbar = if typeof(hideScrollbarOrOpts) == "boolean" then hideScrollbarOrOpts else (opts.hideScrollbar == true)
+    local hideHeader = opts.hideHeader == true
+
     self._anchor = anchor
     self._kind = kind
     self._onClose = onClose
     setAnchorActive(self._window._themeBinder, anchor, true)
     self._popTitle.Text = title
+    self._popHead.Visible = not hideHeader
+    if hideHeader then
+        self._popPad.PaddingTop = UDim.new(0, 6)
+        self._popPad.PaddingBottom = UDim.new(0, 6)
+        self._popPad.PaddingLeft = UDim.new(0, 6)
+        self._popPad.PaddingRight = UDim.new(0, 6)
+        self._popBody.Position = UDim2.fromOffset(0, 0)
+        self._popBody.Size = UDim2.fromScale(1, 1)
+    else
+        self._popPad.PaddingTop = UDim.new(0, 14)
+        self._popPad.PaddingBottom = UDim.new(0, 14)
+        self._popPad.PaddingLeft = UDim.new(0, 14)
+        self._popPad.PaddingRight = UDim.new(0, 14)
+        self._popBody.Position = UDim2.fromOffset(0, 34)
+        self._popBody.Size = UDim2.new(1, 0, 1, -34)
+    end
     self._popBody.CanvasPosition = Vector2.zero
     self._popBody.ScrollBarThickness = if hideScrollbar then 0 else 2
 
@@ -3629,7 +3689,14 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         table.clear(dragConns)
     end
 
-    self:Open("Settings", anchor, "settings", 368, 396, function(body)
+    local tabHeights: { [string]: number } = {
+        Themes = 328,
+        ["UI Settings"] = 368,
+        ["Save Configs"] = 266,
+    }
+    local startH = tabHeights[self._settingsTab] or 368
+
+    self:Open("Settings", anchor, "settings", 368, startH, function(body)
         local tabBar = instance.create("Frame", {
             Name = "SettingsTabs",
             Size = UDim2.new(1, 0, 0, 32),
@@ -3682,6 +3749,15 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         local function switchSettingsTab(targetName: string, animated: boolean)
             self._settingsTab = targetName
             local idx = table.find(tabNames, targetName) or 1
+            local targetH = tabHeights[targetName] or 368
+            if self._pop and self._pop.Visible then
+                runtime.tween(
+                    self._pop,
+                    runtime.Presets.Spring,
+                    { Size = UDim2.fromOffset(368, targetH) },
+                    animated and win._animations
+                )
+            end
             runtime.tween(
                 tabPill,
                 runtime.Presets.Spring,
@@ -4129,9 +4205,76 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         tb:bind(profBtn, "TextColor3", "text")
         instance.attachHover(profBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
 
-        local function updateCfgStatus()
+        local saveBtn = instance.create("TextButton", {
+            Name = "SavePrimaryBtn",
+            Text = "Save current settings",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamBold,
+            TextSize = 12,
+            TextColor3 = tb:get("ink"),
+            BackgroundColor3 = tb:get("accent"),
+            Size = UDim2.new(1, 0, 0, 32),
+            LayoutOrder = 2,
+            ZIndex = 33,
+            Parent = cfgPage,
+        }) :: TextButton
+        instance.corner(saveBtn, style.Radii.Control)
+        tb:bind(saveBtn, "TextColor3", "ink")
+        tb:bind(saveBtn, "BackgroundColor3", "accent")
+
+        local actRow = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 32),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            ZIndex = 33,
+            Parent = cfgPage,
+        })
+
+        local loadBtn = instance.create("TextButton", {
+            Name = "LoadBtn",
+            Text = "Load",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.new(0.5, -4, 1, 0),
+            Position = UDim2.fromOffset(0, 0),
+            ZIndex = 34,
+            Parent = actRow,
+        }) :: TextButton
+        instance.corner(loadBtn, style.Radii.Control)
+        local loadStroke = instance.stroke(loadBtn, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(loadStroke, "Color", "border")
+
+        local delBtn = instance.create("TextButton", {
+            Name = "DeleteBtn",
+            Text = "Delete",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("muted"),
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.new(0.5, -4, 1, 0),
+            Position = UDim2.new(0.5, 4, 0, 0),
+            ZIndex = 34,
+            Parent = actRow,
+        }) :: TextButton
+        instance.corner(delBtn, style.Radii.Control)
+        local delStroke = instance.stroke(delBtn, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(delStroke, "Color", "border")
+
+        local function refreshCfgButtons()
+            local hasSnap = win._profiles[win._profile] ~= nil
+            loadBtn.Active = hasSnap
+            delBtn.Active = hasSnap
+            loadBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
+            loadBtn.TextTransparency = if hasSnap then 0 else 0.5
+            loadBtn.TextColor3 = if hasSnap then tb:get("text") else tb:get("muted")
+            delBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
+            delBtn.TextTransparency = if hasSnap then 0 else 0.5
             if statusLabel then
-                statusLabel.Text = if win._profiles[win._profile]
+                statusLabel.Text = if hasSnap
                     then ("Saved snapshot ready for " .. win._profile .. ".")
                     else ("No saved snapshot for " .. win._profile .. " yet.")
             end
@@ -4141,95 +4284,44 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             local idx = table.find(profiles, win._profile) or 1
             win._profile = profiles[(idx % #profiles) + 1]
             profBtn.Text = win._profile
-            updateCfgStatus()
+            refreshCfgButtons()
         end)
-
-        local actRow = instance.create("Frame", {
-            Size = UDim2.new(1, 0, 0, 38),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 2,
-            ZIndex = 33,
-            Parent = cfgPage,
-        })
-        instance.corner(actRow, style.Radii.Control)
-        instance.padding(actRow, 0, 8, 0, 8)
-
-        local actLbl = instance.create("TextLabel", {
-            Text = "Configuration",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 13,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -180, 1, 0),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        tb:bind(actLbl, "TextColor3", "text")
-
-        local function makeCfgBtn(txt: string, posX: number, mutedText: boolean): TextButton
-            local b = instance.create("TextButton", {
-                Text = txt,
-                AutoButtonColor = false,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextColor3 = if mutedText then tb:get("muted") else tb:get("text"),
-                BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(52, 26),
-                Position = UDim2.new(1, posX, 0.5, -13),
-                ZIndex = 34,
-                Parent = actRow,
-            }) :: TextButton
-            instance.corner(b, style.Radii.Control)
-            instance.stroke(b, tb:get("border"), 1, style.Alpha.Border)
-            tb:bind(b, "TextColor3", if mutedText then "muted" else "text")
-            instance.attachHover(b, tb, "input", "hover", nil, runtime, function() return win._animations end)
-            return b
-        end
-
-        local saveBtn = makeCfgBtn("Save", -168, false)
-        local loadBtn = makeCfgBtn("Load", -112, false)
-        local delBtn = makeCfgBtn("Delete", -56, true)
 
         statusLabel = instance.create("TextLabel", {
             Text = "",
             Font = Enum.Font.Gotham,
-            TextSize = 11,
+            TextSize = style.Text.Meta,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 22),
-            LayoutOrder = 3,
+            Size = UDim2.new(1, 0, 0, 20),
+            LayoutOrder = 4,
             ZIndex = 33,
             Parent = cfgPage,
         }) :: TextLabel
-        instance.padding(statusLabel, 0, 8, 0, 8)
+        instance.padding(statusLabel, 0, 4, 0, 4)
         tb:bind(statusLabel, "TextColor3", "muted")
-        updateCfgStatus()
+        refreshCfgButtons()
 
         saveBtn.MouseButton1Click:Connect(function()
             win._profiles[win._profile] = win:Snapshot()
-            updateCfgStatus()
+            refreshCfgButtons()
             win:Notify("Saved profile: " .. win._profile)
         end)
         loadBtn.MouseButton1Click:Connect(function()
             local snap = win._profiles[win._profile]
-            if snap then
-                win:Restore(snap)
-                win:Notify("Loaded profile: " .. win._profile)
-            else
-                win:Notify("No saved configuration for " .. win._profile)
-            end
+            if not snap then return end
+            win:Restore(snap)
+            win:Notify("Loaded profile: " .. win._profile)
         end)
         delBtn.MouseButton1Click:Connect(function()
+            if not win._profiles[win._profile] then return end
             self:Confirm(
                 "Delete saved configuration?",
                 "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
                 function()
                     win._profiles[win._profile] = nil
-                    updateCfgStatus()
+                    refreshCfgButtons()
                     win:Notify("Saved configuration deleted")
                 end
             )
@@ -4994,7 +5086,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Name = "Breadcrumb",
         Text = catPrefix,
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-3),
+        TextSize = style.Text.Meta,
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -5007,14 +5099,15 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Name = "PageTitle",
         Text = tabName,
         Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(3),
+        TextSize = style.Text.PageTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(0, 15),
-        Size = UDim2.new(1, 0, 0, 20),
+        Size = UDim2.new(1, 0, 0, 22),
         Parent = pageHeader,
     })
+    style.applySemiBold(titleLabel :: TextLabel)
     tb:bind(titleLabel, "TextColor3", "text")
 
     -- Meaningful Empty State when a tab has no groups yet
@@ -5341,18 +5434,34 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
+    local hasStatusDot = props.StatusDot == true or props.statusDot == true
+
+    local statusDot: Frame? = nil
+    if hasStatusDot then
+        statusDot = instance.create("Frame", {
+            Name = "ActiveStatusDot",
+            Size = UDim2.fromOffset(6, 6),
+            Position = UDim2.new(0, textLeft, 0.5, -3),
+            BackgroundColor3 = tb:get("statusActive"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = row,
+        }) :: Frame
+        instance.corner(statusDot :: Frame, 3)
+        textLeft += 12
+    end
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Toggle",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1), -- 13px
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + (if hasSettings then 78 else 48)), 1, 0),
+        Size = UDim2.new(1, -(textLeft + (if hasSettings then 82 else 48)), 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
@@ -5365,11 +5474,11 @@ function toggle.new(parentGroup: any, props: { [string]: any })
             AutoButtonColor = false,
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(24, 24),
-            Position = UDim2.new(1, -68, 0.5, -12),
+            Size = UDim2.fromOffset(style.Layout.GearHit, style.Layout.GearHit),
+            Position = UDim2.new(1, -72, 0.5, -math.floor(style.Layout.GearHit / 2)),
             Parent = row,
         }) :: TextButton
-        instance.corner(gearBtn :: TextButton, 4)
+        instance.corner(gearBtn :: TextButton, style.Radii.Control)
         local gIcon = icons.create("settings", {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
@@ -5385,34 +5494,47 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         end)
     end
 
-    local switch = instance.create("TextButton", {
-        Name = "Switch",
+    -- Padded 42x28 hitbox around 34x18 visual switch (keeps visual compact while meeting hit target floor)
+    local switchHit = instance.create("TextButton", {
+        Name = "SwitchHit",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(38, 20),
-        Position = UDim2.new(1, -38, 0.5, -10),
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(style.Layout.ToggleHitW, style.Layout.ToggleHitH),
+        Position = UDim2.new(1, -40, 0.5, -math.floor(style.Layout.ToggleHitH / 2)),
         Parent = row,
+    }) :: TextButton
+
+    local switch = instance.create("Frame", {
+        Name = "Switch",
+        BackgroundColor3 = tb:get("input"),
+        Size = UDim2.fromOffset(34, 18),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BorderSizePixel = 0,
+        Parent = switchHit,
     })
-    instance.corner(switch, 10)
+    instance.corner(switch, 9)
     local swStroke = instance.stroke(switch, tb:get("border"), 1, style.Alpha.Border)
 
     local knob = instance.create("Frame", {
         Name = "Knob",
         BackgroundColor3 = tb:get("muted"),
-        Size = UDim2.fromOffset(14, 14),
+        Size = UDim2.fromOffset(12, 12),
         Position = UDim2.fromOffset(3, 3),
         BorderSizePixel = 0,
         Parent = switch,
     })
-    instance.corner(knob, 7)
+    instance.corner(knob, 6)
 
     local self = setmetatable({
         _window = window,
+        _parentGroup = parentGroup,
         _flag = flag,
         _row = row,
-        _switch = switch,
+        _switch = switchHit,
         _knob = knob,
+        _statusDot = statusDot,
         _gearBtn = gearBtn,
         _settingsSpec = settingsSpec,
         _props = props,
@@ -5427,7 +5549,7 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then 21 else 3
+        local targetX = if val then 19 else 3
         local targetBg = if val then tb:get("accent") else tb:get("input")
         local targetKnob = if val then tb:get("ink") else tb:get("muted")
 
@@ -5442,9 +5564,18 @@ function toggle.new(parentGroup: any, props: { [string]: any })
             Color = tb:get("border"),
             Transparency = if val then 1 else style.Alpha.Border,
         }, anim)
+        if statusDot then
+            statusDot.BackgroundColor3 = tb:get("statusActive")
+            runtime.tween(statusDot, runtime.Presets.Toggle, {
+                BackgroundTransparency = if val then 0 else 1,
+            }, anim)
+            if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
+                parentGroup._tab._category._syncActiveDot()
+            end
+        end
     end
 
-    switch.MouseButton1Click:Connect(function()
+    switchHit.MouseButton1Click:Connect(function()
         registry:set(flag, not registry:get(flag))
     end)
 
@@ -5488,45 +5619,133 @@ function toggle:_openSettings()
                 local opts = item.options or { "Standard", "Fast" }
                 reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts })
                 local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 36),
-                    BackgroundColor3 = tb:get("row"),
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundTransparency = 1,
                     BorderSizePixel = 0,
                     Parent = body,
                 })
-                instance.corner(r, 4)
-                instance.padding(r, 0, 8, 0, 8)
-                tb:bind(r, "BackgroundColor3", "row")
+                instance.list(r, { Padding = UDim.new(0, 4) })
+
+                local headRow = instance.create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 36),
+                    BackgroundColor3 = tb:get("hover"),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    LayoutOrder = 1,
+                    Parent = r,
+                })
+                instance.corner(headRow, style.Radii.Control)
+                instance.padding(headRow, 0, 6, 0, 6)
+                instance.attachRowHover(headRow, tb, runtime, function() return window._animations end)
+
                 local l = instance.create("TextLabel", {
                     Text = item.title or "Mode",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
+                    TextSize = style.Text.Label,
                     TextColor3 = tb:get("text"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
                     Size = UDim2.new(0.45, 0, 1, 0),
-                    Parent = r,
+                    Parent = headRow,
                 })
                 tb:bind(l, "TextColor3", "text")
-                local btn = instance.create("TextButton", {
+
+                local dropBtn = instance.create("TextButton", {
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundColor3 = tb:get("input"),
+                    Size = UDim2.new(0.52, 0, 0, 28),
+                    Position = UDim2.new(0.48, 0, 0.5, -14),
+                    Parent = headRow,
+                }) :: TextButton
+                instance.corner(dropBtn, style.Radii.Input)
+                instance.padding(dropBtn, 0, 22, 0, 9)
+                local dStroke = instance.stroke(dropBtn, tb:get("border"), 1, style.Alpha.Border)
+                tb:bind(dStroke, "Color", "border")
+                instance.attachHover(dropBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+                local dropVal = instance.create("TextLabel", {
                     Text = tostring(reg:get(subFlag)),
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 11,
+                    TextSize = style.Text.Meta,
                     TextColor3 = tb:get("text"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromScale(1, 1),
+                    Parent = dropBtn,
+                })
+                tb:bind(dropVal, "TextColor3", "text")
+
+                local dChev = icons.create("chevron-down", {
+                    Size = UDim2.fromOffset(13, 13),
+                    Position = UDim2.new(1, 4, 0.5, -6),
+                    Parent = dropBtn,
+                })
+                if dChev then tb:bind(dChev, "ImageColor3", "muted") end
+
+                local optDrawer = instance.create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = tb:get("input"),
-                    Size = UDim2.new(0.52, 0, 0, 24),
-                    Position = UDim2.new(0.48, 0, 0.5, -12),
+                    BorderSizePixel = 0,
+                    Visible = false,
+                    LayoutOrder = 2,
                     Parent = r,
                 })
-                instance.corner(btn, 4)
-                tb:bind(btn, "BackgroundColor3", "input")
-                tb:bind(btn, "TextColor3", "text")
-                btn.MouseButton1Click:Connect(function()
+                instance.corner(optDrawer, style.Radii.Control)
+                instance.padding(optDrawer, 4, 4, 4, 4)
+                instance.list(optDrawer, { Padding = UDim.new(0, 2) })
+                local drStroke = instance.stroke(optDrawer, tb:get("border"), 1, style.Alpha.Border)
+                tb:bind(drStroke, "Color", "border")
+
+                local function rebuildDrawer()
+                    for _, ch in ipairs(optDrawer:GetChildren()) do
+                        if ch:IsA("GuiObject") then ch:Destroy() end
+                    end
                     local cur = reg:get(subFlag)
-                    local idx = table.find(opts, cur) or 1
-                    local nextOpt = opts[(idx % #opts) + 1]
-                    reg:set(subFlag, nextOpt)
-                    btn.Text = nextOpt
-                    if item.callback then item.callback(nextOpt) end
+                    for _, opt in ipairs(opts) do
+                        local isSel = (cur == opt)
+                        local oBtn = instance.create("TextButton", {
+                            Text = "",
+                            AutoButtonColor = false,
+                            BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
+                            BackgroundTransparency = if isSel then 0.2 else 1,
+                            Size = UDim2.new(1, 0, 0, 28),
+                            Parent = optDrawer,
+                        }) :: TextButton
+                        instance.corner(oBtn, 4)
+                        instance.padding(oBtn, 0, 8, 0, 8)
+                        local oLbl = instance.create("TextLabel", {
+                            Text = opt,
+                            Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium,
+                            TextSize = style.Text.Meta,
+                            TextColor3 = tb:get("text"),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            BackgroundTransparency = 1,
+                            Size = UDim2.new(1, -18, 1, 0),
+                            Parent = oBtn,
+                        })
+                        if isSel then
+                            local chk = icons.create("check", {
+                                Size = UDim2.fromOffset(13, 13),
+                                Position = UDim2.new(1, -13, 0.5, -6),
+                                Parent = oBtn,
+                            })
+                            if chk then tb:bind(chk, "ImageColor3", "accent") end
+                        end
+                        oBtn.MouseButton1Click:Connect(function()
+                            reg:set(subFlag, opt)
+                            dropVal.Text = opt
+                            optDrawer.Visible = false
+                            if item.callback then item.callback(opt) end
+                        end)
+                    end
+                end
+
+                dropBtn.MouseButton1Click:Connect(function()
+                    optDrawer.Visible = not optDrawer.Visible
+                    if optDrawer.Visible then rebuildDrawer() end
                 end)
             elseif kind == "slider" then
                 local mn = item.min or 0
@@ -5595,22 +5814,24 @@ function toggle:_openSettings()
                     end
                 end)
             else
-                reg:register({ flag = subFlag, type = "toggle", default = item.default == true })
+                reg:register({ flag = subFlag, type = "check", default = item.default == true })
                 local r = instance.create("TextButton", {
                     Text = "",
                     AutoButtonColor = false,
-                    Size = UDim2.new(1, 0, 0, 34),
-                    BackgroundColor3 = tb:get("row"),
+                    Size = UDim2.new(1, 0, 0, 36),
+                    BackgroundColor3 = tb:get("hover"),
+                    BackgroundTransparency = 1,
                     BorderSizePixel = 0,
                     Parent = body,
                 })
-                instance.corner(r, 4)
-                instance.padding(r, 0, 8, 0, 8)
-                tb:bind(r, "BackgroundColor3", "row")
+                instance.corner(r, style.Radii.Control)
+                instance.padding(r, 0, 6, 0, 6)
+                instance.attachRowHover(r, tb, runtime, function() return window._animations end)
+
                 local l = instance.create("TextLabel", {
                     Text = item.title or "Option",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
+                    TextSize = style.Text.Label,
                     TextColor3 = tb:get("text"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
@@ -5618,18 +5839,30 @@ function toggle:_openSettings()
                     Parent = r,
                 })
                 tb:bind(l, "TextColor3", "text")
+
                 local chk = instance.create("Frame", {
-                    Size = UDim2.fromOffset(16, 16),
-                    Position = UDim2.new(1, -16, 0.5, -8),
+                    Size = UDim2.fromOffset(18, 18),
+                    Position = UDim2.new(1, -18, 0.5, -9),
                     BackgroundColor3 = if reg:get(subFlag) then tb:get("accent") else tb:get("input"),
                     BorderSizePixel = 0,
                     Parent = r,
                 })
-                instance.corner(chk, 4)
+                instance.corner(chk, style.Radii.Control)
+                local chkStroke = instance.stroke(chk, if reg:get(subFlag) then tb:get("accent") else tb:get("border"), 1, style.Alpha.Border)
+                local chkIcon = icons.create("check", {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromOffset(13, 13),
+                    ImageColor3 = tb:get("ink"),
+                    ImageTransparency = if reg:get(subFlag) then 0 else 1,
+                    Parent = chk,
+                })
                 r.MouseButton1Click:Connect(function()
                     local nv = not reg:get(subFlag)
                     reg:set(subFlag, nv)
                     chk.BackgroundColor3 = if nv then tb:get("accent") else tb:get("input")
+                    chkStroke.Color = if nv then tb:get("accent") else tb:get("border")
+                    if chkIcon then chkIcon.ImageTransparency = if nv then 0 else 1 end
                     if item.callback then item.callback(nv) end
                 end)
             end
@@ -6963,9 +7196,9 @@ function window:_rowHeight(base: number?): number
     if self._touch then
         return math.max(46, b + 8)
     elseif self._density == "Compact" then
-        return math.max(32, b - 5)
+        return math.max(style.Layout.CompactRowHeight, b - 2)
     end
-    return b
+    return math.max(style.Layout.CompactRowHeight, b)
 end
 
 function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
@@ -6995,7 +7228,8 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
 
         local dep = p.Depends or p.depends
         if typeof(dep) == "table" and dep.flag then
-            local function evalDepends()
+            local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
+            local function evalDepends(animated: boolean?)
                 if entry._visibleOverride ~= nil then
                     row.Visible = entry._visibleOverride
                     return
@@ -7009,11 +7243,38 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 else
                     match = curVal ~= nil and curVal ~= false
                 end
-                row.Visible = match
+
+                local anim = (animated == true) and self._animations
+                if match then
+                    row.Visible = true
+                    if anim then
+                        row.ClipsDescendants = true
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
+                        task.delay(style.Timing.Toggle + 0.02, function()
+                            if row.Parent then row.ClipsDescendants = false end
+                        end)
+                    else
+                        row.Size = UDim2.new(1, 0, 0, targetH)
+                    end
+                else
+                    if anim then
+                        row.ClipsDescendants = true
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
+                        task.delay(style.Timing.Toggle + 0.02, function()
+                            if row.Parent and not (self._registry:get(dep.flag) == dep.equals) then
+                                row.Visible = false
+                            end
+                        end)
+                    else
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Visible = false
+                    end
+                end
             end
-            evalDepends()
+            evalDepends(false)
             self:_trackConnection(self._registry:on(dep.flag, function()
-                evalDepends()
+                evalDepends(true)
             end))
         end
 
@@ -7023,6 +7284,58 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     end
 
     if flag and flag ~= "" then
+        -- Hover Favorites Star in reserved right gutter (zero overlap with control widgets)
+        if kind ~= "paragraph" then
+            local rowPad = row:FindFirstChildOfClass("UIPadding")
+            if rowPad then
+                (rowPad :: UIPadding).PaddingRight = UDim.new(0, style.Layout.FavStarGutter)
+            end
+            local starBtn = instance.create("TextButton", {
+                Name = "FavStarBtn",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(24, 24),
+                Position = UDim2.new(1, 2, 0.5, -12),
+                ZIndex = 12,
+                Parent = row,
+            }) :: TextButton
+            local starIcon = icons.create("star", {
+                Name = "StarIcon",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(13, 13),
+                ImageTransparency = if self._pins[flag] then 0.1 else 1,
+                ImageColor3 = if self._pins[flag] then self._themeBinder:get("accent") else self._themeBinder:get("muted"),
+                ZIndex = 13,
+                Parent = starBtn,
+            })
+            local rowHovered = false
+            local function syncStar(animated: boolean)
+                if not starIcon then return end
+                local isPinned = self._pins[flag] == true
+                local targetTrans = if isPinned then 0.05 elseif rowHovered then 0.25 else 1
+                local targetCol = if isPinned then self._themeBinder:get("accent") else self._themeBinder:get("muted")
+                runtime.tween(starIcon, runtime.Presets.Fast, {
+                    ImageTransparency = targetTrans,
+                    ImageColor3 = targetCol,
+                }, animated and self._animations)
+            end
+            row.MouseEnter:Connect(function() rowHovered = true; syncStar(true) end)
+            row.MouseLeave:Connect(function() rowHovered = false; syncStar(true) end)
+            starBtn.MouseButton1Click:Connect(function()
+                if self._pins[flag] then
+                    self._pins[flag] = nil
+                    self:Notify("Removed from favorites")
+                else
+                    self._pins[flag] = true
+                    self:Notify("Added to favorites")
+                end
+                syncStar(true)
+                if self._favActive then self:_renderFavorites() end
+            end)
+        end
+
         row.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton2 then
                 local pinned = self._pins[flag] == true
@@ -7409,6 +7722,17 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         Parent = catBtn,
     })
 
+    local catActiveDot = instance.create("Frame", {
+        Name = "ActiveStatusDot",
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.new(1, -22, 0.5, -3),
+        BackgroundColor3 = tb:get("statusActive"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = catBtn,
+    })
+    instance.corner(catActiveDot, 3)
+
     local subList = instance.create("Frame", {
         Name = "SubList",
         Position = UDim2.fromOffset(0, 34),
@@ -7441,11 +7765,32 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         _icon = catIcon,
         _label = catLabel,
         _chev = catChev,
+        _activeDot = catActiveDot,
         _subList = subList,
         _tabs = {},
         _open = false,
         _hovered = false,
     }
+
+    catObj._syncActiveDot = function()
+        local anyActive = false
+        for _, t in ipairs(catObj._tabs) do
+            for _, grp in ipairs(t._groups or {}) do
+                for _, el in ipairs(grp._elements or {}) do
+                    if el._statusDot and el._flag and self._registry:get(el._flag) == true then
+                        anyActive = true
+                        break
+                    end
+                end
+                if anyActive then break end
+            end
+            if anyActive then break end
+        end
+        catActiveDot.BackgroundColor3 = tb:get("statusActive")
+        runtime.tween(catActiveDot, runtime.Presets.Toggle, {
+            BackgroundTransparency = if anyActive then 0 else 1,
+        }, self._animations)
+    end
 
     local function updateCatVisual(animated: boolean)
         local open = catObj._open and not self._collapsed
@@ -7883,6 +8228,7 @@ return {
     text = fromHex("#EFEFEF"),
     muted = fromHex("#A8A8A8"),
     accent = fromHex("#D8D8D8"),
+    statusActive = fromHex("#4ADE80"),
     ink = fromHex("#1C1C1C"),
     pop = fromHex("#242424"),
     fill = fromHex("#D0D0D0"),
@@ -7974,6 +8320,7 @@ return {
     text = fromHex("#dee3eb"),
     muted = fromHex("#9aa5b5"),
     accent = fromHex("#c3cbd8"),
+    statusActive = fromHex("#4ADE80"),
     ink = fromHex("#141820"),
     pop = fromHex("#1c212b"),
     fill = fromHex("#b5becb"),
@@ -8012,8 +8359,9 @@ return {
     selected = fromHex("#2C2C2C"),
     border = fromHex("#303030"),
     text = fromHex("#ECECEC"),
-    muted = fromHex("#989898"),
+    muted = fromHex("#9E9E9E"),
     accent = fromHex("#D4D4D4"),
+    statusActive = fromHex("#4ADE80"),
     ink = fromHex("#0B0B0B"),
     pop = fromHex("#141414"),
     fill = fromHex("#CFCFCF"),
@@ -8055,6 +8403,7 @@ return {
     text = fromHex("#E8E8E8"),
     muted = fromHex("#A0A0A0"),
     accent = fromHex("#D0D0D0"),
+    statusActive = fromHex("#4ADE80"),
     ink = fromHex("#101010"),
     pop = fromHex("#191919"),
     fill = fromHex("#D0D0D0"),
@@ -8095,6 +8444,7 @@ return {
     text = fromHex("#181818"),
     muted = fromHex("#5c5c5c"),
     accent = fromHex("#3a3a3a"),
+    statusActive = fromHex("#22C55E"),
     ink = fromHex("#f2f2f2"),
     pop = fromHex("#efefef"),
     fill = fromHex("#404040"),
@@ -8135,6 +8485,7 @@ return {
     text = fromHex("#e0e5e7"),
     muted = fromHex("#a0adb2"),
     accent = fromHex("#c8d1d5"),
+    statusActive = fromHex("#4ADE80"),
     ink = fromHex("#202426"),
     pop = fromHex("#272c2e"),
     fill = fromHex("#c8d1d5"),
@@ -10958,7 +11309,7 @@ end
 __getNode("src/utility/style")
 __modules["src/utility/style"] = function(script, require)
 -- src/utility/style.lua
--- Centralized Obsidian Glass dimensions, spacing, radii, glassmorphism translucency, and transition timings
+-- Centralized Obsidian Glass dimensions, spacing, radii, typography, hit targets, and transition timings
 
 local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
@@ -10973,6 +11324,14 @@ local style = {
         Thumb = 4,
     },
 
+    -- Typography Hierarchy (18 / 14 / 13 / 11)
+    Text = {
+        PageTitle = 18,
+        CardTitle = 14,
+        Label = 13,
+        Meta = 11,
+    },
+
     -- Dimensions & Layout Spacing
     Layout = {
         SidebarExpanded = 204,
@@ -10985,9 +11344,14 @@ local style = {
         PagePadding = 16,
         ColumnGap = 12,
         RowHeight = 38,
+        CompactRowHeight = 36, -- Minimum 36px row height floor
         SliderRowHeight = 42,
         DisplayRowHeight = 46,
         ControlHeight = 28,
+        ToggleHitW = 42, -- Padded hitbox around 34x18 visual switch
+        ToggleHitH = 28,
+        GearHit = 26, -- >= 24px gear hitbox
+        FavStarGutter = 34, -- Reserved right padding for hover star button
         ActiveIndicatorWidth = 3,
         ProfileHeight = 46,
     },
@@ -11021,6 +11385,20 @@ local style = {
         Theme = 0.18,
     },
 }
+
+-- Applies Gotham SemiBold when supported, falling back cleanly to GothamBold
+function style.applySemiBold(label: TextLabel | TextButton)
+    local ok = pcall(function()
+        if typeof(Font) == "table" and (Font :: any).new and typeof(Enum) ~= "nil" then
+            (label :: any).FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
+        else
+            label.Font = Enum.Font.GothamBold
+        end
+    end)
+    if not ok then
+        label.Font = Enum.Font.GothamBold
+    end
+end
 
 return style
 end

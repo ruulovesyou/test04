@@ -44,6 +44,7 @@ GroupConfig:AddToggle("autofarm", "Autofarm", false, function(val)
 end, nil, {
     Tooltip = "Automates target collection when enabled. Click the gear for sub-settings.",
     Settings = true,
+    StatusDot = true,
 })
 
 GroupConfig:AddToggle("feature_b", "Feature B", false, function(val)
@@ -122,7 +123,7 @@ local GroupAdv = TabAdv:CreateGroup("Advanced", "wrench")
 GroupAdv:AddToggle("advanced", "Advanced option", false, function(val)
     print("Advanced option:", val)
 end, nil, {
-    Tooltip = "Reveals Delay, Intensity, and Delay range below.",
+    Tooltip = "Reveals Delay, Intensity and Range below",
     Settings = true,
 })
 
@@ -138,8 +139,8 @@ end, "", nil, {
     Depends = { flag = "advanced", equals = true },
 })
 
-GroupAdv:AddDual("delay_range", "Delay range", { 150, 750 }, 0, 1000, 25, function(val)
-    print("Delay range:", val[1], "-", val[2])
+GroupAdv:AddDual("delay_range", "Range", { 150, 750 }, 0, 1000, 25, function(val)
+    print("Range:", val[1], "-", val[2])
 end, "ms", nil, {
     Depends = { flag = "advanced", equals = true },
 })

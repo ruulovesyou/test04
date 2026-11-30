@@ -1,6 +1,6 @@
 --!strict
 -- src/utility/style.lua
--- Centralized Obsidian Glass dimensions, spacing, radii, glassmorphism translucency, and transition timings
+-- Centralized Obsidian Glass dimensions, spacing, radii, typography, hit targets, and transition timings
 
 local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
@@ -15,6 +15,14 @@ local style = {
         Thumb = 4,
     },
 
+    -- Typography Hierarchy (18 / 14 / 13 / 11)
+    Text = {
+        PageTitle = 18,
+        CardTitle = 14,
+        Label = 13,
+        Meta = 11,
+    },
+
     -- Dimensions & Layout Spacing
     Layout = {
         SidebarExpanded = 204,
@@ -27,9 +35,14 @@ local style = {
         PagePadding = 16,
         ColumnGap = 12,
         RowHeight = 38,
+        CompactRowHeight = 36, -- Minimum 36px row height floor
         SliderRowHeight = 42,
         DisplayRowHeight = 46,
         ControlHeight = 28,
+        ToggleHitW = 42, -- Padded hitbox around 34x18 visual switch
+        ToggleHitH = 28,
+        GearHit = 26, -- >= 24px gear hitbox
+        FavStarGutter = 34, -- Reserved right padding for hover star button
         ActiveIndicatorWidth = 3,
         ProfileHeight = 46,
     },
@@ -63,5 +76,19 @@ local style = {
         Theme = 0.18,
     },
 }
+
+-- Applies Gotham SemiBold when supported, falling back cleanly to GothamBold
+function style.applySemiBold(label: TextLabel | TextButton)
+    local ok = pcall(function()
+        if typeof(Font) == "table" and (Font :: any).new and typeof(Enum) ~= "nil" then
+            (label :: any).FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
+        else
+            label.Font = Enum.Font.GothamBold
+        end
+    end)
+    if not ok then
+        label.Font = Enum.Font.GothamBold
+    end
+end
 
 return style

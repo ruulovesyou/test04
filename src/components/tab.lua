@@ -106,7 +106,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Name = "Breadcrumb",
         Text = catPrefix,
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-3),
+        TextSize = style.Text.Meta,
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -119,14 +119,15 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Name = "PageTitle",
         Text = tabName,
         Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(3),
+        TextSize = style.Text.PageTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(0, 15),
-        Size = UDim2.new(1, 0, 0, 20),
+        Size = UDim2.new(1, 0, 0, 22),
         Parent = pageHeader,
     })
+    style.applySemiBold(titleLabel :: TextLabel)
     tb:bind(titleLabel, "TextColor3", "text")
 
     -- Meaningful Empty State when a tab has no groups yet

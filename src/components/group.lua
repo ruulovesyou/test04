@@ -81,7 +81,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Name = "HeaderLabel",
         Text = titleText,
         Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(0),
+        TextSize = style.Text.CardTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,

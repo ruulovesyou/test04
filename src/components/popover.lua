@@ -46,7 +46,7 @@ function popover.new(window: any)
         Parent = root,
     })
     instance.corner(pop, style.Radii.Overlay)
-    instance.padding(pop, 14, 14, 14, 14)
+    local popPad = instance.padding(pop, 14, 14, 14, 14)
     local popStroke = instance.stroke(pop, tb:get("border"), 1, style.Alpha.OverlayBorder)
     instance.shadow(pop, 30, style.Alpha.Shadow, root)
     tb:bind(pop, "BackgroundColor3", "pop")
@@ -252,6 +252,8 @@ function popover.new(window: any)
         _window = window,
         _backdrop = backdrop,
         _pop = pop,
+        _popPad = popPad,
+        _popHead = popHead,
         _popStroke = popStroke,
         _popTitle = popTitle,
         _popBody = popBody,
@@ -305,20 +307,45 @@ function popover:_position(panel: GuiObject, anchor: GuiObject, width: number, h
     local aSize = anchor.AbsoluteSize
 
     local relLeft = (aPos.X - rootPos.X) / scale
+    local relRight = (aPos.X + aSize.X - rootPos.X) / scale
     local relTop = (aPos.Y - rootPos.Y) / scale
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / scale
 
-    local maxW = math.max(180, rootW - 20)
+    local maxW = math.max(168, rootW - 20)
     local w = math.min(width, maxW)
-    local maxH = math.max(120, rootH - 58)
+    local maxH = math.max(80, rootH - 58)
     local h = math.min(height, maxH)
 
-    local x = math.clamp(relLeft, 10, math.max(10, rootW - w - 10))
-    local y = relBottom + 6
-    if y + h > rootH - 10 and relTop > h + 6 then
-        y = relTop - h - 6
+    local pad = 10
+    local topFloor = style.Layout.TopbarHeight + 6
+    local x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+    local y: number
+
+    -- 1. Try below anchor
+    if relBottom + 6 + h <= rootH - pad then
+        y = relBottom + 6
+    -- 2. Try above anchor
+    elseif relTop - 6 - h >= topFloor then
+        y = relTop - 6 - h
+    -- 3. Try beside anchor (right, then left) so overlay never covers the control
+    elseif relRight + 8 + w <= rootW - pad then
+        x = relRight + 8
+        y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+    elseif relLeft - 8 - w >= pad then
+        x = relLeft - 8 - w
+        y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
+    else
+        -- 4. Ultra-small viewport fallback: clamp height strictly into larger band
+        local belowSpace = math.max(60, (rootH - pad) - (relBottom + 6))
+        local aboveSpace = math.max(60, (relTop - 6) - topFloor)
+        if belowSpace >= aboveSpace then
+            h = math.min(h, belowSpace)
+            y = relBottom + 6
+        else
+            h = math.min(h, aboveSpace)
+            y = relTop - 6 - h
+        end
     end
-    y = math.clamp(y, 50, math.max(50, rootH - h - 10))
 
     panel.Size = UDim2.fromOffset(math.round(w), math.round(h))
     panel.Position = UDim2.fromOffset(math.round(x), math.round(y))
@@ -362,7 +389,7 @@ function popover:Open(
     height: number,
     buildFn: (body: ScrollingFrame) -> (),
     onClose: (() -> ())?,
-    hideScrollbar: boolean?
+    hideScrollbarOrOpts: (boolean | { hideHeader: boolean?, hideScrollbar: boolean? })?
 )
     if self:IsOpen(kind, anchor) then
         self:Close()
@@ -370,11 +397,31 @@ function popover:Open(
     end
     self:Close()
 
+    local opts = if typeof(hideScrollbarOrOpts) == "table" then hideScrollbarOrOpts else {}
+    local hideScrollbar = if typeof(hideScrollbarOrOpts) == "boolean" then hideScrollbarOrOpts else (opts.hideScrollbar == true)
+    local hideHeader = opts.hideHeader == true
+
     self._anchor = anchor
     self._kind = kind
     self._onClose = onClose
     setAnchorActive(self._window._themeBinder, anchor, true)
     self._popTitle.Text = title
+    self._popHead.Visible = not hideHeader
+    if hideHeader then
+        self._popPad.PaddingTop = UDim.new(0, 6)
+        self._popPad.PaddingBottom = UDim.new(0, 6)
+        self._popPad.PaddingLeft = UDim.new(0, 6)
+        self._popPad.PaddingRight = UDim.new(0, 6)
+        self._popBody.Position = UDim2.fromOffset(0, 0)
+        self._popBody.Size = UDim2.fromScale(1, 1)
+    else
+        self._popPad.PaddingTop = UDim.new(0, 14)
+        self._popPad.PaddingBottom = UDim.new(0, 14)
+        self._popPad.PaddingLeft = UDim.new(0, 14)
+        self._popPad.PaddingRight = UDim.new(0, 14)
+        self._popBody.Position = UDim2.fromOffset(0, 34)
+        self._popBody.Size = UDim2.new(1, 0, 1, -34)
+    end
     self._popBody.CanvasPosition = Vector2.zero
     self._popBody.ScrollBarThickness = if hideScrollbar then 0 else 2
 
@@ -662,7 +709,14 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         table.clear(dragConns)
     end
 
-    self:Open("Settings", anchor, "settings", 368, 396, function(body)
+    local tabHeights: { [string]: number } = {
+        Themes = 328,
+        ["UI Settings"] = 368,
+        ["Save Configs"] = 266,
+    }
+    local startH = tabHeights[self._settingsTab] or 368
+
+    self:Open("Settings", anchor, "settings", 368, startH, function(body)
         local tabBar = instance.create("Frame", {
             Name = "SettingsTabs",
             Size = UDim2.new(1, 0, 0, 32),
@@ -715,6 +769,15 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         local function switchSettingsTab(targetName: string, animated: boolean)
             self._settingsTab = targetName
             local idx = table.find(tabNames, targetName) or 1
+            local targetH = tabHeights[targetName] or 368
+            if self._pop and self._pop.Visible then
+                runtime.tween(
+                    self._pop,
+                    runtime.Presets.Spring,
+                    { Size = UDim2.fromOffset(368, targetH) },
+                    animated and win._animations
+                )
+            end
             runtime.tween(
                 tabPill,
                 runtime.Presets.Spring,
@@ -1162,9 +1225,76 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         tb:bind(profBtn, "TextColor3", "text")
         instance.attachHover(profBtn, tb, "input", "hover", nil, runtime, function() return win._animations end)
 
-        local function updateCfgStatus()
+        local saveBtn = instance.create("TextButton", {
+            Name = "SavePrimaryBtn",
+            Text = "Save current settings",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamBold,
+            TextSize = 12,
+            TextColor3 = tb:get("ink"),
+            BackgroundColor3 = tb:get("accent"),
+            Size = UDim2.new(1, 0, 0, 32),
+            LayoutOrder = 2,
+            ZIndex = 33,
+            Parent = cfgPage,
+        }) :: TextButton
+        instance.corner(saveBtn, style.Radii.Control)
+        tb:bind(saveBtn, "TextColor3", "ink")
+        tb:bind(saveBtn, "BackgroundColor3", "accent")
+
+        local actRow = instance.create("Frame", {
+            Size = UDim2.new(1, 0, 0, 32),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            ZIndex = 33,
+            Parent = cfgPage,
+        })
+
+        local loadBtn = instance.create("TextButton", {
+            Name = "LoadBtn",
+            Text = "Load",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.new(0.5, -4, 1, 0),
+            Position = UDim2.fromOffset(0, 0),
+            ZIndex = 34,
+            Parent = actRow,
+        }) :: TextButton
+        instance.corner(loadBtn, style.Radii.Control)
+        local loadStroke = instance.stroke(loadBtn, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(loadStroke, "Color", "border")
+
+        local delBtn = instance.create("TextButton", {
+            Name = "DeleteBtn",
+            Text = "Delete",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("muted"),
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.new(0.5, -4, 1, 0),
+            Position = UDim2.new(0.5, 4, 0, 0),
+            ZIndex = 34,
+            Parent = actRow,
+        }) :: TextButton
+        instance.corner(delBtn, style.Radii.Control)
+        local delStroke = instance.stroke(delBtn, tb:get("border"), 1, style.Alpha.Border)
+        tb:bind(delStroke, "Color", "border")
+
+        local function refreshCfgButtons()
+            local hasSnap = win._profiles[win._profile] ~= nil
+            loadBtn.Active = hasSnap
+            delBtn.Active = hasSnap
+            loadBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
+            loadBtn.TextTransparency = if hasSnap then 0 else 0.5
+            loadBtn.TextColor3 = if hasSnap then tb:get("text") else tb:get("muted")
+            delBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
+            delBtn.TextTransparency = if hasSnap then 0 else 0.5
             if statusLabel then
-                statusLabel.Text = if win._profiles[win._profile]
+                statusLabel.Text = if hasSnap
                     then ("Saved snapshot ready for " .. win._profile .. ".")
                     else ("No saved snapshot for " .. win._profile .. " yet.")
             end
@@ -1174,95 +1304,44 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             local idx = table.find(profiles, win._profile) or 1
             win._profile = profiles[(idx % #profiles) + 1]
             profBtn.Text = win._profile
-            updateCfgStatus()
+            refreshCfgButtons()
         end)
-
-        local actRow = instance.create("Frame", {
-            Size = UDim2.new(1, 0, 0, 38),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 2,
-            ZIndex = 33,
-            Parent = cfgPage,
-        })
-        instance.corner(actRow, style.Radii.Control)
-        instance.padding(actRow, 0, 8, 0, 8)
-
-        local actLbl = instance.create("TextLabel", {
-            Text = "Configuration",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 13,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -180, 1, 0),
-            ZIndex = 34,
-            Parent = actRow,
-        })
-        tb:bind(actLbl, "TextColor3", "text")
-
-        local function makeCfgBtn(txt: string, posX: number, mutedText: boolean): TextButton
-            local b = instance.create("TextButton", {
-                Text = txt,
-                AutoButtonColor = false,
-                Font = Enum.Font.GothamMedium,
-                TextSize = 12,
-                TextColor3 = if mutedText then tb:get("muted") else tb:get("text"),
-                BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(52, 26),
-                Position = UDim2.new(1, posX, 0.5, -13),
-                ZIndex = 34,
-                Parent = actRow,
-            }) :: TextButton
-            instance.corner(b, style.Radii.Control)
-            instance.stroke(b, tb:get("border"), 1, style.Alpha.Border)
-            tb:bind(b, "TextColor3", if mutedText then "muted" else "text")
-            instance.attachHover(b, tb, "input", "hover", nil, runtime, function() return win._animations end)
-            return b
-        end
-
-        local saveBtn = makeCfgBtn("Save", -168, false)
-        local loadBtn = makeCfgBtn("Load", -112, false)
-        local delBtn = makeCfgBtn("Delete", -56, true)
 
         statusLabel = instance.create("TextLabel", {
             Text = "",
             Font = Enum.Font.Gotham,
-            TextSize = 11,
+            TextSize = style.Text.Meta,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 22),
-            LayoutOrder = 3,
+            Size = UDim2.new(1, 0, 0, 20),
+            LayoutOrder = 4,
             ZIndex = 33,
             Parent = cfgPage,
         }) :: TextLabel
-        instance.padding(statusLabel, 0, 8, 0, 8)
+        instance.padding(statusLabel, 0, 4, 0, 4)
         tb:bind(statusLabel, "TextColor3", "muted")
-        updateCfgStatus()
+        refreshCfgButtons()
 
         saveBtn.MouseButton1Click:Connect(function()
             win._profiles[win._profile] = win:Snapshot()
-            updateCfgStatus()
+            refreshCfgButtons()
             win:Notify("Saved profile: " .. win._profile)
         end)
         loadBtn.MouseButton1Click:Connect(function()
             local snap = win._profiles[win._profile]
-            if snap then
-                win:Restore(snap)
-                win:Notify("Loaded profile: " .. win._profile)
-            else
-                win:Notify("No saved configuration for " .. win._profile)
-            end
+            if not snap then return end
+            win:Restore(snap)
+            win:Notify("Loaded profile: " .. win._profile)
         end)
         delBtn.MouseButton1Click:Connect(function()
+            if not win._profiles[win._profile] then return end
             self:Confirm(
                 "Delete saved configuration?",
                 "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
                 function()
                     win._profiles[win._profile] = nil
-                    updateCfgStatus()
+                    refreshCfgButtons()
                     win:Notify("Saved configuration deleted")
                 end
             )

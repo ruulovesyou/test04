@@ -1150,9 +1150,9 @@ function window:_rowHeight(base: number?): number
     if self._touch then
         return math.max(46, b + 8)
     elseif self._density == "Compact" then
-        return math.max(32, b - 5)
+        return math.max(style.Layout.CompactRowHeight, b - 2)
     end
-    return b
+    return math.max(style.Layout.CompactRowHeight, b)
 end
 
 function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
@@ -1182,7 +1182,8 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
 
         local dep = p.Depends or p.depends
         if typeof(dep) == "table" and dep.flag then
-            local function evalDepends()
+            local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
+            local function evalDepends(animated: boolean?)
                 if entry._visibleOverride ~= nil then
                     row.Visible = entry._visibleOverride
                     return
@@ -1196,11 +1197,38 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 else
                     match = curVal ~= nil and curVal ~= false
                 end
-                row.Visible = match
+
+                local anim = (animated == true) and self._animations
+                if match then
+                    row.Visible = true
+                    if anim then
+                        row.ClipsDescendants = true
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
+                        task.delay(style.Timing.Toggle + 0.02, function()
+                            if row.Parent then row.ClipsDescendants = false end
+                        end)
+                    else
+                        row.Size = UDim2.new(1, 0, 0, targetH)
+                    end
+                else
+                    if anim then
+                        row.ClipsDescendants = true
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
+                        task.delay(style.Timing.Toggle + 0.02, function()
+                            if row.Parent and not (self._registry:get(dep.flag) == dep.equals) then
+                                row.Visible = false
+                            end
+                        end)
+                    else
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Visible = false
+                    end
+                end
             end
-            evalDepends()
+            evalDepends(false)
             self:_trackConnection(self._registry:on(dep.flag, function()
-                evalDepends()
+                evalDepends(true)
             end))
         end
 
@@ -1210,6 +1238,58 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     end
 
     if flag and flag ~= "" then
+        -- Hover Favorites Star in reserved right gutter (zero overlap with control widgets)
+        if kind ~= "paragraph" then
+            local rowPad = row:FindFirstChildOfClass("UIPadding")
+            if rowPad then
+                (rowPad :: UIPadding).PaddingRight = UDim.new(0, style.Layout.FavStarGutter)
+            end
+            local starBtn = instance.create("TextButton", {
+                Name = "FavStarBtn",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(24, 24),
+                Position = UDim2.new(1, 2, 0.5, -12),
+                ZIndex = 12,
+                Parent = row,
+            }) :: TextButton
+            local starIcon = icons.create("star", {
+                Name = "StarIcon",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(13, 13),
+                ImageTransparency = if self._pins[flag] then 0.1 else 1,
+                ImageColor3 = if self._pins[flag] then self._themeBinder:get("accent") else self._themeBinder:get("muted"),
+                ZIndex = 13,
+                Parent = starBtn,
+            })
+            local rowHovered = false
+            local function syncStar(animated: boolean)
+                if not starIcon then return end
+                local isPinned = self._pins[flag] == true
+                local targetTrans = if isPinned then 0.05 elseif rowHovered then 0.25 else 1
+                local targetCol = if isPinned then self._themeBinder:get("accent") else self._themeBinder:get("muted")
+                runtime.tween(starIcon, runtime.Presets.Fast, {
+                    ImageTransparency = targetTrans,
+                    ImageColor3 = targetCol,
+                }, animated and self._animations)
+            end
+            row.MouseEnter:Connect(function() rowHovered = true; syncStar(true) end)
+            row.MouseLeave:Connect(function() rowHovered = false; syncStar(true) end)
+            starBtn.MouseButton1Click:Connect(function()
+                if self._pins[flag] then
+                    self._pins[flag] = nil
+                    self:Notify("Removed from favorites")
+                else
+                    self._pins[flag] = true
+                    self:Notify("Added to favorites")
+                end
+                syncStar(true)
+                if self._favActive then self:_renderFavorites() end
+            end)
+        end
+
         row.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton2 then
                 local pinned = self._pins[flag] == true
@@ -1596,6 +1676,17 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         Parent = catBtn,
     })
 
+    local catActiveDot = instance.create("Frame", {
+        Name = "ActiveStatusDot",
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.new(1, -22, 0.5, -3),
+        BackgroundColor3 = tb:get("statusActive"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = catBtn,
+    })
+    instance.corner(catActiveDot, 3)
+
     local subList = instance.create("Frame", {
         Name = "SubList",
         Position = UDim2.fromOffset(0, 34),
@@ -1628,11 +1719,32 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         _icon = catIcon,
         _label = catLabel,
         _chev = catChev,
+        _activeDot = catActiveDot,
         _subList = subList,
         _tabs = {},
         _open = false,
         _hovered = false,
     }
+
+    catObj._syncActiveDot = function()
+        local anyActive = false
+        for _, t in ipairs(catObj._tabs) do
+            for _, grp in ipairs(t._groups or {}) do
+                for _, el in ipairs(grp._elements or {}) do
+                    if el._statusDot and el._flag and self._registry:get(el._flag) == true then
+                        anyActive = true
+                        break
+                    end
+                end
+                if anyActive then break end
+            end
+            if anyActive then break end
+        end
+        catActiveDot.BackgroundColor3 = tb:get("statusActive")
+        runtime.tween(catActiveDot, runtime.Presets.Toggle, {
+            BackgroundTransparency = if anyActive then 0 else 1,
+        }, self._animations)
+    end
 
     local function updateCatVisual(animated: boolean)
         local open = catObj._open and not self._collapsed

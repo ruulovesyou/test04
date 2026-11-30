@@ -52,18 +52,34 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
+    local hasStatusDot = props.StatusDot == true or props.statusDot == true
+
+    local statusDot: Frame? = nil
+    if hasStatusDot then
+        statusDot = instance.create("Frame", {
+            Name = "ActiveStatusDot",
+            Size = UDim2.fromOffset(6, 6),
+            Position = UDim2.new(0, textLeft, 0.5, -3),
+            BackgroundColor3 = tb:get("statusActive"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = row,
+        }) :: Frame
+        instance.corner(statusDot :: Frame, 3)
+        textLeft += 12
+    end
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Toggle",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1), -- 13px
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + (if hasSettings then 78 else 48)), 1, 0),
+        Size = UDim2.new(1, -(textLeft + (if hasSettings then 82 else 48)), 1, 0),
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
@@ -76,11 +92,11 @@ function toggle.new(parentGroup: any, props: { [string]: any })
             AutoButtonColor = false,
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(24, 24),
-            Position = UDim2.new(1, -68, 0.5, -12),
+            Size = UDim2.fromOffset(style.Layout.GearHit, style.Layout.GearHit),
+            Position = UDim2.new(1, -72, 0.5, -math.floor(style.Layout.GearHit / 2)),
             Parent = row,
         }) :: TextButton
-        instance.corner(gearBtn :: TextButton, 4)
+        instance.corner(gearBtn :: TextButton, style.Radii.Control)
         local gIcon = icons.create("settings", {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
@@ -96,34 +112,47 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         end)
     end
 
-    local switch = instance.create("TextButton", {
-        Name = "Switch",
+    -- Padded 42x28 hitbox around 34x18 visual switch (keeps visual compact while meeting hit target floor)
+    local switchHit = instance.create("TextButton", {
+        Name = "SwitchHit",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(38, 20),
-        Position = UDim2.new(1, -38, 0.5, -10),
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(style.Layout.ToggleHitW, style.Layout.ToggleHitH),
+        Position = UDim2.new(1, -40, 0.5, -math.floor(style.Layout.ToggleHitH / 2)),
         Parent = row,
+    }) :: TextButton
+
+    local switch = instance.create("Frame", {
+        Name = "Switch",
+        BackgroundColor3 = tb:get("input"),
+        Size = UDim2.fromOffset(34, 18),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BorderSizePixel = 0,
+        Parent = switchHit,
     })
-    instance.corner(switch, 10)
+    instance.corner(switch, 9)
     local swStroke = instance.stroke(switch, tb:get("border"), 1, style.Alpha.Border)
 
     local knob = instance.create("Frame", {
         Name = "Knob",
         BackgroundColor3 = tb:get("muted"),
-        Size = UDim2.fromOffset(14, 14),
+        Size = UDim2.fromOffset(12, 12),
         Position = UDim2.fromOffset(3, 3),
         BorderSizePixel = 0,
         Parent = switch,
     })
-    instance.corner(knob, 7)
+    instance.corner(knob, 6)
 
     local self = setmetatable({
         _window = window,
+        _parentGroup = parentGroup,
         _flag = flag,
         _row = row,
-        _switch = switch,
+        _switch = switchHit,
         _knob = knob,
+        _statusDot = statusDot,
         _gearBtn = gearBtn,
         _settingsSpec = settingsSpec,
         _props = props,
@@ -138,7 +167,7 @@ function toggle.new(parentGroup: any, props: { [string]: any })
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then 21 else 3
+        local targetX = if val then 19 else 3
         local targetBg = if val then tb:get("accent") else tb:get("input")
         local targetKnob = if val then tb:get("ink") else tb:get("muted")
 
@@ -153,9 +182,18 @@ function toggle.new(parentGroup: any, props: { [string]: any })
             Color = tb:get("border"),
             Transparency = if val then 1 else style.Alpha.Border,
         }, anim)
+        if statusDot then
+            statusDot.BackgroundColor3 = tb:get("statusActive")
+            runtime.tween(statusDot, runtime.Presets.Toggle, {
+                BackgroundTransparency = if val then 0 else 1,
+            }, anim)
+            if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
+                parentGroup._tab._category._syncActiveDot()
+            end
+        end
     end
 
-    switch.MouseButton1Click:Connect(function()
+    switchHit.MouseButton1Click:Connect(function()
         registry:set(flag, not registry:get(flag))
     end)
 
@@ -199,45 +237,133 @@ function toggle:_openSettings()
                 local opts = item.options or { "Standard", "Fast" }
                 reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts })
                 local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 36),
-                    BackgroundColor3 = tb:get("row"),
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundTransparency = 1,
                     BorderSizePixel = 0,
                     Parent = body,
                 })
-                instance.corner(r, 4)
-                instance.padding(r, 0, 8, 0, 8)
-                tb:bind(r, "BackgroundColor3", "row")
+                instance.list(r, { Padding = UDim.new(0, 4) })
+
+                local headRow = instance.create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 36),
+                    BackgroundColor3 = tb:get("hover"),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    LayoutOrder = 1,
+                    Parent = r,
+                })
+                instance.corner(headRow, style.Radii.Control)
+                instance.padding(headRow, 0, 6, 0, 6)
+                instance.attachRowHover(headRow, tb, runtime, function() return window._animations end)
+
                 local l = instance.create("TextLabel", {
                     Text = item.title or "Mode",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
+                    TextSize = style.Text.Label,
                     TextColor3 = tb:get("text"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
                     Size = UDim2.new(0.45, 0, 1, 0),
-                    Parent = r,
+                    Parent = headRow,
                 })
                 tb:bind(l, "TextColor3", "text")
-                local btn = instance.create("TextButton", {
+
+                local dropBtn = instance.create("TextButton", {
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundColor3 = tb:get("input"),
+                    Size = UDim2.new(0.52, 0, 0, 28),
+                    Position = UDim2.new(0.48, 0, 0.5, -14),
+                    Parent = headRow,
+                }) :: TextButton
+                instance.corner(dropBtn, style.Radii.Input)
+                instance.padding(dropBtn, 0, 22, 0, 9)
+                local dStroke = instance.stroke(dropBtn, tb:get("border"), 1, style.Alpha.Border)
+                tb:bind(dStroke, "Color", "border")
+                instance.attachHover(dropBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+                local dropVal = instance.create("TextLabel", {
                     Text = tostring(reg:get(subFlag)),
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 11,
+                    TextSize = style.Text.Meta,
                     TextColor3 = tb:get("text"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromScale(1, 1),
+                    Parent = dropBtn,
+                })
+                tb:bind(dropVal, "TextColor3", "text")
+
+                local dChev = icons.create("chevron-down", {
+                    Size = UDim2.fromOffset(13, 13),
+                    Position = UDim2.new(1, 4, 0.5, -6),
+                    Parent = dropBtn,
+                })
+                if dChev then tb:bind(dChev, "ImageColor3", "muted") end
+
+                local optDrawer = instance.create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = tb:get("input"),
-                    Size = UDim2.new(0.52, 0, 0, 24),
-                    Position = UDim2.new(0.48, 0, 0.5, -12),
+                    BorderSizePixel = 0,
+                    Visible = false,
+                    LayoutOrder = 2,
                     Parent = r,
                 })
-                instance.corner(btn, 4)
-                tb:bind(btn, "BackgroundColor3", "input")
-                tb:bind(btn, "TextColor3", "text")
-                btn.MouseButton1Click:Connect(function()
+                instance.corner(optDrawer, style.Radii.Control)
+                instance.padding(optDrawer, 4, 4, 4, 4)
+                instance.list(optDrawer, { Padding = UDim.new(0, 2) })
+                local drStroke = instance.stroke(optDrawer, tb:get("border"), 1, style.Alpha.Border)
+                tb:bind(drStroke, "Color", "border")
+
+                local function rebuildDrawer()
+                    for _, ch in ipairs(optDrawer:GetChildren()) do
+                        if ch:IsA("GuiObject") then ch:Destroy() end
+                    end
                     local cur = reg:get(subFlag)
-                    local idx = table.find(opts, cur) or 1
-                    local nextOpt = opts[(idx % #opts) + 1]
-                    reg:set(subFlag, nextOpt)
-                    btn.Text = nextOpt
-                    if item.callback then item.callback(nextOpt) end
+                    for _, opt in ipairs(opts) do
+                        local isSel = (cur == opt)
+                        local oBtn = instance.create("TextButton", {
+                            Text = "",
+                            AutoButtonColor = false,
+                            BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
+                            BackgroundTransparency = if isSel then 0.2 else 1,
+                            Size = UDim2.new(1, 0, 0, 28),
+                            Parent = optDrawer,
+                        }) :: TextButton
+                        instance.corner(oBtn, 4)
+                        instance.padding(oBtn, 0, 8, 0, 8)
+                        local oLbl = instance.create("TextLabel", {
+                            Text = opt,
+                            Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium,
+                            TextSize = style.Text.Meta,
+                            TextColor3 = tb:get("text"),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            BackgroundTransparency = 1,
+                            Size = UDim2.new(1, -18, 1, 0),
+                            Parent = oBtn,
+                        })
+                        if isSel then
+                            local chk = icons.create("check", {
+                                Size = UDim2.fromOffset(13, 13),
+                                Position = UDim2.new(1, -13, 0.5, -6),
+                                Parent = oBtn,
+                            })
+                            if chk then tb:bind(chk, "ImageColor3", "accent") end
+                        end
+                        oBtn.MouseButton1Click:Connect(function()
+                            reg:set(subFlag, opt)
+                            dropVal.Text = opt
+                            optDrawer.Visible = false
+                            if item.callback then item.callback(opt) end
+                        end)
+                    end
+                end
+
+                dropBtn.MouseButton1Click:Connect(function()
+                    optDrawer.Visible = not optDrawer.Visible
+                    if optDrawer.Visible then rebuildDrawer() end
                 end)
             elseif kind == "slider" then
                 local mn = item.min or 0
@@ -306,22 +432,24 @@ function toggle:_openSettings()
                     end
                 end)
             else
-                reg:register({ flag = subFlag, type = "toggle", default = item.default == true })
+                reg:register({ flag = subFlag, type = "check", default = item.default == true })
                 local r = instance.create("TextButton", {
                     Text = "",
                     AutoButtonColor = false,
-                    Size = UDim2.new(1, 0, 0, 34),
-                    BackgroundColor3 = tb:get("row"),
+                    Size = UDim2.new(1, 0, 0, 36),
+                    BackgroundColor3 = tb:get("hover"),
+                    BackgroundTransparency = 1,
                     BorderSizePixel = 0,
                     Parent = body,
                 })
-                instance.corner(r, 4)
-                instance.padding(r, 0, 8, 0, 8)
-                tb:bind(r, "BackgroundColor3", "row")
+                instance.corner(r, style.Radii.Control)
+                instance.padding(r, 0, 6, 0, 6)
+                instance.attachRowHover(r, tb, runtime, function() return window._animations end)
+
                 local l = instance.create("TextLabel", {
                     Text = item.title or "Option",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
+                    TextSize = style.Text.Label,
                     TextColor3 = tb:get("text"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
@@ -329,18 +457,30 @@ function toggle:_openSettings()
                     Parent = r,
                 })
                 tb:bind(l, "TextColor3", "text")
+
                 local chk = instance.create("Frame", {
-                    Size = UDim2.fromOffset(16, 16),
-                    Position = UDim2.new(1, -16, 0.5, -8),
+                    Size = UDim2.fromOffset(18, 18),
+                    Position = UDim2.new(1, -18, 0.5, -9),
                     BackgroundColor3 = if reg:get(subFlag) then tb:get("accent") else tb:get("input"),
                     BorderSizePixel = 0,
                     Parent = r,
                 })
-                instance.corner(chk, 4)
+                instance.corner(chk, style.Radii.Control)
+                local chkStroke = instance.stroke(chk, if reg:get(subFlag) then tb:get("accent") else tb:get("border"), 1, style.Alpha.Border)
+                local chkIcon = icons.create("check", {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromOffset(13, 13),
+                    ImageColor3 = tb:get("ink"),
+                    ImageTransparency = if reg:get(subFlag) then 0 else 1,
+                    Parent = chk,
+                })
                 r.MouseButton1Click:Connect(function()
                     local nv = not reg:get(subFlag)
                     reg:set(subFlag, nv)
                     chk.BackgroundColor3 = if nv then tb:get("accent") else tb:get("input")
+                    chkStroke.Color = if nv then tb:get("accent") else tb:get("border")
+                    if chkIcon then chkIcon.ImageTransparency = if nv then 0 else 1 end
                     if item.callback then item.callback(nv) end
                 end)
             end

@@ -30,6 +30,7 @@ return {
     text = fromHex("#dee3eb"),
     muted = fromHex("#9aa5b5"),
     accent = fromHex("#c3cbd8"),
+    statusActive = fromHex("#4ADE80"),
     ink = fromHex("#141820"),
     pop = fromHex("#1c212b"),
     fill = fromHex("#b5becb"),

@@ -282,29 +282,40 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     local function openPopover()
-        local popH = math.min(316, 100 + math.min(6, math.max(1, #self._options)) * 34 + (if isMulti then 36 else 0))
-        window._popover:Open(titleText, trigger, "drop_" .. flag, 300, popH, function(body)
-            local filterBox = instance.create("TextBox", {
-                Name = "Filter",
-                Text = "",
-                PlaceholderText = "Search options...",
-                Font = Enum.Font.Gotham,
-                TextSize = 13,
-                TextColor3 = tb:get("text"),
-                PlaceholderColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                ClearTextOnFocus = false,
-                BackgroundColor3 = tb:get("input"),
-                Size = UDim2.new(1, 0, 0, 32),
-                LayoutOrder = 1,
-                ZIndex = 32,
-                Parent = body,
-            }) :: TextBox
-            instance.corner(filterBox, 4)
-            instance.padding(filterBox, 0, 9, 0, 9)
-            tb:bind(filterBox, "BackgroundColor3", "input")
-            tb:bind(filterBox, "TextColor3", "text")
-            tb:bind(filterBox, "PlaceholderColor3", "muted")
+        local showSearch = (#self._options > 7)
+        local compactMenu = (not isMulti) and (not showSearch)
+        local triggerW = trigger.AbsoluteSize.X / math.max(0.5, window._scale or 1)
+        local popW = if compactMenu then math.max(176, math.round(triggerW)) else 300
+        local rowCount = math.min(7, math.max(1, #self._options))
+        local popH = if compactMenu
+            then (rowCount * 34 + 14)
+            else math.min(316, (if showSearch then 100 else 64) + rowCount * 34 + (if isMulti then 36 else 0))
+
+        window._popover:Open(titleText, trigger, "drop_" .. flag, popW, popH, function(body)
+            local filterBox: TextBox? = nil
+            if showSearch then
+                filterBox = instance.create("TextBox", {
+                    Name = "Filter",
+                    Text = "",
+                    PlaceholderText = "Search options...",
+                    Font = Enum.Font.Gotham,
+                    TextSize = style.Text.Label,
+                    TextColor3 = tb:get("text"),
+                    PlaceholderColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    ClearTextOnFocus = false,
+                    BackgroundColor3 = tb:get("input"),
+                    Size = UDim2.new(1, 0, 0, 32),
+                    LayoutOrder = 1,
+                    ZIndex = 32,
+                    Parent = body,
+                }) :: TextBox
+                instance.corner(filterBox :: TextBox, style.Radii.Input)
+                instance.padding(filterBox :: TextBox, 0, 9, 0, 9)
+                tb:bind(filterBox :: TextBox, "BackgroundColor3", "input")
+                tb:bind(filterBox :: TextBox, "TextColor3", "text")
+                tb:bind(filterBox :: TextBox, "PlaceholderColor3", "muted")
+            end
 
             local optsHolder = instance.create("Frame", {
                 Name = "OptionsList",
@@ -315,13 +326,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 ZIndex = 32,
                 Parent = body,
             })
-            instance.list(optsHolder, { Padding = UDim.new(0, 3) })
+            instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function renderOpts()
                 for _, ch in ipairs(optsHolder:GetChildren()) do
                     if ch:IsA("GuiObject") then ch:Destroy() end
                 end
-                local q = filterBox.Text:lower()
+                local q = if filterBox then filterBox.Text:lower() else ""
                 local current = registry:get(flag)
                 local shown = 0
 
@@ -434,7 +445,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                 end
             end
 
-            filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+            if filterBox then
+                filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+            end
             renderOpts()
 
             if isMulti then
@@ -501,7 +514,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
                     window._popover:Close()
                 end)
             end
-        end)
+        end, nil, { hideHeader = compactMenu, hideScrollbar = compactMenu })
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
