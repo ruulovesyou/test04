@@ -63,7 +63,10 @@ function popover.new(window: any)
     })
     instance.corner(dimmer, style.Radii.Window)
 
-    local function syncDimmerBounds()
+    local dialogMask: TextButton? = nil
+    local boundsConns: { RBXScriptConnection } = {}
+
+    local function syncWindowBounds(target: GuiObject)
         if not mainWin or not mainWin.Parent then return end
         local s = math.max(0.5, window._scale or 1)
         local rootPos = root.AbsolutePosition
@@ -73,12 +76,20 @@ function popover.new(window: any)
         local ry = (mPos.Y - rootPos.Y) / s
         local rw = if mSize.X > 0 then (mSize.X / s) else mainWin.Size.X.Offset
         local rh = if mSize.Y > 0 then (mSize.Y / s) else mainWin.Size.Y.Offset
-        dimmer.Position = UDim2.fromOffset(math.round(rx), math.round(ry))
-        dimmer.Size = UDim2.fromOffset(math.round(rw), math.round(rh))
+        target.Position = UDim2.fromOffset(math.round(rx), math.round(ry))
+        target.Size = UDim2.fromOffset(math.round(rw), math.round(rh))
     end
 
-    mainWin:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncDimmerBounds)
-    mainWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncDimmerBounds)
+    local function syncDimmerBounds()
+        syncWindowBounds(dimmer)
+        syncWindowBounds(backdrop)
+        if dialogMask then
+            syncWindowBounds(dialogMask)
+        end
+    end
+
+    table.insert(boundsConns, mainWin:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncDimmerBounds))
+    table.insert(boundsConns, mainWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncDimmerBounds))
 
     local menu = instance.create("Frame", {
         Name = "ContextMenu",
@@ -97,17 +108,17 @@ function popover.new(window: any)
     instance.list(menu, { Padding = UDim.new(0, 2) })
     tb:bind(menu, "BackgroundColor3", "pop")
 
-    local dialogMask = instance.create("TextButton", {
+    dialogMask = instance.create("TextButton", {
         Name = "DialogBackdrop",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-        BackgroundTransparency = 0.40,
-        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(0, 0),
         Visible = false,
         ZIndex = 80,
         Parent = root,
-    })
+    }) :: TextButton
+    syncDimmerBounds()
 
     local dialog = instance.create("Frame", {
         Name = "ConfirmDialog",
@@ -221,6 +232,7 @@ function popover.new(window: any)
         _popBody = nil :: ScrollingFrame?,
         _menu = menu,
         _dialogMask = dialogMask,
+        _boundsConns = boundsConns,
         _dlgTitle = dlgTitle,
         _dlgBody = dlgBody,
         _confirmFn = nil :: (() -> ())?,
@@ -229,6 +241,7 @@ function popover.new(window: any)
         _settingsTab = "Themes",
         _updateState = "Unknown",
         _token = 0,
+        _zCursor = 62,
     }, popover)
 
     backdrop.MouseButton1Click:Connect(function()
@@ -242,22 +255,22 @@ function popover.new(window: any)
     end)
 
     cancelBtn.MouseButton1Click:Connect(function()
-        self._confirmFn = nil
-        dialogMask.Visible = false
+        self:_closeDialog()
     end)
     confirmBtn.MouseButton1Click:Connect(function()
         local fn = self._confirmFn
-        self._confirmFn = nil
-        dialogMask.Visible = false
+        self:_closeDialog()
         if fn then fn() end
+    end)
+    dialogMask.MouseButton1Click:Connect(function()
+        self:_closeDialog()
     end)
 
     if runtime.UserInputService then
         self._escConn = runtime.UserInputService.InputBegan:Connect(function(input)
             if input.KeyCode == Enum.KeyCode.Escape then
                 if dialogMask.Visible then
-                    self._confirmFn = nil
-                    dialogMask.Visible = false
+                    self:_closeDialog()
                 elseif #self._stack > 0 then
                     self:CloseTop()
                 elseif menu.Visible then
@@ -291,9 +304,12 @@ function popover:_refreshDimmer()
     if self._menu.Visible then
         minTrans = if minTrans == nil then 0.75 else math.min(minTrans, 0.75)
     end
+    if self._dialogMask.Visible then
+        minTrans = if minTrans == nil then 0.60 else math.min(minTrans, 0.60)
+    end
 
-    local anyActive = (#self._stack > 0) or self._menu.Visible or (self._externalDimTrans ~= nil)
-    self._backdrop.Visible = (#self._stack > 0) or self._menu.Visible or (self._externalDimTrans ~= nil)
+    local anyActive = (#self._stack > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
+    self._backdrop.Visible = anyActive
 
     if minTrans ~= nil and anyActive then
         self._syncDimmerBounds()
@@ -303,6 +319,12 @@ function popover:_refreshDimmer()
         self._dimmer.Visible = false
         self._dimmer.BackgroundTransparency = 1
     end
+end
+
+function popover:_closeDialog()
+    self._confirmFn = nil
+    self._dialogMask.Visible = false
+    self:_refreshDimmer()
 end
 
 function popover:SetExternalDimming(dimTransparency: number?, onOutside: (() -> ())?)
@@ -355,6 +377,7 @@ function popover:CloseTop()
     if count == 0 then
         self._menu.Visible = false
         clearChildren(self._menu)
+        if #self._closing == 0 then self._zCursor = 62 end
         self:_refreshDimmer()
         return
     end
@@ -392,6 +415,7 @@ function popover:CloseTop()
                 end
             end
             self:_destroyEntry(top)
+            if #self._stack == 0 and #self._closing == 0 then self._zCursor = 62 end
         end,
         myToken,
         function() return self._token end
@@ -400,6 +424,7 @@ end
 
 function popover:Close()
     self._token += 1
+    self:_closeDialog()
     for i = #self._stack, 1, -1 do
         local entry = self._stack[i]
         self._stack[i] = nil
@@ -417,6 +442,7 @@ function popover:Close()
     clearChildren(self._menu)
     self._externalDimTrans = nil
     self._externalOnOutside = nil
+    self._zCursor = 62
     self:_refreshDimmer()
 end
 
@@ -479,7 +505,11 @@ function popover:Open(
 
     local tb = self._window._themeBinder
     local depth = #self._stack
-    local baseZ = 62 + (depth * 6)
+    if depth == 0 and #self._closing == 0 then
+        self._zCursor = 62
+    end
+    local baseZ = self._zCursor
+    self._zCursor += 6
     local radius = opts.cornerRadius or style.Radii.Overlay
     local animType: "slide" | "scale" = opts.animType or "slide"
     local duration = opts.duration or 0.16
@@ -711,6 +741,8 @@ function popover:Confirm(title: string, text: string, onConfirm: () -> ())
     self._dlgBody.Text = text
     self._confirmFn = onConfirm
     self._dialogMask.Visible = true
+    self._syncDimmerBounds()
+    self:_refreshDimmer()
 end
 
 -- Component E — Updates (370px, 14px radius, 20px gap, 80% dim, 160ms scale+fade, borderless, two #252525 filled blocks)
@@ -1643,6 +1675,10 @@ function popover:Destroy()
         self._escConn:Disconnect()
         self._escConn = nil
     end
+    for _, conn in ipairs(self._boundsConns) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self._boundsConns)
     self:Close()
 end
 
