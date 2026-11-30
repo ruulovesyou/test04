@@ -190,40 +190,40 @@ function instance.attachRowHover(
     return paint
 end
 
-function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): ImageLabel
-    local spread = sizeOffset or 28
-    local trans = transparency or 0.52
+function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): Frame
+    local spread = math.max(4, sizeOffset or 28)
+    local extent = math.clamp(math.round(spread * 0.22), 4, 10)
+    -- Keep the elevation cue, but never allow a shadow to become a filled black panel.
+    local trans = math.clamp(transparency or 0.52, 0.76, 0.92)
     local targetHost = hostOverride or parent
     local isSibling = targetHost ~= parent
 
     local ap = parent.AnchorPoint or Vector2.zero
-    local shadow = instance.create("ImageLabel", {
+    local shadow = instance.create("Frame", {
         Name = parent.Name .. "_Shadow",
         AnchorPoint = if isSibling then ap else Vector2.new(0.5, 0.5),
         Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
         Size = if isSibling
-            then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
-            else UDim2.new(1, spread, 1, spread),
+            then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + extent * 2, parent.Size.Y.Scale, parent.Size.Y.Offset + extent * 2)
+            else UDim2.new(1, extent * 2, 1, extent * 2),
         BackgroundTransparency = 1,
-        Image = "rbxassetid://6014261993",
-        ImageColor3 = Color3.new(0, 0, 0),
-        ImageTransparency = trans,
-        ScaleType = Enum.ScaleType.Slice,
-        SliceCenter = Rect.new(49, 49, 450, 450),
+        BorderSizePixel = 0,
         Visible = if isSibling then parent.Visible else true,
         ZIndex = math.max(1, (parent.ZIndex or 2) - 1),
         Parent = targetHost,
-    }) :: ImageLabel
+    }) :: Frame
+    instance.corner(shadow, math.clamp(extent + 4, 6, 18))
+    instance.stroke(shadow, Color3.new(0, 0, 0), math.clamp(extent * 0.24, 1, 2), trans)
 
     if isSibling then
         local function sync()
             local curAp = parent.AnchorPoint or Vector2.zero
-            local dx = math.round((curAp.X - 0.5) * spread)
-            local dy = math.round((curAp.Y - 0.5) * spread) + 3
+            local dx = math.round((curAp.X * 2 - 1) * extent)
+            local dy = math.round((curAp.Y * 2 - 1) * extent) + 2
             shadow.AnchorPoint = curAp
             shadow.Visible = parent.Visible
             shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset + dx, parent.Position.Y.Scale, parent.Position.Y.Offset + dy)
-            shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + spread, parent.Size.Y.Scale, parent.Size.Y.Offset + spread)
+            shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + extent * 2, parent.Size.Y.Scale, parent.Size.Y.Offset + extent * 2)
         end
         parent:GetPropertyChangedSignal("Visible"):Connect(sync)
         parent:GetPropertyChangedSignal("Position"):Connect(sync)
