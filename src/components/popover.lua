@@ -231,6 +231,7 @@ function popover.new(window: any)
         _pop = nil :: Frame?,
         _popBody = nil :: ScrollingFrame?,
         _menu = menu,
+        _menuAnchor = nil :: GuiObject?,
         _dialogMask = dialogMask,
         _boundsConns = boundsConns,
         _dlgTitle = dlgTitle,
@@ -377,6 +378,7 @@ function popover:CloseTop()
     if count == 0 then
         self._menu.Visible = false
         clearChildren(self._menu)
+        self._menuAnchor = nil
         if #self._closing == 0 then self._zCursor = 62 end
         self:_refreshDimmer()
         return
@@ -440,6 +442,7 @@ function popover:Close()
     self._kind = ""
     self._menu.Visible = false
     clearChildren(self._menu)
+    self._menuAnchor = nil
     self._externalDimTrans = nil
     self._externalOnOutside = nil
     self._zCursor = 62
@@ -473,6 +476,37 @@ function popover:ResizeHeight(newHeight: number)
         Size = UDim2.fromOffset(w, h),
         Position = UDim2.fromOffset(x, y),
     }, self._window._animations)
+end
+
+function popover:Reflow()
+    self:_syncDimmerBounds()
+
+    for _, entry in ipairs(self._stack) do
+        if entry.anchor and entry.anchor.Parent and entry.panel and entry.panel.Parent then
+            if entry.reflow then entry.reflow() end
+        else
+            self:_closeInvalidEntry(entry)
+        end
+    end
+
+    local menuAnchor = self._menuAnchor
+    if self._menu.Visible and menuAnchor and menuAnchor.Parent then
+        local scale = math.max(0.5, self._window._scale or 1)
+        local menuHeight = math.max(1, self._menu.AbsoluteSize.Y / scale)
+        local x, y, w, h = positionEngine.compute(
+            self._root,
+            menuAnchor,
+            188,
+            menuHeight,
+            self._window._scale or 1,
+            6,
+            "adaptive_below"
+        )
+        self._menu.Size = UDim2.fromOffset(w, h)
+        self._menu.Position = UDim2.fromOffset(x, y)
+    elseif self._menu.Visible then
+        self:Close()
+    end
 end
 
 function popover:Open(
@@ -659,7 +693,8 @@ function popover:Open(
     applyPlacement()
     entry.cleanupAnchor = positionEngine.bindAnchorLifecycle(anchor, applyPlacement, function()
         self:_closeInvalidEntry(entry)
-    end, self._root, self._window._uiScale)
+    end, self._root, self._window._uiScale, self._window._mainFrame)
+    entry.reflow = applyPlacement
 
     self:_refreshDimmer()
     self._token += 1
@@ -680,6 +715,7 @@ end
 function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, icon: string, onClick: () -> () } })
     self:Close()
     local tb = self._window._themeBinder
+    self._menuAnchor = anchor
 
     for i, item in ipairs(items) do
         local btn = instance.create("TextButton", {

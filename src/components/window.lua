@@ -726,6 +726,7 @@ function window.new(framework: any, props: { [string]: any })
                 self._uiScale.Scale = self._scale
             end
             drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+            self._popover:Reflow()
         end)
     end
 
@@ -760,6 +761,7 @@ function window.new(framework: any, props: { [string]: any })
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
             end
+            self._popover:Reflow()
         end,
     })
 
@@ -2058,6 +2060,7 @@ function window:SetCollapsed(collapsed: boolean)
         Position = UDim2.fromOffset(sideW, 0),
         Size = UDim2.new(1, -sideW, 1, 0),
     }, self._animations)
+    self._popover:Reflow()
 end
 
 function window:SetDensity(density: string)
@@ -2080,6 +2083,7 @@ function window:SetScale(scale: number?)
     end
     self._uiScale.Scale = self._scale
     drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+    self._popover:Reflow()
 end
 
 function window:SetVisible(visible: boolean)

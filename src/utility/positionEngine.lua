@@ -63,7 +63,8 @@ function positionEngine.compute(
     local topFloor = math.max(pad, getGuiInsetTop() / s)
     local maxW = math.max(1, rootW - pad * 2)
     local w = math.max(1, math.min(width, maxW))
-    local maxH = math.max(1, rootH - topFloor - pad)
+    local availableHeight = math.max(1, rootH - topFloor - pad)
+    local maxH = availableHeight
     local h = math.max(1, math.min(height, maxH))
     local g = gap or 0
 
@@ -146,7 +147,8 @@ function positionEngine.bindAnchorLifecycle(
     onReposition: () -> (),
     onInvalid: () -> (),
     root: GuiObject?,
-    scaleObj: UIScale?
+    scaleObj: UIScale?,
+    watchRoot: GuiObject?
 ): () -> ()
     local conns: { RBXScriptConnection } = {}
     local active = true
@@ -166,6 +168,10 @@ function positionEngine.bindAnchorLifecycle(
     if root then
         table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
         table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+    end
+    if watchRoot then
+        table.insert(conns, watchRoot:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
+        table.insert(conns, watchRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
     end
     if scaleObj then
         table.insert(conns, scaleObj:GetPropertyChangedSignal("Scale"):Connect(safeReposition))

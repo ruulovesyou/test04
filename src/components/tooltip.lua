@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
+local positionEngine = require(utility.positionEngine)
 
 local tooltip = {}
 tooltip.__index = tooltip
@@ -63,27 +64,19 @@ function tooltip.new(window: any)
 end
 
 function tooltip:Show(target: GuiObject, text: string)
-    if not text or text == "" then return end
+    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
+        self:Hide()
+        return
+    end
     local root = self._window._overlayRoot or self._window._mainFrame
     local s = math.max(0.5, self._window._scale or 1)
     self._label.Text = text
 
-    local relX = (target.AbsolutePosition.X - root.AbsolutePosition.X) / s
-    local relY = (target.AbsolutePosition.Y - root.AbsolutePosition.Y) / s
-    local targetH = target.AbsoluteSize.Y / s
-    local rootW = root.AbsoluteSize.X / s
-    local rootH = root.AbsoluteSize.Y / s
-
     self._frame.Visible = true
     local tipW = math.max(80, self._frame.AbsoluteSize.X / s)
     local tipH = math.max(24, self._frame.AbsoluteSize.Y / s)
-
-    local x = math.clamp(relX + 8, 8, math.max(8, rootW - tipW - 8))
-    local y = relY + targetH + 6
-    if y + tipH > rootH - 8 then
-        y = math.max(8, relY - tipH - 6)
-    end
-    self._frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    local x, y = positionEngine.compute(root, target, tipW, tipH, s, 6, "adaptive_below")
+    self._frame.Position = UDim2.fromOffset(x, y)
 end
 
 function tooltip:Hide()
