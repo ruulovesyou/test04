@@ -5,7 +5,10 @@ Modular Roblox UI library structured like Rayfield Gen2, with 1,835 verified Luc
 ## Quick Start (GitHub Raw)
 
 ```lua
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/c4105b6e26eb0ad56d0129a2462b2f7997bd44db/dist/SubUI.lua"))()
+local source = game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua")
+local chunk, compileError = loadstring(source, "@SubUI")
+assert(chunk, compileError)
+local SubUI = chunk()
 
 local Window = SubUI:CreateWindow({
     Title = "UI Framework V19",
@@ -32,6 +35,11 @@ After editing files inside `src/`, regenerate the single-file bundle:
 ```bash
 node bundle.mjs
 ```
+
+Before publishing, run `tests/verify-loadstring.luau` in a Roblox client with
+`loadstring` available, passing the bundle source to its returned function. It
+compiles the bundle, creates and destroys a test window, and checks toggle state
+and interrupted theme changes. The PowerShell contract checks do not compile Luau.
 
 ## Project Layout
 

@@ -81,7 +81,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
                 if animated then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else
-                    runtime.cancelTweens(b.instance, { [b.property] = true })
+                    runtime.cancelTweens(b.instance, { [b.property] = true });
                     (b.instance :: any)[b.property] = color
                 end
             end
