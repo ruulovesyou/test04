@@ -36,7 +36,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, onStart: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or game:GetService("UserInputService")
@@ -46,7 +46,7 @@ function drag.makeDraggable(
     local connections: { RBXScriptConnection } = {}
 
     local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
-        if not dragging then return end
+        if not dragging or (opts.canStart and not opts.canStart()) then return end
         local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
         local delta = (Vector2.new(posX, posY) - dragStart) / s
         target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
@@ -54,6 +54,7 @@ function drag.makeDraggable(
     end)
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
+        if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if opts.onStart then opts.onStart() end
             dragging = true
@@ -87,7 +88,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or game:GetService("UserInputService")
@@ -98,7 +99,7 @@ function drag.makeResizable(
     local connections: { RBXScriptConnection } = {}
 
     local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
-        if not resizing then return end
+        if not resizing or (opts.canStart and not opts.canStart()) then return end
         local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
         local delta = (Vector2.new(posX, posY) - resizeStart) / s
         local vp = getViewportSize()
@@ -113,6 +114,7 @@ function drag.makeResizable(
     end)
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
+        if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if opts.onStart then opts.onStart() end
             resizing = true

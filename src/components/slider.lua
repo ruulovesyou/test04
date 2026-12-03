@@ -203,6 +203,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end
 
     local setFromX = runtime.frameThrottle(function(x: number)
+        if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
         local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
@@ -212,6 +213,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end)
 
     track.InputBegan:Connect(function(input)
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= 8 then (input.Position.X - handleCenterX) else 0
@@ -222,18 +224,18 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        window:_trackConnection(uis.InputEnded:Connect(function(input)
+window:_trackConnection(uis.InputEnded:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 dragging = false
                 grabOffset = 0
                 setHandleActive(false)
             end
-        end))
-        window:_trackConnection(uis.InputChanged:Connect(function(input)
+        end), row)
+window:_trackConnection(uis.InputChanged:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 setFromX(input.Position.X)
             end
-        end))
+        end), row)
     end
 
     valueInput.FocusLost:Connect(function()
@@ -246,14 +248,14 @@ function slider.new(parentGroup: any, props: { [string]: any })
         end
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateDisplay(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
-    end)
+    end))
 
     updateDisplay(registry:get(flag))
     return self

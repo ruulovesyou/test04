@@ -148,18 +148,18 @@ function segmented.new(parentGroup: any, props: { [string]: any })
         end
     end
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateVisual(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     updateVisual(registry:get(flag), false)
     return self
@@ -270,9 +270,9 @@ function segmented.newNested(parentGroup: any, props: { [string]: any })
         end)
     end
 
-    tb:onChange(function()
+instance.own(holder, tb:onChange(function()
         selectSubTab(activeName, false)
-    end)
+    end))
 
     selectSubTab(activeName, false)
 

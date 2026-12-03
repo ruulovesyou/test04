@@ -11,6 +11,7 @@ export type Binding = {
     instance: Instance,
     property: string,
     token: string,
+    cleanup: RBXScriptConnection?,
 }
 
 export type ThemeBinder = {
@@ -32,11 +33,17 @@ function themeBinder.new(): ThemeBinder
 end
 
 function themeBinder:bind(inst: Instance, property: string, token: string)
-    table.insert(self._bindings, {
+    local binding = {
         instance = inst,
         property = property,
         token = token,
-    })
+    }
+    table.insert(self._bindings, binding)
+    binding.cleanup = inst.Destroying:Connect(function()
+        local index = table.find(self._bindings, binding)
+        if index then table.remove(self._bindings, index) end
+        binding.cleanup:Disconnect()
+    end)
     if self._currentPalette and self._currentPalette[token] then
         (inst :: any)[property] = self._currentPalette[token]
     end
@@ -88,6 +95,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
             i += 1
         else
             -- O(1) swap-remove dead binding
+            if b.cleanup then b.cleanup:Disconnect() end
             bindings[i] = bindings[n]
             bindings[n] = nil
             n -= 1
@@ -100,6 +108,9 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
 end
 
 function themeBinder:destroy()
+    for _, binding in ipairs(self._bindings) do
+        if binding.cleanup then binding.cleanup:Disconnect() end
+    end
     table.clear(self._bindings)
     table.clear(self._callbacks)
     self._currentPalette = nil

@@ -264,6 +264,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end
 
     local applyDrag = runtime.frameThrottle(function(x: number)
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if pendingOverlap then
             if math.abs(x - overlapStartX) < 2 then return end
             activeIndex = if x < overlapStartX then 1 else 2
@@ -283,6 +284,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     track.InputBegan:Connect(function(input)
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local cur = registry:get(flag)
             local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
@@ -306,19 +308,19 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        window:_trackConnection(uis.InputEnded:Connect(function(input)
+window:_trackConnection(uis.InputEnded:Connect(function(input)
             if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 activeIndex = nil
                 pendingOverlap = false
                 grabOffset = 0
                 animateHandles(nil)
             end
-        end))
-        window:_trackConnection(uis.InputChanged:Connect(function(input)
+        end), row)
+window:_trackConnection(uis.InputChanged:Connect(function(input)
             if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
             end
-        end))
+        end), row)
     end
 
     minInput.FocusLost:Connect(function()
@@ -332,14 +334,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateDisplay(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
-    end)
+    end))
 
     updateDisplay(registry:get(flag))
     return self

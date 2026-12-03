@@ -118,9 +118,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any })
     end
 
     self:Set(defaultVal)
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(48))
-    end)
+    end))
 
     return self
 end
@@ -223,13 +223,13 @@ function display.newStatus(parentGroup: any, props: { [string]: any })
         return self._val
     end
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         self:Set(self._val)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(36))
-    end)
+    end))
 
     self:Set(tostring(defaultText))
     return self

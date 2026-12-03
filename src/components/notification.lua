@@ -164,7 +164,7 @@ function notification:Notify(props: NotifyInput)
 
     local dismissed = false
     local function dismiss()
-        if dismissed then return end
+        if dismissed or not slot.Parent then return end
         dismissed = true
         local idx = table.find(self._toasts, slot)
         if idx then table.remove(self._toasts, idx) end

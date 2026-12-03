@@ -48,8 +48,12 @@ function positionEngine.compute(
     local vp = getViewportSize()
 
     -- Fall back to viewport size if mock/headless root AbsoluteSize is zero
-    local rootW = if rootAbs.X > 0 then (rootAbs.X / s) else (vp.X / s)
-    local rootH = if rootAbs.Y > 0 then (rootAbs.Y / s) else (vp.Y / s)
+    local screenGui = overlayRoot:FindFirstAncestorOfClass("ScreenGui")
+    local inset = if screenGui and not screenGui.IgnoreGuiInset then getGuiInsetTop() else 0
+    local availableW = math.max(1, vp.X - math.max(0, rootPos.X))
+    local availableH = math.max(1, vp.Y - inset - math.max(0, rootPos.Y))
+    local rootW = math.min(if rootAbs.X > 0 then rootAbs.X else availableW, availableW) / s
+    local rootH = math.min(if rootAbs.Y > 0 then rootAbs.Y else availableH, availableH) / s
 
     local aPos = anchor.AbsolutePosition
     local aSize = anchor.AbsoluteSize
@@ -60,7 +64,7 @@ function positionEngine.compute(
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
 
     local pad = 10
-    local topFloor = math.max(pad, getGuiInsetTop() / s)
+    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
     local maxW = math.max(1, rootW - pad * 2)
     local w = math.max(1, math.min(width, maxW))
     local availableHeight = math.max(1, rootH - topFloor - pad)
@@ -160,11 +164,27 @@ function positionEngine.bindAnchorLifecycle(
             onInvalid()
             return
         end
+        local ancestor: Instance? = anchor
+        while ancestor do
+            if ancestor:IsA("GuiObject") and not ancestor.Visible then
+                active = false
+                onInvalid()
+                return
+            end
+            ancestor = ancestor.Parent
+        end
         onReposition()
     end
 
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+    local ancestor: Instance? = anchor
+    while ancestor do
+        if ancestor:IsA("GuiObject") then
+            table.insert(conns, ancestor:GetPropertyChangedSignal("Visible"):Connect(safeReposition))
+        end
+        ancestor = ancestor.Parent
+    end
     if root then
         table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
         table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))

@@ -80,9 +80,9 @@ function button.new(parentGroup: any, props: { [string]: any })
         callback()
     end)
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
-    end)
+    end))
 
     return setmetatable({
         _row = row,

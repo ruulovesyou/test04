@@ -114,18 +114,18 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
         registry:set(flag, not registry:get(flag))
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateVisual(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(38))
-    end)
+    end))
 
     updateVisual(registry:get(flag), false)
     return self

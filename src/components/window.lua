@@ -103,16 +103,6 @@ function window.new(framework: any, props: { [string]: any })
         Parent = main,
     }) :: UIScale
 
-    local mainShadow = instance.shadow(main, 36, style.Alpha.Shadow, screenGui)
-    local mainShadowScale = instance.create("UIScale", {
-        Name = "ShadowScale",
-        Scale = startScale,
-        Parent = mainShadow,
-    }) :: UIScale
-    uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
-        mainShadowScale.Scale = uiScale.Scale
-    end)
-
     local top = instance.create("Frame", {
         Name = "TopBar",
         Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
@@ -321,7 +311,6 @@ function window.new(framework: any, props: { [string]: any })
     })
     instance.corner(searchPop, 15)
     instance.padding(searchPop, 8, 8, 8, 8)
-    instance.shadow(searchPop, 24, 0.48, main)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
     tb:bind(searchPop, "ScrollBarImageColor3", "muted")
@@ -644,7 +633,32 @@ function window.new(framework: any, props: { [string]: any })
     }) :: UIScale
     uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
         overlayScale.Scale = uiScale.Scale
+        overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
     end)
+    overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
+    searchPop.Parent = overlayRoot
+    instance.shadow(searchPop, 24, 0.48, overlayRoot)
+    -- Keep the search field in the overlay layer so the modal catcher can
+    -- isolate the window while the query field remains editable.
+    local searchLayoutAnchor = instance.create("Frame", {
+        Name = "SearchLayoutAnchor",
+        Position = searchWrap.Position,
+        Size = searchWrap.Size,
+        BackgroundTransparency = 1,
+        Parent = searchWrap.Parent,
+    }) :: Frame
+    searchWrap.Parent = overlayRoot
+    local function syncSearchField()
+        local scale = uiScale.Scale
+        local offset = searchLayoutAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
+        searchWrap.Position = UDim2.fromOffset(offset.X / scale, offset.Y / scale)
+        searchWrap.Size = UDim2.fromOffset(searchLayoutAnchor.AbsoluteSize.X / scale, searchLayoutAnchor.AbsoluteSize.Y / scale)
+        searchWrap.Visible = main.Visible
+    end
+    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsolutePosition"), syncSearchField)
+    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsoluteSize"), syncSearchField)
+    instance.watch(searchWrap, main:GetPropertyChangedSignal("Visible"), syncSearchField)
+    syncSearchField()
 
     local self = setmetatable({
         _gui = screenGui,
@@ -666,6 +680,7 @@ function window.new(framework: any, props: { [string]: any })
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
+        _searchLayoutAnchor = searchLayoutAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _searchClearBtn = searchClearBtn,
@@ -736,27 +751,11 @@ function window.new(framework: any, props: { [string]: any })
 
     self._cleanupDrag = drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
-        onStart = function()
-            popMgr:Close()
-            searchPop.Visible = false
-            searchWrap.ZIndex = 12
-            searchIcon.ZIndex = 13
-            searchBox.ZIndex = 13
-            searchClearBtn.ZIndex = 14
-            popMgr:SetExternalDimming(nil)
-        end,
+        canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
     })
     self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
-        onStart = function()
-            popMgr:Close()
-            searchPop.Visible = false
-            searchWrap.ZIndex = 12
-            searchIcon.ZIndex = 13
-            searchBox.ZIndex = 13
-            searchClearBtn.ZIndex = 14
-            popMgr:SetExternalDimming(nil)
-        end,
+        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
         onResize = function()
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
@@ -1113,7 +1112,7 @@ function window.new(framework: any, props: { [string]: any })
 
     local function placeSearch(height: number)
         local x, y, w, h = positionEngine.compute(
-            main,
+            overlayRoot,
             searchWrap,
             380,
             height,
@@ -1124,6 +1123,12 @@ function window.new(framework: any, props: { [string]: any })
         searchPop.Position = UDim2.fromOffset(x, y)
         searchPop.Size = UDim2.fromOffset(w, h)
     end
+
+    instance.own(searchPop, positionEngine.bindAnchorLifecycle(searchWrap, function()
+        if searchPop.Visible then placeSearch(searchPop.Size.Y.Offset) end
+    end, function()
+        setSearchVisible(false)
+    end, overlayRoot, uiScale, main))
 
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
@@ -1291,8 +1296,15 @@ function window:_fontSize(delta: number?): number
     return math.max(10, self._textSize + (delta or 0))
 end
 
-function window:_trackConnection(conn: RBXScriptConnection): RBXScriptConnection
+function window:_trackConnection(conn: RBXScriptConnection, owner: Instance?): RBXScriptConnection
     table.insert(self._connections, conn)
+    if owner then
+        instance.own(owner, function()
+            conn:Disconnect()
+            local index = table.find(self._connections, conn)
+            if index then table.remove(self._connections, index) end
+        end)
+    end
     return conn
 end
 
@@ -1335,6 +1347,9 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         if typeof(dep) == "table" and dep.flag then
             local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
             local function evalDepends(animated: boolean?)
+                entry._visibilityToken = (entry._visibilityToken or 0) + 1
+                local token = entry._visibilityToken
+                runtime.cancelTweens(row, { Size = true })
                 if entry._visibleOverride ~= nil then
                     row.Visible = entry._visibleOverride
                     return
@@ -1357,7 +1372,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.Size = UDim2.new(1, 0, 0, 0)
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
                         task.delay(style.Timing.Toggle + 0.02, function()
-                            if row.Parent then row.ClipsDescendants = false end
+                            if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
                         end)
                     else
                         row.Size = UDim2.new(1, 0, 0, targetH)
@@ -1367,7 +1382,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.ClipsDescendants = true
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
                         task.delay(style.Timing.Toggle + 0.02, function()
-                            if row.Parent and not (self._registry:get(dep.flag) == dep.equals) then
+                            if row.Parent and entry._visibilityToken == token then
                                 row.Visible = false
                             end
                         end)
@@ -1380,7 +1395,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             evalDepends(false)
             self:_trackConnection(self._registry:on(dep.flag, function()
                 evalDepends(true)
-            end))
+            end), row)
         end
 
         if p.Disabled == true or p.disabled == true then
@@ -1499,6 +1514,12 @@ function window:SetControlVisible(flag: string, visible: boolean)
     local entry = self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     entry._visibleOverride = visible
+    entry._visibilityToken = (entry._visibilityToken or 0) + 1
+    runtime.cancelTweens(entry.row, { Size = true })
+    entry.row.ClipsDescendants = false
+    if visible and entry.row.Size.Y.Offset == 0 then
+        entry.row.Size = UDim2.new(1, 0, 0, self:_rowHeight(style.Layout.RowHeight))
+    end
     entry.row.Visible = visible
 end
 
@@ -1506,6 +1527,7 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
     local entry = entryOverride or self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     local tb = self._themeBinder
+    entry.row:SetAttribute("SubUIDisabled", disabled or nil)
     if disabled then
         if not entry._disabledOverlay then
             local blocker = instance.create("TextButton", {
@@ -1519,6 +1541,7 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
                 Parent = entry.row,
             }) :: TextButton
             instance.corner(blocker, style.Radii.Control)
+            pcall(function() blocker.InputSink = Enum.InputSink.All end)
             tb:bind(blocker, "BackgroundColor3", "panel")
             entry._disabledOverlay = blocker
         end
@@ -2050,7 +2073,7 @@ function window:SetCollapsed(collapsed: boolean)
 
     runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
     runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchWrap, info, {
+    runtime.tween(self._searchLayoutAnchor, info, {
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
@@ -2087,6 +2110,7 @@ function window:SetScale(scale: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
     self._searchPop.Visible = false
     self._searchWrap.ZIndex = 12

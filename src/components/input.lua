@@ -219,14 +219,14 @@ function input.new(parentGroup: any, props: { [string]: any })
         end
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         textBox.Text = tostring(val)
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     return self
 end

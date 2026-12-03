@@ -259,8 +259,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     end)
 
     if runtime.UserInputService then
-        window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
-            if gp or capturing then return end
+window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
+            if gp or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
                 if cur and input.KeyCode.Name == cur.key then
@@ -272,8 +272,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     end
                 end
             end
-        end))
-        window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+        end), row)
+window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             if capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
@@ -281,17 +281,17 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     if onActivated then onActivated(false) end
                 end
             end
-        end))
+        end), row)
     end
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         keyDisplay.Text = val.key
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     return self
 end

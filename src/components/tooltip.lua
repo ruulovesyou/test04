@@ -18,7 +18,8 @@ function tooltip.new(window: any)
     local frame = instance.create("Frame", {
         Name = "SharedTooltip",
         Size = UDim2.fromOffset(0, 26),
-        AutomaticSize = Enum.AutomaticSize.XY,
+        AutomaticSize = Enum.AutomaticSize.None,
+        ClipsDescendants = true,
         BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
@@ -40,9 +41,9 @@ function tooltip.new(window: any)
         TextSize = window:_fontSize(-2),
         TextColor3 = tb:get("text"),
         TextWrapped = true,
-        AutomaticSize = Enum.AutomaticSize.XY,
+        AutomaticSize = Enum.AutomaticSize.None,
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromScale(1, 1),
         ZIndex = 61,
         Parent = frame,
     }) :: TextLabel
@@ -64,23 +65,29 @@ function tooltip.new(window: any)
 end
 
 function tooltip:Show(target: GuiObject, text: string)
-    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
+    self:Hide()
+    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible
+        or not instance.isInteractive(target) or not self._window._popover:CanInteract(target) then
         self:Hide()
         return
     end
     local root = self._window._overlayRoot or self._window._mainFrame
-    local s = math.max(0.5, self._window._scale or 1)
     self._label.Text = text
-
+    local bounds = game:GetService("TextService"):GetTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
+    local function place()
+        local s = math.max(0.5, self._window._scale or 1)
+        local x, y, w, h = positionEngine.compute(root, target, math.max(80, bounds.X + 20), math.min(132, bounds.Y + 12), s, 6, "adaptive_below")
+        self._frame.Position = UDim2.fromOffset(x, y)
+        self._frame.Size = UDim2.fromOffset(w, h)
+    end
+    place()
     self._frame.Visible = true
-    local tipW = math.max(80, self._frame.AbsoluteSize.X / s)
-    local tipH = math.max(24, self._frame.AbsoluteSize.Y / s)
-    local x, y = positionEngine.compute(root, target, tipW, tipH, s, 6, "adaptive_below")
-    self._frame.Position = UDim2.fromOffset(x, y)
+    self._cleanupAnchor = positionEngine.bindAnchorLifecycle(target, place, function() self:Hide() end, root, self._window._uiScale, self._window._mainFrame)
 end
 
 function tooltip:Hide()
     self._token += 1
+    if self._cleanupAnchor then self._cleanupAnchor(); self._cleanupAnchor = nil end
     self._frame.Visible = false
 end
 
@@ -106,7 +113,7 @@ function tooltip:Attach(target: GuiObject, text: string?)
 end
 
 function tooltip:Destroy()
-    self._token += 1
+    self:Hide()
     if self._frame and self._frame.Parent then
         self._frame:Destroy()
     end

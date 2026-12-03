@@ -82,7 +82,6 @@ function popover.new(window: any)
 
     local function syncDimmerBounds()
         syncWindowBounds(dimmer)
-        syncWindowBounds(backdrop)
         if dialogMask then
             syncWindowBounds(dialogMask)
         end
@@ -91,10 +90,12 @@ function popover.new(window: any)
     table.insert(boundsConns, mainWin:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncDimmerBounds))
     table.insert(boundsConns, mainWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncDimmerBounds))
 
-    local menu = instance.create("Frame", {
+    local menu = instance.create("ScrollingFrame", {
         Name = "ContextMenu",
         Size = UDim2.fromOffset(188, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(),
+        ScrollBarThickness = 2,
         BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
@@ -243,10 +244,13 @@ function popover.new(window: any)
         _updateState = "Unknown",
         _token = 0,
         _zCursor = 62,
+        _inputState = setmetatable({}, { __mode = "k" }),
     }, popover)
 
     backdrop.MouseButton1Click:Connect(function()
-        if #self._stack > 0 then
+        if self._dialogMask.Visible then
+            self:_closeDialog()
+        elseif #self._stack > 0 then
             self:CloseTop()
         elseif self._menu.Visible then
             self:Close()
@@ -254,6 +258,11 @@ function popover.new(window: any)
             self._externalOnOutside()
         end
     end)
+
+    for _, object in ipairs({backdrop, dialogMask, dialog, menu}) do
+        object.Active = true
+        pcall(function() object.InputSink = Enum.InputSink.All end)
+    end
 
     cancelBtn.MouseButton1Click:Connect(function()
         self:_closeDialog()
@@ -302,6 +311,11 @@ function popover:_refreshDimmer()
             minTrans = if minTrans == nil then t else math.min(minTrans, t)
         end
     end
+    for _, entry in ipairs(self._closing) do
+        if entry.dimTrans ~= nil then
+            minTrans = if minTrans == nil then entry.dimTrans else math.min(minTrans, entry.dimTrans)
+        end
+    end
     if self._menu.Visible then
         minTrans = if minTrans == nil then 0.75 else math.min(minTrans, 0.75)
     end
@@ -309,17 +323,65 @@ function popover:_refreshDimmer()
         minTrans = if minTrans == nil then 0.60 else math.min(minTrans, 0.60)
     end
 
-    local anyActive = (#self._stack > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
+    local anyActive = (#self._stack > 0) or (#self._closing > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
+    local top = self._stack[#self._stack]
+    local layer = if self._dialogMask.Visible then 80 elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
+    self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
+    self:_syncInput(anyActive)
 
     if minTrans ~= nil and anyActive then
         self._syncDimmerBounds()
         self._dimmer.Visible = true
         runtime.tween(self._dimmer, runtime.Presets.Fast, { BackgroundTransparency = minTrans }, self._window._animations)
     else
+        runtime.cancelTweens(self._dimmer)
         self._dimmer.Visible = false
         self._dimmer.BackgroundTransparency = 1
     end
+end
+
+function popover:CanInteract(target: Instance): boolean
+    if not target or not target.Parent then return false end
+    if self._dialogMask.Visible then return target:IsDescendantOf(self._dialogMask) end
+    local top = self._stack[#self._stack]
+    if top then return target == top.panel or target:IsDescendantOf(top.panel) end
+    if self._menu.Visible then return target == self._menu or target:IsDescendantOf(self._menu) end
+    if self._externalDimTrans ~= nil then
+        local win = self._window
+        return target == win._searchWrap or target:IsDescendantOf(win._searchWrap)
+            or target == win._searchPop or target:IsDescendantOf(win._searchPop)
+    end
+    return #self._closing == 0
+end
+
+function popover:_syncInput(active: boolean)
+    local win = self._window
+    for _, object in ipairs(win._gui:GetDescendants()) do
+        if object:IsA("GuiObject") and object ~= self._backdrop and object ~= self._dialogMask then
+            local block = active and not self:CanInteract(object)
+            local saved = self._inputState[object]
+            if block and not saved then
+                saved = { interactable = object.Interactable, selectable = object.Selectable }
+                if object:IsA("TextBox") then saved.editable = object.TextEditable; object.TextEditable = false end
+                if object:IsA("ScrollingFrame") then saved.scrolling = object.ScrollingEnabled; object.ScrollingEnabled = false end
+                self._inputState[object] = saved
+                object:SetAttribute("SubUIBlocked", true)
+                object.Interactable = false
+                object.Selectable = false
+            elseif not block and saved then
+                object.Interactable = saved.interactable
+                object.Selectable = saved.selectable
+                if saved.editable ~= nil then object.TextEditable = saved.editable end
+                if saved.scrolling ~= nil then object.ScrollingEnabled = saved.scrolling end
+                object:SetAttribute("SubUIBlocked", nil)
+                self._inputState[object] = nil
+            end
+        end
+    end
+    local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
+    if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
+    if active and win._tooltip then win._tooltip:Hide() end
 end
 
 function popover:_closeDialog()
@@ -358,6 +420,9 @@ function popover:_closeInvalidEntry(target: any)
 end
 
 function popover:_destroyEntry(entry: any)
+    if entry.destroyed then return end
+    entry.destroyed = true
+    entry.token = (entry.token or 0) + 1
     if entry.onClose then
         local fn = entry.onClose
         entry.onClose = nil
@@ -369,6 +434,8 @@ function popover:_destroyEntry(entry: any)
     end
     setAnchorActive(self._window._themeBinder, entry.anchor, false)
     if entry.panel and entry.panel.Parent then
+        runtime.cancelTweens(entry.panel)
+        runtime.cancelTweens(entry.scaleObj)
         entry.panel:Destroy()
     end
 end
@@ -376,6 +443,7 @@ end
 function popover:CloseTop()
     local count = #self._stack
     if count == 0 then
+        if self._menuCleanup then self._menuCleanup(); self._menuCleanup = nil end
         self._menu.Visible = false
         clearChildren(self._menu)
         self._menuAnchor = nil
@@ -399,7 +467,10 @@ function popover:CloseTop()
     end
 
     self._token += 1
-    local myToken = self._token
+    top.token = (top.token or 0) + 1
+    local myToken = top.token
+    if top.cleanupAnchor then top.cleanupAnchor(); top.cleanupAnchor = nil end
+    if top.onClose then local fn = top.onClose; top.onClose = nil; pcall(fn) end
     table.insert(self._closing, top)
     self:_refreshDimmer()
 
@@ -418,9 +489,10 @@ function popover:CloseTop()
             end
             self:_destroyEntry(top)
             if #self._stack == 0 and #self._closing == 0 then self._zCursor = 62 end
+            self:_refreshDimmer()
         end,
         myToken,
-        function() return self._token end
+        function() return top.token end
     )
 end
 
@@ -443,6 +515,7 @@ function popover:Close()
     self._menu.Visible = false
     clearChildren(self._menu)
     self._menuAnchor = nil
+    if self._menuCleanup then self._menuCleanup(); self._menuCleanup = nil end
     self._externalDimTrans = nil
     self._externalOnOutside = nil
     self._zCursor = 62
@@ -492,7 +565,7 @@ function popover:Reflow()
     local menuAnchor = self._menuAnchor
     if self._menu.Visible and menuAnchor and menuAnchor.Parent then
         local scale = math.max(0.5, self._window._scale or 1)
-        local menuHeight = math.max(1, self._menu.AbsoluteSize.Y / scale)
+        local menuHeight = self._menuHeight or math.max(1, self._menu.AbsoluteSize.Y / scale)
         local x, y, w, h = positionEngine.compute(
             self._root,
             menuAnchor,
@@ -563,6 +636,8 @@ function popover:Open(
         ZIndex = baseZ,
         Parent = self._root,
     }) :: Frame
+    pop.Active = true
+    pcall(function() pop.InputSink = Enum.InputSink.All end)
     instance.corner(pop, radius)
     local padVal = if hideHeader then 8 else 14
     local popPad = instance.padding(pop, padVal, padVal, padVal, padVal)
@@ -657,6 +732,7 @@ function popover:Open(
         height = height,
         onClose = onClose,
         cleanupAnchor = nil,
+        token = 0,
     }
 
     popClose.MouseButton1Click:Connect(function()
@@ -677,6 +753,12 @@ function popover:Open(
     buildFn(popBody)
 
     local function applyPlacement()
+        if entry.destroyed then return end
+        entry.token += 1
+        runtime.cancelTweens(pop)
+        runtime.cancelTweens(popScale)
+        popScale.Scale = 1
+        pop.BackgroundTransparency = 0
         local x, y, w, h = positionEngine.compute(
             self._root,
             anchor,
@@ -698,7 +780,7 @@ function popover:Open(
 
     self:_refreshDimmer()
     self._token += 1
-    local myToken = self._token
+    local myToken = entry.token
     motionEngine.open(
         pop,
         popScale,
@@ -708,7 +790,7 @@ function popover:Open(
         0,
         self._window._animations,
         myToken,
-        function() return self._token end
+        function() return entry.token end
     )
 end
 
@@ -764,15 +846,18 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
     end
 
     local approxHeight = #items * 32 + 12
+    self._menuHeight = approxHeight
     local x, y, w, h = positionEngine.compute(self._root, anchor, 188, approxHeight, self._window._scale or 1, 6, "adaptive_below")
     self._menu.Size = UDim2.fromOffset(w, h)
     self._menu.Position = UDim2.fromOffset(x, y)
     self._menu.Visible = true
+    self._menuCleanup = positionEngine.bindAnchorLifecycle(anchor, function() self:Reflow() end,
+        function() self:Close() end, self._root, self._window._uiScale, self._window._mainFrame)
     self:_refreshDimmer()
 end
 
 function popover:Confirm(title: string, text: string, onConfirm: () -> ())
-    self:Close()
+    self:_closeDialog()
     self._dlgTitle.Text = title
     self._dlgBody.Text = text
     self._confirmFn = onConfirm

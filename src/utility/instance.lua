@@ -4,6 +4,31 @@
 
 local instance = {}
 
+-- Own external subscriptions with the UI that consumes them.
+function instance.own(owner: Instance, resource: any): any
+    local connection
+    local function cleanup()
+        if connection then connection:Disconnect(); connection = nil end
+        if typeof(resource) == "function" then resource() else resource:Disconnect() end
+    end
+    connection = owner.Destroying:Connect(cleanup)
+    return resource
+end
+
+function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()): any
+    return instance.own(owner, signal:Connect(callback))
+end
+
+function instance.isInteractive(target: GuiObject): boolean
+    if target:GetAttribute("SubUIBlocked") then return false end
+    local current: Instance? = target
+    while current do
+        if current:IsA("GuiObject") and (not current.Visible or current:GetAttribute("SubUIDisabled")) then return false end
+        current = current.Parent
+    end
+    return target.Parent ~= nil
+end
+
 function instance.hex(hexStr: string): Color3
     local clean = hexStr:gsub("#", "")
     if #clean == 3 then
@@ -23,6 +48,7 @@ end
 
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
+    if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
     local deferredParent: Instance? = nil
 
     if props then
@@ -129,6 +155,7 @@ function instance.attachHover(
     end
 
     btn.MouseEnter:Connect(function()
+        if not instance.isInteractive(btn) then return end
         hovered = true
         paint(true)
     end)
@@ -138,9 +165,14 @@ function instance.attachHover(
         paint(true)
     end)
 
-    themeBinder:onChange(function()
+    btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+        hovered = false
         paint(false)
     end)
+
+    instance.own(btn, themeBinder:onChange(function()
+        paint(false)
+    end))
 
     paint(false)
     return paint
@@ -173,6 +205,7 @@ function instance.attachRowHover(
     end
 
     row.MouseEnter:Connect(function()
+        if not instance.isInteractive(row) then return end
         hovered = true
         paint(true)
     end)
@@ -182,9 +215,14 @@ function instance.attachRowHover(
         paint(true)
     end)
 
-    themeBinder:onChange(function()
+    row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+        hovered = false
         paint(false)
     end)
+
+    instance.own(row, themeBinder:onChange(function()
+        paint(false)
+    end))
 
     paint(false)
     return paint
@@ -216,18 +254,32 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
     instance.stroke(shadow, Color3.new(0, 0, 0), math.clamp(extent * 0.24, 1, 2), trans)
 
     if isSibling then
+        local conns = {}
         local function sync()
-            local curAp = parent.AnchorPoint or Vector2.zero
-            local dx = math.round((curAp.X * 2 - 1) * extent)
-            local dy = math.round((curAp.Y * 2 - 1) * extent) + 2
-            shadow.AnchorPoint = curAp
+            local hostScale = 1
+            local ancestor: Instance? = targetHost
+            while ancestor do
+                local scale = ancestor:FindFirstChildOfClass("UIScale")
+                if scale then hostScale *= scale.Scale end
+                ancestor = ancestor.Parent
+            end
+            local origin = if targetHost:IsA("GuiObject") then targetHost.AbsolutePosition else Vector2.zero
+            shadow.AnchorPoint = Vector2.zero
             shadow.Visible = parent.Visible
-            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset + dx, parent.Position.Y.Scale, parent.Position.Y.Offset + dy)
-            shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + extent * 2, parent.Size.Y.Scale, parent.Size.Y.Offset + extent * 2)
+            shadow.Position = UDim2.fromOffset((parent.AbsolutePosition.X-origin.X)/hostScale-extent, (parent.AbsolutePosition.Y-origin.Y)/hostScale-extent+2)
+            shadow.Size = UDim2.fromOffset(parent.AbsoluteSize.X/hostScale+extent*2, parent.AbsoluteSize.Y/hostScale+extent*2)
+            shadow.ZIndex = math.max(1, parent.ZIndex - 1)
+            local stroke = shadow:FindFirstChildOfClass("UIStroke")
+            if stroke then stroke.Transparency = trans + (1-trans)*parent.BackgroundTransparency end
         end
-        parent:GetPropertyChangedSignal("Visible"):Connect(sync)
-        parent:GetPropertyChangedSignal("Position"):Connect(sync)
-        parent:GetPropertyChangedSignal("Size"):Connect(sync)
+        for _, prop in ipairs({"Visible", "AbsolutePosition", "AbsoluteSize", "ZIndex", "BackgroundTransparency"}) do
+            table.insert(conns, parent:GetPropertyChangedSignal(prop):Connect(sync))
+        end
+        parent.Destroying:Connect(function()
+            for _, conn in ipairs(conns) do conn:Disconnect() end
+            table.clear(conns)
+            shadow:Destroy()
+        end)
         sync()
     end
 
@@ -238,6 +290,7 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
     if not runtimeMod then return end
     local baseColor: Color3? = nil
     btn.InputBegan:Connect(function(input)
+        if not instance.isInteractive(btn) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             baseColor = btn.BackgroundColor3
             if animatedFn and not animatedFn() then return end

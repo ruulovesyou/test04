@@ -196,6 +196,7 @@ function dropdown.openSingleMenu(
 
         if runtime.UserInputService then
             keyConn = runtime.UserInputService.InputBegan:Connect(function(input, gp)
+                if not window._popover:CanInteract(body) then return end
                 if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
                 if input.KeyCode == Enum.KeyCode.Down then
                     focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
@@ -427,9 +428,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
         })
         if chev then tb:bind(chev, "ImageColor3", "muted") end
 
-        window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
             row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-        end)
+        end))
     end
 
     local self = setmetatable({
@@ -737,10 +738,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         paintTrigger()
         self._callback(val, old)
-    end)
+    end))
 
     paintTrigger()
     return self

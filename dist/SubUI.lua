@@ -119,9 +119,9 @@ function button.new(parentGroup: any, props: { [string]: any })
         callback()
     end)
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
-    end)
+    end))
 
     return setmetatable({
         _row = row,
@@ -254,18 +254,18 @@ function checkbox.new(parentGroup: any, props: { [string]: any })
         registry:set(flag, not registry:get(flag))
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateVisual(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(38))
-    end)
+    end))
 
     updateVisual(registry:get(flag), false)
     return self
@@ -658,15 +658,15 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
         end, clearDrags)
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         local col = toColor3(val)
         swatch.BackgroundColor3 = col
         self._callback(col, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
-    end)
+    end))
 
     return self
 end
@@ -799,9 +799,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any })
     end
 
     self:Set(defaultVal)
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(48))
-    end)
+    end))
 
     return self
 end
@@ -904,13 +904,13 @@ function display.newStatus(parentGroup: any, props: { [string]: any })
         return self._val
     end
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         self:Set(self._val)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(36))
-    end)
+    end))
 
     self:Set(tostring(defaultText))
     return self
@@ -1118,6 +1118,7 @@ function dropdown.openSingleMenu(
 
         if runtime.UserInputService then
             keyConn = runtime.UserInputService.InputBegan:Connect(function(input, gp)
+                if not window._popover:CanInteract(body) then return end
                 if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
                 if input.KeyCode == Enum.KeyCode.Down then
                     focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
@@ -1349,9 +1350,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
         })
         if chev then tb:bind(chev, "ImageColor3", "muted") end
 
-        window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
             row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-        end)
+        end))
     end
 
     local self = setmetatable({
@@ -1659,10 +1660,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any })
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         paintTrigger()
         self._callback(val, old)
-    end)
+    end))
 
     paintTrigger()
     return self
@@ -1953,6 +1954,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end
 
     local applyDrag = runtime.frameThrottle(function(x: number)
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if pendingOverlap then
             if math.abs(x - overlapStartX) < 2 then return end
             activeIndex = if x < overlapStartX then 1 else 2
@@ -1972,6 +1974,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     track.InputBegan:Connect(function(input)
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local cur = registry:get(flag)
             local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
@@ -1995,19 +1998,19 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        window:_trackConnection(uis.InputEnded:Connect(function(input)
+window:_trackConnection(uis.InputEnded:Connect(function(input)
             if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 activeIndex = nil
                 pendingOverlap = false
                 grabOffset = 0
                 animateHandles(nil)
             end
-        end))
-        window:_trackConnection(uis.InputChanged:Connect(function(input)
+        end), row)
+window:_trackConnection(uis.InputChanged:Connect(function(input)
             if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 applyDrag(input.Position.X)
             end
-        end))
+        end), row)
     end
 
     minInput.FocusLost:Connect(function()
@@ -2021,14 +2024,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any })
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateDisplay(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
-    end)
+    end))
 
     updateDisplay(registry:get(flag))
     return self
@@ -2585,14 +2588,14 @@ function input.new(parentGroup: any, props: { [string]: any })
         end
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         textBox.Text = tostring(val)
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     return self
 end
@@ -2865,8 +2868,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
     end)
 
     if runtime.UserInputService then
-        window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
-            if gp or capturing then return end
+window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
+            if gp or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
                 if cur and input.KeyCode.Name == cur.key then
@@ -2878,8 +2881,8 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     end
                 end
             end
-        end))
-        window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+        end), row)
+window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             if capturing then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
@@ -2887,17 +2890,17 @@ function keybind.new(parentGroup: any, props: { [string]: any })
                     if onActivated then onActivated(false) end
                 end
             end
-        end))
+        end), row)
     end
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         keyDisplay.Text = val.key
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     return self
 end
@@ -3075,7 +3078,7 @@ function notification:Notify(props: NotifyInput)
 
     local dismissed = false
     local function dismiss()
-        if dismissed then return end
+        if dismissed or not slot.Parent then return end
         dismissed = true
         local idx = table.find(self._toasts, slot)
         if idx then table.remove(self._toasts, idx) end
@@ -3289,7 +3292,6 @@ function popover.new(window: any)
 
     local function syncDimmerBounds()
         syncWindowBounds(dimmer)
-        syncWindowBounds(backdrop)
         if dialogMask then
             syncWindowBounds(dialogMask)
         end
@@ -3298,10 +3300,12 @@ function popover.new(window: any)
     table.insert(boundsConns, mainWin:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncDimmerBounds))
     table.insert(boundsConns, mainWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncDimmerBounds))
 
-    local menu = instance.create("Frame", {
+    local menu = instance.create("ScrollingFrame", {
         Name = "ContextMenu",
         Size = UDim2.fromOffset(188, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(),
+        ScrollBarThickness = 2,
         BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
@@ -3450,10 +3454,13 @@ function popover.new(window: any)
         _updateState = "Unknown",
         _token = 0,
         _zCursor = 62,
+        _inputState = setmetatable({}, { __mode = "k" }),
     }, popover)
 
     backdrop.MouseButton1Click:Connect(function()
-        if #self._stack > 0 then
+        if self._dialogMask.Visible then
+            self:_closeDialog()
+        elseif #self._stack > 0 then
             self:CloseTop()
         elseif self._menu.Visible then
             self:Close()
@@ -3461,6 +3468,11 @@ function popover.new(window: any)
             self._externalOnOutside()
         end
     end)
+
+    for _, object in ipairs({backdrop, dialogMask, dialog, menu}) do
+        object.Active = true
+        pcall(function() object.InputSink = Enum.InputSink.All end)
+    end
 
     cancelBtn.MouseButton1Click:Connect(function()
         self:_closeDialog()
@@ -3509,6 +3521,11 @@ function popover:_refreshDimmer()
             minTrans = if minTrans == nil then t else math.min(minTrans, t)
         end
     end
+    for _, entry in ipairs(self._closing) do
+        if entry.dimTrans ~= nil then
+            minTrans = if minTrans == nil then entry.dimTrans else math.min(minTrans, entry.dimTrans)
+        end
+    end
     if self._menu.Visible then
         minTrans = if minTrans == nil then 0.75 else math.min(minTrans, 0.75)
     end
@@ -3516,17 +3533,65 @@ function popover:_refreshDimmer()
         minTrans = if minTrans == nil then 0.60 else math.min(minTrans, 0.60)
     end
 
-    local anyActive = (#self._stack > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
+    local anyActive = (#self._stack > 0) or (#self._closing > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
+    local top = self._stack[#self._stack]
+    local layer = if self._dialogMask.Visible then 80 elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
+    self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
+    self:_syncInput(anyActive)
 
     if minTrans ~= nil and anyActive then
         self._syncDimmerBounds()
         self._dimmer.Visible = true
         runtime.tween(self._dimmer, runtime.Presets.Fast, { BackgroundTransparency = minTrans }, self._window._animations)
     else
+        runtime.cancelTweens(self._dimmer)
         self._dimmer.Visible = false
         self._dimmer.BackgroundTransparency = 1
     end
+end
+
+function popover:CanInteract(target: Instance): boolean
+    if not target or not target.Parent then return false end
+    if self._dialogMask.Visible then return target:IsDescendantOf(self._dialogMask) end
+    local top = self._stack[#self._stack]
+    if top then return target == top.panel or target:IsDescendantOf(top.panel) end
+    if self._menu.Visible then return target == self._menu or target:IsDescendantOf(self._menu) end
+    if self._externalDimTrans ~= nil then
+        local win = self._window
+        return target == win._searchWrap or target:IsDescendantOf(win._searchWrap)
+            or target == win._searchPop or target:IsDescendantOf(win._searchPop)
+    end
+    return #self._closing == 0
+end
+
+function popover:_syncInput(active: boolean)
+    local win = self._window
+    for _, object in ipairs(win._gui:GetDescendants()) do
+        if object:IsA("GuiObject") and object ~= self._backdrop and object ~= self._dialogMask then
+            local block = active and not self:CanInteract(object)
+            local saved = self._inputState[object]
+            if block and not saved then
+                saved = { interactable = object.Interactable, selectable = object.Selectable }
+                if object:IsA("TextBox") then saved.editable = object.TextEditable; object.TextEditable = false end
+                if object:IsA("ScrollingFrame") then saved.scrolling = object.ScrollingEnabled; object.ScrollingEnabled = false end
+                self._inputState[object] = saved
+                object:SetAttribute("SubUIBlocked", true)
+                object.Interactable = false
+                object.Selectable = false
+            elseif not block and saved then
+                object.Interactable = saved.interactable
+                object.Selectable = saved.selectable
+                if saved.editable ~= nil then object.TextEditable = saved.editable end
+                if saved.scrolling ~= nil then object.ScrollingEnabled = saved.scrolling end
+                object:SetAttribute("SubUIBlocked", nil)
+                self._inputState[object] = nil
+            end
+        end
+    end
+    local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
+    if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
+    if active and win._tooltip then win._tooltip:Hide() end
 end
 
 function popover:_closeDialog()
@@ -3565,6 +3630,9 @@ function popover:_closeInvalidEntry(target: any)
 end
 
 function popover:_destroyEntry(entry: any)
+    if entry.destroyed then return end
+    entry.destroyed = true
+    entry.token = (entry.token or 0) + 1
     if entry.onClose then
         local fn = entry.onClose
         entry.onClose = nil
@@ -3576,6 +3644,8 @@ function popover:_destroyEntry(entry: any)
     end
     setAnchorActive(self._window._themeBinder, entry.anchor, false)
     if entry.panel and entry.panel.Parent then
+        runtime.cancelTweens(entry.panel)
+        runtime.cancelTweens(entry.scaleObj)
         entry.panel:Destroy()
     end
 end
@@ -3583,6 +3653,7 @@ end
 function popover:CloseTop()
     local count = #self._stack
     if count == 0 then
+        if self._menuCleanup then self._menuCleanup(); self._menuCleanup = nil end
         self._menu.Visible = false
         clearChildren(self._menu)
         self._menuAnchor = nil
@@ -3606,7 +3677,10 @@ function popover:CloseTop()
     end
 
     self._token += 1
-    local myToken = self._token
+    top.token = (top.token or 0) + 1
+    local myToken = top.token
+    if top.cleanupAnchor then top.cleanupAnchor(); top.cleanupAnchor = nil end
+    if top.onClose then local fn = top.onClose; top.onClose = nil; pcall(fn) end
     table.insert(self._closing, top)
     self:_refreshDimmer()
 
@@ -3625,9 +3699,10 @@ function popover:CloseTop()
             end
             self:_destroyEntry(top)
             if #self._stack == 0 and #self._closing == 0 then self._zCursor = 62 end
+            self:_refreshDimmer()
         end,
         myToken,
-        function() return self._token end
+        function() return top.token end
     )
 end
 
@@ -3650,6 +3725,7 @@ function popover:Close()
     self._menu.Visible = false
     clearChildren(self._menu)
     self._menuAnchor = nil
+    if self._menuCleanup then self._menuCleanup(); self._menuCleanup = nil end
     self._externalDimTrans = nil
     self._externalOnOutside = nil
     self._zCursor = 62
@@ -3699,7 +3775,7 @@ function popover:Reflow()
     local menuAnchor = self._menuAnchor
     if self._menu.Visible and menuAnchor and menuAnchor.Parent then
         local scale = math.max(0.5, self._window._scale or 1)
-        local menuHeight = math.max(1, self._menu.AbsoluteSize.Y / scale)
+        local menuHeight = self._menuHeight or math.max(1, self._menu.AbsoluteSize.Y / scale)
         local x, y, w, h = positionEngine.compute(
             self._root,
             menuAnchor,
@@ -3770,6 +3846,8 @@ function popover:Open(
         ZIndex = baseZ,
         Parent = self._root,
     }) :: Frame
+    pop.Active = true
+    pcall(function() pop.InputSink = Enum.InputSink.All end)
     instance.corner(pop, radius)
     local padVal = if hideHeader then 8 else 14
     local popPad = instance.padding(pop, padVal, padVal, padVal, padVal)
@@ -3864,6 +3942,7 @@ function popover:Open(
         height = height,
         onClose = onClose,
         cleanupAnchor = nil,
+        token = 0,
     }
 
     popClose.MouseButton1Click:Connect(function()
@@ -3884,6 +3963,12 @@ function popover:Open(
     buildFn(popBody)
 
     local function applyPlacement()
+        if entry.destroyed then return end
+        entry.token += 1
+        runtime.cancelTweens(pop)
+        runtime.cancelTweens(popScale)
+        popScale.Scale = 1
+        pop.BackgroundTransparency = 0
         local x, y, w, h = positionEngine.compute(
             self._root,
             anchor,
@@ -3905,7 +3990,7 @@ function popover:Open(
 
     self:_refreshDimmer()
     self._token += 1
-    local myToken = self._token
+    local myToken = entry.token
     motionEngine.open(
         pop,
         popScale,
@@ -3915,7 +4000,7 @@ function popover:Open(
         0,
         self._window._animations,
         myToken,
-        function() return self._token end
+        function() return entry.token end
     )
 end
 
@@ -3971,15 +4056,18 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
     end
 
     local approxHeight = #items * 32 + 12
+    self._menuHeight = approxHeight
     local x, y, w, h = positionEngine.compute(self._root, anchor, 188, approxHeight, self._window._scale or 1, 6, "adaptive_below")
     self._menu.Size = UDim2.fromOffset(w, h)
     self._menu.Position = UDim2.fromOffset(x, y)
     self._menu.Visible = true
+    self._menuCleanup = positionEngine.bindAnchorLifecycle(anchor, function() self:Reflow() end,
+        function() self:Close() end, self._root, self._window._uiScale, self._window._mainFrame)
     self:_refreshDimmer()
 end
 
 function popover:Confirm(title: string, text: string, onConfirm: () -> ())
-    self:Close()
+    self:_closeDialog()
     self._dlgTitle.Text = title
     self._dlgBody.Text = text
     self._confirmFn = onConfirm
@@ -5079,18 +5167,18 @@ function segmented.new(parentGroup: any, props: { [string]: any })
         end
     end
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateVisual(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     updateVisual(registry:get(flag), false)
     return self
@@ -5201,9 +5289,9 @@ function segmented.newNested(parentGroup: any, props: { [string]: any })
         end)
     end
 
-    tb:onChange(function()
+instance.own(holder, tb:onChange(function()
         selectSubTab(activeName, false)
-    end)
+    end))
 
     selectSubTab(activeName, false)
 
@@ -5438,6 +5526,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end
 
     local setFromX = runtime.frameThrottle(function(x: number)
+        if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
         local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
@@ -5447,6 +5536,7 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end)
 
     track.InputBegan:Connect(function(input)
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= 8 then (input.Position.X - handleCenterX) else 0
@@ -5457,18 +5547,18 @@ function slider.new(parentGroup: any, props: { [string]: any })
     end)
 
     if uis then
-        window:_trackConnection(uis.InputEnded:Connect(function(input)
+window:_trackConnection(uis.InputEnded:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
                 dragging = false
                 grabOffset = 0
                 setHandleActive(false)
             end
-        end))
-        window:_trackConnection(uis.InputChanged:Connect(function(input)
+        end), row)
+window:_trackConnection(uis.InputChanged:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 setFromX(input.Position.X)
             end
-        end))
+        end), row)
     end
 
     valueInput.FocusLost:Connect(function()
@@ -5481,14 +5571,14 @@ function slider.new(parentGroup: any, props: { [string]: any })
         end
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateDisplay(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
-    end)
+    end))
 
     updateDisplay(registry:get(flag))
     return self
@@ -6103,18 +6193,18 @@ function toggle.new(parentGroup: any, props: { [string]: any })
         registry:set(flag, not registry:get(flag))
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         updateVisual(val, true)
         self._callback(val, old)
-    end)
+    end))
 
-    tb:onChange(function()
+instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end)
+    end))
 
     updateVisual(registry:get(flag), false)
     return self
@@ -6509,7 +6599,8 @@ function tooltip.new(window: any)
     local frame = instance.create("Frame", {
         Name = "SharedTooltip",
         Size = UDim2.fromOffset(0, 26),
-        AutomaticSize = Enum.AutomaticSize.XY,
+        AutomaticSize = Enum.AutomaticSize.None,
+        ClipsDescendants = true,
         BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = style.Alpha.Overlay,
         BorderSizePixel = 0,
@@ -6531,9 +6622,9 @@ function tooltip.new(window: any)
         TextSize = window:_fontSize(-2),
         TextColor3 = tb:get("text"),
         TextWrapped = true,
-        AutomaticSize = Enum.AutomaticSize.XY,
+        AutomaticSize = Enum.AutomaticSize.None,
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromScale(1, 1),
         ZIndex = 61,
         Parent = frame,
     }) :: TextLabel
@@ -6555,23 +6646,29 @@ function tooltip.new(window: any)
 end
 
 function tooltip:Show(target: GuiObject, text: string)
-    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
+    self:Hide()
+    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible
+        or not instance.isInteractive(target) or not self._window._popover:CanInteract(target) then
         self:Hide()
         return
     end
     local root = self._window._overlayRoot or self._window._mainFrame
-    local s = math.max(0.5, self._window._scale or 1)
     self._label.Text = text
-
+    local bounds = game:GetService("TextService"):GetTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
+    local function place()
+        local s = math.max(0.5, self._window._scale or 1)
+        local x, y, w, h = positionEngine.compute(root, target, math.max(80, bounds.X + 20), math.min(132, bounds.Y + 12), s, 6, "adaptive_below")
+        self._frame.Position = UDim2.fromOffset(x, y)
+        self._frame.Size = UDim2.fromOffset(w, h)
+    end
+    place()
     self._frame.Visible = true
-    local tipW = math.max(80, self._frame.AbsoluteSize.X / s)
-    local tipH = math.max(24, self._frame.AbsoluteSize.Y / s)
-    local x, y = positionEngine.compute(root, target, tipW, tipH, s, 6, "adaptive_below")
-    self._frame.Position = UDim2.fromOffset(x, y)
+    self._cleanupAnchor = positionEngine.bindAnchorLifecycle(target, place, function() self:Hide() end, root, self._window._uiScale, self._window._mainFrame)
 end
 
 function tooltip:Hide()
     self._token += 1
+    if self._cleanupAnchor then self._cleanupAnchor(); self._cleanupAnchor = nil end
     self._frame.Visible = false
 end
 
@@ -6597,7 +6694,7 @@ function tooltip:Attach(target: GuiObject, text: string?)
 end
 
 function tooltip:Destroy()
-    self._token += 1
+    self:Hide()
     if self._frame and self._frame.Parent then
         self._frame:Destroy()
     end
@@ -6711,16 +6808,6 @@ function window.new(framework: any, props: { [string]: any })
         Scale = startScale,
         Parent = main,
     }) :: UIScale
-
-    local mainShadow = instance.shadow(main, 36, style.Alpha.Shadow, screenGui)
-    local mainShadowScale = instance.create("UIScale", {
-        Name = "ShadowScale",
-        Scale = startScale,
-        Parent = mainShadow,
-    }) :: UIScale
-    uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
-        mainShadowScale.Scale = uiScale.Scale
-    end)
 
     local top = instance.create("Frame", {
         Name = "TopBar",
@@ -6930,7 +7017,6 @@ function window.new(framework: any, props: { [string]: any })
     })
     instance.corner(searchPop, 15)
     instance.padding(searchPop, 8, 8, 8, 8)
-    instance.shadow(searchPop, 24, 0.48, main)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
     tb:bind(searchPop, "ScrollBarImageColor3", "muted")
@@ -7253,7 +7339,32 @@ function window.new(framework: any, props: { [string]: any })
     }) :: UIScale
     uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
         overlayScale.Scale = uiScale.Scale
+        overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
     end)
+    overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
+    searchPop.Parent = overlayRoot
+    instance.shadow(searchPop, 24, 0.48, overlayRoot)
+    -- Keep the search field in the overlay layer so the modal catcher can
+    -- isolate the window while the query field remains editable.
+    local searchLayoutAnchor = instance.create("Frame", {
+        Name = "SearchLayoutAnchor",
+        Position = searchWrap.Position,
+        Size = searchWrap.Size,
+        BackgroundTransparency = 1,
+        Parent = searchWrap.Parent,
+    }) :: Frame
+    searchWrap.Parent = overlayRoot
+    local function syncSearchField()
+        local scale = uiScale.Scale
+        local offset = searchLayoutAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
+        searchWrap.Position = UDim2.fromOffset(offset.X / scale, offset.Y / scale)
+        searchWrap.Size = UDim2.fromOffset(searchLayoutAnchor.AbsoluteSize.X / scale, searchLayoutAnchor.AbsoluteSize.Y / scale)
+        searchWrap.Visible = main.Visible
+    end
+    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsolutePosition"), syncSearchField)
+    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsoluteSize"), syncSearchField)
+    instance.watch(searchWrap, main:GetPropertyChangedSignal("Visible"), syncSearchField)
+    syncSearchField()
 
     local self = setmetatable({
         _gui = screenGui,
@@ -7275,6 +7386,7 @@ function window.new(framework: any, props: { [string]: any })
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
+        _searchLayoutAnchor = searchLayoutAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _searchClearBtn = searchClearBtn,
@@ -7345,27 +7457,11 @@ function window.new(framework: any, props: { [string]: any })
 
     self._cleanupDrag = drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
-        onStart = function()
-            popMgr:Close()
-            searchPop.Visible = false
-            searchWrap.ZIndex = 12
-            searchIcon.ZIndex = 13
-            searchBox.ZIndex = 13
-            searchClearBtn.ZIndex = 14
-            popMgr:SetExternalDimming(nil)
-        end,
+        canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
     })
     self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
-        onStart = function()
-            popMgr:Close()
-            searchPop.Visible = false
-            searchWrap.ZIndex = 12
-            searchIcon.ZIndex = 13
-            searchBox.ZIndex = 13
-            searchClearBtn.ZIndex = 14
-            popMgr:SetExternalDimming(nil)
-        end,
+        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
         onResize = function()
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
@@ -7722,7 +7818,7 @@ function window.new(framework: any, props: { [string]: any })
 
     local function placeSearch(height: number)
         local x, y, w, h = positionEngine.compute(
-            main,
+            overlayRoot,
             searchWrap,
             380,
             height,
@@ -7733,6 +7829,12 @@ function window.new(framework: any, props: { [string]: any })
         searchPop.Position = UDim2.fromOffset(x, y)
         searchPop.Size = UDim2.fromOffset(w, h)
     end
+
+    instance.own(searchPop, positionEngine.bindAnchorLifecycle(searchWrap, function()
+        if searchPop.Visible then placeSearch(searchPop.Size.Y.Offset) end
+    end, function()
+        setSearchVisible(false)
+    end, overlayRoot, uiScale, main))
 
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
@@ -7900,8 +8002,15 @@ function window:_fontSize(delta: number?): number
     return math.max(10, self._textSize + (delta or 0))
 end
 
-function window:_trackConnection(conn: RBXScriptConnection): RBXScriptConnection
+function window:_trackConnection(conn: RBXScriptConnection, owner: Instance?): RBXScriptConnection
     table.insert(self._connections, conn)
+    if owner then
+        instance.own(owner, function()
+            conn:Disconnect()
+            local index = table.find(self._connections, conn)
+            if index then table.remove(self._connections, index) end
+        end)
+    end
     return conn
 end
 
@@ -7944,6 +8053,9 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         if typeof(dep) == "table" and dep.flag then
             local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
             local function evalDepends(animated: boolean?)
+                entry._visibilityToken = (entry._visibilityToken or 0) + 1
+                local token = entry._visibilityToken
+                runtime.cancelTweens(row, { Size = true })
                 if entry._visibleOverride ~= nil then
                     row.Visible = entry._visibleOverride
                     return
@@ -7966,7 +8078,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.Size = UDim2.new(1, 0, 0, 0)
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
                         task.delay(style.Timing.Toggle + 0.02, function()
-                            if row.Parent then row.ClipsDescendants = false end
+                            if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
                         end)
                     else
                         row.Size = UDim2.new(1, 0, 0, targetH)
@@ -7976,7 +8088,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.ClipsDescendants = true
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
                         task.delay(style.Timing.Toggle + 0.02, function()
-                            if row.Parent and not (self._registry:get(dep.flag) == dep.equals) then
+                            if row.Parent and entry._visibilityToken == token then
                                 row.Visible = false
                             end
                         end)
@@ -7989,7 +8101,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             evalDepends(false)
             self:_trackConnection(self._registry:on(dep.flag, function()
                 evalDepends(true)
-            end))
+            end), row)
         end
 
         if p.Disabled == true or p.disabled == true then
@@ -8108,6 +8220,12 @@ function window:SetControlVisible(flag: string, visible: boolean)
     local entry = self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     entry._visibleOverride = visible
+    entry._visibilityToken = (entry._visibilityToken or 0) + 1
+    runtime.cancelTweens(entry.row, { Size = true })
+    entry.row.ClipsDescendants = false
+    if visible and entry.row.Size.Y.Offset == 0 then
+        entry.row.Size = UDim2.new(1, 0, 0, self:_rowHeight(style.Layout.RowHeight))
+    end
     entry.row.Visible = visible
 end
 
@@ -8115,6 +8233,7 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
     local entry = entryOverride or self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     local tb = self._themeBinder
+    entry.row:SetAttribute("SubUIDisabled", disabled or nil)
     if disabled then
         if not entry._disabledOverlay then
             local blocker = instance.create("TextButton", {
@@ -8128,6 +8247,7 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
                 Parent = entry.row,
             }) :: TextButton
             instance.corner(blocker, style.Radii.Control)
+            pcall(function() blocker.InputSink = Enum.InputSink.All end)
             tb:bind(blocker, "BackgroundColor3", "panel")
             entry._disabledOverlay = blocker
         end
@@ -8659,7 +8779,7 @@ function window:SetCollapsed(collapsed: boolean)
 
     runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
     runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchWrap, info, {
+    runtime.tween(self._searchLayoutAnchor, info, {
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
@@ -8696,6 +8816,7 @@ function window:SetScale(scale: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
     self._searchPop.Visible = false
     self._searchWrap.ZIndex = 12
@@ -9308,7 +9429,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, onStart: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or game:GetService("UserInputService")
@@ -9318,7 +9439,7 @@ function drag.makeDraggable(
     local connections: { RBXScriptConnection } = {}
 
     local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
-        if not dragging then return end
+        if not dragging or (opts.canStart and not opts.canStart()) then return end
         local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
         local delta = (Vector2.new(posX, posY) - dragStart) / s
         target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
@@ -9326,6 +9447,7 @@ function drag.makeDraggable(
     end)
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
+        if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if opts.onStart then opts.onStart() end
             dragging = true
@@ -9359,7 +9481,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or game:GetService("UserInputService")
@@ -9370,7 +9492,7 @@ function drag.makeResizable(
     local connections: { RBXScriptConnection } = {}
 
     local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
-        if not resizing then return end
+        if not resizing or (opts.canStart and not opts.canStart()) then return end
         local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
         local delta = (Vector2.new(posX, posY) - resizeStart) / s
         local vp = getViewportSize()
@@ -9385,6 +9507,7 @@ function drag.makeResizable(
     end)
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
+        if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             if opts.onStart then opts.onStart() end
             resizing = true
@@ -11414,6 +11537,31 @@ __modules["src/utility/instance"] = function(script, require)
 
 local instance = {}
 
+-- Own external subscriptions with the UI that consumes them.
+function instance.own(owner: Instance, resource: any): any
+    local connection
+    local function cleanup()
+        if connection then connection:Disconnect(); connection = nil end
+        if typeof(resource) == "function" then resource() else resource:Disconnect() end
+    end
+    connection = owner.Destroying:Connect(cleanup)
+    return resource
+end
+
+function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()): any
+    return instance.own(owner, signal:Connect(callback))
+end
+
+function instance.isInteractive(target: GuiObject): boolean
+    if target:GetAttribute("SubUIBlocked") then return false end
+    local current: Instance? = target
+    while current do
+        if current:IsA("GuiObject") and (not current.Visible or current:GetAttribute("SubUIDisabled")) then return false end
+        current = current.Parent
+    end
+    return target.Parent ~= nil
+end
+
 function instance.hex(hexStr: string): Color3
     local clean = hexStr:gsub("#", "")
     if #clean == 3 then
@@ -11433,6 +11581,7 @@ end
 
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
+    if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
     local deferredParent: Instance? = nil
 
     if props then
@@ -11539,6 +11688,7 @@ function instance.attachHover(
     end
 
     btn.MouseEnter:Connect(function()
+        if not instance.isInteractive(btn) then return end
         hovered = true
         paint(true)
     end)
@@ -11548,9 +11698,14 @@ function instance.attachHover(
         paint(true)
     end)
 
-    themeBinder:onChange(function()
+    btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+        hovered = false
         paint(false)
     end)
+
+    instance.own(btn, themeBinder:onChange(function()
+        paint(false)
+    end))
 
     paint(false)
     return paint
@@ -11583,6 +11738,7 @@ function instance.attachRowHover(
     end
 
     row.MouseEnter:Connect(function()
+        if not instance.isInteractive(row) then return end
         hovered = true
         paint(true)
     end)
@@ -11592,9 +11748,14 @@ function instance.attachRowHover(
         paint(true)
     end)
 
-    themeBinder:onChange(function()
+    row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+        hovered = false
         paint(false)
     end)
+
+    instance.own(row, themeBinder:onChange(function()
+        paint(false)
+    end))
 
     paint(false)
     return paint
@@ -11626,18 +11787,32 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
     instance.stroke(shadow, Color3.new(0, 0, 0), math.clamp(extent * 0.24, 1, 2), trans)
 
     if isSibling then
+        local conns = {}
         local function sync()
-            local curAp = parent.AnchorPoint or Vector2.zero
-            local dx = math.round((curAp.X * 2 - 1) * extent)
-            local dy = math.round((curAp.Y * 2 - 1) * extent) + 2
-            shadow.AnchorPoint = curAp
+            local hostScale = 1
+            local ancestor: Instance? = targetHost
+            while ancestor do
+                local scale = ancestor:FindFirstChildOfClass("UIScale")
+                if scale then hostScale *= scale.Scale end
+                ancestor = ancestor.Parent
+            end
+            local origin = if targetHost:IsA("GuiObject") then targetHost.AbsolutePosition else Vector2.zero
+            shadow.AnchorPoint = Vector2.zero
             shadow.Visible = parent.Visible
-            shadow.Position = UDim2.new(parent.Position.X.Scale, parent.Position.X.Offset + dx, parent.Position.Y.Scale, parent.Position.Y.Offset + dy)
-            shadow.Size = UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + extent * 2, parent.Size.Y.Scale, parent.Size.Y.Offset + extent * 2)
+            shadow.Position = UDim2.fromOffset((parent.AbsolutePosition.X-origin.X)/hostScale-extent, (parent.AbsolutePosition.Y-origin.Y)/hostScale-extent+2)
+            shadow.Size = UDim2.fromOffset(parent.AbsoluteSize.X/hostScale+extent*2, parent.AbsoluteSize.Y/hostScale+extent*2)
+            shadow.ZIndex = math.max(1, parent.ZIndex - 1)
+            local stroke = shadow:FindFirstChildOfClass("UIStroke")
+            if stroke then stroke.Transparency = trans + (1-trans)*parent.BackgroundTransparency end
         end
-        parent:GetPropertyChangedSignal("Visible"):Connect(sync)
-        parent:GetPropertyChangedSignal("Position"):Connect(sync)
-        parent:GetPropertyChangedSignal("Size"):Connect(sync)
+        for _, prop in ipairs({"Visible", "AbsolutePosition", "AbsoluteSize", "ZIndex", "BackgroundTransparency"}) do
+            table.insert(conns, parent:GetPropertyChangedSignal(prop):Connect(sync))
+        end
+        parent.Destroying:Connect(function()
+            for _, conn in ipairs(conns) do conn:Disconnect() end
+            table.clear(conns)
+            shadow:Destroy()
+        end)
         sync()
     end
 
@@ -11648,6 +11823,7 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
     if not runtimeMod then return end
     local baseColor: Color3? = nil
     btn.InputBegan:Connect(function(input)
+        if not instance.isInteractive(btn) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             baseColor = btn.BackgroundColor3
             if animatedFn and not animatedFn() then return end
@@ -11836,8 +12012,12 @@ function positionEngine.compute(
     local vp = getViewportSize()
 
     -- Fall back to viewport size if mock/headless root AbsoluteSize is zero
-    local rootW = if rootAbs.X > 0 then (rootAbs.X / s) else (vp.X / s)
-    local rootH = if rootAbs.Y > 0 then (rootAbs.Y / s) else (vp.Y / s)
+    local screenGui = overlayRoot:FindFirstAncestorOfClass("ScreenGui")
+    local inset = if screenGui and not screenGui.IgnoreGuiInset then getGuiInsetTop() else 0
+    local availableW = math.max(1, vp.X - math.max(0, rootPos.X))
+    local availableH = math.max(1, vp.Y - inset - math.max(0, rootPos.Y))
+    local rootW = math.min(if rootAbs.X > 0 then rootAbs.X else availableW, availableW) / s
+    local rootH = math.min(if rootAbs.Y > 0 then rootAbs.Y else availableH, availableH) / s
 
     local aPos = anchor.AbsolutePosition
     local aSize = anchor.AbsoluteSize
@@ -11848,7 +12028,7 @@ function positionEngine.compute(
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
 
     local pad = 10
-    local topFloor = math.max(pad, getGuiInsetTop() / s)
+    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
     local maxW = math.max(1, rootW - pad * 2)
     local w = math.max(1, math.min(width, maxW))
     local availableHeight = math.max(1, rootH - topFloor - pad)
@@ -11948,11 +12128,27 @@ function positionEngine.bindAnchorLifecycle(
             onInvalid()
             return
         end
+        local ancestor: Instance? = anchor
+        while ancestor do
+            if ancestor:IsA("GuiObject") and not ancestor.Visible then
+                active = false
+                onInvalid()
+                return
+            end
+            ancestor = ancestor.Parent
+        end
         onReposition()
     end
 
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+    local ancestor: Instance? = anchor
+    while ancestor do
+        if ancestor:IsA("GuiObject") then
+            table.insert(conns, ancestor:GetPropertyChangedSignal("Visible"):Connect(safeReposition))
+        end
+        ancestor = ancestor.Parent
+    end
     if root then
         table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
         table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
@@ -12555,6 +12751,7 @@ export type Binding = {
     instance: Instance,
     property: string,
     token: string,
+    cleanup: RBXScriptConnection?,
 }
 
 export type ThemeBinder = {
@@ -12576,11 +12773,17 @@ function themeBinder.new(): ThemeBinder
 end
 
 function themeBinder:bind(inst: Instance, property: string, token: string)
-    table.insert(self._bindings, {
+    local binding = {
         instance = inst,
         property = property,
         token = token,
-    })
+    }
+    table.insert(self._bindings, binding)
+    binding.cleanup = inst.Destroying:Connect(function()
+        local index = table.find(self._bindings, binding)
+        if index then table.remove(self._bindings, index) end
+        binding.cleanup:Disconnect()
+    end)
     if self._currentPalette and self._currentPalette[token] then
         (inst :: any)[property] = self._currentPalette[token]
     end
@@ -12632,6 +12835,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
             i += 1
         else
             -- O(1) swap-remove dead binding
+            if b.cleanup then b.cleanup:Disconnect() end
             bindings[i] = bindings[n]
             bindings[n] = nil
             n -= 1
@@ -12644,6 +12848,9 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
 end
 
 function themeBinder:destroy()
+    for _, binding in ipairs(self._bindings) do
+        if binding.cleanup then binding.cleanup:Disconnect() end
+    end
     table.clear(self._bindings)
     table.clear(self._callbacks)
     self._currentPalette = nil

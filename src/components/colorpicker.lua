@@ -378,15 +378,15 @@ function colorpicker.new(parentGroup: any, props: { [string]: any })
         end, clearDrags)
     end)
 
-    registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old)
         local col = toColor3(val)
         swatch.BackgroundColor3 = col
         self._callback(col, old)
-    end)
+    end))
 
-    window._layoutSignal:Connect(function()
+instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
-    end)
+    end))
 
     return self
 end
