@@ -410,9 +410,9 @@ function searchPortal.attach(win: any, initScope: any)
         end
         highlightSearchSlot(1)
 
-        local contentH = (#matches * 38) + 16
-        local h = math.min(168, contentH)
-        searchPop.ScrollBarThickness = if contentH > 168 then 2 else 0
+        local contentH = (#matches * 38) + math.max(0, #matches - 1) * 2 + 16
+        local h = math.min(174, contentH)
+        searchPop.ScrollBarThickness = if contentH > 174 then 2 else 0
         placeSearch(h)
         setSearchVisible(true)
     end

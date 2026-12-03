@@ -230,69 +230,24 @@ function instance.attachRowHover(
     return paint
 end
 
-function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): Frame
-    local spread = math.max(4, sizeOffset or 28)
-    local extent = math.clamp(math.round(spread * 0.22), 4, 10)
-    -- Keep the elevation cue, but never allow a shadow to become a filled black panel.
-    local trans = math.clamp(transparency or 0.52, 0.76, 0.92)
+function instance.shadow(parent: GuiObject, _sizeOffset: number?, _transparency: number?, hostOverride: Instance?): Frame
     local targetHost = hostOverride or parent
-    local isSibling = targetHost ~= parent
-
-    local ap = parent.AnchorPoint or Vector2.zero
     local shadow = instance.create("Frame", {
         Name = parent.Name .. "_Shadow",
-        AnchorPoint = if isSibling then ap else Vector2.new(0.5, 0.5),
-        Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
-        Size = if isSibling
-            then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + extent * 2, parent.Size.Y.Scale, parent.Size.Y.Offset + extent * 2)
-            else UDim2.new(1, extent * 2, 1, extent * 2),
+        Size = UDim2.fromOffset(0, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Visible = if isSibling then parent.Visible else true,
+        Visible = false,
         ZIndex = math.max(1, (parent.ZIndex or 2) - 1),
         Parent = targetHost,
     }) :: Frame
-    instance.corner(shadow, math.clamp(extent + 4, 6, 18))
-    instance.stroke(shadow, Color3.new(0, 0, 0), math.clamp(extent * 0.24, 1, 2), trans)
-
-    if isSibling then
-        local conns = {}
-        local cachedScaleObj: UIScale? = nil
-        local function resolveScaleObj(): UIScale?
-            local ancestor: Instance? = targetHost
-            while ancestor do
-                local scale = ancestor:FindFirstChildOfClass("UIScale")
-                if scale then return scale end
-                ancestor = ancestor.Parent
-            end
-            return nil
-        end
-        cachedScaleObj = resolveScaleObj()
-        local function sync()
-            local hostScale = if cachedScaleObj and cachedScaleObj.Parent then cachedScaleObj.Scale else 1
-            local origin = if targetHost:IsA("GuiObject") then targetHost.AbsolutePosition else Vector2.zero
-            shadow.AnchorPoint = Vector2.zero
-            shadow.Visible = parent.Visible
-            shadow.Position = UDim2.fromOffset((parent.AbsolutePosition.X-origin.X)/hostScale-extent, (parent.AbsolutePosition.Y-origin.Y)/hostScale-extent+2)
-            shadow.Size = UDim2.fromOffset(parent.AbsoluteSize.X/hostScale+extent*2, parent.AbsoluteSize.Y/hostScale+extent*2)
-            shadow.ZIndex = math.max(1, parent.ZIndex - 1)
-            local stroke = shadow:FindFirstChildOfClass("UIStroke")
-            if stroke then stroke.Transparency = trans + (1-trans)*parent.BackgroundTransparency end
-        end
-        for _, prop in ipairs({"Visible", "AbsolutePosition", "AbsoluteSize", "ZIndex", "BackgroundTransparency"}) do
-            table.insert(conns, parent:GetPropertyChangedSignal(prop):Connect(sync))
-        end
-        if cachedScaleObj then
-            table.insert(conns, cachedScaleObj:GetPropertyChangedSignal("Scale"):Connect(sync))
-        end
+    if targetHost ~= parent then
         parent.Destroying:Connect(function()
-            for _, conn in ipairs(conns) do conn:Disconnect() end
-            table.clear(conns)
-            shadow:Destroy()
+            if shadow and shadow.Parent then
+                shadow:Destroy()
+            end
         end)
-        sync()
     end
-
     return shadow
 end
 

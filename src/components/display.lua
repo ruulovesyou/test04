@@ -135,7 +135,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
 
     self:Set(defaultVal)
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(48))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight))
     end))
 
     return self
@@ -186,7 +186,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Status",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
@@ -268,7 +268,7 @@ instance.own(row, tb:onChange(function()
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(36))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     self:Set(tostring(defaultText))

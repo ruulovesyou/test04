@@ -73,7 +73,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Input",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,

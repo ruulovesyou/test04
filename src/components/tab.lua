@@ -316,7 +316,7 @@ function tab:Reflow()
 
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local hasRight = #self._groups >= 2
-    local useTwoCols = hasRight and (contentW == 0 or contentW > 540)
+    local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)

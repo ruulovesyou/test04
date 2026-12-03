@@ -69,9 +69,14 @@ function notification:Notify(props: NotifyInput)
     local isCustomIcon = icons.isCustomAsset(iconInput)
     local animated = if self._animatedFn then self._animatedFn() else true
 
+    local leadW = if isCustomIcon then 32 else 27
+    local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
+    local textBounds = runtime.getTextSize(plainText, 13, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
+    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22)
+
     local slot = instance.create("Frame", {
         Name = "ToastSlot",
-        Size = UDim2.new(1, 0, 0, if heading then 60 else 44),
+        Size = UDim2.new(1, 0, 0, slotH),
         BackgroundTransparency = 1,
         ZIndex = 50,
         Parent = self._holder,
@@ -83,6 +88,7 @@ function notification:Notify(props: NotifyInput)
         Position = UDim2.fromOffset(0, if animated then 6 else 0),
         BackgroundColor3 = self._themeBinder:get("pop"),
         BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
+        ClipsDescendants = true,
         BorderSizePixel = 0,
         ZIndex = 51,
         Parent = slot,

@@ -280,7 +280,7 @@ instance.own(row, registry:on(flag, function(val, old, meta)
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight))
     end))
 
     updateDisplay(registry:get(flag))

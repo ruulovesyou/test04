@@ -85,7 +85,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Button",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -122,7 +122,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     end)
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     return setmetatable({
@@ -198,7 +198,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Checkbox",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -269,7 +269,7 @@ instance.own(row, tb:onChange(function()
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(38))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     updateVisual(registry:get(flag), false)
@@ -358,7 +358,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         Text = titleText,
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -673,7 +673,7 @@ instance.own(row, registry:on(flag, function(val, old, meta)
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(40))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     return self
@@ -824,7 +824,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
 
     self:Set(defaultVal)
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(48))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight))
     end))
 
     return self
@@ -875,7 +875,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Status",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
@@ -957,7 +957,7 @@ instance.own(row, tb:onChange(function()
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(36))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     self:Set(tostring(defaultText))
@@ -2128,7 +2128,7 @@ instance.own(row, registry:on(flag, function(val, old, meta)
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight))
     end))
 
     updateDisplay(registry:get(flag))
@@ -2859,7 +2859,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Input",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -3104,7 +3104,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         Text = titleText,
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -3121,6 +3121,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
         TextSize = window:_fontSize(-2),
+        TextTruncate = Enum.TextTruncate.AtEnd,
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
         Size = UDim2.fromOffset(82, 28),
@@ -3420,9 +3421,14 @@ function notification:Notify(props: NotifyInput)
     local isCustomIcon = icons.isCustomAsset(iconInput)
     local animated = if self._animatedFn then self._animatedFn() else true
 
+    local leadW = if isCustomIcon then 32 else 27
+    local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
+    local textBounds = runtime.getTextSize(plainText, 13, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
+    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22)
+
     local slot = instance.create("Frame", {
         Name = "ToastSlot",
-        Size = UDim2.new(1, 0, 0, if heading then 60 else 44),
+        Size = UDim2.new(1, 0, 0, slotH),
         BackgroundTransparency = 1,
         ZIndex = 50,
         Parent = self._holder,
@@ -3434,6 +3440,7 @@ function notification:Notify(props: NotifyInput)
         Position = UDim2.fromOffset(0, if animated then 6 else 0),
         BackgroundColor3 = self._themeBinder:get("pop"),
         BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
+        ClipsDescendants = true,
         BorderSizePixel = 0,
         ZIndex = 51,
         Parent = slot,
@@ -4332,6 +4339,7 @@ function popover:Open(
         TextSize = 14,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(2, 0),
         Size = UDim2.new(1, -30, 1, 0),
@@ -4502,6 +4510,7 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
             TextSize = 12,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(22, 0),
             Size = UDim2.new(1, -22, 1, 0),
@@ -4975,9 +4984,9 @@ function searchPortal.attach(win: any, initScope: any)
         end
         highlightSearchSlot(1)
 
-        local contentH = (#matches * 38) + 16
-        local h = math.min(168, contentH)
-        searchPop.ScrollBarThickness = if contentH > 168 then 2 else 0
+        local contentH = (#matches * 38) + math.max(0, #matches - 1) * 2 + 16
+        local h = math.min(174, contentH)
+        searchPop.ScrollBarThickness = if contentH > 174 then 2 else 0
         placeSearch(h)
         setSearchVisible(true)
     end
@@ -5104,7 +5113,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Segment",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(0),
+        TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -5393,7 +5402,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local contentScroll = instance.create("ScrollingFrame", {
             Name = "SettingsScroll",
-            Size = UDim2.new(1, 0, 0, 210),
+            Size = UDim2.new(1, 0, 0, 204),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = 2,
@@ -5867,7 +5876,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.attachRowHover(profRow, tb, runtime, function() return win._animations end)
 
         local profLbl = instance.create("TextLabel", {
-            Text = "Active profile",
+            Text = "Profile",
             Font = Enum.Font.GothamMedium,
             TextSize = 13,
             TextColor3 = tb:get("text"),
@@ -5887,8 +5896,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 12,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(96, 24),
-            Position = UDim2.new(1, -96, 0.5, -12),
+            Size = UDim2.fromOffset(100, 24),
+            Position = UDim2.new(1, -100, 0.5, -12),
             ZIndex = 65,
             Parent = profRow,
         })
@@ -5898,7 +5907,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local saveBtn = instance.create("TextButton", {
             Name = "SavePrimaryBtn",
-            Text = "Save current settings",
+            Text = "Save Now",
             AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
             TextSize = 12,
@@ -5923,7 +5932,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local loadBtn = instance.create("TextButton", {
             Name = "LoadBtn",
-            Text = "Load",
+            Text = "Load Saved",
             AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
@@ -5964,20 +5973,22 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 if cfgMgr then
                     local lastErr = cfgMgr:GetLastError()
                     if lastErr and lastErr ~= "recovered_from_backup" then
-                        statusLabel.Text = "Storage error (" .. tostring(lastErr) .. ") for " .. win._profile .. "."
+                        statusLabel.Text = "Save error (" .. tostring(lastErr) .. ") • " .. win._profile
                     elseif not cfgMgr:IsPersistent() then
                         statusLabel.Text = if hasSnap
-                            then ("Session snapshot ready for " .. win._profile .. " (in-memory only).")
-                            else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                            then ("Session only • " .. win._profile .. " ready")
+                            else ("Session only • No saved snapshot")
+                    elseif cfgMgr._dirty then
+                        statusLabel.Text = "Auto-save active • Saving changes..."
                     else
                         statusLabel.Text = if hasSnap
-                            then ("Saved on disk for " .. win._profile .. " (" .. cfgMgr._workspaceId .. ").")
-                            else ("No saved config for " .. win._profile .. " yet.")
+                            then ("Auto-save active • " .. win._profile .. " saved")
+                            else ("Auto-save active • No snapshot for " .. win._profile)
                     end
                 else
                     statusLabel.Text = if hasSnap
-                        then ("Session snapshot ready for " .. win._profile .. ".")
-                        else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                        then ("Session snapshot ready • " .. win._profile)
+                        else ("Session only • No saved snapshot")
                 end
             end
         end
@@ -6441,7 +6452,7 @@ instance.own(row, registry:on(flag, function(val, old, meta)
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(42))
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight))
     end))
 
     updateDisplay(registry:get(flag))
@@ -6773,7 +6784,7 @@ function tab:Reflow()
 
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local hasRight = #self._groups >= 2
-    local useTwoCols = hasRight and (contentW == 0 or contentW > 540)
+    local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
@@ -8007,26 +8018,24 @@ function window.new(framework: any, props: { [string]: any }?)
     local top = instance.create("Frame", {
         Name = "TopBar",
         Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
-        BackgroundTransparency = style.Alpha.Topbar,
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
         BorderSizePixel = 0,
         ZIndex = 10,
         Parent = main,
     })
-    instance.corner(top, style.Radii.Window)
-    tb:bind(top, "BackgroundColor3", "sidebar")
 
-    local topBottomMask = instance.create("Frame", {
-        Name = "TopBottomSquare",
-        Size = UDim2.new(1, 0, 0, 10),
-        Position = UDim2.new(0, 0, 1, -10),
+    local topFill = instance.create("Frame", {
+        Name = "TopBarFill",
+        Size = UDim2.new(1, 0, 1, 10),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Topbar,
         BorderSizePixel = 0,
         ZIndex = 10,
         Parent = top,
     })
-    tb:bind(topBottomMask, "BackgroundColor3", "sidebar")
+    instance.corner(topFill, style.Radii.Window)
+    tb:bind(topFill, "BackgroundColor3", "sidebar")
 
     local topHairline = instance.create("Frame", {
         Name = "TopDivider",
@@ -13304,69 +13313,24 @@ function instance.attachRowHover(
     return paint
 end
 
-function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: number?, hostOverride: Instance?): Frame
-    local spread = math.max(4, sizeOffset or 28)
-    local extent = math.clamp(math.round(spread * 0.22), 4, 10)
-    -- Keep the elevation cue, but never allow a shadow to become a filled black panel.
-    local trans = math.clamp(transparency or 0.52, 0.76, 0.92)
+function instance.shadow(parent: GuiObject, _sizeOffset: number?, _transparency: number?, hostOverride: Instance?): Frame
     local targetHost = hostOverride or parent
-    local isSibling = targetHost ~= parent
-
-    local ap = parent.AnchorPoint or Vector2.zero
     local shadow = instance.create("Frame", {
         Name = parent.Name .. "_Shadow",
-        AnchorPoint = if isSibling then ap else Vector2.new(0.5, 0.5),
-        Position = if isSibling then parent.Position else UDim2.new(0.5, 0, 0.5, 3),
-        Size = if isSibling
-            then UDim2.new(parent.Size.X.Scale, parent.Size.X.Offset + extent * 2, parent.Size.Y.Scale, parent.Size.Y.Offset + extent * 2)
-            else UDim2.new(1, extent * 2, 1, extent * 2),
+        Size = UDim2.fromOffset(0, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Visible = if isSibling then parent.Visible else true,
+        Visible = false,
         ZIndex = math.max(1, (parent.ZIndex or 2) - 1),
         Parent = targetHost,
     }) :: Frame
-    instance.corner(shadow, math.clamp(extent + 4, 6, 18))
-    instance.stroke(shadow, Color3.new(0, 0, 0), math.clamp(extent * 0.24, 1, 2), trans)
-
-    if isSibling then
-        local conns = {}
-        local cachedScaleObj: UIScale? = nil
-        local function resolveScaleObj(): UIScale?
-            local ancestor: Instance? = targetHost
-            while ancestor do
-                local scale = ancestor:FindFirstChildOfClass("UIScale")
-                if scale then return scale end
-                ancestor = ancestor.Parent
-            end
-            return nil
-        end
-        cachedScaleObj = resolveScaleObj()
-        local function sync()
-            local hostScale = if cachedScaleObj and cachedScaleObj.Parent then cachedScaleObj.Scale else 1
-            local origin = if targetHost:IsA("GuiObject") then targetHost.AbsolutePosition else Vector2.zero
-            shadow.AnchorPoint = Vector2.zero
-            shadow.Visible = parent.Visible
-            shadow.Position = UDim2.fromOffset((parent.AbsolutePosition.X-origin.X)/hostScale-extent, (parent.AbsolutePosition.Y-origin.Y)/hostScale-extent+2)
-            shadow.Size = UDim2.fromOffset(parent.AbsoluteSize.X/hostScale+extent*2, parent.AbsoluteSize.Y/hostScale+extent*2)
-            shadow.ZIndex = math.max(1, parent.ZIndex - 1)
-            local stroke = shadow:FindFirstChildOfClass("UIStroke")
-            if stroke then stroke.Transparency = trans + (1-trans)*parent.BackgroundTransparency end
-        end
-        for _, prop in ipairs({"Visible", "AbsolutePosition", "AbsoluteSize", "ZIndex", "BackgroundTransparency"}) do
-            table.insert(conns, parent:GetPropertyChangedSignal(prop):Connect(sync))
-        end
-        if cachedScaleObj then
-            table.insert(conns, cachedScaleObj:GetPropertyChangedSignal("Scale"):Connect(sync))
-        end
+    if targetHost ~= parent then
         parent.Destroying:Connect(function()
-            for _, conn in ipairs(conns) do conn:Disconnect() end
-            table.clear(conns)
-            shadow:Destroy()
+            if shadow and shadow.Parent then
+                shadow:Destroy()
+            end
         end)
-        sync()
     end
-
     return shadow
 end
 

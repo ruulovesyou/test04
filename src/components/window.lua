@@ -109,26 +109,24 @@ function window.new(framework: any, props: { [string]: any }?)
     local top = instance.create("Frame", {
         Name = "TopBar",
         Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
-        BackgroundTransparency = style.Alpha.Topbar,
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
         BorderSizePixel = 0,
         ZIndex = 10,
         Parent = main,
     })
-    instance.corner(top, style.Radii.Window)
-    tb:bind(top, "BackgroundColor3", "sidebar")
 
-    local topBottomMask = instance.create("Frame", {
-        Name = "TopBottomSquare",
-        Size = UDim2.new(1, 0, 0, 10),
-        Position = UDim2.new(0, 0, 1, -10),
+    local topFill = instance.create("Frame", {
+        Name = "TopBarFill",
+        Size = UDim2.new(1, 0, 1, 10),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Topbar,
         BorderSizePixel = 0,
         ZIndex = 10,
         Parent = top,
     })
-    tb:bind(topBottomMask, "BackgroundColor3", "sidebar")
+    instance.corner(topFill, style.Radii.Window)
+    tb:bind(topFill, "BackgroundColor3", "sidebar")
 
     local topHairline = instance.create("Frame", {
         Name = "TopDivider",

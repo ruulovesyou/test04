@@ -42,7 +42,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local contentScroll = instance.create("ScrollingFrame", {
             Name = "SettingsScroll",
-            Size = UDim2.new(1, 0, 0, 210),
+            Size = UDim2.new(1, 0, 0, 204),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = 2,
@@ -516,7 +516,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.attachRowHover(profRow, tb, runtime, function() return win._animations end)
 
         local profLbl = instance.create("TextLabel", {
-            Text = "Active profile",
+            Text = "Profile",
             Font = Enum.Font.GothamMedium,
             TextSize = 13,
             TextColor3 = tb:get("text"),
@@ -536,8 +536,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 12,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(96, 24),
-            Position = UDim2.new(1, -96, 0.5, -12),
+            Size = UDim2.fromOffset(100, 24),
+            Position = UDim2.new(1, -100, 0.5, -12),
             ZIndex = 65,
             Parent = profRow,
         })
@@ -547,7 +547,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local saveBtn = instance.create("TextButton", {
             Name = "SavePrimaryBtn",
-            Text = "Save current settings",
+            Text = "Save Now",
             AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
             TextSize = 12,
@@ -572,7 +572,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local loadBtn = instance.create("TextButton", {
             Name = "LoadBtn",
-            Text = "Load",
+            Text = "Load Saved",
             AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
@@ -613,20 +613,22 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 if cfgMgr then
                     local lastErr = cfgMgr:GetLastError()
                     if lastErr and lastErr ~= "recovered_from_backup" then
-                        statusLabel.Text = "Storage error (" .. tostring(lastErr) .. ") for " .. win._profile .. "."
+                        statusLabel.Text = "Save error (" .. tostring(lastErr) .. ") • " .. win._profile
                     elseif not cfgMgr:IsPersistent() then
                         statusLabel.Text = if hasSnap
-                            then ("Session snapshot ready for " .. win._profile .. " (in-memory only).")
-                            else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                            then ("Session only • " .. win._profile .. " ready")
+                            else ("Session only • No saved snapshot")
+                    elseif cfgMgr._dirty then
+                        statusLabel.Text = "Auto-save active • Saving changes..."
                     else
                         statusLabel.Text = if hasSnap
-                            then ("Saved on disk for " .. win._profile .. " (" .. cfgMgr._workspaceId .. ").")
-                            else ("No saved config for " .. win._profile .. " yet.")
+                            then ("Auto-save active • " .. win._profile .. " saved")
+                            else ("Auto-save active • No snapshot for " .. win._profile)
                     end
                 else
                     statusLabel.Text = if hasSnap
-                        then ("Session snapshot ready for " .. win._profile .. ".")
-                        else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                        then ("Session snapshot ready • " .. win._profile)
+                        else ("Session only • No saved snapshot")
                 end
             end
         end
