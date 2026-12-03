@@ -119,9 +119,6 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     function self:Set(val: number)
         local clamped = registry:set(self._flag, val)
         self._val = clamped
-        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
-        pctLabel.Text = tostring(math.round(pct * 100)) .. "%"
-        runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, window._animations)
     end
 
     function self:Get(): number
@@ -237,23 +234,37 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         _props = props,
     }, display)
 
-    function self:Set(text: string, active: boolean?)
-        local str = tostring(registry:set(self._flag, tostring(text)))
+    local lastActive: boolean? = nil
+    local function applyStatusVisual(textVal: any, active: boolean?)
+        local str = tostring(textVal or "Idle")
         self._val = str
         statusText.Text = str
-        local isLive = if active ~= nil then active else (str ~= "Idle" and str ~= "Off")
+        if active ~= nil then
+            lastActive = active
+        end
+        local isLive = if active ~= nil then active elseif lastActive ~= nil then lastActive else (str ~= "Idle" and str ~= "Off")
         local dotCol = if isLive then tb:get("accent") else tb:get("muted")
         local txtCol = if isLive then tb:get("text") else tb:get("muted")
         runtime.tween(dot, runtime.Presets.Fast, { BackgroundColor3 = dotCol }, window._animations)
         runtime.tween(statusText, runtime.Presets.Fast, { TextColor3 = txtCol }, window._animations)
     end
 
+    function self:Set(text: string, active: boolean?)
+        lastActive = active
+        local str = tostring(registry:set(self._flag, tostring(text)))
+        applyStatusVisual(str, active)
+    end
+
     function self:Get(): string
         return registry:get(self._flag)
     end
 
+    instance.own(row, registry:on(flag, function(val)
+        applyStatusVisual(val, nil)
+    end))
+
 instance.own(row, tb:onChange(function()
-        self:Set(self._val)
+        applyStatusVisual(registry:get(self._flag) or self._val, lastActive)
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()

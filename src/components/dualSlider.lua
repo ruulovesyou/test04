@@ -18,9 +18,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local registry = window._registry
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
-    local min = props.Min or props.min or 0
-    local max = props.Max or props.max or 100
-    local step = props.Step or props.step or 1
+    local min = tonumber(props.Min or props.min) or 0
+    local max = tonumber(props.Max or props.max) or 100
+    if min > max then min, max = max, min end
+    local step = tonumber(props.Step or props.step) or 1
+    if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }
     local iconInput = props.Icon or props.icon
@@ -218,7 +220,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     }, dualSlider)
 
     local function snap(v: number): number
-        local stepped = min + math.round((v - min) / step) * step
+        local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
         return math.clamp(stepped, min, max)
     end
 

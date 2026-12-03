@@ -19,9 +19,11 @@ function input.new(parentGroup: any, props: { [string]: any }?)
 
     local mode = props.Mode or props.mode or "text" -- "text" | "number" | "stepper"
     local flag = props.Flag or props.flag or (props.Name or props.name or "Input")
-    local min = props.Min or props.min or -1e9
-    local max = props.Max or props.max or 1e9
-    local step = props.Step or props.step or 1
+    local min = tonumber(props.Min or props.min) or -1e9
+    local max = tonumber(props.Max or props.max) or 1e9
+    if min > max then min, max = max, min end
+    local step = tonumber(props.Step or props.step) or 1
+    if step <= 0 then step = 0 end
     local isNumeric = (mode == "number" or mode == "stepper")
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default elseif isNumeric then math.clamp(0, min, max) else ""
     local iconInput = props.Icon or props.icon
@@ -85,7 +87,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local boxFrame: Frame
 
     local function snapNumber(v: number): number
-        local stepped = min + math.round((v - min) / step) * step
+        local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
         return math.clamp(stepped, min, max)
     end
 

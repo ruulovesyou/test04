@@ -18,9 +18,11 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local registry = window._registry
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Slider")
-    local min = props.Min or props.min or 0
-    local max = props.Max or props.max or 100
-    local step = props.Step or props.step or 1
+    local min = tonumber(props.Min or props.min) or 0
+    local max = tonumber(props.Max or props.max) or 100
+    if min > max then min, max = max, min end
+    local step = tonumber(props.Step or props.step) or 1
+    if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or min
     local iconInput = props.Icon or props.icon
@@ -217,14 +219,17 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         setHandleActive(false)
     end
 
+    local function snapVal(raw: number): number
+        local snapped = if step > 0 then (min + math.round((raw - min) / step) * step) else raw
+        return math.clamp(snapped, min, max)
+    end
+
     local setFromX = runtime.frameThrottle(function(x: number)
         if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
         local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
-        local raw = min + pct * (max - min)
-        local stepped = min + math.round((raw - min) / step) * step
-        registry:set(flag, math.clamp(stepped, min, max))
+        registry:set(flag, snapVal(min + pct * (max - min)))
     end)
 
     track.InputBegan:Connect(function(input)
@@ -261,8 +266,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     valueInput.FocusLost:Connect(function()
         local num = tonumber((valueInput.Text:gsub("%s+", "")))
         if num then
-            local stepped = min + math.round((num - min) / step) * step
-            registry:set(flag, math.clamp(stepped, min, max))
+            registry:set(flag, snapVal(num))
         else
             updateDisplay(registry:get(flag))
         end

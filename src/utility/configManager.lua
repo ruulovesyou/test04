@@ -275,6 +275,7 @@ function configManager.new(window: any, props: { [string]: any }?)
         _queuedSave = false,
         _lastSavedJson = nil :: string?,
         _lastError = nil :: string?,
+        _onSaved = {} :: { () -> () },
         _doc = {
             schemaVersion = SCHEMA_VERSION,
             workspaceId = workspaceId,
@@ -296,6 +297,16 @@ end
 
 function configManager:GetLastError(): string?
     return self._lastError
+end
+
+function configManager:OnSaved(fn: () -> ()): () -> ()
+    table.insert(self._onSaved, fn)
+    return function()
+        local idx = table.find(self._onSaved, fn)
+        if idx then
+            table.remove(self._onSaved, idx)
+        end
+    end
 end
 
 function configManager:GetActiveProfile(): string
@@ -535,6 +546,9 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
             self._lastSavedJson = dedupKey
             self._dirty = false
             self._lastError = nil
+            for _, cb in ipairs(table.clone(self._onSaved)) do
+                pcall(cb)
+            end
         end
 
         if not self._queuedSave then

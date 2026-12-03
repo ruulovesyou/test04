@@ -172,7 +172,8 @@ function segmented:Set(val: string) self._window._registry:set(self._flag, val) 
 function segmented:Get(): string return self._window._registry:get(self._flag) end
 
 -- Inline Nested Sub-Tabs card container (e.g. [General | Advanced])
-function segmented.newNested(parentGroup: any, props: { [string]: any })
+function segmented.newNested(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local tabsList: { string } = props.Tabs or props.tabs or { "General", "Advanced" }

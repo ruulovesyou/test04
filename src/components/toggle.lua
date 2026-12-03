@@ -362,9 +362,11 @@ function toggle:_openSettings()
                     dropVal.Text = tostring(reg:get(subFlag))
                 end)
             elseif kind == "slider" then
-                local mn = item.min or 0
-                local mx = item.max or 100
-                local st = item.step or 1
+                local mn = tonumber(item.min) or 0
+                local mx = tonumber(item.max) or 100
+                if mn > mx then mn, mx = mx, mn end
+                local st = tonumber(item.step) or 1
+                if st <= 0 then st = 0 end
                 local unit = item.unit or ""
                 reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit, persist = item.persist })
                 local r = instance.create("Frame", {
@@ -445,9 +447,12 @@ function toggle:_openSettings()
                 tb:bind(thumb, "BackgroundColor3", "accent")
 
                 local draggingSub = false
+                local activeSubInput: InputObject? = nil
                 local setSubFromX = runtime.frameThrottle(function(x: number)
+                    if not draggingSub then return end
                     local pct = math.clamp((x - rail.AbsolutePosition.X) / math.max(1, rail.AbsoluteSize.X), 0, 1)
-                    local v = math.clamp(mn + math.round((pct * (mx - mn)) / st) * st, mn, mx)
+                    local v = if st and st > 0 then (mn + math.round((pct * (mx - mn)) / st) * st) else (mn + pct * (mx - mn))
+                    v = math.clamp(v, mn, mx)
                     local p = math.clamp((v - mn) / math.max(1e-6, mx - mn), 0, 1)
                     reg:set(subFlag, v)
                     fill.Size = UDim2.fromScale(p, 1)
@@ -456,24 +461,36 @@ function toggle:_openSettings()
                     if item.callback then pcall(item.callback, v) end
                 end)
 
+                local function stopSubDrag()
+                    if not draggingSub then return end
+                    draggingSub = false
+                    activeSubInput = nil
+                    cleanupDrags()
+                end
+
                 track.InputBegan:Connect(function(inp)
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                        stopSubDrag()
                         draggingSub = true
+                        activeSubInput = inp
                         setSubFromX(inp.Position.X)
+                        if runtime.UserInputService then
+                            table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(endInp)
+                                if endInp == activeSubInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeSubInput and activeSubInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                                    stopSubDrag()
+                                end
+                            end))
+                            table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(chgInp)
+                                if draggingSub and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeSubInput) then
+                                    setSubFromX(chgInp.Position.X)
+                                end
+                            end))
+                            if typeof((runtime.UserInputService :: any).WindowFocusReleased) ~= "nil" then
+                                table.insert(dragConns, runtime.UserInputService.WindowFocusReleased:Connect(stopSubDrag))
+                            end
+                        end
                     end
                 end)
-                if runtime.UserInputService then
-                    table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(inp)
-                        if draggingSub and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-                            draggingSub = false
-                        end
-                    end))
-                    table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(inp)
-                        if draggingSub and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                            setSubFromX(inp.Position.X)
-                        end
-                    end))
-                end
                 table.insert(resetVisuals, function()
                     local v = reg:get(subFlag)
                     local p = math.clamp((v - mn) / math.max(1e-6, mx - mn), 0, 1)

@@ -609,4 +609,187 @@ assertEq(w6._configManager._dirty, true, "Dirty flag retained on write failure")
 disk:setFailWrites(false)
 w6:Destroy()
 
-print("ALL 7 PERSISTENCE VERIFICATION SUITES PASSED!")
+print("[8/8] Testing R1-R5 regressions (corrupt non-overwrite, unsaved profile fallback, startup visual sync, DI, Interactable, lifecycle)...")
+-- V-01: Flush must not overwrite corrupt primary or poison .bak.json
+do
+    local d1 = createMockDisk()
+    d1:write("SubUI/v01.json", "{corrupt")
+    d1:write("SubUI/v01.bak.json", "{corrupt_bak")
+    d1:resetWrites()
+    SubUI:SetStorageAdapter(d1)
+    local w = SubUI:CreateWindow({ Title = "V01", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v01" } })
+    w:CreateTab("T"):CreateGroup("G"):AddToggle("f1", "F1", false)
+    w:LoadConfiguration()
+    w:SetVisible(false)
+    assertEq(d1:getWrites(), 0, "V-01: Flush must not overwrite corrupt config when not dirty")
+    w:Destroy()
+end
+
+-- V-02: Switching to unsaved profile falls back to Default on restart
+do
+    local d2 = createMockDisk()
+    SubUI:SetStorageAdapter(d2)
+    local w = SubUI:CreateWindow({ Title = "V02", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v02" } })
+    w:CreateTab("T"):CreateGroup("G"):AddSlider("spd", "Speed", 10, 0, 100, 1)
+    w:LoadConfiguration()
+    w:Set("spd", 77)
+    w._configManager:SaveNow(true)
+    w._configManager:ApplyProfile("Custom 1", true)
+    w:Destroy()
+    local w2 = SubUI:CreateWindow({ Title = "V02", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v02" } })
+    w2:CreateTab("T"):CreateGroup("G"):AddSlider("spd", "Speed", 10, 0, 100, 1)
+    w2:LoadConfiguration()
+    assertEq(w2:Get("spd"), 77, "V-02: Unsaved profile switch falls back to saved profile")
+    w2:Destroy()
+end
+
+-- V-04: ColorPicker swatch & Keybind text synced on init
+do
+    local d4 = createMockDisk()
+    SubUI:SetStorageAdapter(d4)
+    local w = SubUI:CreateWindow({ Title = "V04", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v04" } })
+    local g = w:CreateTab("T"):CreateGroup("G")
+    g:AddColor("col", "Color", "#ffffff")
+    g:AddKeybind("kb", "Key", { key = "Insert", mode = "Toggle" })
+    w:LoadConfiguration()
+    w:Set("col", Color3.fromRGB(16, 185, 129))
+    w:Set("kb", { key = "F9", mode = "Hold" })
+    w._configManager:SaveNow(true)
+    w:Destroy()
+
+    local w2 = SubUI:CreateWindow({ Title = "V04", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v04" } })
+    local g2 = w2:CreateTab("T"):CreateGroup("G")
+    local cp = g2:AddColor("col", "Color", "#ffffff")
+    local kb = g2:AddKeybind("kb", "Key", { key = "Insert", mode = "Toggle" })
+    w2:LoadConfiguration()
+    assertEq(cp._swatch.BackgroundColor3 == Color3.fromRGB(16, 185, 129), true, "V-04: Swatch synced on init")
+    assertEq(kb._keyDisplay.Text, "F9", "V-04: Keybind text synced on init")
+    w2:Destroy()
+end
+
+-- V-05, V-06, V-07, V-14
+do
+    local d5 = createMockDisk()
+    d5:write("SubUI/v05.json", '{"spd":55}')
+    SubUI:SetStorageAdapter(d5)
+    local w = SubUI:CreateWindow({ Title = "V05", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v05" } })
+    assertEq(w._themeBinder:palette() ~= nil, true, "V-05: Legacy v0 resolves theme palette")
+    w:Destroy()
+
+    d5:write("SubUI/v07.json", '{"schemaVersion":99,"profiles":"broken"}')
+    local w7 = SubUI:CreateWindow({ Title = "V07", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v07" } })
+    assertEq(w7._configManager:GetLastError(), "corrupted_config", "V-07: Invalid schemaVersion rejected")
+    w7:Destroy()
+
+    local d6 = createMockDisk()
+    SubUI:SetStorageAdapter(d6)
+    local w_b = SubUI:CreateWindow({ Title = "V06", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v06" } })
+    local g6 = w_b:CreateTab("T"):CreateGroup("G")
+    g6:AddToggle("a", "A", false)
+    g6:AddToggle("b", "B", false)
+    w_b:LoadConfiguration()
+    w_b:Set("a", true); w_b:Set("b", true)
+    w_b._configManager:SaveNow(true)
+    w_b._configManager._doc.profiles["Custom 1"] = { controls = { a = false }, workspace = { theme = "Original" } }
+    w_b._configManager:ApplyProfile("Custom 1", false)
+    assertEq(w_b:Get("b"), false, "V-06: Profile switch resets omitted flags")
+    w_b:Destroy()
+
+    d6:write("SubUI/v14.json", '{"schemaVersion":2,"activeProfile":"Default","profiles":{"Default":{"controls":{},"workspace":{"selectedTab":"Missing/Tab","theme":"Original"}}}}')
+    local w14 = SubUI:CreateWindow({ Title = "V14", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v14" } })
+    local t1 = w14:CreateTab("OnlyTab")
+    w14:LoadConfiguration()
+    assertEq(t1._selected, true, "V-14: Fallback selects first tab when saved tab is missing")
+    w14:Destroy()
+end
+
+-- V-12 & V-20: Plain-function DI adapter + non-persistent SaveConfig toast
+do
+    local store = {}
+    SubUI:SetStorageAdapter({
+        isPersistent = function() return true end,
+        read = function(p) if store[p] then return true, store[p], nil end return false, nil, "not_found" end,
+        write = function(p, c) store[p] = c; return true, nil end,
+        exists = function(p) return store[p] ~= nil end,
+        remove = function(p) store[p] = nil; return true, nil end,
+        ensureFolder = function() return true, nil end,
+    })
+    local w12 = SubUI:CreateWindow({ Title = "V12", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v12" } })
+    w12:CreateTab("T"):CreateGroup("G"):AddToggle("x", "X", false)
+    w12:LoadConfiguration()
+    w12:Set("x", true)
+    w12._configManager:SaveNow(true)
+    assertEq(store["SubUI/v12.json"] ~= nil, true, "V-12: Plain-function DI adapter writes cleanly")
+    w12:Destroy()
+
+    SubUI:SetStorageAdapter(nil)
+    local w20 = SubUI:CreateWindow({ Title = "V20", Scale = 1 })
+    local lastMsg = nil
+    local origNotify = w20.Notify
+    w20.Notify = function(self, msg) lastMsg = tostring(msg); return origNotify(self, msg) end
+    SubUI:SaveConfig("s1")
+    assertEq(lastMsg, "Session snapshot saved (persistent disk storage unavailable)", "V-20: Non-persistent SaveConfig toast accurate")
+    w20:Destroy()
+end
+
+-- V-03 & V-22: O(1) Interactable modal isolation + lifecycle:delay cleanup
+do
+    local w3_m = SubUI:CreateWindow({ Title = "V03", Scale = 1 })
+    pumpTasks(0.01)
+    local anchor = Instance.new("TextButton")
+    anchor.Parent = w3_m._mainFrame
+    w3_m._popover:Open("Modal", anchor, "m", 200, 120, function() end)
+    assertEq(w3_m._mainFrame.Interactable, false, "V-03: mainFrame.Interactable disabled during modal")
+    assertEq(w3_m._popover._pop.Interactable, true, "V-03: top popover Interactable enabled")
+    w3_m._popover:Close()
+    assertEq(w3_m._mainFrame.Interactable, true, "V-03: mainFrame.Interactable restored on Close")
+
+    local baseItems = #w3_m._scope._items
+    w3_m._scope:delay(0.01, function() end)
+    assertEq(#w3_m._scope._items, baseItems + 1, "V-22: delay adds closure while pending")
+    pumpTasks(0.05)
+    assertEq(#w3_m._scope._items, baseItems, "V-22: lifecycle:delay removes finished closure")
+    w3_m:Destroy()
+end
+
+print("[9/9] Testing R6-R7 regressions (Settings switch sync, Delete error, edge cases, extraProps, Status Set)...")
+do
+    local d9 = createMockDisk()
+    SubUI:SetStorageAdapter(d9)
+    local w9 = SubUI:CreateWindow({ Title = "R6R7", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "r6r7" } })
+    local g9 = w9:CreateTab("T"):CreateGroup("G")
+    local st = g9:AddStatus("st9", "State", "Idle")
+    w9:Set("st9", "Active")
+    assertEq(st._row:FindFirstChild("StatusRight"):FindFirstChild("StatusText").Text, "Active", "R7: Status updates via window:Set()")
+
+    local cbFired = false
+    local tog = g9:AddToggle("t_ep", "EP", false, nil, nil, { Callback = function() cbFired = true end })
+    tog:Set(true)
+    assertEq(cbFired, true, "R7: extraProps.Callback preserved when positional callback is nil")
+
+    local okNil = pcall(function() g9:CreateToggle(nil) end)
+    local okBad = pcall(function()
+        g9:AddNumber("bad_n", "Bad", nil, 100, 10, 0)
+        g9:CreateSlider({ Flag = "bad_s", Min = 100, Max = 10, Step = 0 })
+    end)
+    assertEq(okNil and okBad, true, "R7: nil props and min>max/step=0 do not crash")
+
+    w9:SetCollapsed(true)
+    w9._configManager:SaveNow(true)
+    w9._popover:OpenSettings(w9._mainFrame, "Save Configs")
+    local uiPage = w9._popover._popBody:FindFirstChild("SettingsScroll"):FindFirstChild("Page_UI Settings")
+    local colSwitch = uiPage:FindFirstChild("Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton")
+    assertEq(colSwitch.Position.X.Offset ~= 0, true, "R6: Settings switch present")
+    local swKnob = colSwitch:FindFirstChildOfClass("Frame")
+    assertEq(swKnob.Position.X.Offset, 19, "R6: Collapse switch reflects true initially")
+    w9._configManager:ResetDefaults()
+    -- Reopen or check existing knob after ResetDefaults via UI
+    w9._popover:Close()
+    w9._popover:OpenSettings(w9._mainFrame, "Save Configs")
+    local uiPage2 = w9._popover._popBody:FindFirstChild("SettingsScroll"):FindFirstChild("Page_UI Settings")
+    local swKnob2 = uiPage2:FindFirstChild("Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton"):FindFirstChildOfClass("Frame")
+    assertEq(swKnob2.Position.X.Offset, 3, "R6: Collapse switch reflects false after ResetDefaults")
+    w9:Destroy()
+end
+
+print("ALL 9 PERSISTENCE & REGRESSION SUITES PASSED!")
