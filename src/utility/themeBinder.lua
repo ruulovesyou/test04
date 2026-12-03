@@ -12,6 +12,7 @@ export type Binding = {
     property: string,
     token: string,
     cleanup: RBXScriptConnection?,
+    _idx: number?,
 }
 
 export type ThemeBinder = {
@@ -33,16 +34,31 @@ function themeBinder.new(): ThemeBinder
 end
 
 function themeBinder:bind(inst: Instance, property: string, token: string)
-    local binding = {
+    local bindings = self._bindings
+    local idx = #bindings + 1
+    local binding: Binding = {
         instance = inst,
         property = property,
         token = token,
+        _idx = idx,
     }
-    table.insert(self._bindings, binding)
+    bindings[idx] = binding
     binding.cleanup = inst.Destroying:Connect(function()
-        local index = table.find(self._bindings, binding)
-        if index then table.remove(self._bindings, index) end
-        binding.cleanup:Disconnect()
+        local pos = binding._idx
+        local n = #bindings
+        if pos and bindings[pos] == binding then
+            if pos ~= n then
+                local last = bindings[n]
+                bindings[pos] = last
+                last._idx = pos
+            end
+            bindings[n] = nil
+        end
+        binding._idx = nil
+        if binding.cleanup then
+            binding.cleanup:Disconnect()
+            binding.cleanup = nil
+        end
     end)
     if self._currentPalette and self._currentPalette[token] then
         (inst :: any)[property] = self._currentPalette[token]
@@ -73,6 +89,17 @@ function themeBinder:palette(): { [string]: any }?
     return self._currentPalette
 end
 
+local function isEffectivelyVisible(inst: Instance): boolean
+    local cur: Instance? = inst
+    while cur do
+        if cur:IsA("GuiObject") and not (cur :: GuiObject).Visible then
+            return false
+        end
+        cur = cur.Parent
+    end
+    return true
+end
+
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     self._currentPalette = palette
     local bindings = self._bindings
@@ -85,7 +112,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
         if b.instance and b.instance.Parent ~= nil then
             local color = palette[b.token]
             if color then
-                if animated then
+                if animated and isEffectivelyVisible(b.instance) then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else
                     runtime.cancelTweens(b.instance, { [b.property] = true });
@@ -95,8 +122,13 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
             i += 1
         else
             -- O(1) swap-remove dead binding
-            if b.cleanup then b.cleanup:Disconnect() end
-            bindings[i] = bindings[n]
+            if b.cleanup then b.cleanup:Disconnect(); b.cleanup = nil end
+            b._idx = nil
+            if i ~= n then
+                local last = bindings[n]
+                bindings[i] = last
+                last._idx = i
+            end
             bindings[n] = nil
             n -= 1
         end

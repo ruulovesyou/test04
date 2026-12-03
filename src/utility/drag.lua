@@ -36,9 +36,20 @@ function drag.makeDraggable(
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
+    local activeInput: InputObject? = nil
     local dragStart = Vector2.zero
     local startPos = target.Position
     local connections: { RBXScriptConnection } = {}
+    local activeConns: { RBXScriptConnection } = {}
+
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        activeInput = nil
+        for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
+        table.clear(activeConns)
+        if opts.onEnd then opts.onEnd() end
+    end
 
     local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
         if not dragging or (opts.canStart and not opts.canStart()) then return end
@@ -51,28 +62,32 @@ function drag.makeDraggable(
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
             if opts.onStart then opts.onStart() end
             dragging = true
+            activeInput = input
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
             startPos = target.Position
-        end
-    end))
-
-    table.insert(connections, uis.InputEnded:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            dragging = false
-            if opts.onEnd then opts.onEnd() end
-        end
-    end))
-
-    table.insert(connections, uis.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            applyMove(input.Position.X, input.Position.Y)
+            if uis then
+                table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopDrag()
+                    end
+                end))
+                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                    if dragging and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
+                        applyMove(chgInp.Position.X, chgInp.Position.Y)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(activeConns, uis.WindowFocusReleased:Connect(stopDrag))
+                end
+            end
         end
     end))
 
     return function()
-        dragging = false
+        stopDrag()
         for _, conn in ipairs(connections) do
             conn:Disconnect()
         end
@@ -90,9 +105,20 @@ function drag.makeResizable(
     local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
+    local activeInput: InputObject? = nil
     local resizeStart = Vector2.zero
     local startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
     local connections: { RBXScriptConnection } = {}
+    local activeConns: { RBXScriptConnection } = {}
+
+    local function stopResize()
+        if not resizing then return end
+        resizing = false
+        activeInput = nil
+        for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
+        table.clear(activeConns)
+        if opts.onEnd then opts.onEnd() end
+    end
 
     local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
         if not resizing or (opts.canStart and not opts.canStart()) then return end
@@ -112,28 +138,32 @@ function drag.makeResizable(
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopResize()
             if opts.onStart then opts.onStart() end
             resizing = true
+            activeInput = input
             resizeStart = Vector2.new(input.Position.X, input.Position.Y)
             startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
-        end
-    end))
-
-    table.insert(connections, uis.InputEnded:Connect(function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            resizing = false
-            if opts.onEnd then opts.onEnd() end
-        end
-    end))
-
-    table.insert(connections, uis.InputChanged:Connect(function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            applyResize(input.Position.X, input.Position.Y)
+            if uis then
+                table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopResize()
+                    end
+                end))
+                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                    if resizing and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
+                        applyResize(chgInp.Position.X, chgInp.Position.Y)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(activeConns, uis.WindowFocusReleased:Connect(stopResize))
+                end
+            end
         end
     end))
 
     return function()
-        resizing = false
+        stopResize()
         for _, conn in ipairs(connections) do
             conn:Disconnect()
         end

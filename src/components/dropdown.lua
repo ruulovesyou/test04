@@ -580,7 +580,26 @@ instance.own(row, window._layoutSignal:Connect(function()
             })
             instance.list(optsHolder, { Padding = UDim.new(0, 0) })
 
+            local rowItems: { { opt: string, box: Frame, stroke: UIStroke?, chk: ImageLabel?, label: TextLabel } } = {}
+
+            local function syncRowChecks()
+                local current = registry:get(flag)
+                for _, item in ipairs(rowItems) do
+                    local selected = typeof(current) == "table" and table.find(current, item.opt) ~= nil
+                    item.box.BackgroundColor3 = if selected then tb:get("accent") else tb:get("filledSection")
+                    if item.stroke then
+                        item.stroke.Transparency = if selected then 1 else 0.45
+                    end
+                    if item.chk then
+                        item.chk.Visible = selected
+                    end
+                    item.label.Font = if selected then Enum.Font.GothamBold else Enum.Font.GothamMedium
+                    item.label.TextColor3 = if selected then tb:get("text") else tb:get("muted")
+                end
+            end
+
             local function renderOpts()
+                table.clear(rowItems)
                 for _, ch in ipairs(optsHolder:GetChildren()) do
                     if ch:IsA("GuiObject") then ch:Destroy() end
                 end
@@ -616,21 +635,19 @@ instance.own(row, window._layoutSignal:Connect(function()
                             BorderSizePixel = 0,
                             ZIndex = 67,
                             Parent = optBtn,
-                        })
+                        }) :: Frame
                         instance.corner(box, 4)
-                        if not selected then
-                            instance.stroke(box, tb:get("muted"), 1, 0.45)
-                        else
-                            local chk = icons.create("check", {
-                                AnchorPoint = Vector2.new(0.5, 0.5),
-                                Position = UDim2.fromScale(0.5, 0.5),
-                                Size = UDim2.fromOffset(11, 11),
-                                ImageColor3 = tb:get("ink"),
-                                ZIndex = 68,
-                                Parent = box,
-                            })
-                            if chk then tb:bind(chk, "ImageColor3", "ink") end
-                        end
+                        local boxStroke = instance.stroke(box, tb:get("muted"), 1, if selected then 1 else 0.45)
+                        local chk = icons.create("check", {
+                            AnchorPoint = Vector2.new(0.5, 0.5),
+                            Position = UDim2.fromScale(0.5, 0.5),
+                            Size = UDim2.fromOffset(11, 11),
+                            ImageColor3 = tb:get("ink"),
+                            Visible = selected,
+                            ZIndex = 68,
+                            Parent = box,
+                        })
+                        if chk then tb:bind(chk, "ImageColor3", "ink") end
 
                         local oLbl = instance.create("TextLabel", {
                             Text = opt,
@@ -644,7 +661,9 @@ instance.own(row, window._layoutSignal:Connect(function()
                             Size = UDim2.new(1, -24, 1, 0),
                             ZIndex = 67,
                             Parent = optBtn,
-                        })
+                        }) :: TextLabel
+
+                        table.insert(rowItems, { opt = opt, box = box, stroke = boxStroke, chk = chk, label = oLbl })
 
                         optBtn.MouseButton1Click:Connect(function()
                             local cur = registry:get(flag)
@@ -652,7 +671,7 @@ instance.own(row, window._layoutSignal:Connect(function()
                             local existing = table.find(nextList, opt)
                             if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
                             registry:set(flag, nextList)
-                            renderOpts()
+                            syncRowChecks()
                         end)
                     end
                 end
@@ -704,7 +723,7 @@ instance.own(row, window._layoutSignal:Connect(function()
             tb:bind(clearBtn, "TextColor3", "muted")
             clearBtn.MouseButton1Click:Connect(function()
                 registry:set(flag, {})
-                renderOpts()
+                syncRowChecks()
             end)
 
             local doneBtn = instance.create("TextButton", {

@@ -224,9 +224,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local uis = runtime.UserInputService
     local activeIndex: number? = nil
+    local activeInput: InputObject? = nil
     local pendingOverlap = false
     local overlapStartX = 0
     local grabOffset = 0
+    local dragConns: { RBXScriptConnection } = {}
 
     local function updateDisplay(val: { number }, animated: boolean?)
         local a, b = val[1], val[2]
@@ -257,6 +259,19 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         handleMax.ZIndex = if idx == 2 then 4 else 3
     end
 
+    local function stopDrag()
+        if not activeIndex and not pendingOverlap then return end
+        activeIndex = nil
+        activeInput = nil
+        pendingOverlap = false
+        grabOffset = 0
+        for _, c in ipairs(dragConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(dragConns)
+        animateHandles(nil)
+    end
+
     local function valueFromX(x: number): number
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
@@ -284,9 +299,29 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         registry:set(flag, nextVal)
     end)
 
+    local function bindDragListeners(input: InputObject)
+        activeInput = input
+        if not uis then return end
+        table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
+            if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                stopDrag()
+            end
+        end))
+        table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
+            if not activeIndex and not pendingOverlap then return end
+            if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                applyDrag(chgInp.Position.X)
+            end
+        end))
+        if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+            table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
+        end
+    end
+
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
             local cur = registry:get(flag)
             local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
             local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
@@ -296,6 +331,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
                 grabOffset = input.Position.X - c1
                 activeIndex = 1
                 animateHandles(1)
+                bindDragListeners(input)
                 return
             end
             pendingOverlap = false
@@ -304,25 +340,12 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             local chosenCenter = if activeIndex == 1 then c1 else c2
             grabOffset = if math.abs(input.Position.X - chosenCenter) <= 8 then (input.Position.X - chosenCenter) else 0
             animateHandles(activeIndex)
+            bindDragListeners(input)
             applyDrag(input.Position.X)
         end
     end)
 
-    if uis then
-window:_trackConnection(uis.InputEnded:Connect(function(input)
-            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-                activeIndex = nil
-                pendingOverlap = false
-                grabOffset = 0
-                animateHandles(nil)
-            end
-        end), row)
-window:_trackConnection(uis.InputChanged:Connect(function(input)
-            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                applyDrag(input.Position.X)
-            end
-        end), row)
-    end
+    instance.own(row, stopDrag)
 
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)

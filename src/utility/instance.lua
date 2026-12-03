@@ -137,11 +137,13 @@ function instance.attachHover(
 
     local function paint(animated: boolean)
         local isSel = if isSelectedFn then isSelectedFn() else false
+        local isTransparentRest = (not hovered and not isSel and normalToken == "transparent")
         local targetColor = if hovered
             then themeBinder:get(hovTok)
             elseif isSel then themeBinder:get("selected")
+            elseif isTransparentRest then themeBinder:get(hovTok)
             else themeBinder:get(normTok)
-        local targetTrans = if not hovered and not isSel and normalToken == "transparent" then 1 else 0
+        local targetTrans = if isTransparentRest then 1 else 0
 
         if runtimeMod then
             runtimeMod.tween(btn, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -255,14 +257,19 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
 
     if isSibling then
         local conns = {}
-        local function sync()
-            local hostScale = 1
+        local cachedScaleObj: UIScale? = nil
+        local function resolveScaleObj(): UIScale?
             local ancestor: Instance? = targetHost
             while ancestor do
                 local scale = ancestor:FindFirstChildOfClass("UIScale")
-                if scale then hostScale *= scale.Scale end
+                if scale then return scale end
                 ancestor = ancestor.Parent
             end
+            return nil
+        end
+        cachedScaleObj = resolveScaleObj()
+        local function sync()
+            local hostScale = if cachedScaleObj and cachedScaleObj.Parent then cachedScaleObj.Scale else 1
             local origin = if targetHost:IsA("GuiObject") then targetHost.AbsolutePosition else Vector2.zero
             shadow.AnchorPoint = Vector2.zero
             shadow.Visible = parent.Visible
@@ -274,6 +281,9 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
         end
         for _, prop in ipairs({"Visible", "AbsolutePosition", "AbsoluteSize", "ZIndex", "BackgroundTransparency"}) do
             table.insert(conns, parent:GetPropertyChangedSignal(prop):Connect(sync))
+        end
+        if cachedScaleObj then
+            table.insert(conns, cachedScaleObj:GetPropertyChangedSignal("Scale"):Connect(sync))
         end
         parent.Destroying:Connect(function()
             for _, conn in ipairs(conns) do conn:Disconnect() end

@@ -261,30 +261,34 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         end, stopCapture)
     end)
 
-    if runtime.UserInputService then
-window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
-            if gp or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard then
-                local cur = registry:get(flag)
-                if cur and input.KeyCode.Name == cur.key then
-                    if cur.mode == "Toggle" then
-                        toggleState = not toggleState
-                        if onActivated then pcall(onActivated, toggleState) end
-                    else
-                        if onActivated then pcall(onActivated, true) end
-                    end
+    -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
+    local kbEntry = {
+        onInputBegan = function(keyName: string)
+            if capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            local cur = registry:get(flag)
+            if cur and keyName == cur.key then
+                if cur.mode == "Toggle" then
+                    toggleState = not toggleState
+                    if onActivated then pcall(onActivated, toggleState) end
+                else
+                    if onActivated then pcall(onActivated, true) end
                 end
             end
-        end), row)
-window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+        end,
+        onInputEnded = function(keyName: string)
             if capturing then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard then
-                local cur = registry:get(flag)
-                if cur and cur.mode == "Hold" and input.KeyCode.Name == cur.key then
-                    if onActivated then pcall(onActivated, false) end
-                end
+            local cur = registry:get(flag)
+            if cur and cur.mode == "Hold" and keyName == cur.key then
+                if onActivated then pcall(onActivated, false) end
             end
-        end), row)
+        end,
+    }
+    if window._keybinds then
+        table.insert(window._keybinds, kbEntry)
+        instance.own(row, function()
+            local idx = table.find(window._keybinds, kbEntry)
+            if idx then table.remove(window._keybinds, idx) end
+        end)
     end
 
 instance.own(row, registry:on(flag, function(val, old, meta)

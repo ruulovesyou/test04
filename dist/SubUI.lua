@@ -1512,7 +1512,26 @@ instance.own(row, window._layoutSignal:Connect(function()
             })
             instance.list(optsHolder, { Padding = UDim.new(0, 0) })
 
+            local rowItems: { { opt: string, box: Frame, stroke: UIStroke?, chk: ImageLabel?, label: TextLabel } } = {}
+
+            local function syncRowChecks()
+                local current = registry:get(flag)
+                for _, item in ipairs(rowItems) do
+                    local selected = typeof(current) == "table" and table.find(current, item.opt) ~= nil
+                    item.box.BackgroundColor3 = if selected then tb:get("accent") else tb:get("filledSection")
+                    if item.stroke then
+                        item.stroke.Transparency = if selected then 1 else 0.45
+                    end
+                    if item.chk then
+                        item.chk.Visible = selected
+                    end
+                    item.label.Font = if selected then Enum.Font.GothamBold else Enum.Font.GothamMedium
+                    item.label.TextColor3 = if selected then tb:get("text") else tb:get("muted")
+                end
+            end
+
             local function renderOpts()
+                table.clear(rowItems)
                 for _, ch in ipairs(optsHolder:GetChildren()) do
                     if ch:IsA("GuiObject") then ch:Destroy() end
                 end
@@ -1548,21 +1567,19 @@ instance.own(row, window._layoutSignal:Connect(function()
                             BorderSizePixel = 0,
                             ZIndex = 67,
                             Parent = optBtn,
-                        })
+                        }) :: Frame
                         instance.corner(box, 4)
-                        if not selected then
-                            instance.stroke(box, tb:get("muted"), 1, 0.45)
-                        else
-                            local chk = icons.create("check", {
-                                AnchorPoint = Vector2.new(0.5, 0.5),
-                                Position = UDim2.fromScale(0.5, 0.5),
-                                Size = UDim2.fromOffset(11, 11),
-                                ImageColor3 = tb:get("ink"),
-                                ZIndex = 68,
-                                Parent = box,
-                            })
-                            if chk then tb:bind(chk, "ImageColor3", "ink") end
-                        end
+                        local boxStroke = instance.stroke(box, tb:get("muted"), 1, if selected then 1 else 0.45)
+                        local chk = icons.create("check", {
+                            AnchorPoint = Vector2.new(0.5, 0.5),
+                            Position = UDim2.fromScale(0.5, 0.5),
+                            Size = UDim2.fromOffset(11, 11),
+                            ImageColor3 = tb:get("ink"),
+                            Visible = selected,
+                            ZIndex = 68,
+                            Parent = box,
+                        })
+                        if chk then tb:bind(chk, "ImageColor3", "ink") end
 
                         local oLbl = instance.create("TextLabel", {
                             Text = opt,
@@ -1576,7 +1593,9 @@ instance.own(row, window._layoutSignal:Connect(function()
                             Size = UDim2.new(1, -24, 1, 0),
                             ZIndex = 67,
                             Parent = optBtn,
-                        })
+                        }) :: TextLabel
+
+                        table.insert(rowItems, { opt = opt, box = box, stroke = boxStroke, chk = chk, label = oLbl })
 
                         optBtn.MouseButton1Click:Connect(function()
                             local cur = registry:get(flag)
@@ -1584,7 +1603,7 @@ instance.own(row, window._layoutSignal:Connect(function()
                             local existing = table.find(nextList, opt)
                             if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
                             registry:set(flag, nextList)
-                            renderOpts()
+                            syncRowChecks()
                         end)
                     end
                 end
@@ -1636,7 +1655,7 @@ instance.own(row, window._layoutSignal:Connect(function()
             tb:bind(clearBtn, "TextColor3", "muted")
             clearBtn.MouseButton1Click:Connect(function()
                 registry:set(flag, {})
-                renderOpts()
+                syncRowChecks()
             end)
 
             local doneBtn = instance.create("TextButton", {
@@ -1927,9 +1946,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local uis = runtime.UserInputService
     local activeIndex: number? = nil
+    local activeInput: InputObject? = nil
     local pendingOverlap = false
     local overlapStartX = 0
     local grabOffset = 0
+    local dragConns: { RBXScriptConnection } = {}
 
     local function updateDisplay(val: { number }, animated: boolean?)
         local a, b = val[1], val[2]
@@ -1960,6 +1981,19 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         handleMax.ZIndex = if idx == 2 then 4 else 3
     end
 
+    local function stopDrag()
+        if not activeIndex and not pendingOverlap then return end
+        activeIndex = nil
+        activeInput = nil
+        pendingOverlap = false
+        grabOffset = 0
+        for _, c in ipairs(dragConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(dragConns)
+        animateHandles(nil)
+    end
+
     local function valueFromX(x: number): number
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
@@ -1987,9 +2021,29 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         registry:set(flag, nextVal)
     end)
 
+    local function bindDragListeners(input: InputObject)
+        activeInput = input
+        if not uis then return end
+        table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
+            if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                stopDrag()
+            end
+        end))
+        table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
+            if not activeIndex and not pendingOverlap then return end
+            if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                applyDrag(chgInp.Position.X)
+            end
+        end))
+        if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+            table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
+        end
+    end
+
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
             local cur = registry:get(flag)
             local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
             local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
@@ -1999,6 +2053,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
                 grabOffset = input.Position.X - c1
                 activeIndex = 1
                 animateHandles(1)
+                bindDragListeners(input)
                 return
             end
             pendingOverlap = false
@@ -2007,25 +2062,12 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             local chosenCenter = if activeIndex == 1 then c1 else c2
             grabOffset = if math.abs(input.Position.X - chosenCenter) <= 8 then (input.Position.X - chosenCenter) else 0
             animateHandles(activeIndex)
+            bindDragListeners(input)
             applyDrag(input.Position.X)
         end
     end)
 
-    if uis then
-window:_trackConnection(uis.InputEnded:Connect(function(input)
-            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-                activeIndex = nil
-                pendingOverlap = false
-                grabOffset = 0
-                animateHandles(nil)
-            end
-        end), row)
-window:_trackConnection(uis.InputChanged:Connect(function(input)
-            if (activeIndex or pendingOverlap) and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                applyDrag(input.Position.X)
-            end
-        end), row)
-    end
+    instance.own(row, stopDrag)
 
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
@@ -2900,30 +2942,34 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         end, stopCapture)
     end)
 
-    if runtime.UserInputService then
-window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
-            if gp or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard then
-                local cur = registry:get(flag)
-                if cur and input.KeyCode.Name == cur.key then
-                    if cur.mode == "Toggle" then
-                        toggleState = not toggleState
-                        if onActivated then pcall(onActivated, toggleState) end
-                    else
-                        if onActivated then pcall(onActivated, true) end
-                    end
+    -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
+    local kbEntry = {
+        onInputBegan = function(keyName: string)
+            if capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            local cur = registry:get(flag)
+            if cur and keyName == cur.key then
+                if cur.mode == "Toggle" then
+                    toggleState = not toggleState
+                    if onActivated then pcall(onActivated, toggleState) end
+                else
+                    if onActivated then pcall(onActivated, true) end
                 end
             end
-        end), row)
-window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+        end,
+        onInputEnded = function(keyName: string)
             if capturing then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard then
-                local cur = registry:get(flag)
-                if cur and cur.mode == "Hold" and input.KeyCode.Name == cur.key then
-                    if onActivated then pcall(onActivated, false) end
-                end
+            local cur = registry:get(flag)
+            if cur and cur.mode == "Hold" and keyName == cur.key then
+                if onActivated then pcall(onActivated, false) end
             end
-        end), row)
+        end,
+    }
+    if window._keybinds then
+        table.insert(window._keybinds, kbEntry)
+        instance.own(row, function()
+            local idx = table.find(window._keybinds, kbEntry)
+            if idx then table.remove(window._keybinds, idx) end
+        end)
     end
 
 instance.own(row, registry:on(flag, function(val, old, meta)
@@ -3619,39 +3665,7 @@ end
 function popover:_syncInput(active: boolean)
     local win = self._window
     if not win or not win._gui or not win._gui.Parent then return end
-    for _, object in ipairs(win._gui:GetDescendants()) do
-        if object:IsA("GuiObject") and object ~= self._backdrop and object ~= self._dialogMask then
-            local block = active and not self:CanInteract(object)
-            local saved = self._inputState[object]
-            if block and not saved then
-                local okInter, interVal = pcall(function() return (object :: any).Interactable end)
-                local okSel, selVal = pcall(function() return object.Selectable end)
-                saved = {
-                    interactable = if okInter then interVal else nil,
-                    selectable = if okSel then selVal else nil,
-                }
-                if object:IsA("TextBox") then
-                    local okEd, edVal = pcall(function() return object.TextEditable end)
-                    if okEd then saved.editable = edVal; pcall(function() object.TextEditable = false end) end
-                end
-                if object:IsA("ScrollingFrame") then
-                    local okScr, scrVal = pcall(function() return object.ScrollingEnabled end)
-                    if okScr then saved.scrolling = scrVal; pcall(function() object.ScrollingEnabled = false end) end
-                end
-                self._inputState[object] = saved
-                object:SetAttribute("SubUIBlocked", true)
-                if okInter then pcall(function() (object :: any).Interactable = false end) end
-                if okSel then pcall(function() object.Selectable = false end) end
-            elseif not block and saved then
-                if saved.interactable ~= nil then pcall(function() (object :: any).Interactable = saved.interactable end) end
-                if saved.selectable ~= nil then pcall(function() object.Selectable = saved.selectable end) end
-                if saved.editable ~= nil then pcall(function() (object :: any).TextEditable = saved.editable end) end
-                if saved.scrolling ~= nil then pcall(function() (object :: any).ScrollingEnabled = saved.scrolling end) end
-                object:SetAttribute("SubUIBlocked", nil)
-                self._inputState[object] = nil
-            end
-        end
-    end
+    -- O(1) modal isolation: OutsideCatcher/DialogBackdrop + CanInteract guards isolate input without scanning GetDescendants().
     local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
     if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
     if active and win._tooltip then win._tooltip:Hide() end
@@ -5640,7 +5654,9 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
     local uis = runtime.UserInputService
     local dragging = false
+    local activeInput: InputObject? = nil
     local grabOffset = 0
+    local dragConns: { RBXScriptConnection } = {}
 
     local function updateDisplay(v: number, animated: boolean?)
         local span = math.max(1e-6, max - min)
@@ -5664,6 +5680,18 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         )
     end
 
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        activeInput = nil
+        grabOffset = 0
+        for _, c in ipairs(dragConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(dragConns)
+        setHandleActive(false)
+    end
+
     local setFromX = runtime.frameThrottle(function(x: number)
         if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         local absX = rail.AbsolutePosition.X
@@ -5677,28 +5705,33 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= 8 then (input.Position.X - handleCenterX) else 0
             dragging = true
+            activeInput = input
             setHandleActive(true)
             setFromX(input.Position.X)
+            if uis then
+                table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopDrag()
+                    end
+                end))
+                table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
+                    if not dragging then return end
+                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                        setFromX(chgInp.Position.X)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
+                end
+            end
         end
     end)
 
-    if uis then
-window:_trackConnection(uis.InputEnded:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-                dragging = false
-                grabOffset = 0
-                setHandleActive(false)
-            end
-        end), row)
-window:_trackConnection(uis.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                setFromX(input.Position.X)
-            end
-        end), row)
-    end
+    instance.own(row, stopDrag)
 
     valueInput.FocusLost:Connect(function()
         local num = tonumber((valueInput.Text:gsub("%s+", "")))
@@ -7593,6 +7626,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
+        _keybinds = {} :: { any },
         _pendingSelectedTab = nil :: string?,
         _pendingCategories = {} :: { [string]: boolean },
         _themeName = initialTheme,
@@ -8183,6 +8217,26 @@ function window.new(framework: any, props: { [string]: any }?)
                 elseif input.KeyCode == Enum.KeyCode.Escape then
                     setSearchVisible(false)
                     searchBox:ReleaseFocus()
+                end
+                return
+            end
+            if not gp and not self._capturingKey and self._keybinds then
+                local keyName = input.KeyCode.Name
+                for _, kb in ipairs(self._keybinds) do
+                    if kb.onInputBegan then
+                        kb.onInputBegan(keyName)
+                    end
+                end
+            end
+        end))
+        self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if not self._capturingKey and self._keybinds then
+                local keyName = input.KeyCode.Name
+                for _, kb in ipairs(self._keybinds) do
+                    if kb.onInputEnded then
+                        kb.onInputEnded(keyName)
+                    end
                 end
             end
         end))
@@ -10495,9 +10549,20 @@ function drag.makeDraggable(
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
+    local activeInput: InputObject? = nil
     local dragStart = Vector2.zero
     local startPos = target.Position
     local connections: { RBXScriptConnection } = {}
+    local activeConns: { RBXScriptConnection } = {}
+
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        activeInput = nil
+        for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
+        table.clear(activeConns)
+        if opts.onEnd then opts.onEnd() end
+    end
 
     local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
         if not dragging or (opts.canStart and not opts.canStart()) then return end
@@ -10510,28 +10575,32 @@ function drag.makeDraggable(
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
             if opts.onStart then opts.onStart() end
             dragging = true
+            activeInput = input
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
             startPos = target.Position
-        end
-    end))
-
-    table.insert(connections, uis.InputEnded:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            dragging = false
-            if opts.onEnd then opts.onEnd() end
-        end
-    end))
-
-    table.insert(connections, uis.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            applyMove(input.Position.X, input.Position.Y)
+            if uis then
+                table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopDrag()
+                    end
+                end))
+                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                    if dragging and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
+                        applyMove(chgInp.Position.X, chgInp.Position.Y)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(activeConns, uis.WindowFocusReleased:Connect(stopDrag))
+                end
+            end
         end
     end))
 
     return function()
-        dragging = false
+        stopDrag()
         for _, conn in ipairs(connections) do
             conn:Disconnect()
         end
@@ -10549,9 +10618,20 @@ function drag.makeResizable(
     local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
+    local activeInput: InputObject? = nil
     local resizeStart = Vector2.zero
     local startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
     local connections: { RBXScriptConnection } = {}
+    local activeConns: { RBXScriptConnection } = {}
+
+    local function stopResize()
+        if not resizing then return end
+        resizing = false
+        activeInput = nil
+        for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
+        table.clear(activeConns)
+        if opts.onEnd then opts.onEnd() end
+    end
 
     local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
         if not resizing or (opts.canStart and not opts.canStart()) then return end
@@ -10571,28 +10651,32 @@ function drag.makeResizable(
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopResize()
             if opts.onStart then opts.onStart() end
             resizing = true
+            activeInput = input
             resizeStart = Vector2.new(input.Position.X, input.Position.Y)
             startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
-        end
-    end))
-
-    table.insert(connections, uis.InputEnded:Connect(function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            resizing = false
-            if opts.onEnd then opts.onEnd() end
-        end
-    end))
-
-    table.insert(connections, uis.InputChanged:Connect(function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            applyResize(input.Position.X, input.Position.Y)
+            if uis then
+                table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopResize()
+                    end
+                end))
+                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                    if resizing and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
+                        applyResize(chgInp.Position.X, chgInp.Position.Y)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(activeConns, uis.WindowFocusReleased:Connect(stopResize))
+                end
+            end
         end
     end))
 
     return function()
-        resizing = false
+        stopResize()
         for _, conn in ipairs(connections) do
             conn:Disconnect()
         end
@@ -12742,11 +12826,13 @@ function instance.attachHover(
 
     local function paint(animated: boolean)
         local isSel = if isSelectedFn then isSelectedFn() else false
+        local isTransparentRest = (not hovered and not isSel and normalToken == "transparent")
         local targetColor = if hovered
             then themeBinder:get(hovTok)
             elseif isSel then themeBinder:get("selected")
+            elseif isTransparentRest then themeBinder:get(hovTok)
             else themeBinder:get(normTok)
-        local targetTrans = if not hovered and not isSel and normalToken == "transparent" then 1 else 0
+        local targetTrans = if isTransparentRest then 1 else 0
 
         if runtimeMod then
             runtimeMod.tween(btn, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -12860,14 +12946,19 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
 
     if isSibling then
         local conns = {}
-        local function sync()
-            local hostScale = 1
+        local cachedScaleObj: UIScale? = nil
+        local function resolveScaleObj(): UIScale?
             local ancestor: Instance? = targetHost
             while ancestor do
                 local scale = ancestor:FindFirstChildOfClass("UIScale")
-                if scale then hostScale *= scale.Scale end
+                if scale then return scale end
                 ancestor = ancestor.Parent
             end
+            return nil
+        end
+        cachedScaleObj = resolveScaleObj()
+        local function sync()
+            local hostScale = if cachedScaleObj and cachedScaleObj.Parent then cachedScaleObj.Scale else 1
             local origin = if targetHost:IsA("GuiObject") then targetHost.AbsolutePosition else Vector2.zero
             shadow.AnchorPoint = Vector2.zero
             shadow.Visible = parent.Visible
@@ -12879,6 +12970,9 @@ function instance.shadow(parent: GuiObject, sizeOffset: number?, transparency: n
         end
         for _, prop in ipairs({"Visible", "AbsolutePosition", "AbsoluteSize", "ZIndex", "BackgroundTransparency"}) do
             table.insert(conns, parent:GetPropertyChangedSignal(prop):Connect(sync))
+        end
+        if cachedScaleObj then
+            table.insert(conns, cachedScaleObj:GetPropertyChangedSignal("Scale"):Connect(sync))
         end
         parent.Destroying:Connect(function()
             for _, conn in ipairs(conns) do conn:Disconnect() end
@@ -14527,6 +14621,7 @@ export type Binding = {
     property: string,
     token: string,
     cleanup: RBXScriptConnection?,
+    _idx: number?,
 }
 
 export type ThemeBinder = {
@@ -14548,16 +14643,31 @@ function themeBinder.new(): ThemeBinder
 end
 
 function themeBinder:bind(inst: Instance, property: string, token: string)
-    local binding = {
+    local bindings = self._bindings
+    local idx = #bindings + 1
+    local binding: Binding = {
         instance = inst,
         property = property,
         token = token,
+        _idx = idx,
     }
-    table.insert(self._bindings, binding)
+    bindings[idx] = binding
     binding.cleanup = inst.Destroying:Connect(function()
-        local index = table.find(self._bindings, binding)
-        if index then table.remove(self._bindings, index) end
-        binding.cleanup:Disconnect()
+        local pos = binding._idx
+        local n = #bindings
+        if pos and bindings[pos] == binding then
+            if pos ~= n then
+                local last = bindings[n]
+                bindings[pos] = last
+                last._idx = pos
+            end
+            bindings[n] = nil
+        end
+        binding._idx = nil
+        if binding.cleanup then
+            binding.cleanup:Disconnect()
+            binding.cleanup = nil
+        end
     end)
     if self._currentPalette and self._currentPalette[token] then
         (inst :: any)[property] = self._currentPalette[token]
@@ -14588,6 +14698,17 @@ function themeBinder:palette(): { [string]: any }?
     return self._currentPalette
 end
 
+local function isEffectivelyVisible(inst: Instance): boolean
+    local cur: Instance? = inst
+    while cur do
+        if cur:IsA("GuiObject") and not (cur :: GuiObject).Visible then
+            return false
+        end
+        cur = cur.Parent
+    end
+    return true
+end
+
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     self._currentPalette = palette
     local bindings = self._bindings
@@ -14600,7 +14721,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
         if b.instance and b.instance.Parent ~= nil then
             local color = palette[b.token]
             if color then
-                if animated then
+                if animated and isEffectivelyVisible(b.instance) then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else
                     runtime.cancelTweens(b.instance, { [b.property] = true });
@@ -14610,8 +14731,13 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
             i += 1
         else
             -- O(1) swap-remove dead binding
-            if b.cleanup then b.cleanup:Disconnect() end
-            bindings[i] = bindings[n]
+            if b.cleanup then b.cleanup:Disconnect(); b.cleanup = nil end
+            b._idx = nil
+            if i ~= n then
+                local last = bindings[n]
+                bindings[i] = last
+                last._idx = i
+            end
             bindings[n] = nil
             n -= 1
         end

@@ -179,7 +179,9 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
     local uis = runtime.UserInputService
     local dragging = false
+    local activeInput: InputObject? = nil
     local grabOffset = 0
+    local dragConns: { RBXScriptConnection } = {}
 
     local function updateDisplay(v: number, animated: boolean?)
         local span = math.max(1e-6, max - min)
@@ -203,6 +205,18 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         )
     end
 
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        activeInput = nil
+        grabOffset = 0
+        for _, c in ipairs(dragConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(dragConns)
+        setHandleActive(false)
+    end
+
     local setFromX = runtime.frameThrottle(function(x: number)
         if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         local absX = rail.AbsolutePosition.X
@@ -216,28 +230,33 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= 8 then (input.Position.X - handleCenterX) else 0
             dragging = true
+            activeInput = input
             setHandleActive(true)
             setFromX(input.Position.X)
+            if uis then
+                table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopDrag()
+                    end
+                end))
+                table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
+                    if not dragging then return end
+                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                        setFromX(chgInp.Position.X)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
+                end
+            end
         end
     end)
 
-    if uis then
-window:_trackConnection(uis.InputEnded:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-                dragging = false
-                grabOffset = 0
-                setHandleActive(false)
-            end
-        end), row)
-window:_trackConnection(uis.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                setFromX(input.Position.X)
-            end
-        end), row)
-    end
+    instance.own(row, stopDrag)
 
     valueInput.FocusLost:Connect(function()
         local num = tonumber((valueInput.Text:gsub("%s+", "")))

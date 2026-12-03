@@ -712,6 +712,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
+        _keybinds = {} :: { any },
         _pendingSelectedTab = nil :: string?,
         _pendingCategories = {} :: { [string]: boolean },
         _themeName = initialTheme,
@@ -1302,6 +1303,26 @@ function window.new(framework: any, props: { [string]: any }?)
                 elseif input.KeyCode == Enum.KeyCode.Escape then
                     setSearchVisible(false)
                     searchBox:ReleaseFocus()
+                end
+                return
+            end
+            if not gp and not self._capturingKey and self._keybinds then
+                local keyName = input.KeyCode.Name
+                for _, kb in ipairs(self._keybinds) do
+                    if kb.onInputBegan then
+                        kb.onInputBegan(keyName)
+                    end
+                end
+            end
+        end))
+        self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if not self._capturingKey and self._keybinds then
+                local keyName = input.KeyCode.Name
+                for _, kb in ipairs(self._keybinds) do
+                    if kb.onInputEnded then
+                        kb.onInputEnded(keyName)
+                    end
                 end
             end
         end))

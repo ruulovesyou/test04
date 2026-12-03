@@ -370,39 +370,7 @@ end
 function popover:_syncInput(active: boolean)
     local win = self._window
     if not win or not win._gui or not win._gui.Parent then return end
-    for _, object in ipairs(win._gui:GetDescendants()) do
-        if object:IsA("GuiObject") and object ~= self._backdrop and object ~= self._dialogMask then
-            local block = active and not self:CanInteract(object)
-            local saved = self._inputState[object]
-            if block and not saved then
-                local okInter, interVal = pcall(function() return (object :: any).Interactable end)
-                local okSel, selVal = pcall(function() return object.Selectable end)
-                saved = {
-                    interactable = if okInter then interVal else nil,
-                    selectable = if okSel then selVal else nil,
-                }
-                if object:IsA("TextBox") then
-                    local okEd, edVal = pcall(function() return object.TextEditable end)
-                    if okEd then saved.editable = edVal; pcall(function() object.TextEditable = false end) end
-                end
-                if object:IsA("ScrollingFrame") then
-                    local okScr, scrVal = pcall(function() return object.ScrollingEnabled end)
-                    if okScr then saved.scrolling = scrVal; pcall(function() object.ScrollingEnabled = false end) end
-                end
-                self._inputState[object] = saved
-                object:SetAttribute("SubUIBlocked", true)
-                if okInter then pcall(function() (object :: any).Interactable = false end) end
-                if okSel then pcall(function() object.Selectable = false end) end
-            elseif not block and saved then
-                if saved.interactable ~= nil then pcall(function() (object :: any).Interactable = saved.interactable end) end
-                if saved.selectable ~= nil then pcall(function() object.Selectable = saved.selectable end) end
-                if saved.editable ~= nil then pcall(function() (object :: any).TextEditable = saved.editable end) end
-                if saved.scrolling ~= nil then pcall(function() (object :: any).ScrollingEnabled = saved.scrolling end) end
-                object:SetAttribute("SubUIBlocked", nil)
-                self._inputState[object] = nil
-            end
-        end
-    end
+    -- O(1) modal isolation: OutsideCatcher/DialogBackdrop + CanInteract guards isolate input without scanning GetDescendants().
     local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
     if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
     if active and win._tooltip then win._tooltip:Hide() end
