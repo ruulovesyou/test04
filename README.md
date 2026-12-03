@@ -43,8 +43,8 @@ and interrupted theme changes. The PowerShell contract checks do not compile Lua
 
 ## Project Layout
 
-- `src/init.lua`: Entrypoint returning `SubUI` (`CreateWindow`, `Notify`, `SetFlag`, `GetFlag`, `SaveConfig`, `LoadConfig`).
-- `src/utility/`: Instance helpers, Signal, Registry, Runtime (`gethui`/`CoreGui`/`PlayerGui` fallback), ThemeBinder, Drag, and Lucide Icons (`icons.lua`).
-- `src/themes/`: `original.lua`, `obsidian.lua`, `midnight.lua`, `porcelain.lua`.
-- `src/components/`: `window.lua`, `tab.lua`, `group.lua`, `paragraph.lua`, `toggle.lua`, `slider.lua`, `dualSlider.lua`, `dropdown.lua`, `colorpicker.lua`, `keybind.lua`, `button.lua`, `notification.lua`.
+- `src/init.lua`: Entrypoint returning `SubUI` (`CreateWindow`, `Notify`, `SetFlag`, `GetFlag`, `SaveConfig`, `LoadConfig`, `SetStorageAdapter`).
+- `src/utility/`: Instance helpers, Signal, Registry, Runtime (`gethui`/`CoreGui`/`PlayerGui`), Storage (`StorageAdapter`), ConfigManager (debounced auto-save, schema v2, profiles), Lifecycle, ThemeBinder, Drag, PositionEngine, MotionEngine, Style, and Lucide Icons (`icons.lua`).
+- `src/themes/`: `original.lua`, `obsidian.lua`, `graphite.lua`, `midnight.lua`, `titanium.lua`, `porcelain.lua`, `color.lua`.
+- `src/components/`: `window.lua`, `tab.lua`, `group.lua`, `favoritesView.lua`, `paragraph.lua`, `toggle.lua`, `checkbox.lua`, `segmented.lua`, `input.lua`, `display.lua`, `slider.lua`, `dualSlider.lua`, `dropdown.lua`, `colorpicker.lua`, `keybind.lua`, `button.lua`, `popover.lua`, `tooltip.lua`, `notification.lua`.
 - `dist/SubUI.lua`: Generated single-file build for `loadstring(game:HttpGet(...))()`.

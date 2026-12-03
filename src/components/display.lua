@@ -15,12 +15,22 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
+    local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
     local min = props.Min or props.min or 0
     local max = props.Max or props.max or 100
     local defaultVal = props.Default or props.default or min
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    registry:register({
+        flag = flag,
+        type = "progress",
+        default = defaultVal,
+        min = min,
+        max = max,
+        persist = false,
+    })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -107,7 +117,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     }, display)
 
     function self:Set(val: number)
-        local clamped = math.clamp(val, self._min, self._max)
+        local clamped = registry:set(self._flag, val)
         self._val = clamped
         local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
         pctLabel.Text = tostring(math.round(pct * 100)) .. "%"
@@ -115,8 +125,16 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:Get(): number
-        return self._val
+        return registry:get(self._flag)
     end
+
+    instance.own(row, registry:on(flag, function(val)
+        local clamped = math.clamp(tonumber(val) or self._min, self._min, self._max)
+        self._val = clamped
+        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
+        pctLabel.Text = tostring(math.round(pct * 100)) .. "%"
+        runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, window._animations)
+    end))
 
     self:Set(defaultVal)
 instance.own(row, window._layoutSignal:Connect(function()
@@ -130,10 +148,18 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
+    local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Status")
     local defaultText = props.Default or props.default or "Idle"
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    registry:register({
+        flag = flag,
+        type = "status",
+        default = tostring(defaultText),
+        persist = false,
+    })
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -212,9 +238,10 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     }, display)
 
     function self:Set(text: string, active: boolean?)
-        self._val = tostring(text)
-        statusText.Text = self._val
-        local isLive = if active ~= nil then active else (self._val ~= "Idle" and self._val ~= "Off")
+        local str = tostring(registry:set(self._flag, tostring(text)))
+        self._val = str
+        statusText.Text = str
+        local isLive = if active ~= nil then active else (str ~= "Idle" and str ~= "Off")
         local dotCol = if isLive then tb:get("accent") else tb:get("muted")
         local txtCol = if isLive then tb:get("text") else tb:get("muted")
         runtime.tween(dot, runtime.Presets.Fast, { BackgroundColor3 = dotCol }, window._animations)
@@ -222,7 +249,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:Get(): string
-        return self._val
+        return registry:get(self._flag)
     end
 
 instance.own(row, tb:onChange(function()

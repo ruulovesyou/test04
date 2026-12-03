@@ -325,7 +325,10 @@ function tab:Reflow()
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
             if grp._panel then
-                local wantRight = (i % 2) == 0
+                local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
+                    then true
+                    elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
+                    else (i % 2) == 0
                 grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
             end
         end
@@ -396,6 +399,42 @@ end
 function tab:CreateKeybind(props: { [string]: any })
     local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
     return defaultGroup:CreateKeybind(props)
+end
+function tab:CreateCheckbox(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateCheckbox(props)
+end
+function tab:CreateSegmented(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateSegmented(props)
+end
+function tab:CreateNested(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateNested(props)
+end
+function tab:CreateInput(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateInput(props)
+end
+function tab:CreateProgress(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateProgress(props)
+end
+function tab:CreateStatus(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateStatus(props)
+end
+function tab:CreateParagraph(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateParagraph(props)
+end
+function tab:CreateMulti(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateMulti(props)
+end
+function tab:CreateDual(props: { [string]: any })
+    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
+    return defaultGroup:CreateDual(props)
 end
 
 return tab

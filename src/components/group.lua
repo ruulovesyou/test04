@@ -127,6 +127,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _tab = parentTab,
         _window = window,
         _title = titleText,
+        _columnPref = props.Column or props.column,
         _panel = panel,
         _divider = divider,
         _container = container,
@@ -208,7 +209,7 @@ function group:_buildLiveClone(container: Frame, kind: string, props: { [string]
 end
 
 function group:CreateButton(props: { [string]: any })
-    return self:_registerElement(button.new(self, props), props.Name or props.name, props.Title or props.title or props.Name or props.name, "button", props)
+    return self:_registerElement(button.new(self, props), props.Flag or props.flag or props.Name or props.name, props.Title or props.title or props.Name or props.name, "button", props)
 end
 function group:CreateToggle(props: { [string]: any })
     return self:_registerElement(toggle.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "toggle", props)
@@ -257,15 +258,21 @@ function group:CreateDual(props: { [string]: any })
     return self:_registerElement(dualSlider.new(self, props), props.Flag or props.flag, props.Title or props.title or props.Name or props.name, "dual", props)
 end
 
--- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon!)
-function group:AddParagraph(flag: string, title: string, text: string, icon: any?)
-    return self:CreateParagraph({ Flag = flag, Title = title, Text = text, Icon = icon })
+-- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon and extraProps!)
+function group:AddParagraph(flag: string, title: string, text: string, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = title; p.Text = text; p.Icon = icon
+    return self:CreateParagraph(p)
 end
-function group:AddDropdown(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?)
-    return self:CreateDropdown({ Flag = flag, Title = label, Default = default, Options = options, Callback = callback, Icon = icon })
+function group:AddDropdown(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options; p.Callback = callback; p.Icon = icon
+    return self:CreateDropdown(p)
 end
-function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?)
-    return self:CreateMulti({ Flag = flag, Title = label, Default = default, Options = options, Callback = callback, Icon = icon })
+function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options; p.Callback = callback; p.Icon = icon
+    return self:CreateMulti(p)
 end
 function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
     local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
@@ -297,11 +304,15 @@ function group:AddStepper(flag: string, label: string, default: number, min: num
     p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Callback = callback; p.Icon = icon
     return self:CreateInput(p)
 end
-function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?)
-    return self:CreateProgress({ Flag = flag, Title = label, Default = default or 0, Min = min or 0, Max = max or 100, Icon = icon })
+function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default or 0; p.Min = min or 0; p.Max = max or 100; p.Icon = icon
+    return self:CreateProgress(p)
 end
-function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?)
-    return self:CreateStatus({ Flag = flag, Title = label, Default = defaultText or "Idle", Icon = icon })
+function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = defaultText or "Idle"; p.Icon = icon
+    return self:CreateStatus(p)
 end
 function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
     local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
@@ -313,14 +324,20 @@ function group:AddDual(flag: string, label: string, default: { number }, min: nu
     p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max; p.Step = step or 1; p.Unit = unit or ""; p.Callback = callback; p.Icon = icon
     return self:CreateDual(p)
 end
-function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?)
-    return self:CreateColorPicker({ Flag = flag, Title = label, Default = default, Callback = callback, Icon = icon })
+function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateColorPicker(p)
 end
-function group:AddKeybind(flag: string, label: string, default: any, callback: ((any, any) -> ())?, icon: any?)
-    return self:CreateKeybind({ Flag = flag, Title = label, Default = default, Callback = callback, Icon = icon })
+function group:AddKeybind(flag: string, label: string, default: any, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Callback = callback; p.Icon = icon
+    return self:CreateKeybind(p)
 end
-function group:AddButton(flag: string, label: string, buttonText: string?, callback: (() -> ())?, icon: any?)
-    return self:CreateButton({ Name = flag, Title = label, ButtonText = buttonText or "Run", Callback = callback, Icon = icon })
+function group:AddButton(flag: string, label: string, buttonText: string?, callback: (() -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Name = flag; p.Flag = flag; p.Title = label; p.ButtonText = buttonText or "Run"; p.Callback = callback; p.Icon = icon
+    return self:CreateButton(p)
 end
 
 return group

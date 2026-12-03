@@ -162,10 +162,12 @@ GroupInputs:AddSegment("input_mode", "Input mode", "Auto", { "Auto", "Manual" },
     print("Input mode:", val)
 end)
 local shortcutStatus = GroupInputs:AddStatus("shortcut_status", "Shortcut status", "Idle")
-GroupInputs:AddKeybind("hotkey", "Action shortcut", { key = "F8", mode = "Toggle" }, function(active)
-    shortcutStatus:Set(if active then "Active" else "Idle", active)
-    print("Hotkey triggered! Active:", active)
-end)
+GroupInputs:AddKeybind("hotkey", "Action shortcut", { key = "F8", mode = "Toggle" }, nil, nil, {
+    OnActivated = function(active)
+        shortcutStatus:Set(if active then "Active" else "Idle", active)
+        print("Hotkey triggered! Active:", active)
+    end,
+})
 
 -- 6. Utilities -> Tools (live animated progress bar) & Nested inline sub-tabs
 local GroupTools = TabTools:CreateGroup("Actions", "play")

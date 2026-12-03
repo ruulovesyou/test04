@@ -2,19 +2,7 @@
 -- src/themes/original.lua
 -- SubUI V19 Obsidian Glass primary monochromatic dark palette
 
-local function fromHex(hexStr: string): Color3
-    if typeof(Color3) == "table" and (Color3 :: any).fromHex then
-        return (Color3 :: any).fromHex(hexStr)
-    end
-    local clean = hexStr:gsub("#", "")
-    local r = tonumber(clean:sub(1, 2), 16) or 255
-    local g = tonumber(clean:sub(3, 4), 16) or 255
-    local b = tonumber(clean:sub(5, 6), 16) or 255
-    if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
-        return (Color3 :: any).fromRGB(r, g, b)
-    end
-    return { R = r / 255, G = g / 255, B = b / 255 } :: any
-end
+local fromHex = (if script and script.Parent then require(script.Parent.color) else require("./color")).fromHex
 
 return {
     name = "Original",

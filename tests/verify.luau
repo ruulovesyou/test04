@@ -83,6 +83,18 @@ assertEq(reg:get("TestToggle"), false, "Reset default")
 
 reg:restore(snap)
 assertEq(reg:get("TestToggle"), true, "Restore snapshot")
+
+reg:register({ flag = "DualTest", type = "dual", default = { 10, 90 }, min = 0, max = 100, step = 1 })
+local dualFires = 0
+reg:on("DualTest", function() dualFires += 1 end)
+reg:set("DualTest", { 10, 90 })
+assertEq(dualFires, 0, "Deep equality suppresses duplicate table signal")
+reg:set("DualTest", { 20, 80 })
+assertEq(dualFires, 1, "Different table value fires signal once")
+
+reg:register({ flag = "StepZero", type = "range", default = 5, min = 10, max = 2, step = 0 })
+assertEq(reg:get("StepZero"), 5, "min>max & step=0 safely clamped without NaN")
+
 reg:destroy()
 print("  ✓ Registry tests passed!")
 
@@ -132,6 +144,12 @@ assertEq(SubUI.Components.Display ~= nil, true, "Display component present in bu
 assertEq(SubUI.Components.Tooltip ~= nil, true, "Tooltip component present in bundle")
 assertEq(typeof(SubUI.Utility.PositionEngine.compute), "function", "PositionEngine exported")
 assertEq(typeof(SubUI.Utility.MotionEngine.open), "function", "MotionEngine exported")
+assertEq(typeof(SubUI.Utility.Storage.sanitizeKey), "function", "Storage exported")
+assertEq(typeof(SubUI.Utility.ConfigManager.new), "function", "ConfigManager exported")
+assertEq(typeof(SubUI.Utility.Lifecycle.new), "function", "Lifecycle exported")
+assertEq(typeof(SubUI.SetStorageAdapter), "function", "SetStorageAdapter exported")
+assertEq(SubUI.Utility.Storage.sanitizeKey("../bad/path"), "bad_path", "Storage.sanitizeKey strips traversal")
+assertEq(SubUI.Utility.Runtime.escapeRichText("<b>hi</b>"), "&lt;b&gt;hi&lt;/b&gt;", "RichText escaping works")
 print("  ✓ Bundled dist/SubUI.lua loaded and verified!")
 
 print("\nAll unit tests completed successfully!")
