@@ -46,6 +46,7 @@ SubUI = {
         Notification = require(script.components.notification),
     },
     _activeWindow = nil :: any,
+    _windows = {} :: { any },
 }
 
 local function serializeSnapshot(snap: { [string]: any }): { [string]: any }
@@ -75,10 +76,22 @@ local function deserializeSnapshot(data: { [string]: any }): { [string]: any }
     return out
 end
 
-function SubUI:CreateWindow(props: { [string]: any })
-    local win = window.new(self, props)
+function SubUI:CreateWindow(props: { [string]: any }?)
+    local win = window.new(self, props or {})
+    table.insert(self._windows, win)
     self._activeWindow = win
     return win
+end
+
+function SubUI:_unregisterWindow(win: any)
+    for i = #self._windows, 1, -1 do
+        if self._windows[i] == win then
+            table.remove(self._windows, i)
+        end
+    end
+    if self._activeWindow == win then
+        self._activeWindow = self._windows[#self._windows]
+    end
 end
 
 function SubUI:Notify(props: any)

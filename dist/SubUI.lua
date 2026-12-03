@@ -50,7 +50,8 @@ local style = require(utility.style)
 local button = {}
 button.__index = button
 
-function button.new(parentGroup: any, props: { [string]: any })
+function button.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local iconInput = props.Icon or props.icon
@@ -116,7 +117,8 @@ function button.new(parentGroup: any, props: { [string]: any })
 
     local callback = props.Callback or props.callback or function() end
     btn.MouseButton1Click:Connect(function()
-        callback()
+        local ok, err = pcall(callback)
+        if not ok then warn("[SubUI Button Error]: " .. tostring(err)) end
     end)
 
 instance.own(row, window._layoutSignal:Connect(function()
@@ -151,7 +153,8 @@ local style = require(utility.style)
 local checkbox = {}
 checkbox.__index = checkbox
 
-function checkbox.new(parentGroup: any, props: { [string]: any })
+function checkbox.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -307,7 +310,8 @@ local function toHex(col: Color3): string
     return string.format("#%02x%02x%02x", r, g, b)
 end
 
-function colorpicker.new(parentGroup: any, props: { [string]: any })
+function colorpicker.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -692,7 +696,8 @@ local style = require(utility.style)
 local display = {}
 display.__index = display
 
-function display.newProgress(parentGroup: any, props: { [string]: any })
+function display.newProgress(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
@@ -806,7 +811,8 @@ instance.own(row, window._layoutSignal:Connect(function()
     return self
 end
 
-function display.newStatus(parentGroup: any, props: { [string]: any })
+function display.newStatus(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local flag = props.Flag or props.flag or (props.Name or props.name or "Status")
@@ -1149,7 +1155,8 @@ function dropdown.openSingleMenu(
     })
 end
 
-function dropdown.new(parentGroup: any, props: { [string]: any })
+function dropdown.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -1701,7 +1708,8 @@ local style = require(utility.style)
 local dualSlider = {}
 dualSlider.__index = dualSlider
 
-function dualSlider.new(parentGroup: any, props: { [string]: any })
+function dualSlider.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -2213,12 +2221,18 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
 end
 
 function group:_buildLiveClone(container: Frame, kind: string, props: { [string]: any })
-    local cloneProps = table.clone(props)
-    -- Callback is silenced on clone so registry:on doesn't fire the user's callback twice
+    local cloneProps = table.clone(props or {})
+    -- Callback and OnActivated are silenced on clone so registry:on / hotkeys don't fire twice
     cloneProps.Callback = function() end
     cloneProps.callback = nil
+    cloneProps.OnActivated = nil
+    cloneProps.onActivated = nil
     cloneProps.Depends = nil
     cloneProps.depends = nil
+    local liveEntry = if (cloneProps.Flag or cloneProps.flag) then self._window._entriesByFlag[cloneProps.Flag or cloneProps.flag] else nil
+    if liveEntry and liveEntry.elem and liveEntry.elem._options then
+        cloneProps.Options = liveEntry.elem._options
+    end
     local proxy = {
         _container = container,
         _tab = self._tab,
@@ -2380,7 +2394,8 @@ local style = require(utility.style)
 local input = {}
 input.__index = input
 
-function input.new(parentGroup: any, props: { [string]: any })
+function input.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -2631,7 +2646,8 @@ local function normalizeDefault(def: any): { key: string, mode: string }
     return { key = "Insert", mode = "Toggle" }
 end
 
-function keybind.new(parentGroup: any, props: { [string]: any })
+function keybind.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -2722,6 +2738,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
         local captureConn: RBXScriptConnection? = nil
         local function stopCapture()
             capturing = false
+            window._capturingKey = false
             if captureConn then captureConn:Disconnect(); captureConn = nil end
         end
 
@@ -2765,6 +2782,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             capBtn.MouseButton1Click:Connect(function()
                 if capturing then return end
                 capturing = true
+                window._capturingKey = true
                 capBtn.Text = "Press key..."
                 if runtime.UserInputService then
                     captureConn = runtime.UserInputService.InputBegan:Connect(function(input)
@@ -2875,9 +2893,9 @@ window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(inp
                 if cur and input.KeyCode.Name == cur.key then
                     if cur.mode == "Toggle" then
                         toggleState = not toggleState
-                        if onActivated then onActivated(toggleState) end
+                        if onActivated then pcall(onActivated, toggleState) end
                     else
-                        if onActivated then onActivated(true) end
+                        if onActivated then pcall(onActivated, true) end
                     end
                 end
             end
@@ -2887,7 +2905,7 @@ window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(inp
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
                 if cur and cur.mode == "Hold" and input.KeyCode.Name == cur.key then
-                    if onActivated then onActivated(false) end
+                    if onActivated then pcall(onActivated, false) end
                 end
             end
         end), row)
@@ -2971,11 +2989,14 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 end
 
 function notification:Notify(props: NotifyInput)
+    if props == nil then return end
     local isTbl = typeof(props) == "table"
     local p: any = if isTbl then props else {}
-    local msg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
-    local heading = if isTbl then (p.Title or p.title) else nil
-    local ttl = if isTbl and (p.Duration or p.duration) then (p.Duration or p.duration) else 3.5
+    local rawMsg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
+    local rawHeading = if isTbl then (p.Title or p.title) else nil
+    local msg = runtime.escapeRichText(tostring(rawMsg))
+    local heading = if rawHeading ~= nil then runtime.escapeRichText(tostring(rawHeading)) else nil
+    local ttl = if isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or 3.5) else 3.5
     local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else "check"
     local isCustomIcon = icons.isCustomAsset(iconInput)
     local animated = if self._animatedFn then self._animatedFn() else true
@@ -3122,7 +3143,8 @@ local style = require(utility.style)
 local paragraph = {}
 paragraph.__index = paragraph
 
-function paragraph.new(parentGroup: any, props: { [string]: any })
+function paragraph.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
 
@@ -3480,7 +3502,10 @@ function popover.new(window: any)
     confirmBtn.MouseButton1Click:Connect(function()
         local fn = self._confirmFn
         self:_closeDialog()
-        if fn then fn() end
+        if fn then
+            local ok, err = pcall(fn)
+            if not ok then warn("[SubUI Confirm Error]: " .. tostring(err)) end
+        end
     end)
     dialogMask.MouseButton1Click:Connect(function()
         self:_closeDialog()
@@ -3489,6 +3514,9 @@ function popover.new(window: any)
     if runtime.UserInputService then
         self._escConn = runtime.UserInputService.InputBegan:Connect(function(input)
             if input.KeyCode == Enum.KeyCode.Escape then
+                if window._capturingKey then
+                    return
+                end
                 if dialogMask.Visible then
                     self:_closeDialog()
                 elseif #self._stack > 0 then
@@ -3535,7 +3563,13 @@ function popover:_refreshDimmer()
 
     local anyActive = (#self._stack > 0) or (#self._closing > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
     local top = self._stack[#self._stack]
-    local layer = if self._dialogMask.Visible then 80 elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
+    local dialogZ = math.max(80, self._zCursor + 4)
+    if self._dialogMask.Visible then
+        self._dialogMask.ZIndex = dialogZ
+        local dlg = self._dialogMask:FindFirstChild("ConfirmDialog")
+        if dlg and dlg:IsA("GuiObject") then dlg.ZIndex = dialogZ + 2 end
+    end
+    local layer = if self._dialogMask.Visible then dialogZ elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
     self:_syncInput(anyActive)
@@ -3567,23 +3601,35 @@ end
 
 function popover:_syncInput(active: boolean)
     local win = self._window
+    if not win or not win._gui or not win._gui.Parent then return end
     for _, object in ipairs(win._gui:GetDescendants()) do
         if object:IsA("GuiObject") and object ~= self._backdrop and object ~= self._dialogMask then
             local block = active and not self:CanInteract(object)
             local saved = self._inputState[object]
             if block and not saved then
-                saved = { interactable = object.Interactable, selectable = object.Selectable }
-                if object:IsA("TextBox") then saved.editable = object.TextEditable; object.TextEditable = false end
-                if object:IsA("ScrollingFrame") then saved.scrolling = object.ScrollingEnabled; object.ScrollingEnabled = false end
+                local okInter, interVal = pcall(function() return (object :: any).Interactable end)
+                local okSel, selVal = pcall(function() return object.Selectable end)
+                saved = {
+                    interactable = if okInter then interVal else nil,
+                    selectable = if okSel then selVal else nil,
+                }
+                if object:IsA("TextBox") then
+                    local okEd, edVal = pcall(function() return object.TextEditable end)
+                    if okEd then saved.editable = edVal; pcall(function() object.TextEditable = false end) end
+                end
+                if object:IsA("ScrollingFrame") then
+                    local okScr, scrVal = pcall(function() return object.ScrollingEnabled end)
+                    if okScr then saved.scrolling = scrVal; pcall(function() object.ScrollingEnabled = false end) end
+                end
                 self._inputState[object] = saved
                 object:SetAttribute("SubUIBlocked", true)
-                object.Interactable = false
-                object.Selectable = false
+                if okInter then pcall(function() (object :: any).Interactable = false end) end
+                if okSel then pcall(function() object.Selectable = false end) end
             elseif not block and saved then
-                object.Interactable = saved.interactable
-                object.Selectable = saved.selectable
-                if saved.editable ~= nil then object.TextEditable = saved.editable end
-                if saved.scrolling ~= nil then object.ScrollingEnabled = saved.scrolling end
+                if saved.interactable ~= nil then pcall(function() (object :: any).Interactable = saved.interactable end) end
+                if saved.selectable ~= nil then pcall(function() object.Selectable = saved.selectable end) end
+                if saved.editable ~= nil then pcall(function() (object :: any).TextEditable = saved.editable end) end
+                if saved.scrolling ~= nil then pcall(function() (object :: any).ScrollingEnabled = saved.scrolling end) end
                 object:SetAttribute("SubUIBlocked", nil)
                 self._inputState[object] = nil
             end
@@ -3960,7 +4006,12 @@ function popover:Open(
     self._kind = kind
     setAnchorActive(tb, anchor, true)
 
-    buildFn(popBody)
+    local buildOk, buildErr = pcall(buildFn, popBody)
+    if not buildOk then
+        warn("[SubUI Popover Build Error]: " .. tostring(buildErr))
+        self:_closeInvalidEntry(entry)
+        return
+    end
 
     local function applyPlacement()
         if entry.destroyed then return end
@@ -4051,7 +4102,8 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
 
         btn.MouseButton1Click:Connect(function()
             self:Close()
-            item.onClick()
+            local ok, err = pcall(item.onClick)
+            if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
         end)
     end
 
@@ -4083,7 +4135,7 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
     local fw = win._framework
 
     self:Open("Updates", anchor, "update", 370, 294, function(body)
-        if onRead then onRead() end
+        if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
         local verCard = instance.create("Frame", {
@@ -5030,7 +5082,8 @@ local style = require(utility.style)
 local segmented = {}
 segmented.__index = segmented
 
-function segmented.new(parentGroup: any, props: { [string]: any })
+function segmented.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -5334,7 +5387,8 @@ local style = require(utility.style)
 local slider = {}
 slider.__index = slider
 
-function slider.new(parentGroup: any, props: { [string]: any })
+function slider.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -6007,7 +6061,8 @@ local dropdown = require(script.Parent.dropdown)
 local toggle = {}
 toggle.__index = toggle
 
-function toggle.new(parentGroup: any, props: { [string]: any })
+function toggle.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -6316,7 +6371,7 @@ function toggle:_openSettings()
                         function(opt)
                             reg:set(subFlag, opt)
                             dropVal.Text = opt
-                            if item.callback then item.callback(opt) end
+                            if item.callback then pcall(item.callback, opt) end
                         end,
                         true
                     )
@@ -6416,7 +6471,7 @@ function toggle:_openSettings()
                     fill.Size = UDim2.fromScale(p, 1)
                     thumb.Position = UDim2.fromScale(p, 0.5)
                     valLbl.Text = tostring(v) .. unit
-                    if item.callback then item.callback(v) end
+                    if item.callback then pcall(item.callback, v) end
                 end)
 
                 track.InputBegan:Connect(function(inp)
@@ -6495,7 +6550,7 @@ function toggle:_openSettings()
                     chk.BackgroundColor3 = if nv then tb:get("accent") else tb:get("input")
                     chkStroke.Color = if nv then tb:get("accent") else tb:get("border")
                     if chkIcon then chkIcon.ImageTransparency = if nv then 0 else 1 end
-                    if item.callback then item.callback(nv) end
+                    if item.callback then pcall(item.callback, nv) end
                 end)
                 table.insert(resetVisuals, function()
                     local v = reg:get(subFlag) == true
@@ -6654,7 +6709,7 @@ function tooltip:Show(target: GuiObject, text: string)
     end
     local root = self._window._overlayRoot or self._window._mainFrame
     self._label.Text = text
-    local bounds = game:GetService("TextService"):GetTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
+    local bounds = runtime.getTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
     local function place()
         local s = math.max(0.5, self._window._scale or 1)
         local x, y, w, h = positionEngine.compute(root, target, math.max(80, bounds.X + 20), math.min(132, bounds.Y + 12), s, 6, "adaptive_below")
@@ -6718,6 +6773,7 @@ local icons = require(utility.icons)
 local Signal = require(utility.signal)
 local style = require(utility.style)
 local positionEngine = require(utility.positionEngine)
+local lifecycle = require(utility.lifecycle)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -6734,12 +6790,7 @@ local TOPBAR_HEIGHT = style.Layout.TopbarHeight
 local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
 
 local function getViewportSize(): Vector2
-    local ws = game:GetService("Workspace")
-    local cam = ws and ws.CurrentCamera
-    if cam then
-        return cam.ViewportSize
-    end
-    return Vector2.new(1920, 1080)
+    return runtime.getViewportSize()
 end
 
 local function computeAutoScale(baseW: number, baseH: number): number
@@ -6754,9 +6805,9 @@ local function computeAutoScale(baseW: number, baseH: number): number
     return 1.0
 end
 
-function window.new(framework: any, props: { [string]: any })
+function window.new(framework: any, props: { [string]: any }?)
     props = props or {}
-    local winTitle = props.Title or props.title or props.Name or props.name or "UI Framework V19"
+    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "UI Framework V19")
     local initialTheme = props.Theme or props.theme or "Original"
     local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
     local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
@@ -6765,8 +6816,11 @@ function window.new(framework: any, props: { [string]: any })
     local explicitScale = props.Scale or props.scale
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
 
-    local baseW = math.max(380, initialSize.X.Offset)
-    local baseH = math.max(280, initialSize.Y.Offset)
+    local initScope = lifecycle.new()
+    local screenGui: ScreenGui? = nil
+    local buildOk, builtOrErr = xpcall(function()
+    local baseW = math.max(380, if typeof(initialSize) == "table" and initialSize.X then initialSize.X.Offset else 980)
+    local baseH = math.max(280, if typeof(initialSize) == "table" and initialSize.Y then initialSize.Y.Offset else 640)
     local autoScale = typeof(explicitScale) ~= "number"
     local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
 
@@ -6774,14 +6828,15 @@ function window.new(framework: any, props: { [string]: any })
     local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
     local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
-    local guiParent = runtime.getGuiParent()
-    local screenGui = instance.create("ScreenGui", {
+    local guiParent = runtime.getGuiParent(props.Parent or props.parent)
+    local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
+    screenGui = instance.create("ScreenGui", {
         Name = "SubUI_" .. winTitle:gsub("%s+", ""),
         ResetOnSpawn = false,
-        DisplayOrder = 10,
+        DisplayOrder = displayOrder,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         Parent = guiParent,
-    })
+    }) :: ScreenGui
 
     local tb = themeBinder.new()
     local reg = registry.new()
@@ -7283,7 +7338,6 @@ function window.new(framework: any, props: { [string]: any })
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
     tb:bind(reopenStroke, "Color", "border")
-    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function() return self._animations end)
 
     local reopenScale = instance.create("UIScale", {
         Name = "ReopenScale",
@@ -7367,6 +7421,10 @@ function window.new(framework: any, props: { [string]: any })
     syncSearchField()
 
     local self = setmetatable({
+        _framework = framework,
+        _scope = initScope,
+        _destroyed = false,
+        _capturingKey = false,
         _gui = screenGui,
         _mainFrame = main,
         _uiScale = uiScale,
@@ -7427,6 +7485,9 @@ function window.new(framework: any, props: { [string]: any })
             return self._animations
         end)
     end
+    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function()
+        return self._animations
+    end)
 
     local popMgr = popover.new(self)
     local tipMgr = tooltip.new(self)
@@ -7437,17 +7498,29 @@ function window.new(framework: any, props: { [string]: any })
     self._tooltip = tipMgr
     self._notification = notifStack
 
-    local ws = game:GetService("Workspace")
-    local cam = ws and ws.CurrentCamera
+    local ws = runtime.Workspace
     self._vpConn = nil
-    if cam then
-        self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-            if self._autoScale then
-                self._scale = computeAutoScale(self._mainFrame.Size.X.Offset, self._mainFrame.Size.Y.Offset)
-                self._uiScale.Scale = self._scale
-            end
-            drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-            self._popover:Reflow()
+    self._camConn = nil
+    local function onViewportChanged()
+        if self._destroyed then return end
+        if self._autoScale then
+            self._scale = computeAutoScale(self._baseW, self._baseH)
+            self._uiScale.Scale = self._scale
+        end
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        self._popover:Reflow()
+    end
+    local function bindCamera(cam: Camera?)
+        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+        if cam then
+            self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportChanged)
+        end
+    end
+    if ws then
+        bindCamera(ws.CurrentCamera)
+        self._camConn = ws:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+            bindCamera(ws.CurrentCamera)
+            onViewportChanged()
         end)
     end
 
@@ -7872,7 +7945,7 @@ function window.new(framework: any, props: { [string]: any })
                 end
             end
             for _, entry in ipairs(self._controlEntries) do
-                if entry.row and entry.row.Visible ~= false then
+                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
                     local catName = if entry.tab._category then entry.tab._category._name else ""
                     local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
                     if hay:find(q, 1, true) then
@@ -7955,8 +8028,8 @@ function window.new(framework: any, props: { [string]: any })
                 return
             end
         end
-        task.delay(0.15, function()
-            if not searchBox:IsFocused() then
+        initScope:delay(0.15, function()
+            if not self._destroyed and searchBox.Parent and not searchBox:IsFocused() then
                 setSearchVisible(false)
             end
         end)
@@ -7994,8 +8067,25 @@ function window.new(framework: any, props: { [string]: any })
         end)
     end
 
+    if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
+        self:_trackConnection(screenGui.Destroying:Connect(function()
+            self:Destroy()
+        end))
+    end
+
     self:SetTheme(initialTheme)
     return self
+    end, debug.traceback)
+
+    if not buildOk then
+        initScope:clean()
+        if screenGui then
+            pcall(function() (screenGui :: any):Destroy() end)
+        end
+        error(builtOrErr, 2)
+    end
+
+    return builtOrErr
 end
 
 function window:_fontSize(delta: number?): number
@@ -8161,6 +8251,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             end
             row.MouseEnter:Connect(function() rowHovered = true; syncStar(true) end)
             row.MouseLeave:Connect(function() rowHovered = false; syncStar(true) end)
+            entry._syncStar = function() syncStar(true) end
             starBtn.MouseButton1Click:Connect(function()
                 if self._pins[flag] then
                     self._pins[flag] = nil
@@ -8189,6 +8280,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                                 self._pins[flag] = true
                                 self:Notify("Added to favorites")
                             end
+                            if entry._syncStar then entry._syncStar() end
                             if self._favActive then self:_renderFavorites() end
                         end,
                     },
@@ -8440,6 +8532,7 @@ function window:_renderFavorites()
                                 icon = "star",
                                 onClick = function()
                                     self._pins[entry.flag] = nil
+                                    if entry._syncStar then entry._syncStar() end
                                     self:_renderFavorites()
                                     self:Notify("Removed from favorites")
                                 end,
@@ -8783,7 +8876,6 @@ function window:SetCollapsed(collapsed: boolean)
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
-    self._searchPop.Position = UDim2.fromOffset(sideW + 44, TOPBAR_HEIGHT + 4)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
     runtime.tween(self._contentArea, info, {
         Position = UDim2.fromOffset(sideW, 0),
@@ -8893,21 +8985,28 @@ function window:Snapshot(): { [string]: any } return self._registry:snapshot() e
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
 function window:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    if self._scope then self._scope:clean() end
     if self._cleanupDrag then self._cleanupDrag() end
     if self._cleanupResize then self._cleanupResize() end
-    if self._toggleKeyConn then self._toggleKeyConn:Disconnect() end
-    if self._vpConn then self._vpConn:Disconnect() end
+    if self._toggleKeyConn then self._toggleKeyConn:Disconnect(); self._toggleKeyConn = nil end
+    if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+    if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
     for _, conn in ipairs(self._connections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self._connections)
-    self._popover:Destroy()
+    if self._popover then self._popover:Destroy() end
     if self._tooltip then self._tooltip:Destroy() end
-    self._layoutSignal:Destroy()
-    self._themeBinder:destroy()
-    self._registry:destroy()
-    self._notification:Destroy()
-    self._gui:Destroy()
+    if self._layoutSignal then self._layoutSignal:Destroy() end
+    if self._themeBinder then self._themeBinder:destroy() end
+    if self._registry then self._registry:destroy() end
+    if self._notification then self._notification:Destroy() end
+    if self._framework and self._framework._unregisterWindow then
+        self._framework:_unregisterWindow(self)
+    end
+    if self._gui then pcall(function() self._gui:Destroy() end) end
 end
 
 return window
@@ -8962,6 +9061,7 @@ SubUI = {
         Notification = require(script.components.notification),
     },
     _activeWindow = nil :: any,
+    _windows = {} :: { any },
 }
 
 local function serializeSnapshot(snap: { [string]: any }): { [string]: any }
@@ -8991,10 +9091,22 @@ local function deserializeSnapshot(data: { [string]: any }): { [string]: any }
     return out
 end
 
-function SubUI:CreateWindow(props: { [string]: any })
-    local win = window.new(self, props)
+function SubUI:CreateWindow(props: { [string]: any }?)
+    local win = window.new(self, props or {})
+    table.insert(self._windows, win)
     self._activeWindow = win
     return win
+end
+
+function SubUI:_unregisterWindow(win: any)
+    for i = #self._windows, 1, -1 do
+        if self._windows[i] == win then
+            table.remove(self._windows, i)
+        end
+    end
+    if self._activeWindow == win then
+        self._activeWindow = self._windows[#self._windows]
+    end
 end
 
 function SubUI:Notify(props: any)
@@ -9400,12 +9512,7 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local drag = {}
 
 local function getViewportSize(): Vector2
-    local ws = game:GetService("Workspace")
-    local cam = ws and ws.CurrentCamera
-    if cam then
-        return cam.ViewportSize
-    end
-    return Vector2.new(1920, 1080)
+    return runtime.getViewportSize()
 end
 
 function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
@@ -9432,7 +9539,7 @@ function drag.makeDraggable(
     options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
-    local uis = opts.userInputService or game:GetService("UserInputService")
+    local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
     local dragStart = Vector2.zero
     local startPos = target.Position
@@ -9484,7 +9591,7 @@ function drag.makeResizable(
     options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
-    local uis = opts.userInputService or game:GetService("UserInputService")
+    local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
     local resizeStart = Vector2.zero
@@ -11499,6 +11606,7 @@ local icons = require(script.icons)
 local style = require(script.style)
 local positionEngine = require(script.positionEngine)
 local motionEngine = require(script.motionEngine)
+local lifecycle = require(script.lifecycle)
 
 return {
     Instance = instance,
@@ -11511,6 +11619,7 @@ return {
     Style = style,
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
+    Lifecycle = lifecycle,
 
     -- Convenience shortcuts
     create = instance.create,
@@ -11521,10 +11630,13 @@ return {
     hex = instance.hex,
 
     getGuiParent = runtime.getGuiParent,
+    getViewportSize = runtime.getViewportSize,
+    escapeRichText = runtime.escapeRichText,
     tween = runtime.tween,
     newSignal = signal.new,
     newThemeBinder = themeBinder.new,
     newRegistry = registry.new,
+    newLifecycle = lifecycle.new,
     getIcon = icons.get,
     createIcon = icons.create,
 }
@@ -11849,6 +11961,147 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
 end
 
 return instance
+end
+
+__getNode("src/utility/lifecycle")
+__modules["src/utility/lifecycle"] = function(script, require)
+-- src/utility/lifecycle.lua
+-- Unified deterministic resource lifecycle scope (connections, callbacks, timers, instances)
+
+local lifecycle = {}
+lifecycle.__index = lifecycle
+
+export type Scope = {
+    add: (self: Scope, resource: any) -> any,
+    connect: (self: Scope, signal: any, fn: (...any) -> ()) -> any,
+    delay: (self: Scope, seconds: number, fn: () -> ()) -> () -> (),
+    bindToInstance: (self: Scope, inst: Instance) -> (),
+    isDestroyed: (self: Scope) -> boolean,
+    clean: (self: Scope) -> (),
+}
+
+local function disposeResource(resource: any)
+    if resource == nil then
+        return
+    end
+    local t = typeof(resource)
+    if t == "function" then
+        pcall(resource)
+    elseif t == "RBXScriptConnection" then
+        pcall(function()
+            if resource.Connected then
+                resource:Disconnect()
+            end
+        end)
+    elseif t == "Instance" then
+        pcall(function()
+            if resource.Parent ~= nil then
+                resource:Destroy()
+            end
+        end)
+    elseif t == "table" then
+        if typeof(resource.Disconnect) == "function" then
+            pcall(function() resource:Disconnect() end)
+        elseif typeof(resource.Destroy) == "function" then
+            pcall(function() resource:Destroy() end)
+        elseif typeof(resource.destroy) == "function" then
+            pcall(function() resource:destroy() end)
+        elseif typeof(resource.clean) == "function" then
+            pcall(function() resource:clean() end)
+        end
+    end
+end
+
+function lifecycle.new(): Scope
+    local self = setmetatable({
+        _items = {} :: { any },
+        _destroyed = false,
+        _boundConn = nil :: any,
+    }, lifecycle)
+    return (self :: any) :: Scope
+end
+
+function lifecycle:isDestroyed(): boolean
+    return self._destroyed == true
+end
+
+function lifecycle:add(resource: any): any
+    if resource == nil then
+        return nil
+    end
+    if self._destroyed then
+        disposeResource(resource)
+        return resource
+    end
+    table.insert(self._items, resource)
+    return resource
+end
+
+function lifecycle:connect(signal: any, fn: (...any) -> ()): any
+    if not signal or typeof(signal.Connect) ~= "function" then
+        return nil
+    end
+    local conn = signal:Connect(fn)
+    return self:add(conn)
+end
+
+function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
+    if self._destroyed then
+        return function() end
+    end
+    local cancelled = false
+    local handle: any = nil
+    local function cancel()
+        if cancelled then return end
+        cancelled = true
+        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
+            pcall((task :: any).cancel, handle)
+        end
+    end
+    self:add(cancel)
+    handle = task.delay(seconds, function()
+        if cancelled or self._destroyed then
+            return
+        end
+        cancelled = true
+        fn()
+    end)
+    return cancel
+end
+
+function lifecycle:bindToInstance(inst: Instance)
+    if self._destroyed or not inst then
+        return
+    end
+    if self._boundConn then
+        disposeResource(self._boundConn)
+        self._boundConn = nil
+    end
+    if typeof((inst :: any).Destroying) ~= "nil" then
+        self._boundConn = inst.Destroying:Connect(function()
+            self:clean()
+        end)
+    end
+end
+
+function lifecycle:clean()
+    if self._destroyed then
+        return
+    end
+    self._destroyed = true
+    if self._boundConn then
+        local bc = self._boundConn
+        self._boundConn = nil
+        disposeResource(bc)
+    end
+    for i = #self._items, 1, -1 do
+        local item = self._items[i]
+        self._items[i] = nil
+        disposeResource(item)
+    end
+end
+
+return lifecycle
 end
 
 __getNode("src/utility/motionEngine")
@@ -12184,7 +12437,7 @@ end
 __getNode("src/utility/registry")
 __modules["src/utility/registry"] = function(script, require)
 -- src/utility/registry.lua
--- Central state flag store, validation, snapshots, and observation
+-- Central state flag store, validation, deep comparison, pending hydration, snapshots, and observation
 
 local signal = if script and script.Parent then require(script.Parent.signal) else require("./signal")
 
@@ -12200,17 +12453,36 @@ export type ControlSpec = {
     step: number?,
     options: { string }?,
     unit: string?,
+    persist: boolean?,
+}
+
+export type SetMeta = {
+    silentCallback: boolean?,
+    source: string?,
+    force: boolean?,
+}
+
+export type RestoreOptions = {
+    silentCallback: boolean?,
+    source: string?,
+    stageUnregistered: boolean?,
 }
 
 export type Registry = {
     register: (self: Registry, spec: ControlSpec) -> (),
     unregister: (self: Registry, flag: string) -> (),
+    getSpec: (self: Registry, flag: string) -> ControlSpec?,
+    isPersistent: (self: Registry, flag: string) -> boolean,
     get: (self: Registry, flag: string) -> any,
-    set: (self: Registry, flag: string, value: any, silent: boolean?) -> any,
-    reset: (self: Registry, flag: string) -> any,
-    on: (self: Registry, flag: string, callback: (value: any, oldValue: any) -> ()) -> any,
-    snapshot: (self: Registry) -> { [string]: any },
-    restore: (self: Registry, data: { [string]: any }) -> (),
+    set: (self: Registry, flag: string, value: any, silentOrMeta: (boolean | SetMeta)?) -> any,
+    reset: (self: Registry, flag: string, silentOrMeta: (boolean | SetMeta)?) -> any,
+    resetAll: (self: Registry, opts: (boolean | SetMeta)?) -> (),
+    on: (self: Registry, flag: string, callback: (value: any, oldValue: any, meta: SetMeta?) -> ()) -> any,
+    setPendingValues: (self: Registry, data: { [string]: any }?) -> (),
+    getPendingValues: (self: Registry) -> { [string]: any },
+    clearPendingValues: (self: Registry) -> (),
+    snapshot: (self: Registry, persistedOnly: boolean?) -> { [string]: any },
+    restore: (self: Registry, data: { [string]: any }, opts: RestoreOptions?) -> (),
     destroy: (self: Registry) -> (),
 }
 
@@ -12218,6 +12490,7 @@ function registry.new(): Registry
     local self = setmetatable({
         _controls = {} :: { [string]: ControlSpec },
         _values = {} :: { [string]: any },
+        _pendingValues = {} :: { [string]: any },
         _signals = {} :: { [string]: any },
         _globalSignal = signal.new(),
     }, registry)
@@ -12225,63 +12498,194 @@ function registry.new(): Registry
 end
 
 local function clamp(v: number, min: number, max: number): number
+    if min > max then
+        min, max = max, min
+    end
     return math.max(min, math.min(max, v))
+end
+
+local function cloneValue(v: any): any
+    if typeof(v) == "table" then
+        local copy = {}
+        for k, item in pairs(v) do
+            copy[k] = cloneValue(item)
+        end
+        return copy
+    end
+    return v
+end
+
+local function valuesEqual(a: any, b: any): boolean
+    if a == b then
+        return true
+    end
+    local ta = typeof(a)
+    local tb = typeof(b)
+    if ta ~= tb then
+        return false
+    end
+    if ta == "Color3" then
+        return math.abs(a.R - b.R) < 1e-4 and math.abs(a.G - b.G) < 1e-4 and math.abs(a.B - b.B) < 1e-4
+    end
+    if ta == "table" then
+        local countA = 0
+        for k, va in pairs(a) do
+            countA += 1
+            if not valuesEqual(va, b[k]) then
+                return false
+            end
+        end
+        local countB = 0
+        for _ in pairs(b) do
+            countB += 1
+        end
+        return countA == countB
+    end
+    return false
+end
+
+local function toColor3Safe(val: any): any
+    if typeof(val) == "Color3" then
+        return val
+    end
+    if typeof(val) == "table" then
+        if val.__type == "Color3" and typeof(val.hex) == "string" then
+            val = val.hex
+        elseif typeof(val.R) == "number" and typeof(val.G) == "number" and typeof(val.B) == "number" then
+            if typeof(Color3) == "table" and (Color3 :: any).new then
+                return (Color3 :: any).new(
+                    math.clamp(val.R, 0, 1),
+                    math.clamp(val.G, 0, 1),
+                    math.clamp(val.B, 0, 1)
+                )
+            end
+            return { R = math.clamp(val.R, 0, 1), G = math.clamp(val.G, 0, 1), B = math.clamp(val.B, 0, 1) }
+        end
+    end
+    if typeof(val) == "string" then
+        local clean = val:gsub("#", "")
+        if #clean == 3 then
+            clean = clean:sub(1, 1):rep(2) .. clean:sub(2, 2):rep(2) .. clean:sub(3, 3):rep(2)
+        end
+        if #clean == 6 and clean:match("^%x%x%x%x%x%x$") then
+            local r = tonumber(clean:sub(1, 2), 16) or 255
+            local g = tonumber(clean:sub(3, 4), 16) or 255
+            local b = tonumber(clean:sub(5, 6), 16) or 255
+            if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
+                return (Color3 :: any).fromRGB(r, g, b)
+            end
+            return { R = r / 255, G = g / 255, B = b / 255 }
+        end
+    end
+    return nil
 end
 
 function registry:validate(spec: ControlSpec, val: any): any
     local t = spec.type
     if t == "toggle" or t == "check" then
-        return if typeof(val) == "boolean" then val else spec.default
-    elseif t == "range" or t == "number" or t == "stepper" then
+        return if typeof(val) == "boolean" then val else (spec.default == true)
+    elseif t == "range" or t == "number" or t == "stepper" or t == "progress" then
         local num = tonumber(val)
-        if not num then return spec.default end
-        local min = spec.min or 0
-        local max = spec.max or 100000
-        local step = spec.step or 1
-        local stepped = min + math.round((num - min) / step) * step
-        return clamp(stepped, min, max)
+        local min = tonumber(spec.min) or 0
+        local max = tonumber(spec.max) or 100000
+        if min > max then min, max = max, min end
+        if not num or num ~= num or num == math.huge or num == -math.huge then
+            local defNum = tonumber(spec.default) or min
+            return clamp(defNum, min, max)
+        end
+        local step = tonumber(spec.step)
+        if step and step > 0 then
+            num = min + math.round((num - min) / step) * step
+        end
+        return clamp(num, min, max)
     elseif t == "dual" then
-        if typeof(val) ~= "table" or #val ~= 2 then return spec.default end
-        local min = spec.min or 0
-        local max = spec.max or 100
-        local a = clamp(tonumber(val[1]) or min, min, max)
-        local b = clamp(tonumber(val[2]) or max, min, max)
+        local min = tonumber(spec.min) or 0
+        local max = tonumber(spec.max) or 100
+        if min > max then min, max = max, min end
+        local step = tonumber(spec.step)
+        if typeof(val) ~= "table" or #val < 2 then
+            local def = if typeof(spec.default) == "table" and #spec.default >= 2 then spec.default else { min, max }
+            local da = clamp(tonumber(def[1]) or min, min, max)
+            local db = clamp(tonumber(def[2]) or max, min, max)
+            if da > db then da, db = db, da end
+            return { da, db }
+        end
+        local a = tonumber(val[1]) or min
+        local b = tonumber(val[2]) or max
+        if a ~= a then a = min end
+        if b ~= b then b = max end
+        if step and step > 0 then
+            a = min + math.round((a - min) / step) * step
+            b = min + math.round((b - min) / step) * step
+        end
+        a = clamp(a, min, max)
+        b = clamp(b, min, max)
         if a > b then a, b = b, a end
         return { a, b }
     elseif t == "select" or t == "segment" then
-        local opts = spec.options or {}
+        local opts = if typeof(spec.options) == "table" then spec.options else {}
         if table.find(opts, val) then return val end
-        return opts[1] or spec.default
+        if opts[1] ~= nil then return opts[1] end
+        return spec.default
     elseif t == "multi" then
-        if typeof(val) ~= "table" then return {} end
-        local opts = spec.options or {}
+        local opts = if typeof(spec.options) == "table" then spec.options else {}
+        if typeof(val) ~= "table" then
+            return {}
+        end
         local res = {}
         for _, opt in ipairs(val) do
-            if table.find(opts, opt) and not table.find(res, opt) then
+            if typeof(opt) == "string" and table.find(opts, opt) and not table.find(res, opt) then
                 table.insert(res, opt)
             end
         end
         return res
     elseif t == "color" then
-        if typeof(val) == "Color3" or (typeof(val) == "table" and val.R) then return val end
-        return spec.default
+        local parsed = toColor3Safe(val)
+        if parsed ~= nil then return parsed end
+        return toColor3Safe(spec.default) or spec.default
     elseif t == "key" then
-        if typeof(val) == "table" and val.key and val.mode then
-            return { key = tostring(val.key), mode = tostring(val.mode) }
+        if typeof(val) == "table" and typeof(val.key) == "string" and val.key ~= "" then
+            local mode = tostring(val.mode or "Toggle")
+            if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Press" then
+                mode = "Toggle"
+            end
+            return { key = val.key, mode = mode }
         end
-        return spec.default
-    elseif t == "text" then
-        return tostring(val or "")
+        if typeof(spec.default) == "table" and spec.default.key then
+            return { key = tostring(spec.default.key), mode = tostring(spec.default.mode or "Toggle") }
+        end
+        return { key = "Insert", mode = "Toggle" }
+    elseif t == "text" or t == "status" then
+        if val == nil then
+            return tostring(spec.default or "")
+        end
+        return tostring(val)
     end
     return val
 end
 
 function registry:register(spec: ControlSpec)
     local flag = spec.flag
-    self._controls[flag] = spec
-    if self._values[flag] == nil then
-        self._values[flag] = self:validate(spec, spec.default)
+    if typeof(flag) ~= "string" or flag == "" then
+        return
     end
+    local normalized: ControlSpec = table.clone(spec)
+    if normalized.persist == nil then
+        normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
+    end
+    self._controls[flag] = normalized
+
+    if normalized.persist ~= false and self._pendingValues[flag] ~= nil then
+        local rawPending = self._pendingValues[flag]
+        self._pendingValues[flag] = nil
+        self._values[flag] = self:validate(normalized, rawPending)
+    elseif self._values[flag] == nil then
+        self._values[flag] = self:validate(normalized, normalized.default)
+    else
+        -- Re-validate existing value against updated spec (e.g., dropdown:Refresh)
+        self._values[flag] = self:validate(normalized, self._values[flag])
+    end
+
     if not self._signals[flag] then
         self._signals[flag] = signal.new()
     end
@@ -12290,42 +12694,68 @@ end
 function registry:unregister(flag: string)
     self._controls[flag] = nil
     self._values[flag] = nil
+    self._pendingValues[flag] = nil
     if self._signals[flag] then
         self._signals[flag]:Destroy()
         self._signals[flag] = nil
     end
 end
 
+function registry:getSpec(flag: string): ControlSpec?
+    return self._controls[flag]
+end
+
+function registry:isPersistent(flag: string): boolean
+    local spec = self._controls[flag]
+    if not spec then
+        return false
+    end
+    return spec.persist ~= false
+end
+
 function registry:get(flag: string): any
     return self._values[flag]
 end
 
-function registry:set(flag: string, value: any, silent: boolean?): any
+function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta)?): any
     local spec = self._controls[flag]
     if not spec then return nil end
+
+    local silent = (silentOrMeta == true)
+    local meta: SetMeta? = if typeof(silentOrMeta) == "table" then silentOrMeta else nil
+    local force = if meta and meta.force == true then true else false
 
     local validated = self:validate(spec, value)
     local old = self._values[flag]
     self._values[flag] = validated
 
-    if not silent and old ~= validated then
+    if not silent and (force or not valuesEqual(old, validated)) then
         if self._signals[flag] then
-            self._signals[flag]:Fire(validated, old)
+            self._signals[flag]:Fire(validated, old, meta)
         end
-        self._globalSignal:Fire(flag, validated, old)
+        self._globalSignal:Fire(flag, validated, old, meta)
     end
     return validated
 end
 
-function registry:reset(flag: string): any
+function registry:reset(flag: string, silentOrMeta: (boolean | SetMeta)?): any
     local spec = self._controls[flag]
     if spec then
-        return self:set(flag, spec.default)
+        return self:set(flag, spec.default, silentOrMeta)
     end
     return nil
 end
 
-function registry:on(flag: string, callback: (value: any, oldValue: any) -> ()): any
+function registry:resetAll(opts: (boolean | SetMeta)?)
+    self:clearPendingValues()
+    for flag, spec in pairs(self._controls) do
+        if spec.persist ~= false then
+            self:set(flag, spec.default, opts)
+        end
+    end
+end
+
+function registry:on(flag: string, callback: (value: any, oldValue: any, meta: SetMeta?) -> ()): any
     if flag == "*" then
         return self._globalSignal:Connect(callback)
     end
@@ -12335,22 +12765,63 @@ function registry:on(flag: string, callback: (value: any, oldValue: any) -> ()):
     return self._signals[flag]:Connect(callback)
 end
 
-function registry:snapshot(): { [string]: any }
+function registry:setPendingValues(data: { [string]: any }?)
+    table.clear(self._pendingValues)
+    if typeof(data) ~= "table" then
+        return
+    end
+    for k, v in pairs(data) do
+        if typeof(k) == "string" and k ~= "" then
+            self._pendingValues[k] = cloneValue(v)
+        end
+    end
+end
+
+function registry:getPendingValues(): { [string]: any }
+    local out = {}
+    for k, v in pairs(self._pendingValues) do
+        out[k] = cloneValue(v)
+    end
+    return out
+end
+
+function registry:clearPendingValues()
+    table.clear(self._pendingValues)
+end
+
+function registry:snapshot(persistedOnly: boolean?): { [string]: any }
     local snap = {}
     for k, v in pairs(self._values) do
-        if typeof(v) == "table" then
-            snap[k] = table.clone(v)
-        else
-            snap[k] = v
+        local spec = self._controls[k]
+        if not persistedOnly or (spec and spec.persist ~= false) then
+            snap[k] = cloneValue(v)
         end
     end
     return snap
 end
 
-function registry:restore(data: { [string]: any })
+function registry:restore(data: { [string]: any }, opts: RestoreOptions?)
+    if typeof(data) ~= "table" then
+        return
+    end
+    local restoreOpts = opts or {}
+    local meta: SetMeta = {
+        silentCallback = if restoreOpts.silentCallback ~= nil then restoreOpts.silentCallback else true,
+        source = restoreOpts.source or "restore",
+    }
+    local stageUnregistered = restoreOpts.stageUnregistered == true
+
     for k, v in pairs(data) do
-        if self._controls[k] then
-            self:set(k, v)
+        if typeof(k) == "string" and k ~= "" then
+            local spec = self._controls[k]
+            if spec then
+                if spec.persist ~= false then
+                    self._pendingValues[k] = nil
+                    self:set(k, v, meta)
+                end
+            elseif stageUnregistered then
+                self._pendingValues[k] = cloneValue(v)
+            end
         end
     end
 end
@@ -12362,6 +12833,7 @@ function registry:destroy()
     self._globalSignal:Destroy()
     table.clear(self._controls)
     table.clear(self._values)
+    table.clear(self._pendingValues)
     table.clear(self._signals)
 end
 
@@ -12371,7 +12843,7 @@ end
 __getNode("src/utility/runtime")
 __modules["src/utility/runtime"] = function(script, require)
 -- src/utility/runtime.lua
--- Safe service wrappers, animation presets, 60fps frame throttling, and GUI parent fallbacks
+-- Safe service wrappers, animation presets, 60fps frame throttling, RichText escaping, and GUI parent resolution
 
 local runtime = {}
 
@@ -12388,14 +12860,32 @@ runtime.UserInputService = safeGetService("UserInputService") :: UserInputServic
 runtime.RunService = safeGetService("RunService") :: RunService
 runtime.HttpService = safeGetService("HttpService") :: HttpService
 runtime.TextService = safeGetService("TextService") :: TextService
+runtime.GuiService = safeGetService("GuiService") :: GuiService
+runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
--- One active tween per instance/property group. Roblox does not replace an
--- existing tween when a new one targets the same property, so keep ownership
--- here to prevent stale transitions from winning after rapid interaction.
-local activeTweens: { [Instance]: { [string]: Tween } } = {}
+-- Resolve optional host global once outside hot paths so Luau VM optimizations stay intact elsewhere.
+local cachedGethui: (() -> any)? = nil
+do
+    local ok, fn = pcall(function()
+        local env = getfenv() :: any
+        if typeof(env) == "table" and typeof(env["gethui"]) == "function" then
+            return env["gethui"]
+        end
+        return nil
+    end)
+    if ok and typeof(fn) == "function" then
+        cachedGethui = fn
+    end
+end
+
+local coreGuiWritable: boolean? = nil
+
+-- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
+local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
 
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
+    if not inst then return end
     local byProperty = activeTweens[inst]
     if not byProperty then return end
 
@@ -12435,6 +12925,17 @@ runtime.Presets = {
     Smooth = makeTweenInfo(0.18, "Quad", "Out"),
 }
 
+function runtime.escapeRichText(text: string): string
+    local str = tostring(text or "")
+    local escaped = str
+        :gsub("&", "&amp;")
+        :gsub("<", "&lt;")
+        :gsub(">", "&gt;")
+        :gsub('"', "&quot;")
+        :gsub("'", "&apos;")
+    return escaped
+end
+
 function runtime.getLocalPlayer(): Player?
     if runtime.Players then
         return runtime.Players.LocalPlayer
@@ -12442,7 +12943,55 @@ function runtime.getLocalPlayer(): Player?
     return nil
 end
 
-function runtime.getGuiParent(): Instance
+function runtime.getViewportSize(): Vector2
+    local ok, viewport = pcall(function()
+        local ws = runtime.Workspace or safeGetService("Workspace")
+        local cam = ws and ws.CurrentCamera
+        return if cam then cam.ViewportSize else nil
+    end)
+    if ok and viewport then
+        return viewport
+    end
+    return Vector2.new(1920, 1080)
+end
+
+function runtime.getTextSize(text: string, textSize: number, font: any, frameSize: Vector2): Vector2
+    local ts = runtime.TextService or safeGetService("TextService")
+    if ts and typeof((ts :: any).GetTextSize) == "function" then
+        local ok, bounds = pcall(function()
+            return ts:GetTextSize(text, textSize, font, frameSize)
+        end)
+        if ok and bounds then
+            return bounds
+        end
+    end
+    local approxW = math.min(frameSize.X, #text * math.max(6, math.round(textSize * 0.55)))
+    local lines = math.max(1, math.ceil((#text * math.max(6, textSize * 0.55)) / math.max(1, frameSize.X)))
+    return Vector2.new(approxW, lines * math.max(14, textSize + 4))
+end
+
+local function canWriteCoreGui(): boolean
+    if coreGuiWritable ~= nil then
+        return coreGuiWritable
+    end
+    if not runtime.CoreGui then
+        coreGuiWritable = false
+        return false
+    end
+    local testOk = pcall(function()
+        local folder = Instance.new("Folder")
+        folder.Parent = runtime.CoreGui
+        folder:Destroy()
+    end)
+    coreGuiWritable = testOk
+    return testOk
+end
+
+function runtime.getGuiParent(preferredParent: Instance?): Instance
+    if preferredParent and typeof(preferredParent) == "Instance" then
+        return preferredParent
+    end
+
     if runtime.RunService and runtime.RunService:IsStudio() then
         local player = runtime.getLocalPlayer()
         if player then
@@ -12451,39 +13000,39 @@ function runtime.getGuiParent(): Instance
                 return playerGui
             end
         end
-        if runtime.CoreGui then
+        if canWriteCoreGui() then
             return runtime.CoreGui
         end
     end
 
-    local gethuiGlobal = (getfenv() :: any)["gethui"]
-    if typeof(gethuiGlobal) == "function" then
-        local ok, container = pcall(gethuiGlobal)
+    if cachedGethui then
+        local ok, container = pcall(cachedGethui)
         if ok and container and typeof(container) == "Instance" then
             return container
         end
     end
 
-    if runtime.CoreGui then
-        local testOk = pcall(function()
-            local folder = Instance.new("Folder")
-            folder.Parent = runtime.CoreGui
-            folder:Destroy()
-        end)
-        if testOk then
-            return runtime.CoreGui
-        end
+    if canWriteCoreGui() then
+        return runtime.CoreGui
     end
 
     local player = runtime.getLocalPlayer()
     if player then
         local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
+        if not playerGui and typeof((player :: any).WaitForChild) == "function" then
+            local okWait, waited = pcall(function()
+                return player:WaitForChild("PlayerGui", 2)
+            end)
+            if okWait and waited then
+                playerGui = waited
+            end
+        end
         if playerGui then
             return playerGui
         end
     end
 
-    return game:GetService("Workspace")
+    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
 end
 
 function runtime.tween(
@@ -12492,15 +13041,25 @@ function runtime.tween(
     props: { [string]: any },
     animated: boolean?
 ): Tween?
+    if not inst then return nil end
     runtime.cancelTweens(inst, props)
     if animated == false or not runtime.TweenService then
         for k, v in pairs(props) do
-            (inst :: any)[k] = v
+            pcall(function() (inst :: any)[k] = v end)
         end
         return nil
     end
 
-    local tw = runtime.TweenService:Create(inst, info, props)
+    local okCreate, tw = pcall(function()
+        return runtime.TweenService:Create(inst, info, props)
+    end)
+    if not okCreate or not tw then
+        for k, v in pairs(props) do
+            pcall(function() (inst :: any)[k] = v end)
+        end
+        return nil
+    end
+
     local byProperty = activeTweens[inst] or {}
     activeTweens[inst] = byProperty
     for property in pairs(props) do
@@ -12518,7 +13077,7 @@ function runtime.tween(
             activeTweens[inst] = nil
         end
     end)
-    tw:Play()
+    pcall(function() tw:Play() end)
     return tw
 end
 

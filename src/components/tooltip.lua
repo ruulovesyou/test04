@@ -73,7 +73,7 @@ function tooltip:Show(target: GuiObject, text: string)
     end
     local root = self._window._overlayRoot or self._window._mainFrame
     self._label.Text = text
-    local bounds = game:GetService("TextService"):GetTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
+    local bounds = runtime.getTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
     local function place()
         local s = math.max(0.5, self._window._scale or 1)
         local x, y, w, h = positionEngine.compute(root, target, math.max(80, bounds.X + 20), math.min(132, bounds.Y + 12), s, 6, "adaptive_below")

@@ -167,12 +167,18 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
 end
 
 function group:_buildLiveClone(container: Frame, kind: string, props: { [string]: any })
-    local cloneProps = table.clone(props)
-    -- Callback is silenced on clone so registry:on doesn't fire the user's callback twice
+    local cloneProps = table.clone(props or {})
+    -- Callback and OnActivated are silenced on clone so registry:on / hotkeys don't fire twice
     cloneProps.Callback = function() end
     cloneProps.callback = nil
+    cloneProps.OnActivated = nil
+    cloneProps.onActivated = nil
     cloneProps.Depends = nil
     cloneProps.depends = nil
+    local liveEntry = if (cloneProps.Flag or cloneProps.flag) then self._window._entriesByFlag[cloneProps.Flag or cloneProps.flag] else nil
+    if liveEntry and liveEntry.elem and liveEntry.elem._options then
+        cloneProps.Options = liveEntry.elem._options
+    end
     local proxy = {
         _container = container,
         _tab = self._tab,

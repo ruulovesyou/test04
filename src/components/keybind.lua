@@ -22,7 +22,8 @@ local function normalizeDefault(def: any): { key: string, mode: string }
     return { key = "Insert", mode = "Toggle" }
 end
 
-function keybind.new(parentGroup: any, props: { [string]: any })
+function keybind.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -113,6 +114,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
         local captureConn: RBXScriptConnection? = nil
         local function stopCapture()
             capturing = false
+            window._capturingKey = false
             if captureConn then captureConn:Disconnect(); captureConn = nil end
         end
 
@@ -156,6 +158,7 @@ function keybind.new(parentGroup: any, props: { [string]: any })
             capBtn.MouseButton1Click:Connect(function()
                 if capturing then return end
                 capturing = true
+                window._capturingKey = true
                 capBtn.Text = "Press key..."
                 if runtime.UserInputService then
                     captureConn = runtime.UserInputService.InputBegan:Connect(function(input)
@@ -266,9 +269,9 @@ window:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(inp
                 if cur and input.KeyCode.Name == cur.key then
                     if cur.mode == "Toggle" then
                         toggleState = not toggleState
-                        if onActivated then onActivated(toggleState) end
+                        if onActivated then pcall(onActivated, toggleState) end
                     else
-                        if onActivated then onActivated(true) end
+                        if onActivated then pcall(onActivated, true) end
                     end
                 end
             end
@@ -278,7 +281,7 @@ window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(inp
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local cur = registry:get(flag)
                 if cur and cur.mode == "Hold" and input.KeyCode.Name == cur.key then
-                    if onActivated then onActivated(false) end
+                    if onActivated then pcall(onActivated, false) end
                 end
             end
         end), row)

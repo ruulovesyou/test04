@@ -27,7 +27,8 @@ local function toHex(col: Color3): string
     return string.format("#%02x%02x%02x", r, g, b)
 end
 
-function colorpicker.new(parentGroup: any, props: { [string]: any })
+function colorpicker.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry

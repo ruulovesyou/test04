@@ -57,11 +57,14 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 end
 
 function notification:Notify(props: NotifyInput)
+    if props == nil then return end
     local isTbl = typeof(props) == "table"
     local p: any = if isTbl then props else {}
-    local msg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
-    local heading = if isTbl then (p.Title or p.title) else nil
-    local ttl = if isTbl and (p.Duration or p.duration) then (p.Duration or p.duration) else 3.5
+    local rawMsg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
+    local rawHeading = if isTbl then (p.Title or p.title) else nil
+    local msg = runtime.escapeRichText(tostring(rawMsg))
+    local heading = if rawHeading ~= nil then runtime.escapeRichText(tostring(rawHeading)) else nil
+    local ttl = if isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or 3.5) else 3.5
     local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else "check"
     local isCustomIcon = icons.isCustomAsset(iconInput)
     local animated = if self._animatedFn then self._animatedFn() else true

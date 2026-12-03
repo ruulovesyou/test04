@@ -1,6 +1,6 @@
 --!strict
 -- src/utility/runtime.lua
--- Safe service wrappers, animation presets, 60fps frame throttling, and GUI parent fallbacks
+-- Safe service wrappers, animation presets, 60fps frame throttling, RichText escaping, and GUI parent resolution
 
 local runtime = {}
 
@@ -17,14 +17,32 @@ runtime.UserInputService = safeGetService("UserInputService") :: UserInputServic
 runtime.RunService = safeGetService("RunService") :: RunService
 runtime.HttpService = safeGetService("HttpService") :: HttpService
 runtime.TextService = safeGetService("TextService") :: TextService
+runtime.GuiService = safeGetService("GuiService") :: GuiService
+runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
--- One active tween per instance/property group. Roblox does not replace an
--- existing tween when a new one targets the same property, so keep ownership
--- here to prevent stale transitions from winning after rapid interaction.
-local activeTweens: { [Instance]: { [string]: Tween } } = {}
+-- Resolve optional host global once outside hot paths so Luau VM optimizations stay intact elsewhere.
+local cachedGethui: (() -> any)? = nil
+do
+    local ok, fn = pcall(function()
+        local env = getfenv() :: any
+        if typeof(env) == "table" and typeof(env["gethui"]) == "function" then
+            return env["gethui"]
+        end
+        return nil
+    end)
+    if ok and typeof(fn) == "function" then
+        cachedGethui = fn
+    end
+end
+
+local coreGuiWritable: boolean? = nil
+
+-- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
+local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
 
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
+    if not inst then return end
     local byProperty = activeTweens[inst]
     if not byProperty then return end
 
@@ -64,6 +82,17 @@ runtime.Presets = {
     Smooth = makeTweenInfo(0.18, "Quad", "Out"),
 }
 
+function runtime.escapeRichText(text: string): string
+    local str = tostring(text or "")
+    local escaped = str
+        :gsub("&", "&amp;")
+        :gsub("<", "&lt;")
+        :gsub(">", "&gt;")
+        :gsub('"', "&quot;")
+        :gsub("'", "&apos;")
+    return escaped
+end
+
 function runtime.getLocalPlayer(): Player?
     if runtime.Players then
         return runtime.Players.LocalPlayer
@@ -71,7 +100,55 @@ function runtime.getLocalPlayer(): Player?
     return nil
 end
 
-function runtime.getGuiParent(): Instance
+function runtime.getViewportSize(): Vector2
+    local ok, viewport = pcall(function()
+        local ws = runtime.Workspace or safeGetService("Workspace")
+        local cam = ws and ws.CurrentCamera
+        return if cam then cam.ViewportSize else nil
+    end)
+    if ok and viewport then
+        return viewport
+    end
+    return Vector2.new(1920, 1080)
+end
+
+function runtime.getTextSize(text: string, textSize: number, font: any, frameSize: Vector2): Vector2
+    local ts = runtime.TextService or safeGetService("TextService")
+    if ts and typeof((ts :: any).GetTextSize) == "function" then
+        local ok, bounds = pcall(function()
+            return ts:GetTextSize(text, textSize, font, frameSize)
+        end)
+        if ok and bounds then
+            return bounds
+        end
+    end
+    local approxW = math.min(frameSize.X, #text * math.max(6, math.round(textSize * 0.55)))
+    local lines = math.max(1, math.ceil((#text * math.max(6, textSize * 0.55)) / math.max(1, frameSize.X)))
+    return Vector2.new(approxW, lines * math.max(14, textSize + 4))
+end
+
+local function canWriteCoreGui(): boolean
+    if coreGuiWritable ~= nil then
+        return coreGuiWritable
+    end
+    if not runtime.CoreGui then
+        coreGuiWritable = false
+        return false
+    end
+    local testOk = pcall(function()
+        local folder = Instance.new("Folder")
+        folder.Parent = runtime.CoreGui
+        folder:Destroy()
+    end)
+    coreGuiWritable = testOk
+    return testOk
+end
+
+function runtime.getGuiParent(preferredParent: Instance?): Instance
+    if preferredParent and typeof(preferredParent) == "Instance" then
+        return preferredParent
+    end
+
     if runtime.RunService and runtime.RunService:IsStudio() then
         local player = runtime.getLocalPlayer()
         if player then
@@ -80,39 +157,39 @@ function runtime.getGuiParent(): Instance
                 return playerGui
             end
         end
-        if runtime.CoreGui then
+        if canWriteCoreGui() then
             return runtime.CoreGui
         end
     end
 
-    local gethuiGlobal = (getfenv() :: any)["gethui"]
-    if typeof(gethuiGlobal) == "function" then
-        local ok, container = pcall(gethuiGlobal)
+    if cachedGethui then
+        local ok, container = pcall(cachedGethui)
         if ok and container and typeof(container) == "Instance" then
             return container
         end
     end
 
-    if runtime.CoreGui then
-        local testOk = pcall(function()
-            local folder = Instance.new("Folder")
-            folder.Parent = runtime.CoreGui
-            folder:Destroy()
-        end)
-        if testOk then
-            return runtime.CoreGui
-        end
+    if canWriteCoreGui() then
+        return runtime.CoreGui
     end
 
     local player = runtime.getLocalPlayer()
     if player then
         local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
+        if not playerGui and typeof((player :: any).WaitForChild) == "function" then
+            local okWait, waited = pcall(function()
+                return player:WaitForChild("PlayerGui", 2)
+            end)
+            if okWait and waited then
+                playerGui = waited
+            end
+        end
         if playerGui then
             return playerGui
         end
     end
 
-    return game:GetService("Workspace")
+    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
 end
 
 function runtime.tween(
@@ -121,15 +198,25 @@ function runtime.tween(
     props: { [string]: any },
     animated: boolean?
 ): Tween?
+    if not inst then return nil end
     runtime.cancelTweens(inst, props)
     if animated == false or not runtime.TweenService then
         for k, v in pairs(props) do
-            (inst :: any)[k] = v
+            pcall(function() (inst :: any)[k] = v end)
         end
         return nil
     end
 
-    local tw = runtime.TweenService:Create(inst, info, props)
+    local okCreate, tw = pcall(function()
+        return runtime.TweenService:Create(inst, info, props)
+    end)
+    if not okCreate or not tw then
+        for k, v in pairs(props) do
+            pcall(function() (inst :: any)[k] = v end)
+        end
+        return nil
+    end
+
     local byProperty = activeTweens[inst] or {}
     activeTweens[inst] = byProperty
     for property in pairs(props) do
@@ -147,7 +234,7 @@ function runtime.tween(
             activeTweens[inst] = nil
         end
     end)
-    tw:Play()
+    pcall(function() tw:Play() end)
     return tw
 end
 

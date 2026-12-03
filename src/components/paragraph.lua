@@ -10,7 +10,8 @@ local style = require(utility.style)
 local paragraph = {}
 paragraph.__index = paragraph
 
-function paragraph.new(parentGroup: any, props: { [string]: any })
+function paragraph.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
 

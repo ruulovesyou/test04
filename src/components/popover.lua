@@ -270,7 +270,10 @@ function popover.new(window: any)
     confirmBtn.MouseButton1Click:Connect(function()
         local fn = self._confirmFn
         self:_closeDialog()
-        if fn then fn() end
+        if fn then
+            local ok, err = pcall(fn)
+            if not ok then warn("[SubUI Confirm Error]: " .. tostring(err)) end
+        end
     end)
     dialogMask.MouseButton1Click:Connect(function()
         self:_closeDialog()
@@ -279,6 +282,9 @@ function popover.new(window: any)
     if runtime.UserInputService then
         self._escConn = runtime.UserInputService.InputBegan:Connect(function(input)
             if input.KeyCode == Enum.KeyCode.Escape then
+                if window._capturingKey then
+                    return
+                end
                 if dialogMask.Visible then
                     self:_closeDialog()
                 elseif #self._stack > 0 then
@@ -325,7 +331,13 @@ function popover:_refreshDimmer()
 
     local anyActive = (#self._stack > 0) or (#self._closing > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
     local top = self._stack[#self._stack]
-    local layer = if self._dialogMask.Visible then 80 elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
+    local dialogZ = math.max(80, self._zCursor + 4)
+    if self._dialogMask.Visible then
+        self._dialogMask.ZIndex = dialogZ
+        local dlg = self._dialogMask:FindFirstChild("ConfirmDialog")
+        if dlg and dlg:IsA("GuiObject") then dlg.ZIndex = dialogZ + 2 end
+    end
+    local layer = if self._dialogMask.Visible then dialogZ elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
     self:_syncInput(anyActive)
@@ -357,23 +369,35 @@ end
 
 function popover:_syncInput(active: boolean)
     local win = self._window
+    if not win or not win._gui or not win._gui.Parent then return end
     for _, object in ipairs(win._gui:GetDescendants()) do
         if object:IsA("GuiObject") and object ~= self._backdrop and object ~= self._dialogMask then
             local block = active and not self:CanInteract(object)
             local saved = self._inputState[object]
             if block and not saved then
-                saved = { interactable = object.Interactable, selectable = object.Selectable }
-                if object:IsA("TextBox") then saved.editable = object.TextEditable; object.TextEditable = false end
-                if object:IsA("ScrollingFrame") then saved.scrolling = object.ScrollingEnabled; object.ScrollingEnabled = false end
+                local okInter, interVal = pcall(function() return (object :: any).Interactable end)
+                local okSel, selVal = pcall(function() return object.Selectable end)
+                saved = {
+                    interactable = if okInter then interVal else nil,
+                    selectable = if okSel then selVal else nil,
+                }
+                if object:IsA("TextBox") then
+                    local okEd, edVal = pcall(function() return object.TextEditable end)
+                    if okEd then saved.editable = edVal; pcall(function() object.TextEditable = false end) end
+                end
+                if object:IsA("ScrollingFrame") then
+                    local okScr, scrVal = pcall(function() return object.ScrollingEnabled end)
+                    if okScr then saved.scrolling = scrVal; pcall(function() object.ScrollingEnabled = false end) end
+                end
                 self._inputState[object] = saved
                 object:SetAttribute("SubUIBlocked", true)
-                object.Interactable = false
-                object.Selectable = false
+                if okInter then pcall(function() (object :: any).Interactable = false end) end
+                if okSel then pcall(function() object.Selectable = false end) end
             elseif not block and saved then
-                object.Interactable = saved.interactable
-                object.Selectable = saved.selectable
-                if saved.editable ~= nil then object.TextEditable = saved.editable end
-                if saved.scrolling ~= nil then object.ScrollingEnabled = saved.scrolling end
+                if saved.interactable ~= nil then pcall(function() (object :: any).Interactable = saved.interactable end) end
+                if saved.selectable ~= nil then pcall(function() object.Selectable = saved.selectable end) end
+                if saved.editable ~= nil then pcall(function() (object :: any).TextEditable = saved.editable end) end
+                if saved.scrolling ~= nil then pcall(function() (object :: any).ScrollingEnabled = saved.scrolling end) end
                 object:SetAttribute("SubUIBlocked", nil)
                 self._inputState[object] = nil
             end
@@ -750,7 +774,12 @@ function popover:Open(
     self._kind = kind
     setAnchorActive(tb, anchor, true)
 
-    buildFn(popBody)
+    local buildOk, buildErr = pcall(buildFn, popBody)
+    if not buildOk then
+        warn("[SubUI Popover Build Error]: " .. tostring(buildErr))
+        self:_closeInvalidEntry(entry)
+        return
+    end
 
     local function applyPlacement()
         if entry.destroyed then return end
@@ -841,7 +870,8 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
 
         btn.MouseButton1Click:Connect(function()
             self:Close()
-            item.onClick()
+            local ok, err = pcall(item.onClick)
+            if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
         end)
     end
 
@@ -873,7 +903,7 @@ function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() 
     local fw = win._framework
 
     self:Open("Updates", anchor, "update", 370, 294, function(body)
-        if onRead then onRead() end
+        if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
         local verCard = instance.create("Frame", {

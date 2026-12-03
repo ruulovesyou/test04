@@ -12,6 +12,7 @@ local icons = require(script.icons)
 local style = require(script.style)
 local positionEngine = require(script.positionEngine)
 local motionEngine = require(script.motionEngine)
+local lifecycle = require(script.lifecycle)
 
 return {
     Instance = instance,
@@ -24,6 +25,7 @@ return {
     Style = style,
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
+    Lifecycle = lifecycle,
 
     -- Convenience shortcuts
     create = instance.create,
@@ -34,10 +36,13 @@ return {
     hex = instance.hex,
 
     getGuiParent = runtime.getGuiParent,
+    getViewportSize = runtime.getViewportSize,
+    escapeRichText = runtime.escapeRichText,
     tween = runtime.tween,
     newSignal = signal.new,
     newThemeBinder = themeBinder.new,
     newRegistry = registry.new,
+    newLifecycle = lifecycle.new,
     getIcon = icons.get,
     createIcon = icons.create,
 }

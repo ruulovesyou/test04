@@ -227,7 +227,8 @@ function dropdown.openSingleMenu(
     })
 end
 
-function dropdown.new(parentGroup: any, props: { [string]: any })
+function dropdown.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry

@@ -11,7 +11,8 @@ local style = require(utility.style)
 local button = {}
 button.__index = button
 
-function button.new(parentGroup: any, props: { [string]: any })
+function button.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local iconInput = props.Icon or props.icon
@@ -77,7 +78,8 @@ function button.new(parentGroup: any, props: { [string]: any })
 
     local callback = props.Callback or props.callback or function() end
     btn.MouseButton1Click:Connect(function()
-        callback()
+        local ok, err = pcall(callback)
+        if not ok then warn("[SubUI Button Error]: " .. tostring(err)) end
     end)
 
 instance.own(row, window._layoutSignal:Connect(function()

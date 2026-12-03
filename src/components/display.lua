@@ -11,7 +11,8 @@ local style = require(utility.style)
 local display = {}
 display.__index = display
 
-function display.newProgress(parentGroup: any, props: { [string]: any })
+function display.newProgress(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
@@ -125,7 +126,8 @@ instance.own(row, window._layoutSignal:Connect(function()
     return self
 end
 
-function display.newStatus(parentGroup: any, props: { [string]: any })
+function display.newStatus(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local flag = props.Flag or props.flag or (props.Name or props.name or "Status")

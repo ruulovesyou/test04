@@ -11,7 +11,8 @@ local style = require(utility.style)
 local input = {}
 input.__index = input
 
-function input.new(parentGroup: any, props: { [string]: any })
+function input.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry

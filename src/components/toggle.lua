@@ -12,7 +12,8 @@ local dropdown = require(script.Parent.dropdown)
 local toggle = {}
 toggle.__index = toggle
 
-function toggle.new(parentGroup: any, props: { [string]: any })
+function toggle.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
@@ -321,7 +322,7 @@ function toggle:_openSettings()
                         function(opt)
                             reg:set(subFlag, opt)
                             dropVal.Text = opt
-                            if item.callback then item.callback(opt) end
+                            if item.callback then pcall(item.callback, opt) end
                         end,
                         true
                     )
@@ -421,7 +422,7 @@ function toggle:_openSettings()
                     fill.Size = UDim2.fromScale(p, 1)
                     thumb.Position = UDim2.fromScale(p, 0.5)
                     valLbl.Text = tostring(v) .. unit
-                    if item.callback then item.callback(v) end
+                    if item.callback then pcall(item.callback, v) end
                 end)
 
                 track.InputBegan:Connect(function(inp)
@@ -500,7 +501,7 @@ function toggle:_openSettings()
                     chk.BackgroundColor3 = if nv then tb:get("accent") else tb:get("input")
                     chkStroke.Color = if nv then tb:get("accent") else tb:get("border")
                     if chkIcon then chkIcon.ImageTransparency = if nv then 0 else 1 end
-                    if item.callback then item.callback(nv) end
+                    if item.callback then pcall(item.callback, nv) end
                 end)
                 table.insert(resetVisuals, function()
                     local v = reg:get(subFlag) == true

@@ -7,12 +7,7 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local drag = {}
 
 local function getViewportSize(): Vector2
-    local ws = game:GetService("Workspace")
-    local cam = ws and ws.CurrentCamera
-    if cam then
-        return cam.ViewportSize
-    end
-    return Vector2.new(1920, 1080)
+    return runtime.getViewportSize()
 end
 
 function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
@@ -39,7 +34,7 @@ function drag.makeDraggable(
     options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
-    local uis = opts.userInputService or game:GetService("UserInputService")
+    local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
     local dragStart = Vector2.zero
     local startPos = target.Position
@@ -91,7 +86,7 @@ function drag.makeResizable(
     options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
-    local uis = opts.userInputService or game:GetService("UserInputService")
+    local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
     local resizeStart = Vector2.zero

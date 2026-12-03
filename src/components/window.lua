@@ -12,6 +12,7 @@ local icons = require(utility.icons)
 local Signal = require(utility.signal)
 local style = require(utility.style)
 local positionEngine = require(utility.positionEngine)
+local lifecycle = require(utility.lifecycle)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -28,12 +29,7 @@ local TOPBAR_HEIGHT = style.Layout.TopbarHeight
 local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
 
 local function getViewportSize(): Vector2
-    local ws = game:GetService("Workspace")
-    local cam = ws and ws.CurrentCamera
-    if cam then
-        return cam.ViewportSize
-    end
-    return Vector2.new(1920, 1080)
+    return runtime.getViewportSize()
 end
 
 local function computeAutoScale(baseW: number, baseH: number): number
@@ -48,9 +44,9 @@ local function computeAutoScale(baseW: number, baseH: number): number
     return 1.0
 end
 
-function window.new(framework: any, props: { [string]: any })
+function window.new(framework: any, props: { [string]: any }?)
     props = props or {}
-    local winTitle = props.Title or props.title or props.Name or props.name or "UI Framework V19"
+    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "UI Framework V19")
     local initialTheme = props.Theme or props.theme or "Original"
     local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
     local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
@@ -59,8 +55,11 @@ function window.new(framework: any, props: { [string]: any })
     local explicitScale = props.Scale or props.scale
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
 
-    local baseW = math.max(380, initialSize.X.Offset)
-    local baseH = math.max(280, initialSize.Y.Offset)
+    local initScope = lifecycle.new()
+    local screenGui: ScreenGui? = nil
+    local buildOk, builtOrErr = xpcall(function()
+    local baseW = math.max(380, if typeof(initialSize) == "table" and initialSize.X then initialSize.X.Offset else 980)
+    local baseH = math.max(280, if typeof(initialSize) == "table" and initialSize.Y then initialSize.Y.Offset else 640)
     local autoScale = typeof(explicitScale) ~= "number"
     local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
 
@@ -68,14 +67,15 @@ function window.new(framework: any, props: { [string]: any })
     local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
     local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
-    local guiParent = runtime.getGuiParent()
-    local screenGui = instance.create("ScreenGui", {
+    local guiParent = runtime.getGuiParent(props.Parent or props.parent)
+    local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
+    screenGui = instance.create("ScreenGui", {
         Name = "SubUI_" .. winTitle:gsub("%s+", ""),
         ResetOnSpawn = false,
-        DisplayOrder = 10,
+        DisplayOrder = displayOrder,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         Parent = guiParent,
-    })
+    }) :: ScreenGui
 
     local tb = themeBinder.new()
     local reg = registry.new()
@@ -577,7 +577,6 @@ function window.new(framework: any, props: { [string]: any })
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
     tb:bind(reopenStroke, "Color", "border")
-    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function() return self._animations end)
 
     local reopenScale = instance.create("UIScale", {
         Name = "ReopenScale",
@@ -661,6 +660,10 @@ function window.new(framework: any, props: { [string]: any })
     syncSearchField()
 
     local self = setmetatable({
+        _framework = framework,
+        _scope = initScope,
+        _destroyed = false,
+        _capturingKey = false,
         _gui = screenGui,
         _mainFrame = main,
         _uiScale = uiScale,
@@ -721,6 +724,9 @@ function window.new(framework: any, props: { [string]: any })
             return self._animations
         end)
     end
+    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function()
+        return self._animations
+    end)
 
     local popMgr = popover.new(self)
     local tipMgr = tooltip.new(self)
@@ -731,17 +737,29 @@ function window.new(framework: any, props: { [string]: any })
     self._tooltip = tipMgr
     self._notification = notifStack
 
-    local ws = game:GetService("Workspace")
-    local cam = ws and ws.CurrentCamera
+    local ws = runtime.Workspace
     self._vpConn = nil
-    if cam then
-        self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-            if self._autoScale then
-                self._scale = computeAutoScale(self._mainFrame.Size.X.Offset, self._mainFrame.Size.Y.Offset)
-                self._uiScale.Scale = self._scale
-            end
-            drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-            self._popover:Reflow()
+    self._camConn = nil
+    local function onViewportChanged()
+        if self._destroyed then return end
+        if self._autoScale then
+            self._scale = computeAutoScale(self._baseW, self._baseH)
+            self._uiScale.Scale = self._scale
+        end
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        self._popover:Reflow()
+    end
+    local function bindCamera(cam: Camera?)
+        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+        if cam then
+            self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportChanged)
+        end
+    end
+    if ws then
+        bindCamera(ws.CurrentCamera)
+        self._camConn = ws:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+            bindCamera(ws.CurrentCamera)
+            onViewportChanged()
         end)
     end
 
@@ -1166,7 +1184,7 @@ function window.new(framework: any, props: { [string]: any })
                 end
             end
             for _, entry in ipairs(self._controlEntries) do
-                if entry.row and entry.row.Visible ~= false then
+                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
                     local catName = if entry.tab._category then entry.tab._category._name else ""
                     local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
                     if hay:find(q, 1, true) then
@@ -1249,8 +1267,8 @@ function window.new(framework: any, props: { [string]: any })
                 return
             end
         end
-        task.delay(0.15, function()
-            if not searchBox:IsFocused() then
+        initScope:delay(0.15, function()
+            if not self._destroyed and searchBox.Parent and not searchBox:IsFocused() then
                 setSearchVisible(false)
             end
         end)
@@ -1288,8 +1306,25 @@ function window.new(framework: any, props: { [string]: any })
         end)
     end
 
+    if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
+        self:_trackConnection(screenGui.Destroying:Connect(function()
+            self:Destroy()
+        end))
+    end
+
     self:SetTheme(initialTheme)
     return self
+    end, debug.traceback)
+
+    if not buildOk then
+        initScope:clean()
+        if screenGui then
+            pcall(function() (screenGui :: any):Destroy() end)
+        end
+        error(builtOrErr, 2)
+    end
+
+    return builtOrErr
 end
 
 function window:_fontSize(delta: number?): number
@@ -1455,6 +1490,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             end
             row.MouseEnter:Connect(function() rowHovered = true; syncStar(true) end)
             row.MouseLeave:Connect(function() rowHovered = false; syncStar(true) end)
+            entry._syncStar = function() syncStar(true) end
             starBtn.MouseButton1Click:Connect(function()
                 if self._pins[flag] then
                     self._pins[flag] = nil
@@ -1483,6 +1519,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                                 self._pins[flag] = true
                                 self:Notify("Added to favorites")
                             end
+                            if entry._syncStar then entry._syncStar() end
                             if self._favActive then self:_renderFavorites() end
                         end,
                     },
@@ -1734,6 +1771,7 @@ function window:_renderFavorites()
                                 icon = "star",
                                 onClick = function()
                                     self._pins[entry.flag] = nil
+                                    if entry._syncStar then entry._syncStar() end
                                     self:_renderFavorites()
                                     self:Notify("Removed from favorites")
                                 end,
@@ -2077,7 +2115,6 @@ function window:SetCollapsed(collapsed: boolean)
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
-    self._searchPop.Position = UDim2.fromOffset(sideW + 44, TOPBAR_HEIGHT + 4)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
     runtime.tween(self._contentArea, info, {
         Position = UDim2.fromOffset(sideW, 0),
@@ -2187,21 +2224,28 @@ function window:Snapshot(): { [string]: any } return self._registry:snapshot() e
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
 function window:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    if self._scope then self._scope:clean() end
     if self._cleanupDrag then self._cleanupDrag() end
     if self._cleanupResize then self._cleanupResize() end
-    if self._toggleKeyConn then self._toggleKeyConn:Disconnect() end
-    if self._vpConn then self._vpConn:Disconnect() end
+    if self._toggleKeyConn then self._toggleKeyConn:Disconnect(); self._toggleKeyConn = nil end
+    if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+    if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
     for _, conn in ipairs(self._connections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self._connections)
-    self._popover:Destroy()
+    if self._popover then self._popover:Destroy() end
     if self._tooltip then self._tooltip:Destroy() end
-    self._layoutSignal:Destroy()
-    self._themeBinder:destroy()
-    self._registry:destroy()
-    self._notification:Destroy()
-    self._gui:Destroy()
+    if self._layoutSignal then self._layoutSignal:Destroy() end
+    if self._themeBinder then self._themeBinder:destroy() end
+    if self._registry then self._registry:destroy() end
+    if self._notification then self._notification:Destroy() end
+    if self._framework and self._framework._unregisterWindow then
+        self._framework:_unregisterWindow(self)
+    end
+    if self._gui then pcall(function() self._gui:Destroy() end) end
 end
 
 return window
