@@ -160,7 +160,10 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
     end
 
     -- Schema v2
-    if rawDoc.schemaVersion == SCHEMA_VERSION and typeof(rawDoc.profiles) == "table" then
+    if rawDoc.schemaVersion == SCHEMA_VERSION then
+        if typeof(rawDoc.profiles) ~= "table" then
+            return nil
+        end
         local profiles: { [string]: any } = {}
         for name, entry in pairs(rawDoc.profiles) do
             if typeof(name) == "string" and name ~= "" and typeof(entry) == "table" then
@@ -190,16 +193,24 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
     end
 
     -- Schema v1 (profiles without explicit workspace block or older shape)
-    if rawDoc.schemaVersion == 1 and typeof(rawDoc.profiles) == "table" then
+    if rawDoc.schemaVersion == 1 then
+        if typeof(rawDoc.profiles) ~= "table" then
+            return nil
+        end
         local migrated = table.clone(rawDoc)
         migrated.schemaVersion = SCHEMA_VERSION
         return migrateDocument(migrated, workspaceId)
     end
 
+    -- Reject unknown/future schema versions and JSON arrays instead of treating them as legacy v0
+    if rawDoc.schemaVersion ~= nil or rawDoc[1] ~= nil then
+        return nil
+    end
+
     -- Legacy v0 flat snapshot ({ [flag] = value })
     local controls = {}
     for k, v in pairs(rawDoc) do
-        if typeof(k) == "string" and k ~= "" and k ~= "schemaVersion" then
+        if typeof(k) == "string" and k ~= "" then
             controls[k] = deserializeValue(v)
         end
     end
@@ -322,6 +333,26 @@ function configManager:_readDocumentFromPath(path: string): (boolean, { [string]
     return true, migrated
 end
 
+local function encodeDedupJson(doc: { [string]: any }): (boolean, string?)
+    local canonicalProfiles = {}
+    if typeof(doc.profiles) == "table" then
+        for name, entry in pairs(doc.profiles) do
+            if typeof(entry) == "table" then
+                canonicalProfiles[name] = {
+                    controls = entry.controls,
+                    workspace = entry.workspace,
+                }
+            end
+        end
+    end
+    return encodeJson({
+        schemaVersion = doc.schemaVersion,
+        workspaceId = doc.workspaceId,
+        activeProfile = doc.activeProfile,
+        profiles = canonicalProfiles,
+    })
+end
+
 function configManager:LoadInitial(): { [string]: any }?
     if not self._enabled then
         return nil
@@ -344,7 +375,23 @@ function configManager:LoadInitial(): { [string]: any }?
     local active = self:GetActiveProfile()
     local profileData = self._doc.profiles[active]
     if not profileData then
+        if self._doc.profiles["Default"] then
+            self._doc.activeProfile = "Default"
+            profileData = self._doc.profiles["Default"]
+        else
+            for name, entry in pairs(self._doc.profiles) do
+                self._doc.activeProfile = name
+                profileData = entry
+                break
+            end
+        end
+    end
+    if not profileData then
         return nil
+    end
+    local dedupOk, dedupEncoded = encodeDedupJson(self._doc)
+    if dedupOk and dedupEncoded then
+        self._lastSavedJson = dedupEncoded
     end
     return profileData
 end
@@ -440,51 +487,63 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
         return true, nil
     end
 
-    local okEnc, encoded = encodeJson(self._doc)
-    if not okEnc or not encoded then
-        self._lastError = "json_encode_failed"
-        return false, "json_encode_failed"
-    end
-
-    if not force and encoded == self._lastSavedJson then
-        self._dirty = false
-        return true, nil
-    end
-
-    self._isWriting = true
-    self._writeSeq += 1
-    local seq = self._writeSeq
-
-    self._adapter:ensureFolder(self._folderName)
-    -- Back up existing valid config before overwriting primary
-    local prevOk, prevRaw = self._adapter:read(self._primaryPath)
-    if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
-        self._adapter:write(self._backupPath, prevRaw)
-    end
-
-    local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
-    self._isWriting = false
-
-    if not okWrite then
-        self._dirty = true
-        self._lastError = writeErr or "write_failed"
-        if self._queuedSave then
+    local currentForce = force == true
+    local passes = 0
+    while passes < 2 do
+        passes += 1
+        local okEnc, encoded = encodeJson(self._doc)
+        if not okEnc or not encoded then
+            self._lastError = "json_encode_failed"
             self._queuedSave = false
-            return self:_writeDocument(true)
+            return false, "json_encode_failed"
         end
-        return false, self._lastError
-    end
 
-    if seq == self._writeSeq then
-        self._lastSavedJson = encoded
-        self._dirty = false
-        self._lastError = nil
-    end
+        local okDedup, dedupJson = encodeDedupJson(self._doc)
+        local dedupKey = if okDedup and dedupJson then dedupJson else encoded
 
-    if self._queuedSave then
+        if not currentForce and dedupKey == self._lastSavedJson then
+            self._dirty = false
+            self._queuedSave = false
+            return true, nil
+        end
+
+        self._isWriting = true
+        self._writeSeq += 1
+        local seq = self._writeSeq
+
+        self._adapter:ensureFolder(self._folderName)
+        -- Back up existing valid config before overwriting primary (never poison backup with corrupt JSON)
+        local prevOk, prevRaw = self._adapter:read(self._primaryPath)
+        if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
+            local prevDecOk, prevParsed = decodeJson(prevRaw)
+            if prevDecOk and migrateDocument(prevParsed, self._workspaceId) ~= nil then
+                self._adapter:write(self._backupPath, prevRaw)
+            end
+        end
+
+        local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
+        self._isWriting = false
+
+        if not okWrite then
+            self._dirty = true
+            self._queuedSave = false
+            self._lastError = writeErr or "write_failed"
+            return false, self._lastError
+        end
+
+        if seq == self._writeSeq then
+            self._lastSavedJson = dedupKey
+            self._dirty = false
+            self._lastError = nil
+        end
+
+        if not self._queuedSave then
+            return true, nil
+        end
         self._queuedSave = false
-        return self:_writeDocument(false)
+        currentForce = false
     end
+
     return true, nil
 end
 
@@ -506,9 +565,12 @@ function configManager:MarkDirty()
     end)
 end
 
-function configManager:SaveNow(force: boolean?, _expectedSeq: number?): (boolean, string?)
+function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean, string?)
     if not self._enabled then
         return false, "disabled"
+    end
+    if expectedSeq ~= nil and expectedSeq ~= self._writeSeq then
+        return true, nil
     end
     if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
         pcall((task :: any).cancel, self._debounceHandle)
@@ -528,7 +590,7 @@ function configManager:Flush(): (boolean, string?)
         pcall((task :: any).cancel, self._debounceHandle)
         self._debounceHandle = nil
     end
-    if not self._dirty and self:HasSavedProfile() then
+    if not self._dirty then
         return true, nil
     end
     return self:SaveNow(false)
@@ -547,7 +609,7 @@ function configManager:ApplyProfile(profileName: string, persistSelection: boole
         self._window._registry:clearPendingValues()
     end
 
-    if persistSelection and self._enabled then
+    if persistSelection and self._enabled and profileData ~= nil then
         return self:_writeDocument(true)
     end
     return true, nil
@@ -598,6 +660,22 @@ function configManager:ResetDefaults(): (boolean, string?)
     win:SetCollapsed(false)
     win:SetTouch(false)
     win._animations = true
+    local defW = win._defaultW or 980
+    local defH = win._defaultH or 640
+    win._baseW = defW
+    win._baseH = defH
+    win._mainFrame.Size = UDim2.fromOffset(defW, defH)
+    local vp = runtime.getViewportSize()
+    local s = math.max(0.5, win._scale or 1)
+    win._mainFrame.Position = UDim2.fromOffset(
+        math.max(16, math.round(((vp.X / s) - defW) * 0.5)),
+        math.max(28, math.round(((vp.Y / s) - defH) * 0.5))
+    )
+    win._pendingSelectedTab = nil
+    win._pendingCategories = {}
+    if win._tabs and win._tabs[1] then
+        win._tabs[1]:Select()
+    end
     self._initializing = wasInit
     self:MarkDirty()
     return self:SaveNow(true)

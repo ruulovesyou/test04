@@ -372,7 +372,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         Name = "Swatch",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = defaultColor,
+        BackgroundColor3 = toColor3(registry:get(flag)),
         Size = UDim2.fromOffset(34, 24),
         Position = UDim2.new(1, -34, 0.5, -12),
         Parent = row,
@@ -3042,9 +3042,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     })
     tb:bind(label, "TextColor3", "text")
 
+    local initKey = registry:get(flag) or defaultKey
     local keyDisplay = instance.create("TextButton", {
         Name = "KeyButton",
-        Text = defaultKey.key,
+        Text = tostring(initKey.key),
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
         TextSize = window:_fontSize(-2),
@@ -3822,7 +3823,6 @@ function popover.new(window: any)
         _updateState = "Unknown",
         _token = 0,
         _zCursor = 62,
-        _inputState = setmetatable({}, { __mode = "k" }),
     }, popover)
 
     backdrop.MouseButton1Click:Connect(function()
@@ -3948,7 +3948,30 @@ end
 function popover:_syncInput(active: boolean)
     local win = self._window
     if not win or not win._gui or not win._gui.Parent then return end
-    -- O(1) modal isolation: OutsideCatcher/DialogBackdrop + CanInteract guards isolate input without scanning GetDescendants().
+    -- O(1) / O(stack depth) hierarchical Interactable gating without GetDescendants()
+    pcall(function()
+        if win._mainFrame then
+            (win._mainFrame :: any).Interactable = not active
+        end
+        local stackCount = #self._stack
+        local dialogOpen = self._dialogMask and self._dialogMask.Visible == true
+        for i, entry in ipairs(self._stack) do
+            if entry.panel and entry.panel.Parent then
+                (entry.panel :: any).Interactable = (not dialogOpen) and (i == stackCount)
+            end
+        end
+        if self._menu and self._menu.Parent then
+            (self._menu :: any).Interactable = (not dialogOpen) and (stackCount == 0) and self._menu.Visible
+        end
+        local searchInteractive = (not active)
+            or (self._externalDimTrans ~= nil and stackCount == 0 and not dialogOpen and not (self._menu and self._menu.Visible))
+        if win._searchWrap and win._searchWrap.Parent then
+            (win._searchWrap :: any).Interactable = searchInteractive
+        end
+        if win._searchPop and win._searchPop.Parent then
+            (win._searchPop :: any).Interactable = searchInteractive
+        end
+    end)
     local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
     if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
     if active and win._tooltip then win._tooltip:Hide() end
@@ -6768,7 +6791,7 @@ function toggle:_openSettings()
             local kind = item.type or "toggle"
             if kind == "segmented" or kind == "dropdown" then
                 local opts = item.options or { "Standard", "Fast" }
-                reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts })
+                reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts, persist = item.persist })
                 local r = instance.create("Frame", {
                     Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
@@ -6859,7 +6882,7 @@ function toggle:_openSettings()
                 local mx = item.max or 100
                 local st = item.step or 1
                 local unit = item.unit or ""
-                reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit })
+                reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit, persist = item.persist })
                 local r = instance.create("Frame", {
                     Size = UDim2.new(1, 0, 0, 48),
                     BackgroundColor3 = tb:get("hover"),
@@ -6975,7 +6998,7 @@ function toggle:_openSettings()
                     valLbl.Text = tostring(v) .. unit
                 end)
             else
-                reg:register({ flag = subFlag, type = "check", default = item.default == true })
+                reg:register({ flag = subFlag, type = "check", default = item.default == true, persist = item.persist })
                 local r = instance.create("TextButton", {
                     Text = "",
                     AutoButtonColor = false,
@@ -7315,9 +7338,9 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = guiParent,
     }) :: ScreenGui
 
-    local tb = themeBinder.new()
-    local reg = registry.new()
-    local layoutSignal = Signal.new()
+    local tb = initScope:add(themeBinder.new())
+    local reg = initScope:add(registry.new())
+    local layoutSignal = initScope:add(Signal.new())
 
     local main = instance.create("Frame", {
         Name = "WindowFrame",
@@ -7905,6 +7928,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _gui = screenGui,
         _mainFrame = main,
         _uiScale = uiScale,
+        _defaultW = baseW,
+        _defaultH = baseH,
         _baseW = baseW,
         _baseH = baseH,
         _autoScale = autoScale,
@@ -7969,11 +7994,11 @@ function window.new(framework: any, props: { [string]: any }?)
         return self._animations
     end)
 
-    local popMgr = popover.new(self)
-    local tipMgr = tooltip.new(self)
-    local notifStack = notification.new(screenGui, tb, function()
+    local popMgr = initScope:add(popover.new(self))
+    local tipMgr = initScope:add(tooltip.new(self))
+    local notifStack = initScope:add(notification.new(screenGui, tb, function()
         return self._animations
-    end)
+    end))
     self._popover = popMgr
     self._tooltip = tipMgr
     self._notification = notifStack
@@ -7981,6 +8006,10 @@ function window.new(framework: any, props: { [string]: any }?)
     local ws = runtime.Workspace
     self._vpConn = nil
     self._camConn = nil
+    initScope:add(function()
+        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+        if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
+    end)
     local function onViewportChanged()
         if self._destroyed then return end
         if self._autoScale then
@@ -8008,14 +8037,14 @@ function window.new(framework: any, props: { [string]: any }?)
         self:SetCollapsed(true)
     end
 
-    self._cleanupDrag = drag.makeDraggable(brand, main, {
+    self._cleanupDrag = initScope:add(drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    })
-    self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
+    }))
+    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
         onResize = function()
@@ -8029,7 +8058,7 @@ function window.new(framework: any, props: { [string]: any }?)
             self._baseH = math.max(280, main.Size.Y.Offset)
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    })
+    }))
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -8528,7 +8557,7 @@ function window.new(framework: any, props: { [string]: any }?)
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             local uis = runtime.UserInputService
             local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
-            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible then
+            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
                 searchBox:CaptureFocus()
                 return
             end
@@ -8565,14 +8594,21 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
     end
 
+    initScope:add(function()
+        for _, conn in ipairs(self._connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(self._connections)
+    end)
+
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
-        self._toggleKeyConn = runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed then return end
+        self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed or self._capturingKey then return end
             if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
                 self:SetVisible(not self._mainFrame.Visible)
             end
-        end)
+        end))
     end
 
     if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
@@ -8610,6 +8646,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
     initScope:delay(0, function()
         if not self._destroyed then
+            self:_finalizeTabSelection()
             cfgMgr:FinishInit()
         end
     end)
@@ -8926,6 +8963,8 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
+    elseif self._themeBinder:palette() == nil then
+        self:SetTheme(self._themeName or "Original")
     end
     if ws.autoScale == true then
         self:SetScale(nil)
@@ -8995,6 +9034,11 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
 
     if typeof(profileData.controls) == "table" then
         self._registry:clearPendingValues()
+        for flag, spec in pairs(self._registry._controls) do
+            if spec.persist ~= false and profileData.controls[flag] == nil then
+                self._registry:reset(flag, { silentCallback = true, source = "restore" })
+            end
+        end
         self._registry:restore(profileData.controls, {
             silentCallback = true,
             source = "restore",
@@ -9005,7 +9049,27 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
     if cm then cm._initializing = prevInit end
 end
 
+function window:_finalizeTabSelection()
+    if self._pendingSelectedTab ~= nil and not self._favActive and #self._tabs > 0 then
+        local anySelected = false
+        for _, t in ipairs(self._tabs) do
+            if t._selected then
+                anySelected = true
+                break
+            end
+        end
+        self._pendingSelectedTab = nil
+        if not anySelected then
+            if self._tabs[1]._category then
+                self:_expandCategory(self._tabs[1]._category)
+            end
+            self._tabs[1]:Select()
+        end
+    end
+end
+
 function window:LoadConfiguration()
+    self:_finalizeTabSelection()
     if self._configManager then
         self._configManager:FinishInit()
     end
@@ -9195,8 +9259,23 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         table.insert(self._tabs, t)
         local pendingTab = self._pendingSelectedTab
         if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
-            self:_expandCategory(catObj)
+            self._pendingSelectedTab = nil
+            local savedCats = self._pendingCategories
+            if savedCats and next(savedCats) ~= nil then
+                catObj._open = true
+                catObj._updateVisual(false)
+            else
+                self:_expandCategory(catObj)
+            end
             t:Select()
+            if savedCats then
+                for _, c in ipairs(self._categories) do
+                    if typeof(savedCats[c._name]) == "boolean" then
+                        c._open = savedCats[c._name] or (c == catObj)
+                        c._updateVisual(false)
+                    end
+                end
+            end
         elseif #self._tabs == 1 and not pendingTab then
             self:_expandCategory(catObj)
             t:Select()
@@ -9341,8 +9420,8 @@ function window:SetVisible(visible: boolean)
     if visible then
         if self._reopenBtn.Visible and self._animations then
             runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
-            task.delay(style.Timing.Tab, function()
-                if self._mainFrame.Visible then self._reopenBtn.Visible = false end
+            self._scope:delay(style.Timing.Tab, function()
+                if not self._destroyed and self._mainFrame.Visible then self._reopenBtn.Visible = false end
             end)
         else
             self._reopenBtn.Visible = false
@@ -9396,6 +9475,7 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     end
     local pendingTab = self._pendingSelectedTab
     if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+        self._pendingSelectedTab = nil
         t:Select()
     elseif #self._tabs == 1 and not pendingTab then
         t:Select()
@@ -9494,33 +9574,6 @@ SubUI = {
     _storageAdapter = nil :: any,
 }
 
-local function serializeSnapshot(snap: { [string]: any }): { [string]: any }
-    local out = {}
-    for k, v in pairs(snap) do
-        if typeof(v) == "Color3" then
-            local r = math.clamp(math.round(v.R * 255), 0, 255)
-            local g = math.clamp(math.round(v.G * 255), 0, 255)
-            local b = math.clamp(math.round(v.B * 255), 0, 255)
-            out[k] = { __type = "Color3", hex = string.format("#%02x%02x%02x", r, g, b) }
-        else
-            out[k] = v
-        end
-    end
-    return out
-end
-
-local function deserializeSnapshot(data: { [string]: any }): { [string]: any }
-    local out = {}
-    for k, v in pairs(data) do
-        if typeof(v) == "table" and v.__type == "Color3" and typeof(v.hex) == "string" then
-            out[k] = utility.hex(v.hex)
-        else
-            out[k] = v
-        end
-    end
-    return out
-end
-
 function SubUI:CreateWindow(props: { [string]: any }?)
     local win = window.new(self, props or {})
     table.insert(self._windows, win)
@@ -9576,7 +9629,11 @@ function SubUI:SaveConfig(filename: string?): boolean
             ok, err = cm:SaveNow(true)
         end
         if ok then
-            self:Notify("Configuration saved" .. (if filename then (": " .. tostring(filename)) else ""))
+            if not cm:IsPersistent() then
+                self:Notify("Session snapshot saved (persistent disk storage unavailable)")
+            else
+                self:Notify("Configuration saved" .. (if filename then (": " .. tostring(filename)) else ""))
+            end
         elseif not cm:IsPersistent() then
             self:Notify("Filesystem unavailable; config kept in memory.")
         else
@@ -10049,7 +10106,10 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
     end
 
     -- Schema v2
-    if rawDoc.schemaVersion == SCHEMA_VERSION and typeof(rawDoc.profiles) == "table" then
+    if rawDoc.schemaVersion == SCHEMA_VERSION then
+        if typeof(rawDoc.profiles) ~= "table" then
+            return nil
+        end
         local profiles: { [string]: any } = {}
         for name, entry in pairs(rawDoc.profiles) do
             if typeof(name) == "string" and name ~= "" and typeof(entry) == "table" then
@@ -10079,16 +10139,24 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
     end
 
     -- Schema v1 (profiles without explicit workspace block or older shape)
-    if rawDoc.schemaVersion == 1 and typeof(rawDoc.profiles) == "table" then
+    if rawDoc.schemaVersion == 1 then
+        if typeof(rawDoc.profiles) ~= "table" then
+            return nil
+        end
         local migrated = table.clone(rawDoc)
         migrated.schemaVersion = SCHEMA_VERSION
         return migrateDocument(migrated, workspaceId)
     end
 
+    -- Reject unknown/future schema versions and JSON arrays instead of treating them as legacy v0
+    if rawDoc.schemaVersion ~= nil or rawDoc[1] ~= nil then
+        return nil
+    end
+
     -- Legacy v0 flat snapshot ({ [flag] = value })
     local controls = {}
     for k, v in pairs(rawDoc) do
-        if typeof(k) == "string" and k ~= "" and k ~= "schemaVersion" then
+        if typeof(k) == "string" and k ~= "" then
             controls[k] = deserializeValue(v)
         end
     end
@@ -10211,6 +10279,26 @@ function configManager:_readDocumentFromPath(path: string): (boolean, { [string]
     return true, migrated
 end
 
+local function encodeDedupJson(doc: { [string]: any }): (boolean, string?)
+    local canonicalProfiles = {}
+    if typeof(doc.profiles) == "table" then
+        for name, entry in pairs(doc.profiles) do
+            if typeof(entry) == "table" then
+                canonicalProfiles[name] = {
+                    controls = entry.controls,
+                    workspace = entry.workspace,
+                }
+            end
+        end
+    end
+    return encodeJson({
+        schemaVersion = doc.schemaVersion,
+        workspaceId = doc.workspaceId,
+        activeProfile = doc.activeProfile,
+        profiles = canonicalProfiles,
+    })
+end
+
 function configManager:LoadInitial(): { [string]: any }?
     if not self._enabled then
         return nil
@@ -10233,7 +10321,23 @@ function configManager:LoadInitial(): { [string]: any }?
     local active = self:GetActiveProfile()
     local profileData = self._doc.profiles[active]
     if not profileData then
+        if self._doc.profiles["Default"] then
+            self._doc.activeProfile = "Default"
+            profileData = self._doc.profiles["Default"]
+        else
+            for name, entry in pairs(self._doc.profiles) do
+                self._doc.activeProfile = name
+                profileData = entry
+                break
+            end
+        end
+    end
+    if not profileData then
         return nil
+    end
+    local dedupOk, dedupEncoded = encodeDedupJson(self._doc)
+    if dedupOk and dedupEncoded then
+        self._lastSavedJson = dedupEncoded
     end
     return profileData
 end
@@ -10329,51 +10433,63 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
         return true, nil
     end
 
-    local okEnc, encoded = encodeJson(self._doc)
-    if not okEnc or not encoded then
-        self._lastError = "json_encode_failed"
-        return false, "json_encode_failed"
-    end
-
-    if not force and encoded == self._lastSavedJson then
-        self._dirty = false
-        return true, nil
-    end
-
-    self._isWriting = true
-    self._writeSeq += 1
-    local seq = self._writeSeq
-
-    self._adapter:ensureFolder(self._folderName)
-    -- Back up existing valid config before overwriting primary
-    local prevOk, prevRaw = self._adapter:read(self._primaryPath)
-    if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
-        self._adapter:write(self._backupPath, prevRaw)
-    end
-
-    local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
-    self._isWriting = false
-
-    if not okWrite then
-        self._dirty = true
-        self._lastError = writeErr or "write_failed"
-        if self._queuedSave then
+    local currentForce = force == true
+    local passes = 0
+    while passes < 2 do
+        passes += 1
+        local okEnc, encoded = encodeJson(self._doc)
+        if not okEnc or not encoded then
+            self._lastError = "json_encode_failed"
             self._queuedSave = false
-            return self:_writeDocument(true)
+            return false, "json_encode_failed"
         end
-        return false, self._lastError
-    end
 
-    if seq == self._writeSeq then
-        self._lastSavedJson = encoded
-        self._dirty = false
-        self._lastError = nil
-    end
+        local okDedup, dedupJson = encodeDedupJson(self._doc)
+        local dedupKey = if okDedup and dedupJson then dedupJson else encoded
 
-    if self._queuedSave then
+        if not currentForce and dedupKey == self._lastSavedJson then
+            self._dirty = false
+            self._queuedSave = false
+            return true, nil
+        end
+
+        self._isWriting = true
+        self._writeSeq += 1
+        local seq = self._writeSeq
+
+        self._adapter:ensureFolder(self._folderName)
+        -- Back up existing valid config before overwriting primary (never poison backup with corrupt JSON)
+        local prevOk, prevRaw = self._adapter:read(self._primaryPath)
+        if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
+            local prevDecOk, prevParsed = decodeJson(prevRaw)
+            if prevDecOk and migrateDocument(prevParsed, self._workspaceId) ~= nil then
+                self._adapter:write(self._backupPath, prevRaw)
+            end
+        end
+
+        local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
+        self._isWriting = false
+
+        if not okWrite then
+            self._dirty = true
+            self._queuedSave = false
+            self._lastError = writeErr or "write_failed"
+            return false, self._lastError
+        end
+
+        if seq == self._writeSeq then
+            self._lastSavedJson = dedupKey
+            self._dirty = false
+            self._lastError = nil
+        end
+
+        if not self._queuedSave then
+            return true, nil
+        end
         self._queuedSave = false
-        return self:_writeDocument(false)
+        currentForce = false
     end
+
     return true, nil
 end
 
@@ -10395,9 +10511,12 @@ function configManager:MarkDirty()
     end)
 end
 
-function configManager:SaveNow(force: boolean?, _expectedSeq: number?): (boolean, string?)
+function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean, string?)
     if not self._enabled then
         return false, "disabled"
+    end
+    if expectedSeq ~= nil and expectedSeq ~= self._writeSeq then
+        return true, nil
     end
     if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
         pcall((task :: any).cancel, self._debounceHandle)
@@ -10417,7 +10536,7 @@ function configManager:Flush(): (boolean, string?)
         pcall((task :: any).cancel, self._debounceHandle)
         self._debounceHandle = nil
     end
-    if not self._dirty and self:HasSavedProfile() then
+    if not self._dirty then
         return true, nil
     end
     return self:SaveNow(false)
@@ -10436,7 +10555,7 @@ function configManager:ApplyProfile(profileName: string, persistSelection: boole
         self._window._registry:clearPendingValues()
     end
 
-    if persistSelection and self._enabled then
+    if persistSelection and self._enabled and profileData ~= nil then
         return self:_writeDocument(true)
     end
     return true, nil
@@ -10487,6 +10606,22 @@ function configManager:ResetDefaults(): (boolean, string?)
     win:SetCollapsed(false)
     win:SetTouch(false)
     win._animations = true
+    local defW = win._defaultW or 980
+    local defH = win._defaultH or 640
+    win._baseW = defW
+    win._baseH = defH
+    win._mainFrame.Size = UDim2.fromOffset(defW, defH)
+    local vp = runtime.getViewportSize()
+    local s = math.max(0.5, win._scale or 1)
+    win._mainFrame.Position = UDim2.fromOffset(
+        math.max(16, math.round(((vp.X / s) - defW) * 0.5)),
+        math.max(28, math.round(((vp.Y / s) - defH) * 0.5))
+    )
+    win._pendingSelectedTab = nil
+    win._pendingCategories = {}
+    if win._tabs and win._tabs[1] then
+        win._tabs[1]:Select()
+    end
     self._initializing = wasInit
     self:MarkDirty()
     return self:SaveNow(true)
@@ -13148,9 +13283,21 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
     end
     local cancelled = false
     local handle: any = nil
-    local function cancel()
+    local cancel: () -> ()
+    local function removeItem()
+        local idx = table.find(self._items, cancel)
+        if idx then
+            local n = #self._items
+            if idx ~= n then
+                self._items[idx] = self._items[n]
+            end
+            self._items[n] = nil
+        end
+    end
+    cancel = function()
         if cancelled then return end
         cancelled = true
+        removeItem()
         if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
             pcall((task :: any).cancel, handle)
         end
@@ -13161,6 +13308,7 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
             return
         end
         cancelled = true
+        removeItem()
         fn()
     end)
     return cancel
@@ -14467,9 +14615,25 @@ function storage.createHostAdapter(): StorageAdapter?
             end
             return true, nil
         end
-        return self:write(path, "")
+        return false, "remove_unsupported"
     end
     return adapter :: StorageAdapter
+end
+
+local function invokeCustom(fn: (...any) -> ...any, custom: any, plainArgCount: number, ...: any): (boolean, ...any)
+    if custom._useSelf == true or getmetatable(custom) ~= nil then
+        return pcall(fn, custom, ...)
+    end
+    if typeof(debug) == "table" and typeof((debug :: any).info) == "function" then
+        local okInfo, numParams, isVararg = pcall((debug :: any).info, fn, "a")
+        if okInfo and typeof(numParams) == "number" and not isVararg then
+            if numParams > plainArgCount then
+                return pcall(fn, custom, ...)
+            end
+            return pcall(fn, ...)
+        end
+    end
+    return pcall(fn, custom, ...)
 end
 
 function storage.wrapCustomAdapter(custom: any): StorageAdapter?
@@ -14479,21 +14643,21 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
     local adapter: any = { name = tostring(custom.name or "custom") }
     function adapter:isPersistent(): boolean
         if typeof(custom.isPersistent) == "function" then
-            local ok, res = pcall(custom.isPersistent, custom)
+            local ok, res = invokeCustom(custom.isPersistent, custom, 0)
             return ok and res == true
         end
         return true
     end
     function adapter:sanitizeKey(k: string): string
         if typeof(custom.sanitizeKey) == "function" then
-            local ok, res = pcall(custom.sanitizeKey, custom, k)
+            local ok, res = invokeCustom(custom.sanitizeKey, custom, 1, k)
             if ok and typeof(res) == "string" then return res end
         end
         return storage.sanitizeKey(k)
     end
     function adapter:ensureFolder(folder: string): (boolean, string?)
         if typeof(custom.ensureFolder) == "function" then
-            local ok, res, err = pcall(custom.ensureFolder, custom, folder)
+            local ok, res, err = invokeCustom(custom.ensureFolder, custom, 1, folder)
             if not ok then return false, tostring(res) end
             return res ~= false, err
         end
@@ -14501,14 +14665,14 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
     end
     function adapter:exists(path: string): boolean
         if typeof(custom.exists) == "function" then
-            local ok, res = pcall(custom.exists, custom, path)
+            local ok, res = invokeCustom(custom.exists, custom, 1, path)
             return ok and res == true
         end
         local ok, raw = self:read(path)
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
-        local ok, a, b, c = pcall(custom.read, custom, path)
+        local ok, a, b, c = invokeCustom(custom.read, custom, 1, path)
         if not ok then return false, nil, tostring(a) end
         if typeof(a) == "boolean" then
             return a, b, c
@@ -14518,7 +14682,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return false, nil, "not_found"
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        local ok, a, b = pcall(custom.write, custom, path, content)
+        local ok, a, b = invokeCustom(custom.write, custom, 2, path, content)
         if not ok then return false, tostring(a) end
         if typeof(a) == "boolean" then
             return a, b
@@ -14527,7 +14691,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
     end
     function adapter:remove(path: string): (boolean, string?)
         if typeof(custom.remove) == "function" then
-            local ok, a, b = pcall(custom.remove, custom, path)
+            local ok, a, b = invokeCustom(custom.remove, custom, 1, path)
             if not ok then return false, tostring(a) end
             if typeof(a) == "boolean" then return a, b end
             return true, nil

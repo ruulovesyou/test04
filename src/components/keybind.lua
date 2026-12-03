@@ -78,9 +78,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     })
     tb:bind(label, "TextColor3", "text")
 
+    local initKey = registry:get(flag) or defaultKey
     local keyDisplay = instance.create("TextButton", {
         Name = "KeyButton",
-        Text = defaultKey.key,
+        Text = tostring(initKey.key),
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
         TextSize = window:_fontSize(-2),

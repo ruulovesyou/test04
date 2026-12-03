@@ -244,7 +244,6 @@ function popover.new(window: any)
         _updateState = "Unknown",
         _token = 0,
         _zCursor = 62,
-        _inputState = setmetatable({}, { __mode = "k" }),
     }, popover)
 
     backdrop.MouseButton1Click:Connect(function()
@@ -370,7 +369,30 @@ end
 function popover:_syncInput(active: boolean)
     local win = self._window
     if not win or not win._gui or not win._gui.Parent then return end
-    -- O(1) modal isolation: OutsideCatcher/DialogBackdrop + CanInteract guards isolate input without scanning GetDescendants().
+    -- O(1) / O(stack depth) hierarchical Interactable gating without GetDescendants()
+    pcall(function()
+        if win._mainFrame then
+            (win._mainFrame :: any).Interactable = not active
+        end
+        local stackCount = #self._stack
+        local dialogOpen = self._dialogMask and self._dialogMask.Visible == true
+        for i, entry in ipairs(self._stack) do
+            if entry.panel and entry.panel.Parent then
+                (entry.panel :: any).Interactable = (not dialogOpen) and (i == stackCount)
+            end
+        end
+        if self._menu and self._menu.Parent then
+            (self._menu :: any).Interactable = (not dialogOpen) and (stackCount == 0) and self._menu.Visible
+        end
+        local searchInteractive = (not active)
+            or (self._externalDimTrans ~= nil and stackCount == 0 and not dialogOpen and not (self._menu and self._menu.Visible))
+        if win._searchWrap and win._searchWrap.Parent then
+            (win._searchWrap :: any).Interactable = searchInteractive
+        end
+        if win._searchPop and win._searchPop.Parent then
+            (win._searchPop :: any).Interactable = searchInteractive
+        end
+    end)
     local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
     if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
     if active and win._tooltip then win._tooltip:Hide() end

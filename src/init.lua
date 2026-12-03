@@ -50,33 +50,6 @@ SubUI = {
     _storageAdapter = nil :: any,
 }
 
-local function serializeSnapshot(snap: { [string]: any }): { [string]: any }
-    local out = {}
-    for k, v in pairs(snap) do
-        if typeof(v) == "Color3" then
-            local r = math.clamp(math.round(v.R * 255), 0, 255)
-            local g = math.clamp(math.round(v.G * 255), 0, 255)
-            local b = math.clamp(math.round(v.B * 255), 0, 255)
-            out[k] = { __type = "Color3", hex = string.format("#%02x%02x%02x", r, g, b) }
-        else
-            out[k] = v
-        end
-    end
-    return out
-end
-
-local function deserializeSnapshot(data: { [string]: any }): { [string]: any }
-    local out = {}
-    for k, v in pairs(data) do
-        if typeof(v) == "table" and v.__type == "Color3" and typeof(v.hex) == "string" then
-            out[k] = utility.hex(v.hex)
-        else
-            out[k] = v
-        end
-    end
-    return out
-end
-
 function SubUI:CreateWindow(props: { [string]: any }?)
     local win = window.new(self, props or {})
     table.insert(self._windows, win)
@@ -132,7 +105,11 @@ function SubUI:SaveConfig(filename: string?): boolean
             ok, err = cm:SaveNow(true)
         end
         if ok then
-            self:Notify("Configuration saved" .. (if filename then (": " .. tostring(filename)) else ""))
+            if not cm:IsPersistent() then
+                self:Notify("Session snapshot saved (persistent disk storage unavailable)")
+            else
+                self:Notify("Configuration saved" .. (if filename then (": " .. tostring(filename)) else ""))
+            end
         elseif not cm:IsPersistent() then
             self:Notify("Filesystem unavailable; config kept in memory.")
         else

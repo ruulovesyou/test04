@@ -168,9 +168,25 @@ function storage.createHostAdapter(): StorageAdapter?
             end
             return true, nil
         end
-        return self:write(path, "")
+        return false, "remove_unsupported"
     end
     return adapter :: StorageAdapter
+end
+
+local function invokeCustom(fn: (...any) -> ...any, custom: any, plainArgCount: number, ...: any): (boolean, ...any)
+    if custom._useSelf == true or getmetatable(custom) ~= nil then
+        return pcall(fn, custom, ...)
+    end
+    if typeof(debug) == "table" and typeof((debug :: any).info) == "function" then
+        local okInfo, numParams, isVararg = pcall((debug :: any).info, fn, "a")
+        if okInfo and typeof(numParams) == "number" and not isVararg then
+            if numParams > plainArgCount then
+                return pcall(fn, custom, ...)
+            end
+            return pcall(fn, ...)
+        end
+    end
+    return pcall(fn, custom, ...)
 end
 
 function storage.wrapCustomAdapter(custom: any): StorageAdapter?
@@ -180,21 +196,21 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
     local adapter: any = { name = tostring(custom.name or "custom") }
     function adapter:isPersistent(): boolean
         if typeof(custom.isPersistent) == "function" then
-            local ok, res = pcall(custom.isPersistent, custom)
+            local ok, res = invokeCustom(custom.isPersistent, custom, 0)
             return ok and res == true
         end
         return true
     end
     function adapter:sanitizeKey(k: string): string
         if typeof(custom.sanitizeKey) == "function" then
-            local ok, res = pcall(custom.sanitizeKey, custom, k)
+            local ok, res = invokeCustom(custom.sanitizeKey, custom, 1, k)
             if ok and typeof(res) == "string" then return res end
         end
         return storage.sanitizeKey(k)
     end
     function adapter:ensureFolder(folder: string): (boolean, string?)
         if typeof(custom.ensureFolder) == "function" then
-            local ok, res, err = pcall(custom.ensureFolder, custom, folder)
+            local ok, res, err = invokeCustom(custom.ensureFolder, custom, 1, folder)
             if not ok then return false, tostring(res) end
             return res ~= false, err
         end
@@ -202,14 +218,14 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
     end
     function adapter:exists(path: string): boolean
         if typeof(custom.exists) == "function" then
-            local ok, res = pcall(custom.exists, custom, path)
+            local ok, res = invokeCustom(custom.exists, custom, 1, path)
             return ok and res == true
         end
         local ok, raw = self:read(path)
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
-        local ok, a, b, c = pcall(custom.read, custom, path)
+        local ok, a, b, c = invokeCustom(custom.read, custom, 1, path)
         if not ok then return false, nil, tostring(a) end
         if typeof(a) == "boolean" then
             return a, b, c
@@ -219,7 +235,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return false, nil, "not_found"
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        local ok, a, b = pcall(custom.write, custom, path, content)
+        local ok, a, b = invokeCustom(custom.write, custom, 2, path, content)
         if not ok then return false, tostring(a) end
         if typeof(a) == "boolean" then
             return a, b
@@ -228,7 +244,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
     end
     function adapter:remove(path: string): (boolean, string?)
         if typeof(custom.remove) == "function" then
-            local ok, a, b = pcall(custom.remove, custom, path)
+            local ok, a, b = invokeCustom(custom.remove, custom, 1, path)
             if not ok then return false, tostring(a) end
             if typeof(a) == "boolean" then return a, b end
             return true, nil

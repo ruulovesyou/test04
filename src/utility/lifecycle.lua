@@ -85,9 +85,21 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
     end
     local cancelled = false
     local handle: any = nil
-    local function cancel()
+    local cancel: () -> ()
+    local function removeItem()
+        local idx = table.find(self._items, cancel)
+        if idx then
+            local n = #self._items
+            if idx ~= n then
+                self._items[idx] = self._items[n]
+            end
+            self._items[n] = nil
+        end
+    end
+    cancel = function()
         if cancelled then return end
         cancelled = true
+        removeItem()
         if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
             pcall((task :: any).cancel, handle)
         end
@@ -98,6 +110,7 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
             return
         end
         cancelled = true
+        removeItem()
         fn()
     end)
     return cancel

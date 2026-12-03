@@ -275,7 +275,7 @@ function toggle:_openSettings()
             local kind = item.type or "toggle"
             if kind == "segmented" or kind == "dropdown" then
                 local opts = item.options or { "Standard", "Fast" }
-                reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts })
+                reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts, persist = item.persist })
                 local r = instance.create("Frame", {
                     Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
@@ -366,7 +366,7 @@ function toggle:_openSettings()
                 local mx = item.max or 100
                 local st = item.step or 1
                 local unit = item.unit or ""
-                reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit })
+                reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit, persist = item.persist })
                 local r = instance.create("Frame", {
                     Size = UDim2.new(1, 0, 0, 48),
                     BackgroundColor3 = tb:get("hover"),
@@ -482,7 +482,7 @@ function toggle:_openSettings()
                     valLbl.Text = tostring(v) .. unit
                 end)
             else
-                reg:register({ flag = subFlag, type = "check", default = item.default == true })
+                reg:register({ flag = subFlag, type = "check", default = item.default == true, persist = item.persist })
                 local r = instance.create("TextButton", {
                     Text = "",
                     AutoButtonColor = false,

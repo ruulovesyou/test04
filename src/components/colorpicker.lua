@@ -87,7 +87,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         Name = "Swatch",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = defaultColor,
+        BackgroundColor3 = toColor3(registry:get(flag)),
         Size = UDim2.fromOffset(34, 24),
         Position = UDim2.new(1, -34, 0.5, -12),
         Parent = row,

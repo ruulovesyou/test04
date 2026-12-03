@@ -79,9 +79,9 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = guiParent,
     }) :: ScreenGui
 
-    local tb = themeBinder.new()
-    local reg = registry.new()
-    local layoutSignal = Signal.new()
+    local tb = initScope:add(themeBinder.new())
+    local reg = initScope:add(registry.new())
+    local layoutSignal = initScope:add(Signal.new())
 
     local main = instance.create("Frame", {
         Name = "WindowFrame",
@@ -669,6 +669,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _gui = screenGui,
         _mainFrame = main,
         _uiScale = uiScale,
+        _defaultW = baseW,
+        _defaultH = baseH,
         _baseW = baseW,
         _baseH = baseH,
         _autoScale = autoScale,
@@ -733,11 +735,11 @@ function window.new(framework: any, props: { [string]: any }?)
         return self._animations
     end)
 
-    local popMgr = popover.new(self)
-    local tipMgr = tooltip.new(self)
-    local notifStack = notification.new(screenGui, tb, function()
+    local popMgr = initScope:add(popover.new(self))
+    local tipMgr = initScope:add(tooltip.new(self))
+    local notifStack = initScope:add(notification.new(screenGui, tb, function()
         return self._animations
-    end)
+    end))
     self._popover = popMgr
     self._tooltip = tipMgr
     self._notification = notifStack
@@ -745,6 +747,10 @@ function window.new(framework: any, props: { [string]: any }?)
     local ws = runtime.Workspace
     self._vpConn = nil
     self._camConn = nil
+    initScope:add(function()
+        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+        if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
+    end)
     local function onViewportChanged()
         if self._destroyed then return end
         if self._autoScale then
@@ -772,14 +778,14 @@ function window.new(framework: any, props: { [string]: any }?)
         self:SetCollapsed(true)
     end
 
-    self._cleanupDrag = drag.makeDraggable(brand, main, {
+    self._cleanupDrag = initScope:add(drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    })
-    self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
+    }))
+    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
         onResize = function()
@@ -793,7 +799,7 @@ function window.new(framework: any, props: { [string]: any }?)
             self._baseH = math.max(280, main.Size.Y.Offset)
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    })
+    }))
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -1292,7 +1298,7 @@ function window.new(framework: any, props: { [string]: any }?)
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             local uis = runtime.UserInputService
             local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
-            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible then
+            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
                 searchBox:CaptureFocus()
                 return
             end
@@ -1329,14 +1335,21 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
     end
 
+    initScope:add(function()
+        for _, conn in ipairs(self._connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(self._connections)
+    end)
+
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
-        self._toggleKeyConn = runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed then return end
+        self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed or self._capturingKey then return end
             if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
                 self:SetVisible(not self._mainFrame.Visible)
             end
-        end)
+        end))
     end
 
     if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
@@ -1374,6 +1387,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
     initScope:delay(0, function()
         if not self._destroyed then
+            self:_finalizeTabSelection()
             cfgMgr:FinishInit()
         end
     end)
@@ -1690,6 +1704,8 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
+    elseif self._themeBinder:palette() == nil then
+        self:SetTheme(self._themeName or "Original")
     end
     if ws.autoScale == true then
         self:SetScale(nil)
@@ -1759,6 +1775,11 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
 
     if typeof(profileData.controls) == "table" then
         self._registry:clearPendingValues()
+        for flag, spec in pairs(self._registry._controls) do
+            if spec.persist ~= false and profileData.controls[flag] == nil then
+                self._registry:reset(flag, { silentCallback = true, source = "restore" })
+            end
+        end
         self._registry:restore(profileData.controls, {
             silentCallback = true,
             source = "restore",
@@ -1769,7 +1790,27 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
     if cm then cm._initializing = prevInit end
 end
 
+function window:_finalizeTabSelection()
+    if self._pendingSelectedTab ~= nil and not self._favActive and #self._tabs > 0 then
+        local anySelected = false
+        for _, t in ipairs(self._tabs) do
+            if t._selected then
+                anySelected = true
+                break
+            end
+        end
+        self._pendingSelectedTab = nil
+        if not anySelected then
+            if self._tabs[1]._category then
+                self:_expandCategory(self._tabs[1]._category)
+            end
+            self._tabs[1]:Select()
+        end
+    end
+end
+
 function window:LoadConfiguration()
+    self:_finalizeTabSelection()
     if self._configManager then
         self._configManager:FinishInit()
     end
@@ -1959,8 +2000,23 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         table.insert(self._tabs, t)
         local pendingTab = self._pendingSelectedTab
         if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
-            self:_expandCategory(catObj)
+            self._pendingSelectedTab = nil
+            local savedCats = self._pendingCategories
+            if savedCats and next(savedCats) ~= nil then
+                catObj._open = true
+                catObj._updateVisual(false)
+            else
+                self:_expandCategory(catObj)
+            end
             t:Select()
+            if savedCats then
+                for _, c in ipairs(self._categories) do
+                    if typeof(savedCats[c._name]) == "boolean" then
+                        c._open = savedCats[c._name] or (c == catObj)
+                        c._updateVisual(false)
+                    end
+                end
+            end
         elseif #self._tabs == 1 and not pendingTab then
             self:_expandCategory(catObj)
             t:Select()
@@ -2105,8 +2161,8 @@ function window:SetVisible(visible: boolean)
     if visible then
         if self._reopenBtn.Visible and self._animations then
             runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
-            task.delay(style.Timing.Tab, function()
-                if self._mainFrame.Visible then self._reopenBtn.Visible = false end
+            self._scope:delay(style.Timing.Tab, function()
+                if not self._destroyed and self._mainFrame.Visible then self._reopenBtn.Visible = false end
             end)
         else
             self._reopenBtn.Visible = false
@@ -2160,6 +2216,7 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     end
     local pendingTab = self._pendingSelectedTab
     if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+        self._pendingSelectedTab = nil
         t:Select()
     elseif #self._tabs == 1 and not pendingTab then
         t:Select()
