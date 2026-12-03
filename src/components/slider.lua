@@ -249,9 +249,11 @@ window:_trackConnection(uis.InputChanged:Connect(function(input)
         end
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateDisplay(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateDisplay(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()

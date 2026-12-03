@@ -739,9 +739,11 @@ instance.own(row, window._layoutSignal:Connect(function()
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         paintTrigger()
-        self._callback(val, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
     paintTrigger()

@@ -379,10 +379,12 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         end, clearDrags)
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         local col = toColor3(val)
         swatch.BackgroundColor3 = col
-        self._callback(col, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, col, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()

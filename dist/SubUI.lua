@@ -257,9 +257,11 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateVisual(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, tb:onChange(function()
@@ -662,10 +664,12 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         end, clearDrags)
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         local col = toColor3(val)
         swatch.BackgroundColor3 = col
-        self._callback(col, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, col, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
@@ -1667,9 +1671,11 @@ instance.own(row, window._layoutSignal:Connect(function()
     end
 
     trigger.MouseButton1Click:Connect(openPopover)
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         paintTrigger()
-        self._callback(val, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
     paintTrigger()
@@ -2032,9 +2038,11 @@ window:_trackConnection(uis.InputChanged:Connect(function(input)
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateDisplay(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateDisplay(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
@@ -2410,6 +2418,10 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
+    local isSensitive = props.Sensitive == true or props.sensitive == true or props.Password == true or props.password == true
+    local explicitPersist = if props.Persist ~= nil then props.Persist elseif props.persist ~= nil then props.persist else nil
+    local shouldPersist = if isSensitive then false elseif isNumeric then (explicitPersist ~= false) else (explicitPersist == true)
+
     registry:register({
         flag = flag,
         type = if isNumeric then mode else "text",
@@ -2417,6 +2429,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         min = if isNumeric then min else nil,
         max = if isNumeric then max else nil,
         step = if isNumeric then step else nil,
+        persist = shouldPersist,
     })
 
     local row = instance.create("Frame", {
@@ -2603,9 +2616,11 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         textBox.Text = tostring(val)
-        self._callback(val, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
@@ -2911,9 +2926,11 @@ window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(inp
         end), row)
     end
 
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         keyDisplay.Text = val.key
-        self._callback(val, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
@@ -4812,12 +4829,16 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         end)
 
         addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
-        addInPlaceSwitch("Animations", function() return win._animations end, function(v) win._animations = v end)
+        addInPlaceSwitch("Animations", function() return win._animations end, function(v)
+            win._animations = v
+            if win._configManager then win._configManager:MarkDirty() end
+        end)
         addInPlaceSwitch("Touch targets", function() return win._touch end, function(v) win:SetTouch(v) end)
 
         -- TAB 3: SAVE CONFIGS
         local cfgPage = tabPages["Save Configs"]
-        local profiles = { "Default", "Custom 1", "Custom 2" }
+        local cfgMgr = win._configManager
+        local profiles = if cfgMgr then cfgMgr:ListProfiles() else { "Default", "Custom 1", "Custom 2" }
 
         local profRow = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 36),
@@ -4918,7 +4939,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         instance.corner(delBtn, 6)
 
         local function refreshCfgButtons()
-            local hasSnap = win._profiles[win._profile] ~= nil
+            local hasSnap = if cfgMgr then cfgMgr:HasSavedProfile(win._profile) else (win._profiles[win._profile] ~= nil)
             loadBtn.Active = hasSnap
             delBtn.Active = hasSnap
             loadBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
@@ -4927,15 +4948,41 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             delBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
             delBtn.TextTransparency = if hasSnap then 0 else 0.5
             if statusLabel then
-                statusLabel.Text = if hasSnap
-                    then ("Session snapshot ready for " .. win._profile .. ".")
-                    else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                if cfgMgr then
+                    local lastErr = cfgMgr:GetLastError()
+                    if lastErr and lastErr ~= "recovered_from_backup" then
+                        statusLabel.Text = "Storage error (" .. tostring(lastErr) .. ") for " .. win._profile .. "."
+                    elseif not cfgMgr:IsPersistent() then
+                        statusLabel.Text = if hasSnap
+                            then ("Session snapshot ready for " .. win._profile .. " (in-memory only).")
+                            else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                    else
+                        statusLabel.Text = if hasSnap
+                            then ("Saved on disk for " .. win._profile .. " (" .. cfgMgr._workspaceId .. ").")
+                            else ("No saved config for " .. win._profile .. " yet.")
+                    end
+                else
+                    statusLabel.Text = if hasSnap
+                        then ("Session snapshot ready for " .. win._profile .. ".")
+                        else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                end
             end
         end
 
         profBtn.MouseButton1Click:Connect(function()
             local idx = table.find(profiles, win._profile) or 1
-            win._profile = profiles[(idx % #profiles) + 1]
+            local nextProf = profiles[(idx % #profiles) + 1]
+            if cfgMgr then
+                cfgMgr:Flush()
+                cfgMgr:ApplyProfile(nextProf, true)
+                local pal = themes.resolve(win._themeName)
+                updateThemeSelectionVisual()
+                densityBtn.Text = win._density
+                syncScaleVisual(true)
+                local _ = pal
+            else
+                win._profile = nextProf
+            end
             profBtn.Text = win._profile
             refreshCfgButtons()
         end)
@@ -4958,23 +5005,51 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         refreshCfgButtons()
 
         saveBtn.MouseButton1Click:Connect(function()
-            win._profiles[win._profile] = win:Snapshot()
-            refreshCfgButtons()
-            win:Notify("Saved profile: " .. win._profile)
+            if cfgMgr then
+                local ok, err = cfgMgr:SaveNow(true)
+                refreshCfgButtons()
+                if ok then
+                    win:Notify("Saved profile: " .. win._profile)
+                else
+                    win:Notify("Save failed: " .. tostring(err or "unavailable"))
+                end
+            else
+                win._profiles[win._profile] = win:Snapshot()
+                refreshCfgButtons()
+                win:Notify("Saved profile: " .. win._profile)
+            end
         end)
         loadBtn.MouseButton1Click:Connect(function()
+            if cfgMgr then
+                local ok, err = cfgMgr:ReloadProfile(win._profile)
+                refreshCfgButtons()
+                if ok then
+                    updateThemeSelectionVisual()
+                    densityBtn.Text = win._density
+                    syncScaleVisual(true)
+                    win:Notify("Loaded profile: " .. win._profile)
+                else
+                    win:Notify("Load failed: " .. tostring(err or "not found"))
+                end
+                return
+            end
             local snap = win._profiles[win._profile]
             if not snap or typeof(snap) ~= "table" then return end
             pcall(function() win:Restore(snap) end)
             win:Notify("Loaded profile: " .. win._profile)
         end)
         delBtn.MouseButton1Click:Connect(function()
-            if not win._profiles[win._profile] then return end
+            local hasSaved = if cfgMgr then cfgMgr:HasSavedProfile(win._profile) else (win._profiles[win._profile] ~= nil)
+            if not hasSaved then return end
             self:Confirm(
                 "Delete saved configuration?",
                 "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
                 function()
-                    win._profiles[win._profile] = nil
+                    if cfgMgr then
+                        cfgMgr:DeleteProfile(win._profile)
+                    else
+                        win._profiles[win._profile] = nil
+                    end
                     refreshCfgButtons()
                     win:Notify("Saved configuration deleted")
                 end
@@ -5016,12 +5091,20 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         tb:bind(resetBtn, "TextColor3", "muted")
         resetBtn.MouseButton1Click:Connect(function()
             self:Confirm("Reset defaults?", "Reset interface theme, scale, and layout settings to defaults.", function()
-                win:SetTheme("Original")
-                win:SetDensity("Standard")
-                win:SetScale(nil)
-                win:SetCollapsed(false)
-                win:SetTouch(false)
-                win._animations = true
+                if cfgMgr then
+                    cfgMgr:ResetDefaults()
+                    updateThemeSelectionVisual()
+                    densityBtn.Text = win._density
+                    syncScaleVisual(true)
+                    refreshCfgButtons()
+                else
+                    win:SetTheme("Original")
+                    win:SetDensity("Standard")
+                    win:SetScale(nil)
+                    win:SetCollapsed(false)
+                    win:SetTouch(false)
+                    win._animations = true
+                end
                 win:Notify("Defaults restored")
             end)
         end)
@@ -5220,9 +5303,11 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateVisual(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, tb:onChange(function()
@@ -5625,9 +5710,11 @@ window:_trackConnection(uis.InputChanged:Connect(function(input)
         end
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateDisplay(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateDisplay(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
@@ -5873,6 +5960,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _isSubTab = isSubTab,
         _isCustomIcon = isCustomIcon,
         _name = tabName,
+        _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
         _navBtn = navBtn,
         _navPad = navPad,
         _activeBar = activeBar,
@@ -6000,6 +6088,7 @@ function tab:Select()
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
+    if win._onTabSelected then win:_onTabSelected(self) end
 
     if win._animations then
         self._columns.Position = UDim2.fromOffset(0, 6)
@@ -6103,6 +6192,35 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
+    if hasSettings then
+        local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
+        local subItems: { any } = specTbl.Controls or {
+            { type = "segmented", flag = flag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+            { type = "slider", flag = flag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
+            { type = "checkbox", flag = flag .. "_extra", title = "Additional option", default = false },
+        }
+        for _, item in ipairs(subItems) do
+            local subFlag = item.flag or (flag .. "_" .. tostring(item.title or "opt"))
+            local kind = item.type or "toggle"
+            if kind == "segmented" or kind == "dropdown" then
+                local opts = item.options or { "Standard", "Fast" }
+                registry:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts, persist = item.persist })
+            elseif kind == "slider" then
+                registry:register({
+                    flag = subFlag,
+                    type = "range",
+                    default = item.default or (item.min or 0),
+                    min = item.min or 0,
+                    max = item.max or 100,
+                    step = item.step or 1,
+                    unit = item.unit or "",
+                    persist = item.persist,
+                })
+            else
+                registry:register({ flag = subFlag, type = "check", default = item.default == true, persist = item.persist })
+            end
+        end
+    end
     local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     local statusDot: Frame? = nil
@@ -6248,9 +6366,11 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateVisual(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, tb:onChange(function()
@@ -6774,6 +6894,7 @@ local Signal = require(utility.signal)
 local style = require(utility.style)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
+local configManager = require(utility.configManager)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -7472,6 +7593,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
+        _pendingSelectedTab = nil :: string?,
+        _pendingCategories = {} :: { [string]: boolean },
         _themeName = initialTheme,
         _density = "Standard",
         _collapsed = false,
@@ -7531,6 +7654,9 @@ function window.new(framework: any, props: { [string]: any }?)
     self._cleanupDrag = drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        onEnd = function()
+            if self._configManager then self._configManager:MarkDirty() end
+        end,
     })
     self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
@@ -7540,6 +7666,11 @@ function window.new(framework: any, props: { [string]: any }?)
                 if t._selected then t:Reflow() end
             end
             self._popover:Reflow()
+        end,
+        onEnd = function()
+            self._baseW = math.max(380, main.Size.X.Offset)
+            self._baseH = math.max(280, main.Size.Y.Offset)
+            if self._configManager then self._configManager:MarkDirty() end
         end,
     })
 
@@ -8073,7 +8204,39 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
     end
 
-    self:SetTheme(initialTheme)
+    local cfgMgr = configManager.new(self, props)
+    self._configManager = cfgMgr
+    local loadedProfile = cfgMgr:LoadInitial()
+    cfgMgr:_syncWindowProfileCache()
+    if loadedProfile then
+        self:_applyLoadedProfile(loadedProfile)
+    else
+        self:SetTheme(initialTheme)
+    end
+
+    -- Mark any persisted control change dirty (debounced auto-save)
+    self:_trackConnection(reg:on("*", function(flag, _val, _old, meta)
+        if meta and meta.source == "restore" then return end
+        if reg:isPersistent(flag) then
+            cfgMgr:MarkDirty()
+        end
+    end))
+
+    -- Flush pending config when local player leaves
+    if runtime.Players and localPlayer then
+        self:_trackConnection(runtime.Players.PlayerRemoving:Connect(function(plr)
+            if plr == localPlayer then
+                cfgMgr:Flush()
+            end
+        end))
+    end
+
+    initScope:delay(0, function()
+        if not self._destroyed then
+            cfgMgr:FinishInit()
+        end
+    end)
+
     return self
     end, debug.traceback)
 
@@ -8261,6 +8424,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     self:Notify("Added to favorites")
                 end
                 syncStar(true)
+                if self._configManager then self._configManager:MarkDirty() end
                 if self._favActive then self:_renderFavorites() end
             end)
         end
@@ -8281,6 +8445,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                                 self:Notify("Added to favorites")
                             end
                             if entry._syncStar then entry._syncStar() end
+                            if self._configManager then self._configManager:MarkDirty() end
                             if self._favActive then self:_renderFavorites() end
                         end,
                     },
@@ -8533,6 +8698,7 @@ function window:_renderFavorites()
                                 onClick = function()
                                     self._pins[entry.flag] = nil
                                     if entry._syncStar then entry._syncStar() end
+                                    if self._configManager then self._configManager:MarkDirty() end
                                     self:_renderFavorites()
                                     self:Notify("Removed from favorites")
                                 end,
@@ -8599,6 +8765,105 @@ function window:_showFavorites()
     end
     self:_setFavoritesActive(true)
     self:_renderFavorites()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_onTabSelected(_t: any)
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_applyLoadedProfile(profileData: { [string]: any })
+    if typeof(profileData) ~= "table" then return end
+    local cm = self._configManager
+    local prevInit = if cm then cm._initializing else true
+    if cm then cm._initializing = true end
+
+    local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    if typeof(ws.theme) == "string" then
+        self:SetTheme(ws.theme)
+    end
+    if ws.autoScale == true then
+        self:SetScale(nil)
+    elseif typeof(ws.scale) == "number" then
+        self:SetScale(ws.scale)
+    end
+    if typeof(ws.density) == "string" then
+        self:SetDensity(ws.density)
+    end
+    if typeof(ws.animations) == "boolean" then
+        self._animations = ws.animations
+    end
+    if typeof(ws.touch) == "boolean" then
+        self:SetTouch(ws.touch)
+    end
+    if typeof(ws.collapsed) == "boolean" then
+        self:SetCollapsed(ws.collapsed)
+    end
+    if typeof(ws.size) == "table" and typeof(ws.size[1]) == "number" and typeof(ws.size[2]) == "number" then
+        self._baseW = math.max(380, ws.size[1])
+        self._baseH = math.max(280, ws.size[2])
+        self._mainFrame.Size = UDim2.fromOffset(self._baseW, self._baseH)
+    end
+    if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
+        self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
+    end
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+
+    if typeof(ws.favorites) == "table" then
+        local newPins: { [string]: boolean } = {}
+        for _, flag in ipairs(ws.favorites) do
+            if typeof(flag) == "string" and flag ~= "" then
+                newPins[flag] = true
+            end
+        end
+        self._pins = newPins
+        for _, entry in ipairs(self._controlEntries) do
+            if entry._syncStar then entry._syncStar() end
+        end
+    end
+
+    if typeof(ws.categories) == "table" then
+        self._pendingCategories = table.clone(ws.categories)
+        for _, cat in ipairs(self._categories) do
+            if typeof(self._pendingCategories[cat._name]) == "boolean" then
+                cat._open = self._pendingCategories[cat._name]
+                cat._updateVisual(false)
+            end
+        end
+    end
+
+    if typeof(ws.selectedTab) == "string" and ws.selectedTab ~= "" then
+        self._pendingSelectedTab = ws.selectedTab
+        if ws.selectedTab == "__favorites" then
+            self:_showFavorites()
+        else
+            for _, t in ipairs(self._tabs) do
+                if (t._id or t._name) == ws.selectedTab or t._name == ws.selectedTab then
+                    t:Select()
+                    break
+                end
+            end
+        end
+    elseif self._favActive then
+        self:_renderFavorites()
+    end
+
+    if typeof(profileData.controls) == "table" then
+        self._registry:clearPendingValues()
+        self._registry:restore(profileData.controls, {
+            silentCallback = true,
+            source = "restore",
+            stageUnregistered = true,
+        })
+    end
+
+    if cm then cm._initializing = prevInit end
+end
+
+function window:LoadConfiguration()
+    if self._configManager then
+        self._configManager:FinishInit()
+    end
 end
 
 function window:CreateCategory(name: string, iconInput: (string | number)?)
@@ -8783,7 +9048,11 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
         table.insert(catObj._tabs, t)
         table.insert(self._tabs, t)
-        if #self._tabs == 1 then
+        local pendingTab = self._pendingSelectedTab
+        if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+            self:_expandCategory(catObj)
+            t:Select()
+        elseif #self._tabs == 1 and not pendingTab then
             self:_expandCategory(catObj)
             t:Select()
         else
@@ -8801,6 +9070,7 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         elseif catObj._open then
             catObj._open = false
             updateCatVisual(true)
+            if self._configManager then self._configManager:MarkDirty() end
         else
             self:_expandCategory(catObj)
         end
@@ -8809,6 +9079,9 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
     tb:onChange(function() updateCatVisual(false) end)
 
     table.insert(self._categories, catObj)
+    if self._pendingCategories and typeof(self._pendingCategories[name]) == "boolean" then
+        catObj._open = self._pendingCategories[name]
+    end
     if self._collapsed then
         catObj._setCollapsed(true)
     else
@@ -8822,6 +9095,7 @@ function window:_expandCategory(targetCat: any)
         c._open = (c == targetCat)
         c._updateVisual(true)
     end
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetCollapsed(collapsed: boolean)
@@ -8882,22 +9156,25 @@ function window:SetCollapsed(collapsed: boolean)
         Size = UDim2.new(1, -sideW, 1, 0),
     }, self._animations)
     self._popover:Reflow()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetDensity(density: string)
     self._density = if density == "Compact" then "Compact" else "Standard"
     self._layoutSignal:Fire()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetTouch(enabled: boolean)
     self._touch = enabled == true
     self._layoutSignal:Fire()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetScale(scale: number?)
     if scale == nil then
         self._autoScale = true
-        self._scale = computeAutoScale(self._mainFrame.Size.X.Offset, self._mainFrame.Size.Y.Offset)
+        self._scale = computeAutoScale(self._baseW, self._baseH)
     else
         self._autoScale = false
         self._scale = math.clamp(scale, 0.5, 1.5)
@@ -8905,6 +9182,7 @@ function window:SetScale(scale: number?)
     self._uiScale.Scale = self._scale
     drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
     self._popover:Reflow()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetVisible(visible: boolean)
@@ -8933,6 +9211,7 @@ function window:SetVisible(visible: boolean)
             self._uiScale.Scale = self._scale
         end
     else
+        if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
         self._reopenBtn.Visible = true
         if self._animations then
@@ -8959,6 +9238,7 @@ function window:SetTheme(themeNameOrTable: any)
     local shouldAnimate = self._themeInitialized == true and self._animations == true
     self._themeInitialized = true
     self._themeBinder:apply(palette, shouldAnimate)
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:CreateTab(propsOrTitle: any, optionalIcon: any)
@@ -8969,7 +9249,10 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     if self._collapsed then
         t:_setCollapsed(true)
     end
-    if #self._tabs == 1 then
+    local pendingTab = self._pendingSelectedTab
+    if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+        t:Select()
+    elseif #self._tabs == 1 and not pendingTab then
         t:Select()
     end
     return t
@@ -8987,6 +9270,7 @@ function window:Restore(data: { [string]: any }) self._registry:restore(data) en
 function window:Destroy()
     if self._destroyed then return end
     self._destroyed = true
+    if self._configManager then self._configManager:Destroy() end
     if self._scope then self._scope:clean() end
     if self._cleanupDrag then self._cleanupDrag() end
     if self._cleanupResize then self._cleanupResize() end
@@ -9062,6 +9346,7 @@ SubUI = {
     },
     _activeWindow = nil :: any,
     _windows = {} :: { any },
+    _storageAdapter = nil :: any,
 }
 
 local function serializeSnapshot(snap: { [string]: any }): { [string]: any }
@@ -9129,50 +9414,52 @@ function SubUI:GetFlag(flag: string): any
     return nil
 end
 
-function SubUI:SaveConfig(filename: string): boolean
-    if not self._activeWindow then
-        return false
-    end
-    local writeFileFn = (getfenv() :: any)["writefile"]
-    local http = utility.Runtime.HttpService
-    if typeof(writeFileFn) ~= "function" or not http then
-        self:Notify("Filesystem unavailable; config kept in memory.")
-        return false
-    end
-    local encoded = http:JSONEncode(serializeSnapshot(self._activeWindow:Snapshot()))
-    local ok = pcall(writeFileFn, filename, encoded)
-    if ok then
-        self:Notify("Configuration saved: " .. filename)
-    end
-    return ok
+function SubUI:SetStorageAdapter(adapter: any)
+    self._storageAdapter = adapter
 end
 
-function SubUI:LoadConfig(filename: string): boolean
+function SubUI:SaveConfig(filename: string?): boolean
     if not self._activeWindow then
         return false
     end
-    local readFileFn = (getfenv() :: any)["readfile"]
-    local isFileFn = (getfenv() :: any)["isfile"]
-    local http = utility.Runtime.HttpService
-    if typeof(readFileFn) ~= "function" or not http then
-        self:Notify("Filesystem unavailable.")
+    local cm = self._activeWindow._configManager
+    if cm then
+        local ok, err
+        if filename and filename ~= "" then
+            ok, err = cm:ExportToFile(filename)
+        else
+            ok, err = cm:SaveNow(true)
+        end
+        if ok then
+            self:Notify("Configuration saved" .. (if filename then (": " .. tostring(filename)) else ""))
+        elseif not cm:IsPersistent() then
+            self:Notify("Filesystem unavailable; config kept in memory.")
+        else
+            self:Notify("Save failed: " .. tostring(err or "unknown error"))
+        end
+        return ok
+    end
+    return false
+end
+
+function SubUI:LoadConfig(filename: string?): boolean
+    if not self._activeWindow then
         return false
     end
-    if typeof(isFileFn) == "function" and not isFileFn(filename) then
-        self:Notify("Config file not found: " .. filename)
-        return false
-    end
-    local ok, raw = pcall(readFileFn, filename)
-    if not ok or typeof(raw) ~= "string" then
-        return false
-    end
-    local decodedOk, data = pcall(function()
-        return http:JSONDecode(raw)
-    end)
-    if decodedOk and typeof(data) == "table" then
-        self._activeWindow:Restore(deserializeSnapshot(data))
-        self:Notify("Configuration loaded: " .. filename)
-        return true
+    local cm = self._activeWindow._configManager
+    if cm then
+        local ok, err
+        if filename and filename ~= "" then
+            ok, err = cm:ImportFromFile(filename)
+        else
+            ok, err = cm:ReloadProfile()
+        end
+        if ok then
+            self:Notify("Configuration loaded" .. (if filename then (": " .. tostring(filename)) else ""))
+        else
+            self:Notify("Load failed: " .. tostring(err or "not found"))
+        end
+        return ok
     end
     return false
 end
@@ -9502,6 +9789,673 @@ return {
 }
 end
 
+__getNode("src/utility/configManager")
+__modules["src/utility/configManager"] = function(script, require)
+-- src/utility/configManager.lua
+-- SubUI V19 Persistent Configuration & Automatic Workspace Saving coordinator
+
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
+local themes = if script and script.Parent and script.Parent.Parent then require(script.Parent.Parent.themes) else require("../themes")
+
+local configManager = {}
+configManager.__index = configManager
+
+local SCHEMA_VERSION = 2
+local DEFAULT_PROFILES = { "Default", "Custom 1", "Custom 2" }
+
+local function encodeJson(tbl: any): (boolean, string?)
+    local http = runtime.HttpService
+    if http and typeof((http :: any).JSONEncode) == "function" then
+        local ok, res = pcall(function()
+            return http:JSONEncode(tbl)
+        end)
+        if ok and typeof(res) == "string" then
+            return true, res
+        end
+    end
+    return false, "json_unavailable"
+end
+
+local function decodeJson(raw: string): (boolean, any)
+    if typeof(raw) ~= "string" or raw == "" then
+        return false, nil
+    end
+    local http = runtime.HttpService
+    if http and typeof((http :: any).JSONDecode) == "function" then
+        local ok, res = pcall(function()
+            return http:JSONDecode(raw)
+        end)
+        if ok and typeof(res) == "table" then
+            return true, res
+        end
+    end
+    return false, nil
+end
+
+local function serializeValue(v: any): any
+    if typeof(v) == "Color3" then
+        local r = math.clamp(math.round(v.R * 255), 0, 255)
+        local g = math.clamp(math.round(v.G * 255), 0, 255)
+        local b = math.clamp(math.round(v.B * 255), 0, 255)
+        return { __type = "Color3", hex = string.format("#%02x%02x%02x", r, g, b) }
+    elseif typeof(v) == "table" then
+        local out = {}
+        for k, item in pairs(v) do
+            out[k] = serializeValue(item)
+        end
+        return out
+    end
+    return v
+end
+
+local function deserializeValue(v: any): any
+    if typeof(v) == "table" then
+        if v.__type == "Color3" and typeof(v.hex) == "string" then
+            local clean = v.hex:gsub("#", "")
+            if #clean == 6 and clean:match("^%x%x%x%x%x%x$") then
+                local r = tonumber(clean:sub(1, 2), 16) or 255
+                local g = tonumber(clean:sub(3, 4), 16) or 255
+                local b = tonumber(clean:sub(5, 6), 16) or 255
+                if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
+                    return (Color3 :: any).fromRGB(r, g, b)
+                end
+                return { R = r / 255, G = g / 255, B = b / 255 }
+            end
+        end
+        local out = {}
+        for k, item in pairs(v) do
+            out[k] = deserializeValue(item)
+        end
+        return out
+    end
+    return v
+end
+
+local function cloneTable(t: any): any
+    if typeof(t) ~= "table" then return t end
+    local copy = {}
+    for k, v in pairs(t) do
+        copy[k] = cloneTable(v)
+    end
+    return copy
+end
+
+local function validateWorkspace(raw: any): { [string]: any }
+    if typeof(raw) ~= "table" then
+        return {}
+    end
+    local ws: { [string]: any } = {}
+    if typeof(raw.theme) == "string" and raw.theme ~= "" then
+        -- Accept valid theme names
+        if themes.get(raw.theme).name == raw.theme or raw.theme == "Original" then
+            ws.theme = raw.theme
+        end
+    end
+    if typeof(raw.autoScale) == "boolean" then
+        ws.autoScale = raw.autoScale
+    end
+    if typeof(raw.scale) == "number" and raw.scale == raw.scale then
+        ws.scale = math.clamp(raw.scale, 0.5, 1.5)
+    end
+    if raw.density == "Standard" or raw.density == "Compact" then
+        ws.density = raw.density
+    end
+    if typeof(raw.animations) == "boolean" then
+        ws.animations = raw.animations
+    end
+    if typeof(raw.touch) == "boolean" then
+        ws.touch = raw.touch
+    end
+    if typeof(raw.collapsed) == "boolean" then
+        ws.collapsed = raw.collapsed
+    end
+    if typeof(raw.position) == "table" and typeof(raw.position[1]) == "number" and typeof(raw.position[2]) == "number" then
+        local px, py = raw.position[1], raw.position[2]
+        if px == px and py == py then
+            ws.position = { math.round(px), math.round(py) }
+        end
+    end
+    if typeof(raw.size) == "table" and typeof(raw.size[1]) == "number" and typeof(raw.size[2]) == "number" then
+        local sw, sh = raw.size[1], raw.size[2]
+        if sw == sw and sh == sh then
+            ws.size = { math.max(380, math.round(sw)), math.max(280, math.round(sh)) }
+        end
+    end
+    if typeof(raw.selectedTab) == "string" and raw.selectedTab ~= "" then
+        ws.selectedTab = raw.selectedTab
+    end
+    if typeof(raw.categories) == "table" then
+        local cats: { [string]: boolean } = {}
+        for k, v in pairs(raw.categories) do
+            if typeof(k) == "string" and typeof(v) == "boolean" then
+                cats[k] = v
+            end
+        end
+        ws.categories = cats
+    end
+    if typeof(raw.favorites) == "table" then
+        local favs: { string } = {}
+        for _, flag in ipairs(raw.favorites) do
+            if typeof(flag) == "string" and flag ~= "" and not table.find(favs, flag) then
+                table.insert(favs, flag)
+            end
+        end
+        ws.favorites = favs
+    end
+    return ws
+end
+
+local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: any }?
+    if typeof(rawDoc) ~= "table" then
+        return nil
+    end
+
+    -- Schema v2
+    if rawDoc.schemaVersion == SCHEMA_VERSION and typeof(rawDoc.profiles) == "table" then
+        local profiles: { [string]: any } = {}
+        for name, entry in pairs(rawDoc.profiles) do
+            if typeof(name) == "string" and name ~= "" and typeof(entry) == "table" then
+                local rawControls = if typeof(entry.controls) == "table" then entry.controls else {}
+                local controls = {}
+                for flag, val in pairs(rawControls) do
+                    if typeof(flag) == "string" and flag ~= "" then
+                        controls[flag] = deserializeValue(val)
+                    end
+                end
+                profiles[name] = {
+                    updatedAt = tonumber(entry.updatedAt) or 0,
+                    controls = controls,
+                    workspace = validateWorkspace(entry.workspace),
+                }
+            end
+        end
+        local active = if typeof(rawDoc.activeProfile) == "string" and rawDoc.activeProfile ~= ""
+            then rawDoc.activeProfile
+            else "Default"
+        return {
+            schemaVersion = SCHEMA_VERSION,
+            workspaceId = tostring(rawDoc.workspaceId or workspaceId),
+            activeProfile = active,
+            profiles = profiles,
+        }
+    end
+
+    -- Schema v1 (profiles without explicit workspace block or older shape)
+    if rawDoc.schemaVersion == 1 and typeof(rawDoc.profiles) == "table" then
+        local migrated = table.clone(rawDoc)
+        migrated.schemaVersion = SCHEMA_VERSION
+        return migrateDocument(migrated, workspaceId)
+    end
+
+    -- Legacy v0 flat snapshot ({ [flag] = value })
+    local controls = {}
+    for k, v in pairs(rawDoc) do
+        if typeof(k) == "string" and k ~= "" and k ~= "schemaVersion" then
+            controls[k] = deserializeValue(v)
+        end
+    end
+    return {
+        schemaVersion = SCHEMA_VERSION,
+        workspaceId = workspaceId,
+        activeProfile = "Default",
+        profiles = {
+            Default = {
+                updatedAt = os.time(),
+                controls = controls,
+                workspace = {},
+            },
+        },
+    }
+end
+
+function configManager.new(window: any, props: { [string]: any }?)
+    props = props or {}
+    local cfgSpec = if typeof(props.ConfigurationSaving) == "table"
+        then props.ConfigurationSaving
+        elseif typeof(props.configurationSaving) == "table" then props.configurationSaving
+        else {}
+
+    local enabled = true
+    if props.Persist == false or props.persist == false or cfgSpec.Enabled == false or cfgSpec.enabled == false then
+        enabled = false
+    end
+
+    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "SubUI")
+    local placeId = 0
+    pcall(function()
+        if game and (game :: any).PlaceId then
+            placeId = tonumber((game :: any).PlaceId) or 0
+        end
+    end)
+
+    local folderName = storage.sanitizeKey(cfgSpec.FolderName or cfgSpec.folderName or props.ConfigFolder or "SubUI")
+    local rawId = cfgSpec.FileName or cfgSpec.fileName or props.ConfigName or props.AppId or (winTitle .. "_" .. tostring(placeId))
+    local workspaceId = storage.sanitizeKey(rawId)
+    local primaryPath = folderName .. "/" .. workspaceId .. ".json"
+    local backupPath = folderName .. "/" .. workspaceId .. ".bak.json"
+    local debounceSec = math.max(0.05, tonumber(cfgSpec.Debounce or cfgSpec.debounce) or 0.40)
+
+    local fw = window._framework
+    local adapter = storage.resolve(props.Storage or props.storage or (if fw then fw._storageAdapter else nil))
+
+    local self = setmetatable({
+        _window = window,
+        _adapter = adapter,
+        _enabled = enabled,
+        _folderName = folderName,
+        _workspaceId = workspaceId,
+        _primaryPath = primaryPath,
+        _backupPath = backupPath,
+        _debounceSec = debounceSec,
+        _debounceHandle = nil :: any,
+        _initializing = true,
+        _dirty = false,
+        _writeSeq = 0,
+        _isWriting = false,
+        _queuedSave = false,
+        _lastSavedJson = nil :: string?,
+        _lastError = nil :: string?,
+        _doc = {
+            schemaVersion = SCHEMA_VERSION,
+            workspaceId = workspaceId,
+            activeProfile = "Default",
+            profiles = {} :: { [string]: any },
+        },
+    }, configManager)
+
+    return self
+end
+
+function configManager:IsEnabled(): boolean
+    return self._enabled
+end
+
+function configManager:IsPersistent(): boolean
+    return self._adapter:isPersistent()
+end
+
+function configManager:GetLastError(): string?
+    return self._lastError
+end
+
+function configManager:GetActiveProfile(): string
+    return self._doc.activeProfile or "Default"
+end
+
+function configManager:ListProfiles(): { string }
+    local list = table.clone(DEFAULT_PROFILES)
+    for name in pairs(self._doc.profiles) do
+        if not table.find(list, name) then
+            table.insert(list, name)
+        end
+    end
+    return list
+end
+
+function configManager:HasSavedProfile(name: string?): boolean
+    local target = name or self:GetActiveProfile()
+    return self._doc.profiles[target] ~= nil
+end
+
+function configManager:_readDocumentFromPath(path: string): (boolean, { [string]: any }?)
+    local ok, raw = self._adapter:read(path)
+    if not ok or typeof(raw) ~= "string" or raw == "" then
+        return false, nil
+    end
+    local decOk, parsed = decodeJson(raw)
+    if not decOk then
+        return false, nil
+    end
+    local migrated = migrateDocument(parsed, self._workspaceId)
+    if not migrated then
+        return false, nil
+    end
+    return true, migrated
+end
+
+function configManager:LoadInitial(): { [string]: any }?
+    if not self._enabled then
+        return nil
+    end
+    local ok, doc = self:_readDocumentFromPath(self._primaryPath)
+    if not ok then
+        local bakOk, bakDoc = self:_readDocumentFromPath(self._backupPath)
+        if bakOk and bakDoc then
+            doc = bakDoc
+            self._lastError = "recovered_from_backup"
+        elseif self._adapter:exists(self._primaryPath) then
+            self._lastError = "corrupted_config"
+            return nil
+        else
+            return nil
+        end
+    end
+
+    self._doc = doc :: any
+    local active = self:GetActiveProfile()
+    local profileData = self._doc.profiles[active]
+    if not profileData then
+        return nil
+    end
+    return profileData
+end
+
+function configManager:FinishInit()
+    self._initializing = false
+end
+
+function configManager:_captureWorkspaceState(): { [string]: any }
+    local win = self._window
+    local favs: { string } = {}
+    for flag, pinned in pairs(win._pins or {}) do
+        if pinned == true and typeof(flag) == "string" then
+            table.insert(favs, flag)
+        end
+    end
+    table.sort(favs)
+
+    local cats: { [string]: boolean } = {}
+    for _, c in ipairs(win._categories or {}) do
+        if typeof(c._name) == "string" then
+            cats[c._name] = (c._open == true)
+        end
+    end
+
+    local selectedTab: string? = nil
+    if win._favActive then
+        selectedTab = "__favorites"
+    else
+        for _, t in ipairs(win._tabs or {}) do
+            if t._selected then
+                selectedTab = t._id or t._name
+                break
+            end
+        end
+    end
+    if not selectedTab and typeof(win._pendingSelectedTab) == "string" then
+        selectedTab = win._pendingSelectedTab
+    end
+
+    local mainPos = win._mainFrame.Position
+    local mainSize = win._mainFrame.Size
+    return {
+        theme = win._themeName or "Original",
+        scale = math.round((win._scale or 1) * 100) / 100,
+        autoScale = win._autoScale == true,
+        density = win._density or "Standard",
+        animations = win._animations ~= false,
+        touch = win._touch == true,
+        collapsed = win._collapsed == true,
+        position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
+        size = { math.max(380, math.round(mainSize.X.Offset)), math.max(280, math.round(mainSize.Y.Offset)) },
+        selectedTab = selectedTab,
+        categories = cats,
+        favorites = favs,
+    }
+end
+
+function configManager:_buildActiveProfilePayload(): { [string]: any }
+    local win = self._window
+    local reg = win._registry
+    -- Merge pending (late/unregistered) values with live persisted registry values
+    local mergedControls = {}
+    for flag, val in pairs(reg:getPendingValues()) do
+        mergedControls[flag] = serializeValue(val)
+    end
+    for flag, val in pairs(reg:snapshot(true)) do
+        mergedControls[flag] = serializeValue(val)
+    end
+
+    return {
+        updatedAt = os.time(),
+        controls = mergedControls,
+        workspace = self:_captureWorkspaceState(),
+    }
+end
+
+function configManager:_syncWindowProfileCache()
+    local win = self._window
+    win._profile = self:GetActiveProfile()
+    win._profiles = {}
+    for name, entry in pairs(self._doc.profiles) do
+        win._profiles[name] = entry
+    end
+end
+
+function configManager:_writeDocument(force: boolean?): (boolean, string?)
+    if not self._enabled then
+        return false, "disabled"
+    end
+    if self._isWriting then
+        self._queuedSave = true
+        return true, nil
+    end
+
+    local okEnc, encoded = encodeJson(self._doc)
+    if not okEnc or not encoded then
+        self._lastError = "json_encode_failed"
+        return false, "json_encode_failed"
+    end
+
+    if not force and encoded == self._lastSavedJson then
+        self._dirty = false
+        return true, nil
+    end
+
+    self._isWriting = true
+    self._writeSeq += 1
+    local seq = self._writeSeq
+
+    self._adapter:ensureFolder(self._folderName)
+    -- Back up existing valid config before overwriting primary
+    local prevOk, prevRaw = self._adapter:read(self._primaryPath)
+    if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
+        self._adapter:write(self._backupPath, prevRaw)
+    end
+
+    local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
+    self._isWriting = false
+
+    if not okWrite then
+        self._dirty = true
+        self._lastError = writeErr or "write_failed"
+        if self._queuedSave then
+            self._queuedSave = false
+            return self:_writeDocument(true)
+        end
+        return false, self._lastError
+    end
+
+    if seq == self._writeSeq then
+        self._lastSavedJson = encoded
+        self._dirty = false
+        self._lastError = nil
+    end
+
+    if self._queuedSave then
+        self._queuedSave = false
+        return self:_writeDocument(false)
+    end
+    return true, nil
+end
+
+function configManager:MarkDirty()
+    if not self._enabled or self._initializing or self._window._destroyed then
+        return
+    end
+    self._dirty = true
+    if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
+        pcall((task :: any).cancel, self._debounceHandle)
+        self._debounceHandle = nil
+    end
+    local myToken = self._writeSeq
+    self._debounceHandle = task.delay(self._debounceSec, function()
+        self._debounceHandle = nil
+        if self._dirty and not self._window._destroyed then
+            self:SaveNow(false, myToken)
+        end
+    end)
+end
+
+function configManager:SaveNow(force: boolean?, _expectedSeq: number?): (boolean, string?)
+    if not self._enabled then
+        return false, "disabled"
+    end
+    if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
+        pcall((task :: any).cancel, self._debounceHandle)
+        self._debounceHandle = nil
+    end
+    local active = self:GetActiveProfile()
+    self._doc.profiles[active] = self:_buildActiveProfilePayload()
+    self:_syncWindowProfileCache()
+    return self:_writeDocument(force)
+end
+
+function configManager:Flush(): (boolean, string?)
+    if not self._enabled then
+        return false, "disabled"
+    end
+    if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
+        pcall((task :: any).cancel, self._debounceHandle)
+        self._debounceHandle = nil
+    end
+    if not self._dirty and self:HasSavedProfile() then
+        return true, nil
+    end
+    return self:SaveNow(false)
+end
+
+function configManager:ApplyProfile(profileName: string, persistSelection: boolean?): (boolean, string?)
+    local target = profileName
+    self._doc.activeProfile = target
+    local profileData = self._doc.profiles[target]
+    self:_syncWindowProfileCache()
+
+    if profileData then
+        self._window:_applyLoadedProfile(profileData)
+    else
+        -- Switching to an unsaved profile keeps current controls unless loaded/saved explicitly
+        self._window._registry:clearPendingValues()
+    end
+
+    if persistSelection and self._enabled then
+        return self:_writeDocument(true)
+    end
+    return true, nil
+end
+
+function configManager:ReloadProfile(profileName: string?): (boolean, string?)
+    local target = profileName or self:GetActiveProfile()
+    local ok, doc = self:_readDocumentFromPath(self._primaryPath)
+    if ok and doc then
+        self._doc = doc :: any
+    end
+    local profileData = self._doc.profiles[target]
+    if not profileData then
+        return false, "profile_not_found"
+    end
+    self._doc.activeProfile = target
+    self:_syncWindowProfileCache()
+    self._window:_applyLoadedProfile(profileData)
+    self._dirty = false
+    return true, nil
+end
+
+function configManager:DeleteProfile(profileName: string?): (boolean, string?)
+    local target = profileName or self:GetActiveProfile()
+    if not self._doc.profiles[target] then
+        return false, "profile_not_found"
+    end
+    self._doc.profiles[target] = nil
+    self:_syncWindowProfileCache()
+    return self:_writeDocument(true)
+end
+
+function configManager:ResetDefaults(): (boolean, string?)
+    local win = self._window
+    local wasInit = self._initializing
+    self._initializing = true
+    win._registry:resetAll({ silentCallback = true, source = "reset" })
+    win._pins = {}
+    for _, entry in ipairs(win._controlEntries or {}) do
+        if entry._syncStar then entry._syncStar() end
+    end
+    if win._favActive then
+        win:_renderFavorites()
+    end
+    win:SetTheme("Original")
+    win:SetDensity("Standard")
+    win:SetScale(nil)
+    win:SetCollapsed(false)
+    win:SetTouch(false)
+    win._animations = true
+    self._initializing = wasInit
+    self:MarkDirty()
+    return self:SaveNow(true)
+end
+
+function configManager:ExportToFile(filename: string): (boolean, string?)
+    local cleanPath, cleanFolder = storage.sanitizePath(self._folderName, filename)
+    if not cleanPath then
+        return false, "invalid_filename"
+    end
+    if cleanFolder then
+        self._adapter:ensureFolder(cleanFolder)
+    end
+    local payload = self:_buildActiveProfilePayload()
+    local doc = {
+        schemaVersion = SCHEMA_VERSION,
+        workspaceId = self._workspaceId,
+        activeProfile = self:GetActiveProfile(),
+        profiles = {
+            [self:GetActiveProfile()] = payload,
+        },
+    }
+    local okEnc, encoded = encodeJson(doc)
+    if not okEnc or not encoded then
+        return false, "json_encode_failed"
+    end
+    local okWrite, err = self._adapter:write(cleanPath, encoded)
+    if not okWrite then
+        self._lastError = err
+    end
+    return okWrite, err
+end
+
+function configManager:ImportFromFile(filename: string): (boolean, string?)
+    local cleanPath = storage.sanitizePath(self._folderName, filename)
+    local legacyPath = storage.sanitizeKey(filename)
+    local ok, doc = self:_readDocumentFromPath(cleanPath :: string)
+    if not ok then
+        ok, doc = self:_readDocumentFromPath(legacyPath)
+    end
+    if not ok or not doc then
+        return false, "load_failed"
+    end
+    local active = doc.activeProfile or "Default"
+    local profileData = doc.profiles and (doc.profiles[active] or doc.profiles.Default)
+    if not profileData then
+        return false, "empty_profile"
+    end
+    self._doc.profiles[self:GetActiveProfile()] = cloneTable(profileData)
+    self:_syncWindowProfileCache()
+    self._window:_applyLoadedProfile(profileData)
+    self:MarkDirty()
+    return true, nil
+end
+
+function configManager:Destroy()
+    self:Flush()
+    if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
+        pcall((task :: any).cancel, self._debounceHandle)
+        self._debounceHandle = nil
+    end
+end
+
+return configManager
+end
+
 __getNode("src/utility/drag")
 __modules["src/utility/drag"] = function(script, require)
 -- src/utility/drag.lua
@@ -9536,7 +10490,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -9564,8 +10518,9 @@ function drag.makeDraggable(
     end))
 
     table.insert(connections, uis.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
             dragging = false
+            if opts.onEnd then opts.onEnd() end
         end
     end))
 
@@ -9588,7 +10543,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -9624,8 +10579,9 @@ function drag.makeResizable(
     end))
 
     table.insert(connections, uis.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if resizing and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
             resizing = false
+            if opts.onEnd then opts.onEnd() end
         end
     end))
 
@@ -11607,6 +12563,8 @@ local style = require(script.style)
 local positionEngine = require(script.positionEngine)
 local motionEngine = require(script.motionEngine)
 local lifecycle = require(script.lifecycle)
+local storage = require(script.storage)
+local configManager = require(script.configManager)
 
 return {
     Instance = instance,
@@ -11620,6 +12578,8 @@ return {
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
     Lifecycle = lifecycle,
+    Storage = storage,
+    ConfigManager = configManager,
 
     -- Convenience shortcuts
     create = instance.create,
@@ -13197,6 +14157,262 @@ function signal:Destroy()
 end
 
 return signal
+end
+
+__getNode("src/utility/storage")
+__modules["src/utility/storage"] = function(script, require)
+-- src/utility/storage.lua
+-- Explicit capability-aware StorageAdapter (Injected -> Sandboxed Host Filesystem -> Session Memory)
+
+local storage = {}
+
+export type StorageAdapter = {
+    name: string,
+    isPersistent: (self: StorageAdapter) -> boolean,
+    sanitizeKey: (self: StorageAdapter, key: string) -> string,
+    read: (self: StorageAdapter, path: string) -> (boolean, string?, string?),
+    write: (self: StorageAdapter, path: string, content: string) -> (boolean, string?),
+    exists: (self: StorageAdapter, path: string) -> boolean,
+    remove: (self: StorageAdapter, path: string) -> (boolean, string?),
+    ensureFolder: (self: StorageAdapter, folder: string) -> (boolean, string?),
+}
+
+function storage.sanitizeKey(rawKey: any): string
+    local str = tostring(rawKey or "")
+    -- Strip directory traversal and unsafe path characters
+    str = str:gsub("%.%.", "_")
+    str = str:gsub("[/\\]+", "_")
+    str = str:gsub("[^%w_%-%.]", "_")
+    str = str:gsub("^[_%.]+", ""):gsub("[_%.]+$", "")
+    if #str > 64 then
+        str = str:sub(1, 64)
+    end
+    if str == "" then
+        return "default"
+    end
+    return str
+end
+
+function storage.sanitizePath(folder: string?, filename: string?): (string?, string?)
+    local cleanName = storage.sanitizeKey(filename or "config")
+    if not cleanName:match("%.json$") then
+        cleanName = cleanName .. ".json"
+    end
+    if folder and folder ~= "" then
+        local cleanFolder = storage.sanitizeKey(folder)
+        return cleanFolder .. "/" .. cleanName, cleanFolder
+    end
+    return cleanName, nil
+end
+
+-- Resolve optional host filesystem functions once outside hot paths
+local fsCaps: {
+    readfile: ((string) -> string)?,
+    writefile: ((string, string) -> ())?,
+    isfile: ((string) -> boolean)?,
+    delfile: ((string) -> ())?,
+    isfolder: ((string) -> boolean)?,
+    makefolder: ((string) -> ())?,
+} = {}
+
+do
+    pcall(function()
+        local env = getfenv() :: any
+        if typeof(env) == "table" then
+            if typeof(env["readfile"]) == "function" then fsCaps.readfile = env["readfile"] end
+            if typeof(env["writefile"]) == "function" then fsCaps.writefile = env["writefile"] end
+            if typeof(env["isfile"]) == "function" then fsCaps.isfile = env["isfile"] end
+            if typeof(env["delfile"]) == "function" then fsCaps.delfile = env["delfile"] end
+            if typeof(env["isfolder"]) == "function" then fsCaps.isfolder = env["isfolder"] end
+            if typeof(env["makefolder"]) == "function" then fsCaps.makefolder = env["makefolder"] end
+        end
+    end)
+end
+
+-- Shared in-memory session store preserves state across same-session window re-creation when disk I/O is absent.
+local sessionStore: { [string]: string } = {}
+
+function storage.createSessionAdapter(): StorageAdapter
+    local adapter: any = { name = "session" }
+    function adapter:isPersistent(): boolean
+        return false
+    end
+    function adapter:sanitizeKey(k: string): string
+        return storage.sanitizeKey(k)
+    end
+    function adapter:ensureFolder(_folder: string): (boolean, string?)
+        return true, nil
+    end
+    function adapter:exists(path: string): boolean
+        return sessionStore[path] ~= nil
+    end
+    function adapter:read(path: string): (boolean, string?, string?)
+        local data = sessionStore[path]
+        if data == nil then
+            return false, nil, "not_found"
+        end
+        return true, data, nil
+    end
+    function adapter:write(path: string, content: string): (boolean, string?)
+        if typeof(content) ~= "string" then
+            return false, "invalid_payload"
+        end
+        sessionStore[path] = content
+        return true, nil
+    end
+    function adapter:remove(path: string): (boolean, string?)
+        sessionStore[path] = nil
+        return true, nil
+    end
+    return adapter :: StorageAdapter
+end
+
+function storage.createHostAdapter(): StorageAdapter?
+    if not fsCaps.readfile or not fsCaps.writefile then
+        return nil
+    end
+    local adapter: any = { name = "filesystem" }
+    function adapter:isPersistent(): boolean
+        return true
+    end
+    function adapter:sanitizeKey(k: string): string
+        return storage.sanitizeKey(k)
+    end
+    function adapter:ensureFolder(folder: string): (boolean, string?)
+        if not folder or folder == "" then return true, nil end
+        if fsCaps.isfolder then
+            local okCheck, exists = pcall(fsCaps.isfolder, folder)
+            if okCheck and exists then return true, nil end
+        end
+        if fsCaps.makefolder then
+            local okMake, err = pcall(fsCaps.makefolder, folder)
+            if not okMake then return false, tostring(err) end
+        end
+        return true, nil
+    end
+    function adapter:exists(path: string): boolean
+        if fsCaps.isfile then
+            local ok, res = pcall(fsCaps.isfile, path)
+            return ok and res == true
+        end
+        local ok, raw = pcall(fsCaps.readfile :: any, path)
+        return ok and typeof(raw) == "string"
+    end
+    function adapter:read(path: string): (boolean, string?, string?)
+        if fsCaps.isfile then
+            local okIs, exists = pcall(fsCaps.isfile, path)
+            if not okIs or not exists then
+                return false, nil, "not_found"
+            end
+        end
+        local ok, raw = pcall(fsCaps.readfile :: any, path)
+        if not ok or typeof(raw) ~= "string" then
+            return false, nil, tostring(raw or "read_failed")
+        end
+        return true, raw, nil
+    end
+    function adapter:write(path: string, content: string): (boolean, string?)
+        local folder = path:match("^([^/]+)/[^/]+$")
+        if folder then
+            self:ensureFolder(folder)
+        end
+        local ok, err = pcall(fsCaps.writefile :: any, path, content)
+        if not ok then
+            return false, tostring(err or "write_failed")
+        end
+        return true, nil
+    end
+    function adapter:remove(path: string): (boolean, string?)
+        if fsCaps.delfile then
+            local ok, err = pcall(fsCaps.delfile, path)
+            if not ok then
+                return false, tostring(err)
+            end
+            return true, nil
+        end
+        return self:write(path, "")
+    end
+    return adapter :: StorageAdapter
+end
+
+function storage.wrapCustomAdapter(custom: any): StorageAdapter?
+    if typeof(custom) ~= "table" or typeof(custom.read) ~= "function" or typeof(custom.write) ~= "function" then
+        return nil
+    end
+    local adapter: any = { name = tostring(custom.name or "custom") }
+    function adapter:isPersistent(): boolean
+        if typeof(custom.isPersistent) == "function" then
+            local ok, res = pcall(custom.isPersistent, custom)
+            return ok and res == true
+        end
+        return true
+    end
+    function adapter:sanitizeKey(k: string): string
+        if typeof(custom.sanitizeKey) == "function" then
+            local ok, res = pcall(custom.sanitizeKey, custom, k)
+            if ok and typeof(res) == "string" then return res end
+        end
+        return storage.sanitizeKey(k)
+    end
+    function adapter:ensureFolder(folder: string): (boolean, string?)
+        if typeof(custom.ensureFolder) == "function" then
+            local ok, res, err = pcall(custom.ensureFolder, custom, folder)
+            if not ok then return false, tostring(res) end
+            return res ~= false, err
+        end
+        return true, nil
+    end
+    function adapter:exists(path: string): boolean
+        if typeof(custom.exists) == "function" then
+            local ok, res = pcall(custom.exists, custom, path)
+            return ok and res == true
+        end
+        local ok, raw = self:read(path)
+        return ok and typeof(raw) == "string"
+    end
+    function adapter:read(path: string): (boolean, string?, string?)
+        local ok, a, b, c = pcall(custom.read, custom, path)
+        if not ok then return false, nil, tostring(a) end
+        if typeof(a) == "boolean" then
+            return a, b, c
+        elseif typeof(a) == "string" then
+            return true, a, nil
+        end
+        return false, nil, "not_found"
+    end
+    function adapter:write(path: string, content: string): (boolean, string?)
+        local ok, a, b = pcall(custom.write, custom, path, content)
+        if not ok then return false, tostring(a) end
+        if typeof(a) == "boolean" then
+            return a, b
+        end
+        return true, nil
+    end
+    function adapter:remove(path: string): (boolean, string?)
+        if typeof(custom.remove) == "function" then
+            local ok, a, b = pcall(custom.remove, custom, path)
+            if not ok then return false, tostring(a) end
+            if typeof(a) == "boolean" then return a, b end
+            return true, nil
+        end
+        return true, nil
+    end
+    return adapter :: StorageAdapter
+end
+
+function storage.resolve(customAdapter: any?): StorageAdapter
+    local wrapped = if customAdapter then storage.wrapCustomAdapter(customAdapter) else nil
+    if wrapped then
+        return wrapped
+    end
+    local host = storage.createHostAdapter()
+    if host then
+        return host
+    end
+    return storage.createSessionAdapter()
+end
+
+return storage
 end
 
 __getNode("src/utility/style")

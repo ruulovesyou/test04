@@ -115,9 +115,11 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateVisual(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, tb:onChange(function()

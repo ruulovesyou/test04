@@ -54,6 +54,35 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
+    if hasSettings then
+        local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
+        local subItems: { any } = specTbl.Controls or {
+            { type = "segmented", flag = flag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+            { type = "slider", flag = flag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
+            { type = "checkbox", flag = flag .. "_extra", title = "Additional option", default = false },
+        }
+        for _, item in ipairs(subItems) do
+            local subFlag = item.flag or (flag .. "_" .. tostring(item.title or "opt"))
+            local kind = item.type or "toggle"
+            if kind == "segmented" or kind == "dropdown" then
+                local opts = item.options or { "Standard", "Fast" }
+                registry:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts, persist = item.persist })
+            elseif kind == "slider" then
+                registry:register({
+                    flag = subFlag,
+                    type = "range",
+                    default = item.default or (item.min or 0),
+                    min = item.min or 0,
+                    max = item.max or 100,
+                    step = item.step or 1,
+                    unit = item.unit or "",
+                    persist = item.persist,
+                })
+            else
+                registry:register({ flag = subFlag, type = "check", default = item.default == true, persist = item.persist })
+            end
+        end
+    end
     local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     local statusDot: Frame? = nil
@@ -199,9 +228,11 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateVisual(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, tb:onChange(function()

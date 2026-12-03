@@ -13,6 +13,7 @@ local Signal = require(utility.signal)
 local style = require(utility.style)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
+local configManager = require(utility.configManager)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -711,6 +712,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
+        _pendingSelectedTab = nil :: string?,
+        _pendingCategories = {} :: { [string]: boolean },
         _themeName = initialTheme,
         _density = "Standard",
         _collapsed = false,
@@ -770,6 +773,9 @@ function window.new(framework: any, props: { [string]: any }?)
     self._cleanupDrag = drag.makeDraggable(brand, main, {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        onEnd = function()
+            if self._configManager then self._configManager:MarkDirty() end
+        end,
     })
     self._cleanupResize = drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
@@ -779,6 +785,11 @@ function window.new(framework: any, props: { [string]: any }?)
                 if t._selected then t:Reflow() end
             end
             self._popover:Reflow()
+        end,
+        onEnd = function()
+            self._baseW = math.max(380, main.Size.X.Offset)
+            self._baseH = math.max(280, main.Size.Y.Offset)
+            if self._configManager then self._configManager:MarkDirty() end
         end,
     })
 
@@ -1312,7 +1323,39 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
     end
 
-    self:SetTheme(initialTheme)
+    local cfgMgr = configManager.new(self, props)
+    self._configManager = cfgMgr
+    local loadedProfile = cfgMgr:LoadInitial()
+    cfgMgr:_syncWindowProfileCache()
+    if loadedProfile then
+        self:_applyLoadedProfile(loadedProfile)
+    else
+        self:SetTheme(initialTheme)
+    end
+
+    -- Mark any persisted control change dirty (debounced auto-save)
+    self:_trackConnection(reg:on("*", function(flag, _val, _old, meta)
+        if meta and meta.source == "restore" then return end
+        if reg:isPersistent(flag) then
+            cfgMgr:MarkDirty()
+        end
+    end))
+
+    -- Flush pending config when local player leaves
+    if runtime.Players and localPlayer then
+        self:_trackConnection(runtime.Players.PlayerRemoving:Connect(function(plr)
+            if plr == localPlayer then
+                cfgMgr:Flush()
+            end
+        end))
+    end
+
+    initScope:delay(0, function()
+        if not self._destroyed then
+            cfgMgr:FinishInit()
+        end
+    end)
+
     return self
     end, debug.traceback)
 
@@ -1500,6 +1543,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     self:Notify("Added to favorites")
                 end
                 syncStar(true)
+                if self._configManager then self._configManager:MarkDirty() end
                 if self._favActive then self:_renderFavorites() end
             end)
         end
@@ -1520,6 +1564,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                                 self:Notify("Added to favorites")
                             end
                             if entry._syncStar then entry._syncStar() end
+                            if self._configManager then self._configManager:MarkDirty() end
                             if self._favActive then self:_renderFavorites() end
                         end,
                     },
@@ -1772,6 +1817,7 @@ function window:_renderFavorites()
                                 onClick = function()
                                     self._pins[entry.flag] = nil
                                     if entry._syncStar then entry._syncStar() end
+                                    if self._configManager then self._configManager:MarkDirty() end
                                     self:_renderFavorites()
                                     self:Notify("Removed from favorites")
                                 end,
@@ -1838,6 +1884,105 @@ function window:_showFavorites()
     end
     self:_setFavoritesActive(true)
     self:_renderFavorites()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_onTabSelected(_t: any)
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_applyLoadedProfile(profileData: { [string]: any })
+    if typeof(profileData) ~= "table" then return end
+    local cm = self._configManager
+    local prevInit = if cm then cm._initializing else true
+    if cm then cm._initializing = true end
+
+    local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    if typeof(ws.theme) == "string" then
+        self:SetTheme(ws.theme)
+    end
+    if ws.autoScale == true then
+        self:SetScale(nil)
+    elseif typeof(ws.scale) == "number" then
+        self:SetScale(ws.scale)
+    end
+    if typeof(ws.density) == "string" then
+        self:SetDensity(ws.density)
+    end
+    if typeof(ws.animations) == "boolean" then
+        self._animations = ws.animations
+    end
+    if typeof(ws.touch) == "boolean" then
+        self:SetTouch(ws.touch)
+    end
+    if typeof(ws.collapsed) == "boolean" then
+        self:SetCollapsed(ws.collapsed)
+    end
+    if typeof(ws.size) == "table" and typeof(ws.size[1]) == "number" and typeof(ws.size[2]) == "number" then
+        self._baseW = math.max(380, ws.size[1])
+        self._baseH = math.max(280, ws.size[2])
+        self._mainFrame.Size = UDim2.fromOffset(self._baseW, self._baseH)
+    end
+    if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
+        self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
+    end
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+
+    if typeof(ws.favorites) == "table" then
+        local newPins: { [string]: boolean } = {}
+        for _, flag in ipairs(ws.favorites) do
+            if typeof(flag) == "string" and flag ~= "" then
+                newPins[flag] = true
+            end
+        end
+        self._pins = newPins
+        for _, entry in ipairs(self._controlEntries) do
+            if entry._syncStar then entry._syncStar() end
+        end
+    end
+
+    if typeof(ws.categories) == "table" then
+        self._pendingCategories = table.clone(ws.categories)
+        for _, cat in ipairs(self._categories) do
+            if typeof(self._pendingCategories[cat._name]) == "boolean" then
+                cat._open = self._pendingCategories[cat._name]
+                cat._updateVisual(false)
+            end
+        end
+    end
+
+    if typeof(ws.selectedTab) == "string" and ws.selectedTab ~= "" then
+        self._pendingSelectedTab = ws.selectedTab
+        if ws.selectedTab == "__favorites" then
+            self:_showFavorites()
+        else
+            for _, t in ipairs(self._tabs) do
+                if (t._id or t._name) == ws.selectedTab or t._name == ws.selectedTab then
+                    t:Select()
+                    break
+                end
+            end
+        end
+    elseif self._favActive then
+        self:_renderFavorites()
+    end
+
+    if typeof(profileData.controls) == "table" then
+        self._registry:clearPendingValues()
+        self._registry:restore(profileData.controls, {
+            silentCallback = true,
+            source = "restore",
+            stageUnregistered = true,
+        })
+    end
+
+    if cm then cm._initializing = prevInit end
+end
+
+function window:LoadConfiguration()
+    if self._configManager then
+        self._configManager:FinishInit()
+    end
 end
 
 function window:CreateCategory(name: string, iconInput: (string | number)?)
@@ -2022,7 +2167,11 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
         table.insert(catObj._tabs, t)
         table.insert(self._tabs, t)
-        if #self._tabs == 1 then
+        local pendingTab = self._pendingSelectedTab
+        if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+            self:_expandCategory(catObj)
+            t:Select()
+        elseif #self._tabs == 1 and not pendingTab then
             self:_expandCategory(catObj)
             t:Select()
         else
@@ -2040,6 +2189,7 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         elseif catObj._open then
             catObj._open = false
             updateCatVisual(true)
+            if self._configManager then self._configManager:MarkDirty() end
         else
             self:_expandCategory(catObj)
         end
@@ -2048,6 +2198,9 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
     tb:onChange(function() updateCatVisual(false) end)
 
     table.insert(self._categories, catObj)
+    if self._pendingCategories and typeof(self._pendingCategories[name]) == "boolean" then
+        catObj._open = self._pendingCategories[name]
+    end
     if self._collapsed then
         catObj._setCollapsed(true)
     else
@@ -2061,6 +2214,7 @@ function window:_expandCategory(targetCat: any)
         c._open = (c == targetCat)
         c._updateVisual(true)
     end
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetCollapsed(collapsed: boolean)
@@ -2121,22 +2275,25 @@ function window:SetCollapsed(collapsed: boolean)
         Size = UDim2.new(1, -sideW, 1, 0),
     }, self._animations)
     self._popover:Reflow()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetDensity(density: string)
     self._density = if density == "Compact" then "Compact" else "Standard"
     self._layoutSignal:Fire()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetTouch(enabled: boolean)
     self._touch = enabled == true
     self._layoutSignal:Fire()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetScale(scale: number?)
     if scale == nil then
         self._autoScale = true
-        self._scale = computeAutoScale(self._mainFrame.Size.X.Offset, self._mainFrame.Size.Y.Offset)
+        self._scale = computeAutoScale(self._baseW, self._baseH)
     else
         self._autoScale = false
         self._scale = math.clamp(scale, 0.5, 1.5)
@@ -2144,6 +2301,7 @@ function window:SetScale(scale: number?)
     self._uiScale.Scale = self._scale
     drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
     self._popover:Reflow()
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:SetVisible(visible: boolean)
@@ -2172,6 +2330,7 @@ function window:SetVisible(visible: boolean)
             self._uiScale.Scale = self._scale
         end
     else
+        if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
         self._reopenBtn.Visible = true
         if self._animations then
@@ -2198,6 +2357,7 @@ function window:SetTheme(themeNameOrTable: any)
     local shouldAnimate = self._themeInitialized == true and self._animations == true
     self._themeInitialized = true
     self._themeBinder:apply(palette, shouldAnimate)
+    if self._configManager then self._configManager:MarkDirty() end
 end
 
 function window:CreateTab(propsOrTitle: any, optionalIcon: any)
@@ -2208,7 +2368,10 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     if self._collapsed then
         t:_setCollapsed(true)
     end
-    if #self._tabs == 1 then
+    local pendingTab = self._pendingSelectedTab
+    if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+        t:Select()
+    elseif #self._tabs == 1 and not pendingTab then
         t:Select()
     end
     return t
@@ -2226,6 +2389,7 @@ function window:Restore(data: { [string]: any }) self._registry:restore(data) en
 function window:Destroy()
     if self._destroyed then return end
     self._destroyed = true
+    if self._configManager then self._configManager:Destroy() end
     if self._scope then self._scope:clean() end
     if self._cleanupDrag then self._cleanupDrag() end
     if self._cleanupResize then self._cleanupResize() end

@@ -287,9 +287,11 @@ window:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(inp
         end), row)
     end
 
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         keyDisplay.Text = val.key
-        self._callback(val, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()

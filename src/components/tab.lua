@@ -226,6 +226,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _isSubTab = isSubTab,
         _isCustomIcon = isCustomIcon,
         _name = tabName,
+        _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
         _navBtn = navBtn,
         _navPad = navPad,
         _activeBar = activeBar,
@@ -353,6 +354,7 @@ function tab:Select()
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
+    if win._onTabSelected then win:_onTabSelected(self) end
 
     if win._animations then
         self._columns.Position = UDim2.fromOffset(0, 6)

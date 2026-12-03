@@ -335,9 +335,11 @@ window:_trackConnection(uis.InputChanged:Connect(function(input)
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
-        updateDisplay(val, true)
-        self._callback(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
+        updateDisplay(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()

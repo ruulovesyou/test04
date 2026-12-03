@@ -13,6 +13,8 @@ local style = require(script.style)
 local positionEngine = require(script.positionEngine)
 local motionEngine = require(script.motionEngine)
 local lifecycle = require(script.lifecycle)
+local storage = require(script.storage)
+local configManager = require(script.configManager)
 
 return {
     Instance = instance,
@@ -26,6 +28,8 @@ return {
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
     Lifecycle = lifecycle,
+    Storage = storage,
+    ConfigManager = configManager,
 
     -- Convenience shortcuts
     create = instance.create,

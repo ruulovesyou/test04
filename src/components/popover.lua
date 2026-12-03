@@ -1580,12 +1580,16 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         end)
 
         addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
-        addInPlaceSwitch("Animations", function() return win._animations end, function(v) win._animations = v end)
+        addInPlaceSwitch("Animations", function() return win._animations end, function(v)
+            win._animations = v
+            if win._configManager then win._configManager:MarkDirty() end
+        end)
         addInPlaceSwitch("Touch targets", function() return win._touch end, function(v) win:SetTouch(v) end)
 
         -- TAB 3: SAVE CONFIGS
         local cfgPage = tabPages["Save Configs"]
-        local profiles = { "Default", "Custom 1", "Custom 2" }
+        local cfgMgr = win._configManager
+        local profiles = if cfgMgr then cfgMgr:ListProfiles() else { "Default", "Custom 1", "Custom 2" }
 
         local profRow = instance.create("Frame", {
             Size = UDim2.new(1, 0, 0, 36),
@@ -1686,7 +1690,7 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         instance.corner(delBtn, 6)
 
         local function refreshCfgButtons()
-            local hasSnap = win._profiles[win._profile] ~= nil
+            local hasSnap = if cfgMgr then cfgMgr:HasSavedProfile(win._profile) else (win._profiles[win._profile] ~= nil)
             loadBtn.Active = hasSnap
             delBtn.Active = hasSnap
             loadBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
@@ -1695,15 +1699,41 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
             delBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
             delBtn.TextTransparency = if hasSnap then 0 else 0.5
             if statusLabel then
-                statusLabel.Text = if hasSnap
-                    then ("Session snapshot ready for " .. win._profile .. ".")
-                    else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                if cfgMgr then
+                    local lastErr = cfgMgr:GetLastError()
+                    if lastErr and lastErr ~= "recovered_from_backup" then
+                        statusLabel.Text = "Storage error (" .. tostring(lastErr) .. ") for " .. win._profile .. "."
+                    elseif not cfgMgr:IsPersistent() then
+                        statusLabel.Text = if hasSnap
+                            then ("Session snapshot ready for " .. win._profile .. " (in-memory only).")
+                            else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                    else
+                        statusLabel.Text = if hasSnap
+                            then ("Saved on disk for " .. win._profile .. " (" .. cfgMgr._workspaceId .. ").")
+                            else ("No saved config for " .. win._profile .. " yet.")
+                    end
+                else
+                    statusLabel.Text = if hasSnap
+                        then ("Session snapshot ready for " .. win._profile .. ".")
+                        else ("No snapshot saved for " .. win._profile .. " (in-memory only).")
+                end
             end
         end
 
         profBtn.MouseButton1Click:Connect(function()
             local idx = table.find(profiles, win._profile) or 1
-            win._profile = profiles[(idx % #profiles) + 1]
+            local nextProf = profiles[(idx % #profiles) + 1]
+            if cfgMgr then
+                cfgMgr:Flush()
+                cfgMgr:ApplyProfile(nextProf, true)
+                local pal = themes.resolve(win._themeName)
+                updateThemeSelectionVisual()
+                densityBtn.Text = win._density
+                syncScaleVisual(true)
+                local _ = pal
+            else
+                win._profile = nextProf
+            end
             profBtn.Text = win._profile
             refreshCfgButtons()
         end)
@@ -1726,23 +1756,51 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         refreshCfgButtons()
 
         saveBtn.MouseButton1Click:Connect(function()
-            win._profiles[win._profile] = win:Snapshot()
-            refreshCfgButtons()
-            win:Notify("Saved profile: " .. win._profile)
+            if cfgMgr then
+                local ok, err = cfgMgr:SaveNow(true)
+                refreshCfgButtons()
+                if ok then
+                    win:Notify("Saved profile: " .. win._profile)
+                else
+                    win:Notify("Save failed: " .. tostring(err or "unavailable"))
+                end
+            else
+                win._profiles[win._profile] = win:Snapshot()
+                refreshCfgButtons()
+                win:Notify("Saved profile: " .. win._profile)
+            end
         end)
         loadBtn.MouseButton1Click:Connect(function()
+            if cfgMgr then
+                local ok, err = cfgMgr:ReloadProfile(win._profile)
+                refreshCfgButtons()
+                if ok then
+                    updateThemeSelectionVisual()
+                    densityBtn.Text = win._density
+                    syncScaleVisual(true)
+                    win:Notify("Loaded profile: " .. win._profile)
+                else
+                    win:Notify("Load failed: " .. tostring(err or "not found"))
+                end
+                return
+            end
             local snap = win._profiles[win._profile]
             if not snap or typeof(snap) ~= "table" then return end
             pcall(function() win:Restore(snap) end)
             win:Notify("Loaded profile: " .. win._profile)
         end)
         delBtn.MouseButton1Click:Connect(function()
-            if not win._profiles[win._profile] then return end
+            local hasSaved = if cfgMgr then cfgMgr:HasSavedProfile(win._profile) else (win._profiles[win._profile] ~= nil)
+            if not hasSaved then return end
             self:Confirm(
                 "Delete saved configuration?",
                 "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
                 function()
-                    win._profiles[win._profile] = nil
+                    if cfgMgr then
+                        cfgMgr:DeleteProfile(win._profile)
+                    else
+                        win._profiles[win._profile] = nil
+                    end
                     refreshCfgButtons()
                     win:Notify("Saved configuration deleted")
                 end
@@ -1784,12 +1842,20 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
         tb:bind(resetBtn, "TextColor3", "muted")
         resetBtn.MouseButton1Click:Connect(function()
             self:Confirm("Reset defaults?", "Reset interface theme, scale, and layout settings to defaults.", function()
-                win:SetTheme("Original")
-                win:SetDensity("Standard")
-                win:SetScale(nil)
-                win:SetCollapsed(false)
-                win:SetTouch(false)
-                win._animations = true
+                if cfgMgr then
+                    cfgMgr:ResetDefaults()
+                    updateThemeSelectionVisual()
+                    densityBtn.Text = win._density
+                    syncScaleVisual(true)
+                    refreshCfgButtons()
+                else
+                    win:SetTheme("Original")
+                    win:SetDensity("Standard")
+                    win:SetScale(nil)
+                    win:SetCollapsed(false)
+                    win:SetTouch(false)
+                    win._animations = true
+                end
                 win:Notify("Defaults restored")
             end)
         end)

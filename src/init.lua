@@ -47,6 +47,7 @@ SubUI = {
     },
     _activeWindow = nil :: any,
     _windows = {} :: { any },
+    _storageAdapter = nil :: any,
 }
 
 local function serializeSnapshot(snap: { [string]: any }): { [string]: any }
@@ -114,50 +115,52 @@ function SubUI:GetFlag(flag: string): any
     return nil
 end
 
-function SubUI:SaveConfig(filename: string): boolean
-    if not self._activeWindow then
-        return false
-    end
-    local writeFileFn = (getfenv() :: any)["writefile"]
-    local http = utility.Runtime.HttpService
-    if typeof(writeFileFn) ~= "function" or not http then
-        self:Notify("Filesystem unavailable; config kept in memory.")
-        return false
-    end
-    local encoded = http:JSONEncode(serializeSnapshot(self._activeWindow:Snapshot()))
-    local ok = pcall(writeFileFn, filename, encoded)
-    if ok then
-        self:Notify("Configuration saved: " .. filename)
-    end
-    return ok
+function SubUI:SetStorageAdapter(adapter: any)
+    self._storageAdapter = adapter
 end
 
-function SubUI:LoadConfig(filename: string): boolean
+function SubUI:SaveConfig(filename: string?): boolean
     if not self._activeWindow then
         return false
     end
-    local readFileFn = (getfenv() :: any)["readfile"]
-    local isFileFn = (getfenv() :: any)["isfile"]
-    local http = utility.Runtime.HttpService
-    if typeof(readFileFn) ~= "function" or not http then
-        self:Notify("Filesystem unavailable.")
+    local cm = self._activeWindow._configManager
+    if cm then
+        local ok, err
+        if filename and filename ~= "" then
+            ok, err = cm:ExportToFile(filename)
+        else
+            ok, err = cm:SaveNow(true)
+        end
+        if ok then
+            self:Notify("Configuration saved" .. (if filename then (": " .. tostring(filename)) else ""))
+        elseif not cm:IsPersistent() then
+            self:Notify("Filesystem unavailable; config kept in memory.")
+        else
+            self:Notify("Save failed: " .. tostring(err or "unknown error"))
+        end
+        return ok
+    end
+    return false
+end
+
+function SubUI:LoadConfig(filename: string?): boolean
+    if not self._activeWindow then
         return false
     end
-    if typeof(isFileFn) == "function" and not isFileFn(filename) then
-        self:Notify("Config file not found: " .. filename)
-        return false
-    end
-    local ok, raw = pcall(readFileFn, filename)
-    if not ok or typeof(raw) ~= "string" then
-        return false
-    end
-    local decodedOk, data = pcall(function()
-        return http:JSONDecode(raw)
-    end)
-    if decodedOk and typeof(data) == "table" then
-        self._activeWindow:Restore(deserializeSnapshot(data))
-        self:Notify("Configuration loaded: " .. filename)
-        return true
+    local cm = self._activeWindow._configManager
+    if cm then
+        local ok, err
+        if filename and filename ~= "" then
+            ok, err = cm:ImportFromFile(filename)
+        else
+            ok, err = cm:ReloadProfile()
+        end
+        if ok then
+            self:Notify("Configuration loaded" .. (if filename then (": " .. tostring(filename)) else ""))
+        else
+            self:Notify("Load failed: " .. tostring(err or "not found"))
+        end
+        return ok
     end
     return false
 end

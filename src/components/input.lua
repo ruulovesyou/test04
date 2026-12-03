@@ -27,6 +27,10 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
+    local isSensitive = props.Sensitive == true or props.sensitive == true or props.Password == true or props.password == true
+    local explicitPersist = if props.Persist ~= nil then props.Persist elseif props.persist ~= nil then props.persist else nil
+    local shouldPersist = if isSensitive then false elseif isNumeric then (explicitPersist ~= false) else (explicitPersist == true)
+
     registry:register({
         flag = flag,
         type = if isNumeric then mode else "text",
@@ -34,6 +38,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         min = if isNumeric then min else nil,
         max = if isNumeric then max else nil,
         step = if isNumeric then step else nil,
+        persist = shouldPersist,
     })
 
     local row = instance.create("Frame", {
@@ -220,9 +225,11 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-instance.own(row, registry:on(flag, function(val, old)
+instance.own(row, registry:on(flag, function(val, old, meta)
         textBox.Text = tostring(val)
-        self._callback(val, old)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
     end))
 
 instance.own(row, window._layoutSignal:Connect(function()
