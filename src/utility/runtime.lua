@@ -80,6 +80,8 @@ runtime.Presets = {
     Toggle = makeTweenInfo(0.14, "Quad", "Out"),
     Spring = makeTweenInfo(0.16, "Quint", "Out"),
     Smooth = makeTweenInfo(0.18, "Quad", "Out"),
+    Modal = makeTweenInfo(0.44, "Sine", "InOut"),
+    Hint = makeTweenInfo(0.44, "Sine", "InOut"),
 }
 
 function runtime.escapeRichText(text: string): string

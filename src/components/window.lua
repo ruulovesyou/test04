@@ -1247,11 +1247,12 @@ function window:_onTabSelected(_t: any)
     if self._configManager then self._configManager:MarkDirty() end
 end
 
-function window:_applyLoadedProfile(profileData: { [string]: any })
+function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { silentCallback: boolean? }?)
     if typeof(profileData) ~= "table" then return end
     local cm = self._configManager
     local prevInit = if cm then cm._initializing else true
     if cm then cm._initializing = true end
+    local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
     if typeof(ws.theme) == "string" then
@@ -1329,17 +1330,24 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
         self._registry:clearPendingValues()
         for flag, spec in pairs(self._registry._controls) do
             if spec.persist ~= false and profileData.controls[flag] == nil then
-                self._registry:reset(flag, { silentCallback = true, source = "restore" })
+                self._registry:reset(flag, { silentCallback = silentCb, source = "restore" })
             end
         end
         self._registry:restore(profileData.controls, {
-            silentCallback = true,
+            silentCallback = silentCb,
             source = "restore",
             stageUnregistered = true,
         })
     end
 
     if cm then cm._initializing = prevInit end
+end
+
+function window:CreateModal(options: { [string]: any })
+    if self._popover then
+        return self._popover:CreateModal(options)
+    end
+    return nil
 end
 
 function window:_finalizeTabSelection()

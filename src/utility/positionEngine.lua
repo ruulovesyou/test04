@@ -146,6 +146,75 @@ function positionEngine.compute(
     return math.round(x), math.round(y), math.round(w), math.round(h)
 end
 
+function positionEngine.computeSide(
+    overlayRoot: GuiObject,
+    anchor: GuiObject,
+    width: number,
+    height: number,
+    scale: number,
+    gap: number
+): (number, number, number, number, "right" | "left" | "below" | "above")
+    local s = math.max(0.5, scale or 1)
+    local rootPos = overlayRoot.AbsolutePosition
+    local rootAbs = overlayRoot.AbsoluteSize
+    local vp = getViewportSize()
+
+    local screenGui = overlayRoot:FindFirstAncestorOfClass("ScreenGui")
+    local inset = if screenGui and not screenGui.IgnoreGuiInset then getGuiInsetTop() else 0
+    local availableW = math.max(1, vp.X - math.max(0, rootPos.X))
+    local availableH = math.max(1, vp.Y - inset - math.max(0, rootPos.Y))
+    local rootW = math.min(if rootAbs.X > 0 then rootAbs.X else availableW, availableW) / s
+    local rootH = math.min(if rootAbs.Y > 0 then rootAbs.Y else availableH, availableH) / s
+
+    local aPos = anchor.AbsolutePosition
+    local aSize = anchor.AbsoluteSize
+
+    local relLeft = (aPos.X - rootPos.X) / s
+    local relRight = (aPos.X + aSize.X - rootPos.X) / s
+    local relTop = (aPos.Y - rootPos.Y) / s
+    local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
+
+    local pad = 10
+    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local w = math.max(1, math.min(width, math.max(1, rootW - pad * 2)))
+    local h = math.max(1, math.min(height, math.max(1, rootH - topFloor - pad)))
+    local g = gap or 6
+
+    local x: number
+    local y = math.clamp(relTop - 4, topFloor, math.max(topFloor, rootH - h - pad))
+    local side: "right" | "left" | "below" | "above" = "right"
+
+    if relRight + g + w <= rootW - pad then
+        x = relRight + g
+        side = "right"
+    elseif relLeft - g - w >= pad then
+        x = relLeft - g - w
+        side = "left"
+    elseif relBottom + g + h <= rootH - pad then
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        y = relBottom + g
+        side = "below"
+    elseif relTop - g - h >= topFloor then
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        y = relTop - g - h
+        side = "above"
+    else
+        local rightSpace = (rootW - pad) - (relRight + g)
+        local leftSpace = (relLeft - g) - pad
+        if rightSpace >= leftSpace then
+            x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
+            side = "right"
+        else
+            x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
+            side = "left"
+        end
+    end
+
+    x = math.clamp(x, pad, math.max(pad, rootW - w - pad))
+    y = math.clamp(y, topFloor, math.max(topFloor, rootH - h - pad))
+    return math.round(x), math.round(y), math.round(w), math.round(h), side
+end
+
 function positionEngine.bindAnchorLifecycle(
     anchor: GuiObject,
     onReposition: () -> (),

@@ -114,4 +114,18 @@ Assert-NotContains $dist 'FrameworkV18'
 Assert-NotContains $dist 'UI Framework V18'
 Assert-NotContains $dist 'rbxassetid://6014261993'
 
+Assert-Contains $popover 'function popover:CreateModal'
+Assert-Contains $popover 'function popover:CloseContextMenu'
+Assert-Contains $motion 'MODAL_DURATION = 0.44'
+Assert-Contains $motion 'openScaleFade'
+Assert-Contains $motion 'closeScaleFade'
+Assert-Contains $runtime 'Modal = makeTweenInfo(0.44, "Sine", "InOut")'
+
+$settings = Join-Path $root 'src\components\settingsModal.lua'
+Assert-Contains $settings '"Configs"'
+Assert-Contains $settings 'No saved configs'
+Assert-Contains $settings 'AutoloadSection'
+Assert-NotContains $settings 'Name = "Divider"'
+Assert-NotContains $settings 'DEFAULT_PROFILES'
+
 Write-Output 'Overlay contract passed.'

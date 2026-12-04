@@ -92,6 +92,13 @@ function SubUI:SetStorageAdapter(adapter: any)
     self._storageAdapter = adapter
 end
 
+function SubUI:CreateModal(options: { [string]: any })
+    if self._activeWindow then
+        return self._activeWindow:CreateModal(options)
+    end
+    return nil
+end
+
 function SubUI:SaveConfig(filename: string?): boolean
     if not self._activeWindow then
         return false

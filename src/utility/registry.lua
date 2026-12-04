@@ -112,7 +112,15 @@ local function toColor3Safe(val: any): any
         return val
     end
     if typeof(val) == "table" then
-        if val.__type == "Color3" and typeof(val.hex) == "string" then
+        if typeof(val.r) == "number" and typeof(val.g) == "number" and typeof(val.b) == "number" then
+            local r = math.clamp(math.round(val.r), 0, 255)
+            local g = math.clamp(math.round(val.g), 0, 255)
+            local b = math.clamp(math.round(val.b), 0, 255)
+            if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
+                return (Color3 :: any).fromRGB(r, g, b)
+            end
+            return { R = r / 255, G = g / 255, B = b / 255 }
+        elseif val.__type == "Color3" and typeof(val.hex) == "string" then
             val = val.hex
         elseif typeof(val.R) == "number" and typeof(val.G) == "number" and typeof(val.B) == "number" then
             if typeof(Color3) == "table" and (Color3 :: any).new then
@@ -207,6 +215,9 @@ function registry:validate(spec: ControlSpec, val: any): any
         if parsed ~= nil then return parsed end
         return toColor3Safe(spec.default) or spec.default
     elseif t == "key" then
+        if typeof(val) == "string" and val ~= "" then
+            return { key = val, mode = "Toggle" }
+        end
         if typeof(val) == "table" and typeof(val.key) == "string" and val.key ~= "" then
             local mode = tostring(val.mode or "Toggle")
             if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Press" then

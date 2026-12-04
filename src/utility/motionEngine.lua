@@ -5,16 +5,22 @@
 local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 
 local motionEngine = {}
+motionEngine.MODAL_DURATION = 0.44
 
-local function makeInfo(durationSec: number, isClosing: boolean?): TweenInfo
+local function makeInfo(durationSec: number, isClosing: boolean?, easingStyle: any?, easingDirection: any?): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        return TweenInfo.new(
-            durationSec,
-            Enum.EasingStyle.Quad,
-            if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out
-        )
+        local styleEnum = easingStyle or Enum.EasingStyle.Quad
+        local dirEnum = easingDirection or (if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out)
+        return TweenInfo.new(durationSec, styleEnum, dirEnum)
     end
     return ({ Time = durationSec } :: any) :: TweenInfo
+end
+
+local function makeSineInfo(durationSec: number): TweenInfo
+    if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
+        return TweenInfo.new(durationSec, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+    end
+    return ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
 end
 
 function motionEngine.open(
@@ -97,6 +103,87 @@ function motionEngine.close(
     end
 
     task.delay(durationSec + 0.01, function()
+        if getToken() == expectedToken then
+            panel.Visible = false
+            onDone()
+        end
+    end)
+end
+
+function motionEngine.openScaleFade(
+    panel: GuiObject,
+    scaleObj: UIScale?,
+    targetBgTrans: number,
+    animated: boolean,
+    expectedToken: number,
+    getToken: () -> number,
+    durationSec: number?,
+    easingStyle: any?,
+    easingDirection: any?
+)
+    local dur = durationSec or motionEngine.MODAL_DURATION
+    runtime.cancelTweens(panel, { BackgroundTransparency = true })
+    if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
+
+    if not animated then
+        panel.BackgroundTransparency = targetBgTrans
+        if scaleObj then scaleObj.Scale = 1 end
+        panel.Visible = true
+        return
+    end
+
+    local info = if easingStyle or easingDirection
+        then makeInfo(dur, false, easingStyle, easingDirection)
+        else makeSineInfo(dur)
+
+    if scaleObj then scaleObj.Scale = 0.96 end
+    panel.BackgroundTransparency = 1
+    panel.Visible = true
+
+    if scaleObj then
+        runtime.tween(scaleObj, info, { Scale = 1 }, true)
+    end
+    runtime.tween(panel, info, { BackgroundTransparency = targetBgTrans }, true)
+
+    task.delay(dur + 0.02, function()
+        if getToken() == expectedToken and panel.Parent then
+            panel.BackgroundTransparency = targetBgTrans
+            if scaleObj then scaleObj.Scale = 1 end
+        end
+    end)
+end
+
+function motionEngine.closeScaleFade(
+    panel: GuiObject,
+    scaleObj: UIScale?,
+    animated: boolean,
+    onDone: () -> (),
+    expectedToken: number,
+    getToken: () -> number,
+    durationSec: number?,
+    easingStyle: any?,
+    easingDirection: any?
+)
+    local dur = durationSec or motionEngine.MODAL_DURATION
+    runtime.cancelTweens(panel, { BackgroundTransparency = true })
+    if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
+
+    if not animated or not panel.Visible then
+        panel.Visible = false
+        onDone()
+        return
+    end
+
+    local info = if easingStyle or easingDirection
+        then makeInfo(dur, true, easingStyle, easingDirection)
+        else makeSineInfo(dur)
+
+    if scaleObj then
+        runtime.tween(scaleObj, info, { Scale = 0.96 }, true)
+    end
+    runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
+
+    task.delay(dur + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()

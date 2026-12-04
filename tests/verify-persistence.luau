@@ -548,31 +548,43 @@ local lateGrp = refs3.tab3:CreateGroup("LateGroup")
 local lateTog = lateGrp:AddToggle("late_toggle", "Late Toggle", false)
 assertEq(lateTog:Get(), true, "Late-registered control must receive saved value even after intermediate SaveNow")
 
-print("[4/7] Testing profile switching via existing Save Configs UI...")
+print("[4/7] Testing Configs UI workflow (Create, Overwrite, Load, alias compatibility)...")
 w3._popover:OpenSettings(w3._mainFrame, "Save Configs")
-local cfgPage = w3._popover._popBody:FindFirstChild("SettingsScroll"):FindFirstChild("Page_Save Configs")
-local profBtn, saveBtn, loadBtn, delBtn
-for _, ch in ipairs(cfgPage:GetChildren()) do
-    if ch.Name == "SavePrimaryBtn" then saveBtn = ch
-    elseif ch.ClassName == "Frame" then
-        for _, sub in ipairs(ch:GetChildren()) do
-            if sub.Name == "LoadBtn" then loadBtn = sub
-            elseif sub.Name == "DeleteBtn" then delBtn = sub
-            elseif sub.ClassName == "TextButton" and sub.Text == "Default" then profBtn = sub end
-        end
-    end
-end
-assertEq(profBtn ~= nil and saveBtn ~= nil and loadBtn ~= nil and delBtn ~= nil, true, "Existing Save Configs UI controls found")
-profBtn.MouseButton1Click:Fire() -- Default -> Custom 1
-assertEq(w3._profile, "Custom 1", "Profile switched to Custom 1")
+local cfgPage = w3._popover._popBody:FindFirstChild("Page_Configs")
+assertEq(cfgPage ~= nil and cfgPage.Visible == true, true, "Save Configs alias opens Page_Configs")
+local createBtn = cfgPage:FindFirstChild("ConfigsToolbar"):FindFirstChild("ToolbarActions"):FindFirstChild("CreateBtn")
+assertEq(createBtn ~= nil, true, "CreateBtn found in ConfigsToolbar")
+createBtn.MouseButton1Click:Fire()
+local modalMask = w3._popover._activeModal and w3._popover._activeModal._mask
+assertEq(modalMask ~= nil, true, "Create Config modal opened")
+local modalCard = modalMask:FindFirstChild("ModalCard")
+local modalInput = modalCard:FindFirstChild("ModalInput")
+local modalConfirm = modalCard:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn")
+modalInput.Text = "Custom 1"
+modalConfirm.MouseButton1Click:Fire()
+pumpTasks(0.50)
+assertEq(w3._configManager:HasConfig("Custom 1"), true, "Custom 1 created via Create Config modal")
+
 w3:Set("speed", 11)
 w3:SetTheme("Obsidian")
-saveBtn.MouseButton1Click:Fire()
-assertEq(w3._configManager:HasSavedProfile("Custom 1"), true, "Custom 1 saved via UI button")
-profBtn.MouseButton1Click:Fire() -- Custom 1 -> Custom 2
-profBtn.MouseButton1Click:Fire() -- Custom 2 -> Default
-assertEq(w3:Get("speed"), 42, "Switching back to Default restores Default control value")
-assertEq(w3._themeName, "Porcelain", "Switching back to Default restores Default theme")
+local customRow = cfgPage:FindFirstChild("ConfigListWrap"):FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Custom 1")
+assertEq(customRow ~= nil, true, "Custom 1 row rendered in ConfigScroll")
+customRow:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
+local ctxMenu = w3._popover._menu
+assertEq(ctxMenu.Visible, true, "ContextMenu opened beside row")
+-- Item 1 = Overwrite
+ctxMenu:FindFirstChild("MenuItem_1").MouseButton1Click:Fire()
+local owCard = w3._popover._activeModal._mask:FindFirstChild("ModalCard")
+owCard:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn").MouseButton1Click:Fire()
+pumpTasks(0.50)
+
+-- Load Default via context menu Item 5 (Load)
+local defRow = cfgPage:FindFirstChild("ConfigListWrap"):FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Default")
+assertEq(defRow ~= nil, true, "Default row rendered")
+defRow:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
+w3._popover._menu:FindFirstChild("MenuItem_5").MouseButton1Click:Fire()
+assertEq(w3:Get("speed"), 42, "Loading Default restores Default control value")
+assertEq(w3._themeName, "Porcelain", "Loading Default restores Default theme")
 w3._configManager:SaveNow(true) -- Ensure .bak.json also holds Default (42) after subsequent save
 w3:Set("speed", 43)
 w3._configManager:SaveNow(true)
@@ -792,4 +804,122 @@ do
     w9:Destroy()
 end
 
-print("ALL 9 PERSISTENCE & REGRESSION SUITES PASSED!")
+print("[10/10] Testing redesigned Configs UI, CreateModal, Autoload, Export, Refresh, Empty State...")
+do
+    local d10 = createMockDisk()
+    SubUI:SetStorageAdapter(d10)
+    local w10 = SubUI:CreateWindow({ Title = "RedesignTest", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "redesign10" } })
+    local g10 = w10:CreateTab("T"):CreateGroup("G")
+    g10:AddSlider("spd10", "Speed", 10, 0, 100, 1)
+    g10:AddColor("col10", "Color", "#ffffff")
+    g10:AddKeybind("kb10", "Key", { key = "Insert", mode = "Toggle" })
+    w10:LoadConfiguration()
+    pumpTasks(0.05)
+
+    -- Empty state on fresh install
+    assertEq(#w10._configManager:ListConfigs(), 0, "Fresh install has 0 saved configs (no hardcoded dummies)")
+    w10._popover:OpenSettings(w10._mainFrame, "Configs")
+    local page = w10._popover._popBody:FindFirstChild("Page_Configs")
+    local listWrap = page:FindFirstChild("ConfigListWrap")
+    local emptyState = listWrap:FindFirstChild("EmptyState")
+    local alSection = page:FindFirstChild("AutoloadSection")
+    local alSwitch = alSection:FindFirstChild("AutoloadRow"):FindFirstChild("AutoloadSwitch")
+    local alDrop = alSection:FindFirstChild("AutoloadDropdown")
+    assertEq(emptyState.Visible, true, "Empty state visible when 0 configs exist")
+    assertEq(alSwitch.Active, false, "Autoload switch disabled when 0 configs exist")
+    assertEq(alDrop.Active, false, "Autoload dropdown disabled when 0 configs exist")
+
+    -- CreateModal validation & dismissal routes
+    local canceled = false
+    local m = SubUI:CreateModal({
+        Title = "Test Modal",
+        Input = {
+            Placeholder = "Config name",
+            Validate = function(v) return w10._configManager:ValidateConfigName(v) end,
+        },
+        OnConfirm = function() canceled = true end,
+    })
+    assertEq(m ~= nil, true, "SubUI:CreateModal returns modal handle")
+    m._card:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn").MouseButton1Click:Fire()
+    assertEq(m._card:FindFirstChild("ErrorLabel").Visible, true, "Empty name shows inline validation error")
+    m._card:FindFirstChild("ModalFoot"):FindFirstChild("CancelBtn").MouseButton1Click:Fire()
+    pumpTasks(0.50)
+    assertEq(canceled, false, "Cancel dismissal never executes OnConfirm")
+
+    -- Create Alpha & Beta
+    w10:Set("spd10", 55)
+    w10:Set("col10", Color3.fromRGB(12, 34, 56))
+    w10:Set("kb10", "F8")
+    local okA = w10._configManager:CreateConfig("Alpha", false)
+    assertEq(okA, true, "CreateConfig Alpha succeeds")
+    w10:Set("spd10", 88)
+    local okB = w10._configManager:CreateConfig("Beta", false)
+    assertEq(okB, true, "CreateConfig Beta succeeds")
+    local okDup, dupErr = w10._configManager:CreateConfig("Alpha", false)
+    assertEq(okDup, false, "Duplicate CreateConfig rejected without allowOverwrite")
+    assertEq(dupErr, "already_exists", "Duplicate error reported")
+
+    -- Refresh UI and verify context menu order
+    page:FindFirstChild("ConfigsToolbar"):FindFirstChild("ToolbarActions"):FindFirstChild("RefreshBtn").MouseButton1Click:Fire()
+    assertEq(emptyState.Visible, false, "Empty state hidden after creating configs")
+    local rowA = listWrap:FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Alpha")
+    local rowB = listWrap:FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Beta")
+    assertEq(rowA ~= nil and rowB ~= nil, true, "Alpha and Beta rows rendered")
+    -- Selecting rowA must not load Alpha (spd10 stays 88)
+    rowA.MouseButton1Click:Fire()
+    assertEq(w10:Get("spd10"), 88, "Selecting row does not load config")
+
+    -- Open context menu on rowB (non-selected row)
+    rowB:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
+    local menu = w10._popover._menu
+    assertEq(menu.Visible, true, "Context menu opens on non-selected row")
+    local labels = {}
+    for i = 1, 5 do
+        local mi = menu:FindFirstChild("MenuItem_" .. tostring(i))
+        for _, ch in ipairs(mi:GetChildren()) do
+            if ch.ClassName == "TextLabel" then table.insert(labels, ch.Text) end
+        end
+    end
+    assertEq(table.concat(labels, ","), "Overwrite,Rename,Delete,Export,Load", "Context menu items in exact order")
+    w10._popover:CloseContextMenu(false)
+
+    -- Autoload toggle memory + Rename update + Startup Autoload
+    w10._configManager:SetAutoloadConfig("Beta")
+    w10._configManager:SetAutoloadEnabled(true)
+    w10._configManager:SetAutoloadEnabled(false)
+    assertEq(w10._configManager:GetAutoload().config, "Beta", "Disabling autoload remembers designated config")
+    w10._configManager:SetAutoloadEnabled(true)
+    assertEq(w10._configManager:GetAutoload().enabled, true, "Re-enabling autoload restores preference")
+    local okRen = w10._configManager:RenameConfig("Beta", "Gamma", false)
+    assertEq(okRen, true, "RenameConfig Beta -> Gamma succeeds")
+    assertEq(w10._configManager:GetAutoload().config, "Gamma", "Rename updates autoload preference")
+
+    -- Export without mutation
+    local okExp, expJson = w10._configManager:ExportConfigJson("Gamma")
+    assertEq(okExp, true, "ExportConfigJson succeeds")
+    assertEq(typeof(expJson) == "string" and expJson:find("Gamma") ~= nil, true, "Export returns valid JSON")
+    assertEq(w10._configManager:HasConfig("Gamma"), true, "Export does not mutate original config")
+
+    w10:Destroy()
+
+    -- New window startup applies Autoload (Gamma: spd10 = 88, col10 = (12,34,56), kb10 = F8)
+    local w11 = SubUI:CreateWindow({ Title = "RedesignTest", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "redesign10" } })
+    local g11 = w11:CreateTab("T"):CreateGroup("G")
+    g11:AddSlider("spd10", "Speed", 10, 0, 100, 1)
+    g11:AddColor("col10", "Color", "#ffffff")
+    g11:AddKeybind("kb10", "Key", { key = "Insert", mode = "Toggle" })
+    w11:LoadConfiguration()
+    pumpTasks(0.05)
+    assertEq(w11:Get("spd10"), 88, "Startup autoload applies saved slider value after registration")
+    assertEq(w11:Get("col10") == Color3.fromRGB(12, 34, 56), true, "Color3 RGB round-trip restored")
+    assertEq(w11:Get("kb10").key, "F8", "Keybind string round-trip restored")
+
+    -- Deleting designated autoload config disables autoload
+    w11._configManager:DeleteConfig("Gamma")
+    assertEq(w11._configManager:GetAutoload().enabled, false, "Deleting autoload config disables autoload")
+    w11._configManager:DeleteConfig("Alpha")
+    assertEq(#w11._configManager:ListConfigs(), 0, "All configs deleted cleanly")
+    w11:Destroy()
+end
+
+print("ALL 10 PERSISTENCE & REGRESSION SUITES PASSED!")

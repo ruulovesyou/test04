@@ -3767,6 +3767,11 @@ function popover.new(window: any)
     instance.shadow(menu, 24, style.Alpha.Shadow, root)
     instance.list(menu, { Padding = UDim.new(0, 2) })
     tb:bind(menu, "BackgroundColor3", "pop")
+    local menuScale = instance.create("UIScale", {
+        Name = "MenuScale",
+        Scale = 1,
+        Parent = menu,
+    }) :: UIScale
 
     dialogMask = instance.create("TextButton", {
         Name = "DialogBackdrop",
@@ -3891,7 +3896,12 @@ function popover.new(window: any)
         _pop = nil :: Frame?,
         _popBody = nil :: ScrollingFrame?,
         _menu = menu,
+        _menuScale = menuScale,
         _menuAnchor = nil :: GuiObject?,
+        _menuToken = 0,
+        _menuOpts = nil :: any,
+        _activeModal = nil :: any,
+        _modalToken = 0,
         _dialogMask = dialogMask,
         _boundsConns = boundsConns,
         _dlgTitle = dlgTitle,
@@ -3906,12 +3916,14 @@ function popover.new(window: any)
     }, popover)
 
     backdrop.MouseButton1Click:Connect(function()
-        if self._dialogMask.Visible then
+        if self._activeModal then
+            self._activeModal:Close(true)
+        elseif self._dialogMask.Visible then
             self:_closeDialog()
+        elseif self._menu.Visible then
+            self:CloseContextMenu()
         elseif #self._stack > 0 then
             self:CloseTop()
-        elseif self._menu.Visible then
-            self:Close()
         elseif self._externalOnOutside then
             self._externalOnOutside()
         end
@@ -3943,12 +3955,14 @@ function popover.new(window: any)
                 if window._capturingKey then
                     return
                 end
-                if dialogMask.Visible then
+                if self._activeModal then
+                    self._activeModal:Close(true)
+                elseif dialogMask.Visible then
                     self:_closeDialog()
+                elseif menu.Visible then
+                    self:CloseContextMenu()
                 elseif #self._stack > 0 then
                     self:CloseTop()
-                elseif menu.Visible then
-                    self:Close()
                 end
             end
         end)
@@ -3987,7 +4001,7 @@ function popover:_refreshDimmer()
         minTrans = if minTrans == nil then 0.60 else math.min(minTrans, 0.60)
     end
 
-    local anyActive = (#self._stack > 0) or (#self._closing > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible
+    local anyActive = (#self._stack > 0) or (#self._closing > 0) or self._menu.Visible or (self._externalDimTrans ~= nil) or self._dialogMask.Visible or (self._activeModal ~= nil)
     local top = self._stack[#self._stack]
     local dialogZ = math.max(80, self._zCursor + 4)
     if self._dialogMask.Visible then
@@ -3995,7 +4009,11 @@ function popover:_refreshDimmer()
         local dlg = self._dialogMask:FindFirstChild("ConfirmDialog")
         if dlg and dlg:IsA("GuiObject") then dlg.ZIndex = dialogZ + 2 end
     end
-    local layer = if self._dialogMask.Visible then dialogZ elseif top then top.panel.ZIndex elseif self._menu.Visible then 68 else 62
+    local layer = if self._activeModal then math.max(84, self._zCursor + 8)
+        elseif self._dialogMask.Visible then dialogZ
+        elseif self._menu.Visible then self._menu.ZIndex
+        elseif top then top.panel.ZIndex
+        else 62
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
     self:_syncInput(anyActive)
@@ -4013,10 +4031,11 @@ end
 
 function popover:CanInteract(target: Instance): boolean
     if not target or not target.Parent then return false end
+    if self._activeModal and self._activeModal._mask then return target:IsDescendantOf(self._activeModal._mask) end
     if self._dialogMask.Visible then return target:IsDescendantOf(self._dialogMask) end
+    if self._menu.Visible then return target == self._menu or target:IsDescendantOf(self._menu) end
     local top = self._stack[#self._stack]
     if top then return target == top.panel or target:IsDescendantOf(top.panel) end
-    if self._menu.Visible then return target == self._menu or target:IsDescendantOf(self._menu) end
     if self._externalDimTrans ~= nil then
         local win = self._window
         return target == win._searchWrap or target:IsDescendantOf(win._searchWrap)
@@ -4034,17 +4053,19 @@ function popover:_syncInput(active: boolean)
             (win._mainFrame :: any).Interactable = not active
         end
         local stackCount = #self._stack
-        local dialogOpen = self._dialogMask and self._dialogMask.Visible == true
+        local modalOpen = self._activeModal ~= nil
+        local dialogOpen = (self._dialogMask and self._dialogMask.Visible == true) or modalOpen
+        local menuOpen = self._menu and self._menu.Visible == true
         for i, entry in ipairs(self._stack) do
             if entry.panel and entry.panel.Parent then
-                (entry.panel :: any).Interactable = (not dialogOpen) and (i == stackCount)
+                (entry.panel :: any).Interactable = (not dialogOpen) and (not menuOpen) and (i == stackCount)
             end
         end
         if self._menu and self._menu.Parent then
-            (self._menu :: any).Interactable = (not dialogOpen) and (stackCount == 0) and self._menu.Visible
+            (self._menu :: any).Interactable = (not dialogOpen) and menuOpen
         end
         local searchInteractive = (not active)
-            or (self._externalDimTrans ~= nil and stackCount == 0 and not dialogOpen and not (self._menu and self._menu.Visible))
+            or (self._externalDimTrans ~= nil and stackCount == 0 and not dialogOpen and not menuOpen)
         if win._searchWrap and win._searchWrap.Parent then
             (win._searchWrap :: any).Interactable = searchInteractive
         end
@@ -4169,8 +4190,60 @@ function popover:CloseTop()
     )
 end
 
+function popover:CloseContextMenu(animated: boolean?)
+    self._menuToken += 1
+    local myToken = self._menuToken
+    if self._menuCleanup then
+        self._menuCleanup()
+        self._menuCleanup = nil
+    end
+    local prevAnchor = self._menuAnchor
+    self._menuAnchor = nil
+    local opts = self._menuOpts
+    self._menuOpts = nil
+
+    if not self._menu.Visible then
+        clearChildren(self._menu)
+        self._menu.AnchorPoint = Vector2.new(0, 0)
+        self._menuScale.Scale = 1
+        self._menu.BackgroundTransparency = 0
+        self:_refreshDimmer()
+        return
+    end
+
+    local useAnim = (animated ~= false) and (opts ~= nil and opts.animated440 == true) and (self._window._animations ~= false)
+    if useAnim then
+        motionEngine.closeScaleFade(self._menu, self._menuScale, true, function()
+            if self._menuToken == myToken then
+                clearChildren(self._menu)
+                self._menu.AnchorPoint = Vector2.new(0, 0)
+                self._menuScale.Scale = 1
+                self._menu.BackgroundTransparency = 0
+                self:_refreshDimmer()
+            end
+        end, myToken, function() return self._menuToken end, motionEngine.MODAL_DURATION)
+        self:_refreshDimmer()
+    else
+        runtime.cancelTweens(self._menu)
+        runtime.cancelTweens(self._menuScale)
+        self._menu.Visible = false
+        clearChildren(self._menu)
+        self._menu.AnchorPoint = Vector2.new(0, 0)
+        self._menuScale.Scale = 1
+        self._menu.BackgroundTransparency = 0
+        self:_refreshDimmer()
+    end
+    if prevAnchor and opts and opts.onClose then
+        pcall(opts.onClose)
+    end
+end
+
 function popover:Close()
     self._token += 1
+    if self._activeModal then
+        self._activeModal:Destroy()
+        self._activeModal = nil
+    end
     self:_closeDialog()
     for i = #self._stack, 1, -1 do
         local entry = self._stack[i]
@@ -4185,10 +4258,7 @@ function popover:Close()
     self._popBody = nil
     self._anchor = nil
     self._kind = ""
-    self._menu.Visible = false
-    clearChildren(self._menu)
-    self._menuAnchor = nil
-    if self._menuCleanup then self._menuCleanup(); self._menuCleanup = nil end
+    self:CloseContextMenu(false)
     self._externalDimTrans = nil
     self._externalOnOutside = nil
     self._zCursor = 62
@@ -4238,20 +4308,41 @@ function popover:Reflow()
     local menuAnchor = self._menuAnchor
     if self._menu.Visible and menuAnchor and menuAnchor.Parent then
         local scale = math.max(0.5, self._window._scale or 1)
+        local opts = self._menuOpts
+        local menuWidth = (opts and opts.width) or 188
         local menuHeight = self._menuHeight or math.max(1, self._menu.AbsoluteSize.Y / scale)
-        local x, y, w, h = positionEngine.compute(
-            self._root,
-            menuAnchor,
-            188,
-            menuHeight,
-            self._window._scale or 1,
-            6,
-            "adaptive_below"
-        )
-        self._menu.Size = UDim2.fromOffset(w, h)
-        self._menu.Position = UDim2.fromOffset(x, y)
+        if opts and opts.placement == "side" then
+            local x, y, w, h, side = positionEngine.computeSide(self._root, menuAnchor, menuWidth, menuHeight, scale, opts.gap or 6)
+            self._menu.Size = UDim2.fromOffset(w, h)
+            if side == "left" then
+                self._menu.AnchorPoint = Vector2.new(1, 0)
+                self._menu.Position = UDim2.fromOffset(x + w, y)
+            elseif side == "above" then
+                self._menu.AnchorPoint = Vector2.new(0, 1)
+                self._menu.Position = UDim2.fromOffset(x, y + h)
+            else
+                self._menu.AnchorPoint = Vector2.new(0, 0)
+                self._menu.Position = UDim2.fromOffset(x, y)
+            end
+        else
+            local x, y, w, h = positionEngine.compute(
+                self._root,
+                menuAnchor,
+                menuWidth,
+                menuHeight,
+                scale,
+                (opts and opts.gap) or 6,
+                (opts and opts.placement) or "adaptive_below"
+            )
+            self._menu.AnchorPoint = Vector2.new(0, 0)
+            self._menu.Size = UDim2.fromOffset(w, h)
+            self._menu.Position = UDim2.fromOffset(x, y)
+        end
     elseif self._menu.Visible then
-        self:Close()
+        self:CloseContextMenu(false)
+    end
+    if self._activeModal and self._activeModal._syncBounds then
+        self._activeModal._syncBounds()
     end
 end
 
@@ -4473,11 +4564,36 @@ function popover:Open(
     )
 end
 
-function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, icon: string, onClick: () -> () } })
-    self:Close()
+function popover:OpenContextMenu(
+    anchor: GuiObject,
+    items: { { label: string, icon: string?, checked: boolean?, onClick: () -> () } },
+    opts: { width: number?, keepStackOpen: boolean?, animated440: boolean?, gap: number?, placement: string?, onClose: (() -> ())? }?
+)
+    local keepStackOpen = opts ~= nil and opts.keepStackOpen == true
+    if keepStackOpen then
+        if self._menu.Visible and self._menuAnchor == anchor then
+            self:CloseContextMenu(true)
+            return
+        end
+        self:CloseContextMenu(false)
+    else
+        self:Close()
+    end
+
+    self._menuToken += 1
+    local myToken = self._menuToken
+    self._menuOpts = opts
     local tb = self._window._themeBinder
     self._menuAnchor = anchor
 
+    local menuZ = if keepStackOpen then math.max(74, self._zCursor + 6) else 68
+    local menuWidth = (opts and opts.width) or 188
+    local rowH = if opts and opts.animated440 then 28 else 30
+    local padH = if opts and opts.animated440 then 4 else 6
+    self._menu.ZIndex = menuZ
+    self._menu.BackgroundColor3 = if opts and opts.animated440 then tb:get("filledSection") else tb:get("pop")
+
+    clearChildren(self._menu)
     for i, item in ipairs(items) do
         local btn = instance.create("TextButton", {
             Name = "MenuItem_" .. tostring(i),
@@ -4485,9 +4601,9 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
             AutoButtonColor = false,
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 30),
+            Size = UDim2.new(1, 0, 0, rowH),
             LayoutOrder = i,
-            ZIndex = 69,
+            ZIndex = menuZ + 1,
             Parent = self._menu,
         })
         instance.corner(btn, style.Radii.Control)
@@ -4496,13 +4612,16 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
             return self._window._animations
         end)
 
-        local ic = icons.create(item.icon, {
-            Size = UDim2.fromOffset(14, 14),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            ZIndex = 70,
-            Parent = btn,
-        })
-        if ic then tb:bind(ic, "ImageColor3", "muted") end
+        local hasIcon = typeof(item.icon) == "string" and item.icon ~= ""
+        if hasIcon then
+            local ic = icons.create(item.icon :: string, {
+                Size = UDim2.fromOffset(13, 13),
+                Position = UDim2.new(0, 0, 0.5, -6),
+                ZIndex = menuZ + 2,
+                Parent = btn,
+            })
+            if ic then tb:bind(ic, "ImageColor3", if item.checked then "text" else "muted") end
+        end
 
         local lbl = instance.create("TextLabel", {
             Text = item.label,
@@ -4512,39 +4631,508 @@ function popover:OpenContextMenu(anchor: GuiObject, items: { { label: string, ic
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(22, 0),
-            Size = UDim2.new(1, -22, 1, 0),
-            ZIndex = 70,
+            Position = if hasIcon then UDim2.fromOffset(20, 0) else UDim2.fromOffset(0, 0),
+            Size = if hasIcon then UDim2.new(1, -20, 1, 0) else UDim2.new(1, 0, 1, 0),
+            ZIndex = menuZ + 2,
             Parent = btn,
         })
         tb:bind(lbl, "TextColor3", "text")
 
         btn.MouseButton1Click:Connect(function()
-            self:Close()
+            if keepStackOpen then
+                self:CloseContextMenu(false)
+            else
+                self:Close()
+            end
             local ok, err = pcall(item.onClick)
             if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
         end)
     end
 
-    local approxHeight = #items * 32 + 12
+    local approxHeight = #items * (rowH + 2) + padH * 2
     self._menuHeight = approxHeight
-    local x, y, w, h = positionEngine.compute(self._root, anchor, 188, approxHeight, self._window._scale or 1, 6, "adaptive_below")
-    self._menu.Size = UDim2.fromOffset(w, h)
-    self._menu.Position = UDim2.fromOffset(x, y)
-    self._menu.Visible = true
+    local scale = math.max(0.5, self._window._scale or 1)
+    if opts and opts.placement == "side" then
+        local x, y, w, h, side = positionEngine.computeSide(self._root, anchor, menuWidth, approxHeight, scale, opts.gap or 6)
+        self._menu.Size = UDim2.fromOffset(w, h)
+        if side == "left" then
+            self._menu.AnchorPoint = Vector2.new(1, 0)
+            self._menu.Position = UDim2.fromOffset(x + w, y)
+        elseif side == "above" then
+            self._menu.AnchorPoint = Vector2.new(0, 1)
+            self._menu.Position = UDim2.fromOffset(x, y + h)
+        else
+            self._menu.AnchorPoint = Vector2.new(0, 0)
+            self._menu.Position = UDim2.fromOffset(x, y)
+        end
+    else
+        local x, y, w, h = positionEngine.compute(self._root, anchor, menuWidth, approxHeight, scale, (opts and opts.gap) or 6, ((opts and opts.placement) or "adaptive_below") :: any)
+        self._menu.AnchorPoint = Vector2.new(0, 0)
+        self._menu.Size = UDim2.fromOffset(w, h)
+        self._menu.Position = UDim2.fromOffset(x, y)
+    end
+
     self._menuCleanup = positionEngine.bindAnchorLifecycle(anchor, function() self:Reflow() end,
-        function() self:Close() end, self._root, self._window._uiScale, self._window._mainFrame)
+        function()
+            if keepStackOpen then self:CloseContextMenu(false) else self:Close() end
+        end, self._root, self._window._uiScale, self._window._mainFrame)
+
+    if opts and opts.animated440 then
+        motionEngine.openScaleFade(self._menu, self._menuScale, 0, self._window._animations ~= false, myToken, function() return self._menuToken end, motionEngine.MODAL_DURATION)
+    else
+        self._menuScale.Scale = 1
+        self._menu.BackgroundTransparency = 0
+        self._menu.Visible = true
+    end
     self:_refreshDimmer()
 end
 
-function popover:Confirm(title: string, text: string, onConfirm: () -> ())
-    self:_closeDialog()
-    self._dlgTitle.Text = title
-    self._dlgBody.Text = text
-    self._confirmFn = onConfirm
-    self._dialogMask.Visible = true
-    self._syncDimmerBounds()
+function popover:CreateModal(options: { [string]: any })
+    options = options or {}
+    if self._menu.Visible then
+        self:CloseContextMenu(false)
+    end
+    if self._activeModal then
+        self._activeModal:Destroy()
+        self._activeModal = nil
+    end
+
+    self._modalToken += 1
+    local myToken = self._modalToken
+    local tb = self._window._themeBinder
+    local topEntry = self._stack[#self._stack]
+    local targetAnchor = options.AnchorTarget or (if topEntry then topEntry.panel else self._window._mainFrame)
+    local modalZ = math.max(84, self._zCursor + 8)
+    local modalW = math.clamp(tonumber(options.Width) or 260, 240, 320)
+    local modalRadius = tonumber(options.CornerRadius) or 12
+
+    local mask = instance.create("TextButton", {
+        Name = "ModalBackdrop",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(0, 0),
+        Visible = true,
+        ZIndex = modalZ,
+        Parent = self._root,
+    }) :: TextButton
+    mask.Active = true
+    pcall(function() mask.InputSink = Enum.InputSink.All end)
+    instance.corner(mask, if topEntry then style.Radii.Window + 4 else style.Radii.Window)
+
+    local function syncBounds()
+        if not mask.Parent then return end
+        local ref = if targetAnchor and targetAnchor.Parent then targetAnchor else self._window._mainFrame
+        if not ref or not ref.Parent then return end
+        local s = math.max(0.5, self._window._scale or 1)
+        local rootPos = self._root.AbsolutePosition
+        local rPos = ref.AbsolutePosition
+        local rSize = ref.AbsoluteSize
+        local rx = (rPos.X - rootPos.X) / s
+        local ry = (rPos.Y - rootPos.Y) / s
+        local rw = if rSize.X > 0 then (rSize.X / s) else ref.Size.X.Offset
+        local rh = if rSize.Y > 0 then (rSize.Y / s) else ref.Size.Y.Offset
+        mask.Position = UDim2.fromOffset(math.round(rx), math.round(ry))
+        mask.Size = UDim2.fromOffset(math.round(rw), math.round(rh))
+    end
+    syncBounds()
+
+    local card = instance.create("Frame", {
+        Name = "ModalCard",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(modalW, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("filledSection"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = modalZ + 2,
+        Parent = mask,
+    }) :: Frame
+    card.Active = true
+    pcall(function() card.InputSink = Enum.InputSink.All end)
+    instance.corner(card, modalRadius)
+    instance.padding(card, 14, 14, 14, 14)
+    instance.list(card, { Padding = UDim.new(0, 10) })
+    tb:bind(card, "BackgroundColor3", "filledSection")
+
+    local cardScale = instance.create("UIScale", {
+        Name = "ModalScale",
+        Scale = 0.96,
+        Parent = card,
+    }) :: UIScale
+
+    local head = instance.create("Frame", {
+        Name = "ModalHead",
+        Size = UDim2.new(1, 0, 0, 22),
+        BackgroundTransparency = 1,
+        LayoutOrder = 1,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    })
+
+    local titleOffsetX = 0
+    if typeof(options.Icon) == "string" and options.Icon ~= "" then
+        local titleIcon = icons.create(options.Icon, {
+            Name = "TitleIcon",
+            Size = UDim2.fromOffset(14, 14),
+            Position = UDim2.new(0, 0, 0.5, -7),
+            ZIndex = modalZ + 3,
+            Parent = head,
+        })
+        if titleIcon then
+            tb:bind(titleIcon, "ImageColor3", "text")
+            titleOffsetX = 20
+        end
+    end
+
+    local titleLbl = instance.create("TextLabel", {
+        Name = "Title",
+        Text = tostring(options.Title or ""),
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(titleOffsetX, 0),
+        Size = UDim2.new(1, -(titleOffsetX + 26), 1, 0),
+        ZIndex = modalZ + 3,
+        Parent = head,
+    }) :: TextLabel
+    style.applySemiBold(titleLbl)
+    tb:bind(titleLbl, "TextColor3", "text")
+
+    local closeBtn = instance.create("TextButton", {
+        Name = "CloseBtn",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.new(1, -22, 0, 0),
+        ZIndex = modalZ + 4,
+        Parent = head,
+    })
+    instance.corner(closeBtn, style.Radii.Control)
+    local closeIc = icons.create("x", {
+        Name = "Icon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        ZIndex = modalZ + 4,
+        Parent = closeBtn,
+    })
+    if closeIc then tb:bind(closeIc, "ImageColor3", "muted") end
+    instance.attachHover(closeBtn, tb, "transparent", "hover", nil, runtime, function()
+        return self._window._animations
+    end)
+
+    if typeof(options.Body) == "string" and options.Body ~= "" then
+        local bodyLbl = instance.create("TextLabel", {
+            Name = "Body",
+            Text = options.Body,
+            Font = Enum.Font.Gotham,
+            TextSize = 12,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            LayoutOrder = 2,
+            ZIndex = modalZ + 3,
+            Parent = card,
+        })
+        tb:bind(bodyLbl, "TextColor3", "muted")
+    end
+
+    local inputBox: TextBox? = nil
+    local errorLbl: TextLabel? = nil
+    if typeof(options.Input) == "table" then
+        local inpCfg = options.Input
+        local box = instance.create("TextBox", {
+            Name = "ModalInput",
+            Text = tostring(inpCfg.Default or ""),
+            PlaceholderText = tostring(inpCfg.Placeholder or "Config name"),
+            PlaceholderColor3 = tb:get("muted"),
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("selected"),
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            Font = Enum.Font.Gotham,
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false,
+            Size = UDim2.new(1, 0, 0, 30),
+            LayoutOrder = 3,
+            ZIndex = modalZ + 3,
+            Parent = card,
+        }) :: TextBox
+        instance.corner(box, style.Radii.Control)
+        instance.padding(box, 0, 10, 0, 10)
+        tb:bind(box, "BackgroundColor3", "selected")
+        tb:bind(box, "TextColor3", "text")
+        tb:bind(box, "PlaceholderColor3", "muted")
+        inputBox = box
+
+        local err = instance.create("TextLabel", {
+            Name = "ErrorLabel",
+            Text = "",
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Visible = false,
+            LayoutOrder = 4,
+            ZIndex = modalZ + 3,
+            Parent = card,
+        }) :: TextLabel
+        tb:bind(err, "TextColor3", "muted")
+        errorLbl = err
+    end
+
+    local foot = instance.create("Frame", {
+        Name = "ModalFoot",
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+        LayoutOrder = 5,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    })
+    instance.list(foot, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        Padding = UDim.new(0, 8),
+    })
+
+    local cancelBtnModal = instance.create("TextButton", {
+        Name = "CancelBtn",
+        Text = tostring(options.CancelText or "Cancel"),
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = tb:get("selected"),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        LayoutOrder = 1,
+        ZIndex = modalZ + 4,
+        Parent = foot,
+    })
+    instance.corner(cancelBtnModal, style.Radii.Control)
+    tb:bind(cancelBtnModal, "TextColor3", "text")
+    instance.attachHover(cancelBtnModal, tb, "selected", "hover", nil, runtime, function()
+        return self._window._animations
+    end)
+
+    local function getConfirmRestColor()
+        local sel = tb:get("selected")
+        local txt = tb:get("text")
+        if sel and txt and typeof(sel.R) == "number" and typeof(txt.R) == "number" then
+            if typeof(Color3) == "table" and (Color3 :: any).new then
+                return (Color3 :: any).new(
+                    sel.R + (txt.R - sel.R) * 0.14,
+                    sel.G + (txt.G - sel.G) * 0.14,
+                    sel.B + (txt.B - sel.B) * 0.14
+                )
+            end
+        end
+        return sel
+    end
+
+    local confirmBtnModal = instance.create("TextButton", {
+        Name = "ConfirmBtn",
+        Text = tostring(options.ConfirmText or "Confirm"),
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = getConfirmRestColor(),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        LayoutOrder = 2,
+        ZIndex = modalZ + 4,
+        Parent = foot,
+    })
+    instance.corner(confirmBtnModal, style.Radii.Control)
+    tb:bind(confirmBtnModal, "TextColor3", "text")
+
+    local themeConn = tb:onChange(function()
+        if confirmBtnModal.Parent then
+            confirmBtnModal.BackgroundColor3 = getConfirmRestColor()
+        end
+    end)
+
+    local modalState: any = {
+        _mask = mask,
+        _card = card,
+        _closed = false,
+        _syncBounds = syncBounds,
+    }
+
+    function modalState:SetError(msg: string?)
+        if errorLbl and errorLbl.Parent then
+            if typeof(msg) == "string" and msg ~= "" then
+                errorLbl.Text = msg
+                errorLbl.Visible = true
+            else
+                errorLbl.Text = ""
+                errorLbl.Visible = false
+            end
+        end
+    end
+
+    function modalState:Destroy()
+        if self._closed then return end
+        self._closed = true
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
+            themeConn = nil
+        end
+        if inputBox and inputBox.Parent and typeof((inputBox :: any).ReleaseFocus) == "function" then
+            pcall(function() inputBox:ReleaseFocus() end)
+        end
+        runtime.cancelTweens(mask)
+        runtime.cancelTweens(card)
+        runtime.cancelTweens(cardScale)
+        if mask.Parent then
+            mask:Destroy()
+        end
+        if self._popoverRef and self._popoverRef._activeModal == self then
+            self._popoverRef._activeModal = nil
+        end
+    end
+    modalState._popoverRef = self
+
+    function modalState:Close(invokeCancel: boolean?)
+        if self._closed then return end
+        self._closed = true
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
+            themeConn = nil
+        end
+        if inputBox and inputBox.Parent and typeof((inputBox :: any).ReleaseFocus) == "function" then
+            pcall(function() inputBox:ReleaseFocus() end)
+        end
+        mask.Active = false
+        if self._popoverRef._activeModal == self then
+            self._popoverRef._activeModal = nil
+        end
+        self._popoverRef:_refreshDimmer()
+
+        local animated = self._popoverRef._window._animations ~= false
+        if animated then
+            runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 1 }, true)
+        else
+            mask.BackgroundTransparency = 1
+        end
+        motionEngine.closeScaleFade(card, cardScale, animated, function()
+            if mask.Parent then
+                mask:Destroy()
+            end
+        end, myToken, function() return self._popoverRef._modalToken end, motionEngine.MODAL_DURATION)
+
+        if invokeCancel and typeof(options.OnCancel) == "function" then
+            pcall(options.OnCancel)
+        end
+    end
+
+    local function submitModal()
+        if modalState._closed then return end
+        local val: string? = if inputBox then inputBox.Text else nil
+        if inputBox and typeof(options.Input) == "table" and typeof(options.Input.Validate) == "function" then
+            local okVal, errOrNorm = options.Input.Validate(val or "")
+            if not okVal then
+                modalState:SetError(tostring(errOrNorm or "Invalid input"))
+                return
+            end
+            val = errOrNorm or val
+        end
+        modalState:SetError(nil)
+        if typeof(options.OnConfirm) == "function" then
+            local okCall, res = pcall(options.OnConfirm, val)
+            if not okCall then
+                warn("[SubUI Modal Error]: " .. tostring(res))
+                return
+            end
+            if res == false then
+                return
+            end
+        end
+        if self._activeModal == modalState then
+            modalState:Close(false)
+        end
+    end
+
+    cancelBtnModal.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    closeBtn.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    mask.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    confirmBtnModal.MouseButton1Click:Connect(submitModal)
+    if inputBox then
+        inputBox.FocusLost:Connect(function(enterPressed)
+            if enterPressed and not modalState._closed then
+                submitModal()
+            end
+        end)
+        inputBox:GetPropertyChangedSignal("Text"):Connect(function()
+            if errorLbl and errorLbl.Visible then
+                modalState:SetError(nil)
+            end
+        end)
+    end
+
+    self._activeModal = modalState
     self:_refreshDimmer()
+
+    local animated = self._window._animations ~= false
+    if animated then
+        runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 0.38 }, true)
+    else
+        mask.BackgroundTransparency = 0.38
+    end
+    motionEngine.openScaleFade(card, cardScale, 0, animated, myToken, function() return self._modalToken end, motionEngine.MODAL_DURATION)
+
+    if inputBox and (not options.Input or options.Input.AutoFocus ~= false) then
+        task.defer(function()
+            if inputBox and inputBox.Parent and not modalState._closed and self._activeModal == modalState then
+                pcall(function()
+                    inputBox:CaptureFocus()
+                    if #inputBox.Text > 0 then
+                        inputBox.CursorPosition = #inputBox.Text + 1
+                    end
+                end)
+            end
+        end)
+    end
+
+    return modalState
+end
+
+function popover:Confirm(title: string, text: string, onConfirm: () -> (), opts: { Icon: string?, ConfirmText: string?, CancelText: string? }?)
+    self:_closeDialog()
+    return self:CreateModal({
+        Title = title,
+        Icon = opts and opts.Icon,
+        Body = text,
+        ConfirmText = (opts and opts.ConfirmText) or "Confirm",
+        CancelText = (opts and opts.CancelText) or "Cancel",
+        OnConfirm = function()
+            if onConfirm then
+                onConfirm()
+            end
+        end,
+    })
 end
 
 -- Component E — Updates (delegated to updatesModal.lua)
@@ -5370,9 +5958,26 @@ local themes = require(script.Parent.Parent.themes)
 
 local settingsModal = {}
 
+local function lerpColor(a: any, b: any, t: number): any
+    if typeof(a) == "table" and typeof(a.Lerp) == "function" then
+        return a:Lerp(b, t)
+    elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
+        if typeof(Color3) == "table" and (Color3 :: any).new then
+            return (Color3 :: any).new(
+                a.R + (b.R - a.R) * t,
+                a.G + (b.G - a.G) * t,
+                a.B + (b.B - a.B) * t
+            )
+        end
+    end
+    return a
+end
+
 function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     if initialTab then
-        popMgr._settingsTab = initialTab
+        popMgr._settingsTab = if initialTab == "Save Configs" then "Configs" else initialTab
+    elseif popMgr._settingsTab == "Save Configs" then
+        popMgr._settingsTab = "Configs"
     end
     local win = popMgr._window
     local tb = win._themeBinder
@@ -5380,6 +5985,9 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     local function cleanupSettingsDrags()
         for _, c in ipairs(dragConns) do c:Disconnect() end
         table.clear(dragConns)
+        if popMgr._menu and popMgr._menu.Visible then
+            popMgr:CloseContextMenu(false)
+        end
     end
 
     popMgr:Open("Settings", anchor, "settings", 320, 344, function(body)
@@ -5396,18 +6004,19 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Padding = UDim.new(0, 6),
         })
 
-        local tabNames = { "Themes", "UI Settings", "Save Configs" }
+        local tabNames = { "Themes", "UI Settings", "Configs" }
         local tabBtns: { TextButton } = {}
         local tabPages: { [string]: Frame } = {}
 
         local contentScroll = instance.create("ScrollingFrame", {
             Name = "SettingsScroll",
-            Size = UDim2.new(1, 0, 0, 204),
+            Size = UDim2.new(1, 0, 0, 210),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = 2,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
+            Visible = (popMgr._settingsTab ~= "Configs"),
             LayoutOrder = 2,
             ZIndex = 63,
             Parent = body,
@@ -5415,22 +6024,40 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         tb:bind(contentScroll, "ScrollBarImageColor3", "muted")
 
         for _, name in ipairs(tabNames) do
-            local pageFrame = instance.create("Frame", {
-                Name = "Page_" .. name,
-                Size = UDim2.new(1, -2, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                Visible = (name == popMgr._settingsTab),
-                ZIndex = 64,
-                Parent = contentScroll,
-            })
-            instance.list(pageFrame, { Padding = UDim.new(0, 4) })
-            tabPages[name] = pageFrame
+            if name == "Configs" then
+                local pageFrame = instance.create("Frame", {
+                    Name = "Page_Configs",
+                    Size = UDim2.new(1, 0, 0, 210),
+                    BackgroundTransparency = 1,
+                    Visible = (popMgr._settingsTab == "Configs"),
+                    LayoutOrder = 2,
+                    ZIndex = 63,
+                    Parent = body,
+                })
+                tabPages[name] = pageFrame
+            else
+                local pageFrame = instance.create("Frame", {
+                    Name = "Page_" .. name,
+                    Size = UDim2.new(1, -2, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundTransparency = 1,
+                    Visible = (name == popMgr._settingsTab),
+                    ZIndex = 64,
+                    Parent = contentScroll,
+                })
+                instance.list(pageFrame, { Padding = UDim.new(0, 4) })
+                tabPages[name] = pageFrame
+            end
         end
 
         local function switchSettingsTab(targetName: string, animated: boolean)
+            if targetName == "Save Configs" then targetName = "Configs" end
+            if popMgr._menu and popMgr._menu.Visible then
+                popMgr:CloseContextMenu(false)
+            end
             popMgr._settingsTab = targetName
             contentScroll.CanvasPosition = Vector2.zero
+            contentScroll.Visible = (targetName ~= "Configs")
             for i, name in ipairs(tabNames) do
                 local isSel = (name == targetName)
                 local btn = tabBtns[i]
@@ -5857,246 +6484,816 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             syncTouch(animated)
         end
 
-        -- TAB 3: SAVE CONFIGS
-        local cfgPage = tabPages["Save Configs"]
+        -- TAB 3: CONFIGS
+        local cfgPage = tabPages["Configs"]
         local cfgMgr = win._configManager
-        local profiles = if cfgMgr then cfgMgr:ListProfiles() else { "Default", "Custom 1", "Custom 2" }
+        local selectedConfig: string? = nil
+        local wasEmpty: boolean? = nil
+        local hintToken = 0
+        local rowEntries: { { name: string, row: TextButton, label: TextLabel, zap: ImageLabel?, dots: TextButton } } = {}
 
-        local profRow = instance.create("Frame", {
-            Size = UDim2.new(1, 0, 0, 36),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            ZIndex = 64,
-            Parent = cfgPage,
-        })
-        instance.corner(profRow, 6)
-        instance.padding(profRow, 0, 8, 0, 8)
-        instance.attachRowHover(profRow, tb, runtime, function() return win._animations end)
-
-        local profLbl = instance.create("TextLabel", {
-            Text = "Profile",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 13,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -110, 1, 0),
-            ZIndex = 65,
-            Parent = profRow,
-        })
-        tb:bind(profLbl, "TextColor3", "text")
-
-        local statusLabel: TextLabel
-        local profBtn = instance.create("TextButton", {
-            Text = win._profile,
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(100, 24),
-            Position = UDim2.new(1, -100, 0.5, -12),
-            ZIndex = 65,
-            Parent = profRow,
-        })
-        instance.corner(profBtn, 6)
-        tb:bind(profBtn, "TextColor3", "text")
-        instance.attachHover(profBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
-
-        local saveBtn = instance.create("TextButton", {
-            Name = "SavePrimaryBtn",
-            Text = "Save Now",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamBold,
-            TextSize = 12,
-            TextColor3 = tb:get("ink"),
-            BackgroundColor3 = tb:get("accent"),
-            Size = UDim2.new(1, 0, 0, 32),
-            LayoutOrder = 2,
-            ZIndex = 64,
-            Parent = cfgPage,
-        }) :: TextButton
-        instance.corner(saveBtn, 6)
-        tb:bind(saveBtn, "TextColor3", "ink")
-        tb:bind(saveBtn, "BackgroundColor3", "accent")
-
-        local actRow = instance.create("Frame", {
-            Size = UDim2.new(1, 0, 0, 30),
-            BackgroundTransparency = 1,
-            LayoutOrder = 3,
-            ZIndex = 64,
-            Parent = cfgPage,
-        })
-
-        local loadBtn = instance.create("TextButton", {
-            Name = "LoadBtn",
-            Text = "Load Saved",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.new(0.5, -4, 1, 0),
+        local toolbar = instance.create("Frame", {
+            Name = "ConfigsToolbar",
+            Size = UDim2.new(1, 0, 0, 24),
             Position = UDim2.fromOffset(0, 0),
-            ZIndex = 65,
-            Parent = actRow,
-        }) :: TextButton
-        instance.corner(loadBtn, 6)
+            BackgroundTransparency = 1,
+            ZIndex = 64,
+            Parent = cfgPage,
+        })
 
-        local delBtn = instance.create("TextButton", {
-            Name = "DeleteBtn",
-            Text = "Delete",
-            AutoButtonColor = false,
+        local savedLbl = instance.create("TextLabel", {
+            Name = "SavedConfigsLabel",
+            Text = "Saved configs",
             Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("muted"),
-            BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.new(0.5, -4, 1, 0),
-            Position = UDim2.new(0.5, 4, 0, 0),
-            ZIndex = 65,
-            Parent = actRow,
-        }) :: TextButton
-        instance.corner(delBtn, 6)
-
-        local function refreshCfgButtons()
-            local hasSnap = if cfgMgr then cfgMgr:HasSavedProfile(win._profile) else (win._profiles[win._profile] ~= nil)
-            loadBtn.Active = hasSnap
-            delBtn.Active = hasSnap
-            loadBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
-            loadBtn.TextTransparency = if hasSnap then 0 else 0.5
-            loadBtn.TextColor3 = if hasSnap then tb:get("text") else tb:get("muted")
-            delBtn.BackgroundTransparency = if hasSnap then 0 else 0.55
-            delBtn.TextTransparency = if hasSnap then 0 else 0.5
-            if statusLabel then
-                if cfgMgr then
-                    local lastErr = cfgMgr:GetLastError()
-                    if lastErr and lastErr ~= "recovered_from_backup" then
-                        statusLabel.Text = "Save error (" .. tostring(lastErr) .. ") • " .. win._profile
-                    elseif not cfgMgr:IsPersistent() then
-                        statusLabel.Text = if hasSnap
-                            then ("Session only • " .. win._profile .. " ready")
-                            else ("Session only • No saved snapshot")
-                    elseif cfgMgr._dirty then
-                        statusLabel.Text = "Auto-save active • Saving changes..."
-                    else
-                        statusLabel.Text = if hasSnap
-                            then ("Auto-save active • " .. win._profile .. " saved")
-                            else ("Auto-save active • No snapshot for " .. win._profile)
-                    end
-                else
-                    statusLabel.Text = if hasSnap
-                        then ("Session snapshot ready • " .. win._profile)
-                        else ("Session only • No saved snapshot")
-                end
-            end
-        end
-
-        profBtn.MouseButton1Click:Connect(function()
-            local idx = table.find(profiles, win._profile) or 1
-            local nextProf = profiles[(idx % #profiles) + 1]
-            if cfgMgr then
-                cfgMgr:Flush()
-                cfgMgr:ApplyProfile(nextProf, true)
-                syncAllUiSettings(true)
-            else
-                win._profile = nextProf
-            end
-            profBtn.Text = win._profile
-            refreshCfgButtons()
-        end)
-
-        statusLabel = instance.create("TextLabel", {
-            Text = "",
-            Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
-            TextWrapped = true,
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 26),
-            LayoutOrder = 4,
+            Size = UDim2.new(1, -104, 1, 0),
+            Position = UDim2.fromOffset(2, 0),
+            ZIndex = 65,
+            Parent = toolbar,
+        })
+        tb:bind(savedLbl, "TextColor3", "muted")
+
+        local toolbarRight = instance.create("Frame", {
+            Name = "ToolbarActions",
+            Size = UDim2.fromOffset(102, 24),
+            Position = UDim2.new(1, -102, 0, 0),
+            BackgroundTransparency = 1,
+            ZIndex = 65,
+            Parent = toolbar,
+        })
+        instance.list(toolbarRight, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 4),
+        })
+
+        local createBtn = instance.create("TextButton", {
+            Name = "CreateBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(68, 24),
+            LayoutOrder = 1,
+            ZIndex = 65,
+            Parent = toolbarRight,
+        }) :: TextButton
+        instance.corner(createBtn, 6)
+        local createIcon = icons.create("plus", {
+            Name = "Icon",
+            Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.new(0, 7, 0.5, -6),
+            ZIndex = 66,
+            Parent = createBtn,
+        })
+        if createIcon then tb:bind(createIcon, "ImageColor3", "muted") end
+        local createLbl = instance.create("TextLabel", {
+            Name = "Label",
+            Text = "Create",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(23, 0),
+            Size = UDim2.new(1, -25, 1, 0),
+            ZIndex = 66,
+            Parent = createBtn,
+        }) :: TextLabel
+        tb:bind(createLbl, "TextColor3", "muted")
+
+        local function attachToolbarHover(btn: TextButton, lbl: TextLabel?, ic: ImageLabel?)
+            local hovered = false
+            local function paint(pressed: boolean?)
+                local targetBgTrans = if pressed then 0.05 elseif hovered then 0.35 else 1
+                local targetBg = if pressed then tb:get("selected") else tb:get("hover")
+                local targetFg = if hovered or pressed then tb:get("text") else tb:get("muted")
+                runtime.tween(btn, runtime.Presets.Fast, {
+                    BackgroundColor3 = targetBg,
+                    BackgroundTransparency = targetBgTrans,
+                }, win._animations)
+                if lbl then
+                    runtime.tween(lbl, runtime.Presets.Fast, { TextColor3 = targetFg }, win._animations)
+                end
+                if ic then
+                    runtime.tween(ic, runtime.Presets.Fast, { ImageColor3 = targetFg }, win._animations)
+                end
+            end
+            if btn.MouseEnter then btn.MouseEnter:Connect(function() hovered = true; paint(false) end) end
+            if btn.MouseLeave then btn.MouseLeave:Connect(function() hovered = false; paint(false) end) end
+            if btn.MouseButton1Down then btn.MouseButton1Down:Connect(function() paint(true) end) end
+            if btn.MouseButton1Up then btn.MouseButton1Up:Connect(function() paint(false) end) end
+        end
+        attachToolbarHover(createBtn, createLbl, createIcon)
+
+        local refreshBtn = instance.create("TextButton", {
+            Name = "RefreshBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(24, 24),
+            LayoutOrder = 2,
+            ZIndex = 65,
+            Parent = toolbarRight,
+        }) :: TextButton
+        instance.corner(refreshBtn, 6)
+        local refreshIcon = icons.create("refresh-cw", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(12, 12),
+            ZIndex = 66,
+            Parent = refreshBtn,
+        })
+        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
+        attachToolbarHover(refreshBtn, nil, refreshIcon)
+
+        local listWrap = instance.create("Frame", {
+            Name = "ConfigListWrap",
+            Size = UDim2.new(1, 0, 0, 134),
+            Position = UDim2.fromOffset(0, 28),
+            BackgroundTransparency = 1,
             ZIndex = 64,
             Parent = cfgPage,
+        })
+
+        local configScroll = instance.create("ScrollingFrame", {
+            Name = "ConfigScroll",
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 2,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            ZIndex = 64,
+            Parent = listWrap,
+        }) :: ScrollingFrame
+        tb:bind(configScroll, "ScrollBarImageColor3", "muted")
+        instance.list(configScroll, { Padding = UDim.new(0, 2) })
+
+        local function updateScrollBarVisibility()
+            if not configScroll.Parent then return end
+            local absWin = (configScroll :: any).AbsoluteWindowSize
+            local absCan = (configScroll :: any).AbsoluteCanvasSize
+            if absWin and absCan and absWin.Y > 0 then
+                configScroll.ScrollBarThickness = if absCan.Y > absWin.Y + 1 then 2 else 0
+            end
+        end
+        configScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateScrollBarVisibility)
+        configScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateScrollBarVisibility)
+
+        local emptyState = instance.create("Frame", {
+            Name = "EmptyState",
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            Visible = false,
+            ZIndex = 65,
+            Parent = listWrap,
+        })
+        local emptyInner = instance.create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(160, 44),
+            BackgroundTransparency = 1,
+            ZIndex = 65,
+            Parent = emptyState,
+        })
+        local emptyIcon = icons.create("folder", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.new(0.5, 0, 0, 0),
+            Size = UDim2.fromOffset(18, 18),
+            ZIndex = 66,
+            Parent = emptyInner,
+        })
+        if emptyIcon then tb:bind(emptyIcon, "ImageColor3", "muted") end
+        local emptyLbl = instance.create("TextLabel", {
+            Name = "Text",
+            Text = "No saved configs",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 22),
+            Size = UDim2.new(1, 0, 0, 18),
+            ZIndex = 66,
+            Parent = emptyInner,
+        })
+        tb:bind(emptyLbl, "TextColor3", "muted")
+
+        -- Autoload Section (stationary below config list)
+        local autoloadWrap = instance.create("Frame", {
+            Name = "AutoloadSection",
+            Size = UDim2.new(1, 0, 0, 46),
+            Position = UDim2.fromOffset(0, 164),
+            BackgroundTransparency = 1,
+            ZIndex = 64,
+            Parent = cfgPage,
+        })
+
+        local alTop = instance.create("Frame", {
+            Name = "AutoloadRow",
+            Size = UDim2.new(1, 0, 0, 18),
+            Position = UDim2.fromOffset(0, 0),
+            BackgroundTransparency = 1,
+            ZIndex = 65,
+            Parent = autoloadWrap,
+        })
+        local alLbl = instance.create("TextLabel", {
+            Name = "Label",
+            Text = "Autoload",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(2, 0),
+            Size = UDim2.new(1, -40, 1, 0),
+            ZIndex = 65,
+            Parent = alTop,
+        })
+        tb:bind(alLbl, "TextColor3", "text")
+
+        local alSwitch = instance.create("TextButton", {
+            Name = "AutoloadSwitch",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("selected"),
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(29, 16),
+            Position = UDim2.new(1, -29, 0.5, -8),
+            ZIndex = 65,
+            Parent = alTop,
+        }) :: TextButton
+        instance.corner(alSwitch, 8)
+        local alThumb = instance.create("Frame", {
+            Name = "Thumb",
+            Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.fromOffset(2, 2),
+            BackgroundColor3 = tb:get("accent"),
+            BorderSizePixel = 0,
+            ZIndex = 66,
+            Parent = alSwitch,
+        })
+        instance.corner(alThumb, 6)
+        tb:bind(alThumb, "BackgroundColor3", "accent")
+
+        local alDropBtn = instance.create("TextButton", {
+            Name = "AutoloadDropdown",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("selected"),
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 26),
+            Position = UDim2.fromOffset(0, 20),
+            ZIndex = 65,
+            Parent = autoloadWrap,
+        }) :: TextButton
+        instance.corner(alDropBtn, 6)
+        instance.padding(alDropBtn, 0, 10, 0, 10)
+
+        local alDropLbl = instance.create("TextLabel", {
+            Name = "SelectedName",
+            Text = "None",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -18, 1, 0),
+            ZIndex = 66,
+            Parent = alDropBtn,
         }) :: TextLabel
-        instance.padding(statusLabel, 0, 4, 0, 4)
-        tb:bind(statusLabel, "TextColor3", "muted")
-        refreshCfgButtons()
-        if cfgMgr and cfgMgr.OnSaved then
-            instance.own(body, cfgMgr:OnSaved(function()
-                if body.Parent then
-                    refreshCfgButtons()
-                end
-            end))
+        tb:bind(alDropLbl, "TextColor3", "text")
+
+        local alChevron = icons.create("chevron-down", {
+            Name = "Chevron",
+            Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.new(1, -12, 0.5, -6),
+            ZIndex = 66,
+            Parent = alDropBtn,
+        })
+        if alChevron then tb:bind(alChevron, "ImageColor3", "muted") end
+
+        local function getConfigNames(): { string }
+            if cfgMgr and cfgMgr.ListConfigs then
+                return cfgMgr:ListConfigs()
+            end
+            local list = {}
+            for name in pairs(win._profiles or {}) do
+                table.insert(list, name)
+            end
+            table.sort(list)
+            return list
         end
 
-        saveBtn.MouseButton1Click:Connect(function()
-            if cfgMgr then
-                local ok, err = cfgMgr:SaveNow(true)
-                refreshCfgButtons()
-                if ok then
-                    win:Notify("Saved profile: " .. win._profile)
-                else
-                    win:Notify("Save failed: " .. tostring(err or "unavailable"))
+        local function getAutoloadState(): { enabled: boolean, config: string? }
+            if cfgMgr and cfgMgr.GetAutoload then
+                return cfgMgr:GetAutoload()
+            end
+            return { enabled = false, config = nil }
+        end
+
+        local function triggerEmptyCreateHint()
+            hintToken += 1
+            local myHint = hintToken
+            if not createBtn.Parent then return end
+            local anim = win._animations ~= false
+            runtime.tween(createBtn, runtime.Presets.Hint, {
+                BackgroundColor3 = tb:get("hover"),
+                BackgroundTransparency = 0.25,
+            }, anim)
+            if createIcon then
+                runtime.tween(createIcon, runtime.Presets.Hint, { ImageColor3 = tb:get("text") }, anim)
+            end
+            runtime.tween(createLbl, runtime.Presets.Hint, { TextColor3 = tb:get("text") }, anim)
+
+            task.delay(0.48, function()
+                if hintToken ~= myHint or not createBtn.Parent then return end
+                runtime.tween(createBtn, runtime.Presets.Hint, {
+                    BackgroundTransparency = 1,
+                }, anim)
+                if createIcon then
+                    runtime.tween(createIcon, runtime.Presets.Hint, { ImageColor3 = tb:get("muted") }, anim)
+                end
+                runtime.tween(createLbl, runtime.Presets.Hint, { TextColor3 = tb:get("muted") }, anim)
+            end)
+        end
+
+        local function updateRowSelectionVisuals(animated: boolean)
+            local al = getAutoloadState()
+            for _, entry in ipairs(rowEntries) do
+                local isSel = (selectedConfig == entry.name)
+                local isAuto = al.enabled and (al.config == entry.name)
+                if entry.zap then
+                    entry.zap.Visible = isAuto
+                end
+                local targetBgTrans = if isSel then 0 else 1
+                local targetText = if isSel then tb:get("text") else lerpColor(tb:get("muted"), tb:get("text"), 0.25)
+                runtime.tween(entry.row, runtime.Presets.Fast, {
+                    BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
+                    BackgroundTransparency = targetBgTrans,
+                }, animated and win._animations)
+                runtime.tween(entry.label, runtime.Presets.Fast, {
+                    TextColor3 = targetText,
+                }, animated and win._animations)
+            end
+        end
+
+        local function updateAutoloadVisuals(animated: boolean)
+            local configs = getConfigNames()
+            local hasConfigs = (#configs > 0)
+            local al = getAutoloadState()
+
+            alSwitch.Active = hasConfigs
+            alDropBtn.Active = hasConfigs
+            alSwitch.BackgroundTransparency = if hasConfigs then 0 else 0.55
+            alThumb.BackgroundTransparency = if hasConfigs then 0 else 0.55
+            alDropBtn.BackgroundTransparency = if hasConfigs then 0 else 0.55
+            alDropLbl.TextTransparency = if hasConfigs then 0 else 0.45
+            alLbl.TextTransparency = if hasConfigs then 0 else 0.45
+
+            local isOn = hasConfigs and al.enabled
+            local selCol = tb:get("selected")
+            local txtCol = tb:get("text")
+            local onTrack = lerpColor(selCol, txtCol, 0.26)
+            runtime.tween(alSwitch, runtime.Presets.Toggle, {
+                BackgroundColor3 = if isOn then onTrack else selCol,
+            }, animated and win._animations)
+            runtime.tween(alThumb, runtime.Presets.Toggle, {
+                Position = UDim2.fromOffset(if isOn then 15 else 2, 2),
+            }, animated and win._animations)
+
+            if not hasConfigs then
+                alDropLbl.Text = "No configs"
+            elseif al.config and table.find(configs, al.config) then
+                alDropLbl.Text = al.config
+            else
+                alDropLbl.Text = configs[1]
+            end
+            alDropBtn.BackgroundColor3 = tb:get("selected")
+        end
+
+        local rebuildConfigsList: (animated: boolean?) -> ()
+
+        local function openRenameModal(targetName: string)
+            if not cfgMgr then return end
+            popMgr:CreateModal({
+                Title = "Rename Config",
+                Input = {
+                    Placeholder = "Config name",
+                    Default = targetName,
+                    AutoFocus = true,
+                    Validate = function(raw)
+                        return cfgMgr:ValidateConfigName(raw)
+                    end,
+                },
+                CancelText = "Cancel",
+                ConfirmText = "Rename",
+                OnConfirm = function(newName)
+                    if not newName or newName == targetName then
+                        return true
+                    end
+                    if cfgMgr:HasConfig(newName) then
+                        popMgr:CreateModal({
+                            Title = "Overwrite Config",
+                            Icon = "save",
+                            Body = string.format('Replace "%s" with "%s"?', newName, targetName),
+                            CancelText = "Cancel",
+                            ConfirmText = "Overwrite",
+                            OnConfirm = function()
+                                local ok, err = cfgMgr:RenameConfig(targetName, newName, true)
+                                if ok then
+                                    if selectedConfig == targetName then selectedConfig = newName end
+                                    rebuildConfigsList(true)
+                                    win:Notify("Renamed config: " .. newName)
+                                else
+                                    win:Notify("Rename failed: " .. tostring(err or "error"))
+                                end
+                            end,
+                        })
+                        return false
+                    end
+                    local ok, err = cfgMgr:RenameConfig(targetName, newName, false)
+                    if ok then
+                        if selectedConfig == targetName then selectedConfig = newName end
+                        rebuildConfigsList(true)
+                        win:Notify("Renamed config: " .. newName)
+                        return true
+                    end
+                    win:Notify("Rename failed: " .. tostring(err or "error"))
+                    return false
+                end,
+            })
+        end
+
+        local function openCreateModal()
+            if not cfgMgr then return end
+            popMgr:CreateModal({
+                Title = "Create Config",
+                Input = {
+                    Placeholder = "Config name",
+                    Default = "",
+                    AutoFocus = true,
+                    Validate = function(raw)
+                        return cfgMgr:ValidateConfigName(raw)
+                    end,
+                },
+                CancelText = "Cancel",
+                ConfirmText = "Create",
+                OnConfirm = function(cfgName)
+                    if not cfgName then return false end
+                    if cfgMgr:HasConfig(cfgName) then
+                        popMgr:CreateModal({
+                            Title = "Overwrite Config",
+                            Icon = "save",
+                            Body = string.format('Replace "%s" with your current settings?', cfgName),
+                            CancelText = "Cancel",
+                            ConfirmText = "Overwrite",
+                            OnConfirm = function()
+                                local ok, err = cfgMgr:CreateConfig(cfgName, true)
+                                if ok then
+                                    selectedConfig = cfgName
+                                    rebuildConfigsList(true)
+                                    win:Notify("Created config: " .. cfgName)
+                                else
+                                    win:Notify("Create failed: " .. tostring(err or "error"))
+                                end
+                            end,
+                        })
+                        return false
+                    end
+                    local ok, err = cfgMgr:CreateConfig(cfgName, false)
+                    if ok then
+                        selectedConfig = cfgName
+                        rebuildConfigsList(true)
+                        win:Notify("Created config: " .. cfgName)
+                        return true
+                    end
+                    win:Notify("Create failed: " .. tostring(err or "error"))
+                    return false
+                end,
+            })
+        end
+
+        local function openRowContextMenu(dotsBtn: TextButton, rowConfigName: string)
+            if not cfgMgr then return end
+            popMgr:OpenContextMenu(dotsBtn, {
+                {
+                    label = "Overwrite",
+                    icon = "save",
+                    onClick = function()
+                        popMgr:CreateModal({
+                            Title = "Overwrite Config",
+                            Icon = "save",
+                            Body = string.format('Replace "%s" with your current settings?', rowConfigName),
+                            CancelText = "Cancel",
+                            ConfirmText = "Overwrite",
+                            OnConfirm = function()
+                                local ok, err = cfgMgr:OverwriteConfig(rowConfigName)
+                                if ok then
+                                    rebuildConfigsList(false)
+                                    win:Notify("Overwrote config: " .. rowConfigName)
+                                else
+                                    win:Notify("Overwrite failed: " .. tostring(err or "error"))
+                                end
+                            end,
+                        })
+                    end,
+                },
+                {
+                    label = "Rename",
+                    icon = "pencil",
+                    onClick = function()
+                        openRenameModal(rowConfigName)
+                    end,
+                },
+                {
+                    label = "Delete",
+                    icon = "trash-2",
+                    onClick = function()
+                        popMgr:CreateModal({
+                            Title = "Delete Config",
+                            Icon = "trash-2",
+                            Body = string.format('Delete "%s"?\nThis cannot be undone.', rowConfigName),
+                            CancelText = "Cancel",
+                            ConfirmText = "Delete",
+                            OnConfirm = function()
+                                local ok, err = cfgMgr:DeleteConfig(rowConfigName)
+                                if ok then
+                                    if selectedConfig == rowConfigName then
+                                        selectedConfig = nil
+                                    end
+                                    rebuildConfigsList(true)
+                                    win:Notify("Deleted config: " .. rowConfigName)
+                                else
+                                    win:Notify("Delete failed: " .. tostring(err or "error"))
+                                end
+                            end,
+                        })
+                    end,
+                },
+                {
+                    label = "Export",
+                    icon = "upload",
+                    onClick = function()
+                        local ok, _, targetInfo = cfgMgr:ExportConfigJson(rowConfigName)
+                        if ok then
+                            if targetInfo == "clipboard" or (typeof(targetInfo) == "string" and targetInfo:sub(1, 9) == "clipboard") then
+                                win:Notify("Exported JSON to clipboard: " .. rowConfigName)
+                            elseif typeof(targetInfo) == "string" and targetInfo:sub(1, 5) == "file:" then
+                                win:Notify("Exported JSON: " .. targetInfo:sub(6))
+                            else
+                                win:Notify("Exported JSON: " .. rowConfigName)
+                            end
+                        else
+                            win:Notify("Export failed: " .. tostring(targetInfo or "error"))
+                        end
+                    end,
+                },
+                {
+                    label = "Load",
+                    icon = "folder-open",
+                    onClick = function()
+                        local ok, err = cfgMgr:LoadConfigByName(rowConfigName, { silentCallback = false })
+                        if ok then
+                            syncAllUiSettings(true)
+                            rebuildConfigsList(false)
+                            win:Notify("Loaded config: " .. rowConfigName)
+                        else
+                            win:Notify("Load failed: " .. tostring(err or "not found"))
+                        end
+                    end,
+                },
+            }, {
+                width = 148,
+                keepStackOpen = true,
+                animated440 = true,
+                placement = "side",
+                gap = 6,
+            })
+        end
+
+        rebuildConfigsList = function(animated: boolean?)
+            for _, child in ipairs(configScroll:GetChildren()) do
+                if child:IsA("GuiObject") then
+                    child:Destroy()
+                end
+            end
+            table.clear(rowEntries)
+
+            local configs = getConfigNames()
+            local isEmpty = (#configs == 0)
+            emptyState.Visible = isEmpty
+            configScroll.Visible = not isEmpty
+
+            if selectedConfig and not table.find(configs, selectedConfig) then
+                selectedConfig = nil
+            end
+
+            local al = getAutoloadState()
+            for idx, cfgName in ipairs(configs) do
+                local isSel = (selectedConfig == cfgName)
+                local isAuto = al.enabled and (al.config == cfgName)
+
+                local row = instance.create("TextButton", {
+                    Name = "ConfigRow_" .. cfgName,
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
+                    BackgroundTransparency = if isSel then 0 else 1,
+                    BorderSizePixel = 0,
+                    Size = UDim2.new(1, 0, 0, 26),
+                    LayoutOrder = idx,
+                    ZIndex = 65,
+                    Parent = configScroll,
+                }) :: TextButton
+                instance.corner(row, 6)
+                instance.padding(row, 0, 8, 0, 6)
+
+                local zapIcon = icons.create("zap", {
+                    Name = "AutoloadZap",
+                    Size = UDim2.fromOffset(11, 11),
+                    Position = UDim2.new(1, -38, 0.5, -5),
+                    Visible = isAuto,
+                    ZIndex = 66,
+                    Parent = row,
+                })
+                if zapIcon then tb:bind(zapIcon, "ImageColor3", "muted") end
+
+                local nameLbl = instance.create("TextLabel", {
+                    Name = "ConfigName",
+                    Text = cfgName,
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 12,
+                    TextColor3 = if isSel then tb:get("text") else lerpColor(tb:get("muted"), tb:get("text"), 0.25),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, -44, 1, 0),
+                    ZIndex = 66,
+                    Parent = row,
+                }) :: TextLabel
+
+                local dotsBtn = instance.create("TextButton", {
+                    Name = "MoreBtn",
+                    Text = "",
+                    AutoButtonColor = false,
+                    BackgroundColor3 = tb:get("hover"),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    Size = UDim2.fromOffset(22, 22),
+                    Position = UDim2.new(1, -22, 0.5, -11),
+                    ZIndex = 66,
+                    Parent = row,
+                }) :: TextButton
+                instance.corner(dotsBtn, 5)
+                local dotsIcon = icons.create("more-horizontal", {
+                    Name = "Icon",
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromOffset(13, 13),
+                    ZIndex = 67,
+                    Parent = dotsBtn,
+                })
+                if dotsIcon then tb:bind(dotsIcon, "ImageColor3", "muted") end
+
+                row.MouseEnter:Connect(function()
+                    if selectedConfig ~= cfgName then
+                        runtime.tween(row, runtime.Presets.Fast, {
+                            BackgroundColor3 = tb:get("hover"),
+                            BackgroundTransparency = 0.45,
+                        }, win._animations)
+                    end
+                end)
+                row.MouseLeave:Connect(function()
+                    if selectedConfig ~= cfgName then
+                        runtime.tween(row, runtime.Presets.Fast, {
+                            BackgroundTransparency = 1,
+                        }, win._animations)
+                    end
+                end)
+                row.MouseButton1Click:Connect(function()
+                    selectedConfig = cfgName
+                    updateRowSelectionVisuals(true)
+                end)
+
+                dotsBtn.MouseEnter:Connect(function()
+                    runtime.tween(dotsBtn, runtime.Presets.Fast, {
+                        BackgroundColor3 = tb:get("hover"),
+                        BackgroundTransparency = 0.2,
+                    }, win._animations)
+                    if dotsIcon then
+                        runtime.tween(dotsIcon, runtime.Presets.Fast, { ImageColor3 = tb:get("text") }, win._animations)
+                    end
+                end)
+                dotsBtn.MouseLeave:Connect(function()
+                    runtime.tween(dotsBtn, runtime.Presets.Fast, { BackgroundTransparency = 1 }, win._animations)
+                    if dotsIcon then
+                        runtime.tween(dotsIcon, runtime.Presets.Fast, { ImageColor3 = tb:get("muted") }, win._animations)
+                    end
+                end)
+                dotsBtn.MouseButton1Click:Connect(function()
+                    openRowContextMenu(dotsBtn, cfgName)
+                end)
+
+                table.insert(rowEntries, {
+                    name = cfgName,
+                    row = row,
+                    label = nameLbl,
+                    zap = zapIcon,
+                    dots = dotsBtn,
+                })
+            end
+
+            updateScrollBarVisibility()
+            updateAutoloadVisuals(animated == true)
+
+            if isEmpty and (wasEmpty == false or wasEmpty == nil) then
+                triggerEmptyCreateHint()
+            end
+            wasEmpty = isEmpty
+        end
+
+        createBtn.MouseButton1Click:Connect(openCreateModal)
+        refreshBtn.MouseButton1Click:Connect(function()
+            if cfgMgr and cfgMgr.RefreshConfigs then
+                local ok, err = cfgMgr:RefreshConfigs()
+                rebuildConfigsList(true)
+                if not ok and err ~= "disabled" then
+                    win:Notify("Refresh failed: " .. tostring(err or "error"))
                 end
             else
-                win._profiles[win._profile] = win:Snapshot()
-                refreshCfgButtons()
-                win:Notify("Saved profile: " .. win._profile)
+                rebuildConfigsList(true)
             end
-        end)
-        loadBtn.MouseButton1Click:Connect(function()
-            if cfgMgr then
-                local ok, err = cfgMgr:ReloadProfile(win._profile)
-                refreshCfgButtons()
-                if ok then
-                    syncAllUiSettings(true)
-                    win:Notify("Loaded profile: " .. win._profile)
-                else
-                    win:Notify("Load failed: " .. tostring(err or "not found"))
-                end
-                return
-            end
-            local snap = win._profiles[win._profile]
-            if not snap or typeof(snap) ~= "table" then return end
-            pcall(function() win:Restore(snap) end)
-            win:Notify("Loaded profile: " .. win._profile)
-        end)
-        delBtn.MouseButton1Click:Connect(function()
-            local hasSaved = if cfgMgr then cfgMgr:HasSavedProfile(win._profile) else (win._profiles[win._profile] ~= nil)
-            if not hasSaved then return end
-            popMgr:Confirm(
-                "Delete saved configuration?",
-                "This removes the saved snapshot for " .. win._profile .. ", not your current values.",
-                function()
-                    if cfgMgr then
-                        local ok, err = cfgMgr:DeleteProfile(win._profile)
-                        refreshCfgButtons()
-                        if ok then
-                            win:Notify("Saved configuration deleted")
-                        else
-                            win:Notify("Delete failed: " .. tostring(err or "unavailable"))
-                        end
-                    else
-                        win._profiles[win._profile] = nil
-                        refreshCfgButtons()
-                        win:Notify("Saved configuration deleted")
-                    end
-                end
-            )
         end)
 
-        local divider = instance.create("Frame", {
-            Name = "Divider",
-            Size = UDim2.new(1, 0, 0, 1),
-            BackgroundColor3 = tb:get("hairline"),
-            BorderSizePixel = 0,
-            LayoutOrder = 98,
-            ZIndex = 63,
-            Parent = body,
-        })
-        tb:bind(divider, "BackgroundColor3", "hairline")
+        alSwitch.MouseButton1Click:Connect(function()
+            local configs = getConfigNames()
+            if #configs == 0 or not cfgMgr then return end
+            local al = getAutoloadState()
+            local ok, err = cfgMgr:SetAutoloadEnabled(not al.enabled)
+            if ok then
+                updateAutoloadVisuals(true)
+                updateRowSelectionVisuals(true)
+            else
+                win:Notify("Autoload update failed: " .. tostring(err or "error"))
+            end
+        end)
+
+        alDropBtn.MouseButton1Click:Connect(function()
+            local configs = getConfigNames()
+            if #configs == 0 or not cfgMgr then return end
+            local al = getAutoloadState()
+            local designated = al.config or configs[1]
+            local items = {}
+            for _, cfgName in ipairs(configs) do
+                local isDesignated = (cfgName == designated)
+                table.insert(items, {
+                    label = cfgName,
+                    icon = if isDesignated then "check" else "",
+                    checked = isDesignated,
+                    onClick = function()
+                        local ok, err = cfgMgr:SetAutoloadConfig(cfgName)
+                        if ok then
+                            updateAutoloadVisuals(true)
+                            updateRowSelectionVisuals(true)
+                        else
+                            win:Notify("Autoload update failed: " .. tostring(err or "error"))
+                        end
+                    end,
+                })
+            end
+            local dropW = math.max(148, math.round(alDropBtn.AbsoluteSize.X / math.max(0.5, win._scale or 1)))
+            if dropW <= 148 then dropW = 280 end
+            popMgr:OpenContextMenu(alDropBtn, items, {
+                width = dropW,
+                keepStackOpen = true,
+                animated440 = true,
+                placement = "adaptive_below",
+                gap = 4,
+            })
+        end)
+
+        local cfgThemeConn = tb:onChange(function()
+            if cfgPage.Parent then
+                updateRowSelectionVisuals(false)
+                updateAutoloadVisuals(false)
+            end
+        end)
+        instance.own(body, cfgThemeConn)
+
+        rebuildConfigsList(false)
 
         local foot = instance.create("Frame", {
             Name = "Footer",
@@ -6108,24 +7305,32 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
 
         local resetBtn = instance.create("TextButton", {
+            Name = "ResetDefaultsBtn",
             Text = "Reset defaults",
+            AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
-            TextSize = 12,
+            TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(108, 26),
+            Size = UDim2.fromOffset(102, 26),
             Position = UDim2.new(0, 2, 0.5, -13),
             ZIndex = 64,
             Parent = foot,
         })
         tb:bind(resetBtn, "TextColor3", "muted")
+        resetBtn.MouseEnter:Connect(function()
+            runtime.tween(resetBtn, runtime.Presets.Fast, { TextColor3 = tb:get("text") }, win._animations)
+        end)
+        resetBtn.MouseLeave:Connect(function()
+            runtime.tween(resetBtn, runtime.Presets.Fast, { TextColor3 = tb:get("muted") }, win._animations)
+        end)
         resetBtn.MouseButton1Click:Connect(function()
-            popMgr:Confirm("Reset defaults?", "Reset interface theme, scale, and layout settings to defaults.", function()
+            popMgr:Confirm("Reset defaults", "Restore settings to their default values?", function()
                 if cfgMgr then
                     cfgMgr:ResetDefaults()
                     syncAllUiSettings(true)
-                    refreshCfgButtons()
+                    rebuildConfigsList(false)
                 else
                     win:SetTheme("Original")
                     win:SetDensity("Standard")
@@ -6136,10 +7341,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     syncAllUiSettings(true)
                 end
                 win:Notify("Defaults restored")
-            end)
+            end, { Icon = "rotate-ccw", ConfirmText = "Reset", CancelText = "Cancel" })
         end)
 
         local doneBtn = instance.create("TextButton", {
+            Name = "DoneBtn",
             Text = "Done",
             AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
@@ -9156,11 +10362,12 @@ function window:_onTabSelected(_t: any)
     if self._configManager then self._configManager:MarkDirty() end
 end
 
-function window:_applyLoadedProfile(profileData: { [string]: any })
+function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { silentCallback: boolean? }?)
     if typeof(profileData) ~= "table" then return end
     local cm = self._configManager
     local prevInit = if cm then cm._initializing else true
     if cm then cm._initializing = true end
+    local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
     if typeof(ws.theme) == "string" then
@@ -9238,17 +10445,24 @@ function window:_applyLoadedProfile(profileData: { [string]: any })
         self._registry:clearPendingValues()
         for flag, spec in pairs(self._registry._controls) do
             if spec.persist ~= false and profileData.controls[flag] == nil then
-                self._registry:reset(flag, { silentCallback = true, source = "restore" })
+                self._registry:reset(flag, { silentCallback = silentCb, source = "restore" })
             end
         end
         self._registry:restore(profileData.controls, {
-            silentCallback = true,
+            silentCallback = silentCb,
             source = "restore",
             stageUnregistered = true,
         })
     end
 
     if cm then cm._initializing = prevInit end
+end
+
+function window:CreateModal(options: { [string]: any })
+    if self._popover then
+        return self._popover:CreateModal(options)
+    end
+    return nil
 end
 
 function window:_finalizeTabSelection()
@@ -9818,6 +11032,13 @@ function SubUI:SetStorageAdapter(adapter: any)
     self._storageAdapter = adapter
 end
 
+function SubUI:CreateModal(options: { [string]: any })
+    if self._activeWindow then
+        return self._activeWindow:CreateModal(options)
+    end
+    return nil
+end
+
 function SubUI:SaveConfig(filename: string?): boolean
     if not self._activeWindow then
         return false
@@ -10158,7 +11379,7 @@ local configManager = {}
 configManager.__index = configManager
 
 local SCHEMA_VERSION = 2
-local DEFAULT_PROFILES = { "Default", "Custom 1", "Custom 2" }
+local MAX_CONFIG_NAME_LEN = 48
 
 local function encodeJson(tbl: any): (boolean, string?)
     local http = runtime.HttpService
@@ -10194,7 +11415,13 @@ local function serializeValue(v: any): any
         local r = math.clamp(math.round(v.R * 255), 0, 255)
         local g = math.clamp(math.round(v.G * 255), 0, 255)
         local b = math.clamp(math.round(v.B * 255), 0, 255)
-        return { __type = "Color3", hex = string.format("#%02x%02x%02x", r, g, b) }
+        return {
+            __type = "Color3",
+            r = r,
+            g = g,
+            b = b,
+            hex = string.format("#%02x%02x%02x", r, g, b),
+        }
     elseif typeof(v) == "table" then
         local out = {}
         for k, item in pairs(v) do
@@ -10207,17 +11434,32 @@ end
 
 local function deserializeValue(v: any): any
     if typeof(v) == "table" then
-        if v.__type == "Color3" and typeof(v.hex) == "string" then
-            local clean = v.hex:gsub("#", "")
-            if #clean == 6 and clean:match("^%x%x%x%x%x%x$") then
-                local r = tonumber(clean:sub(1, 2), 16) or 255
-                local g = tonumber(clean:sub(3, 4), 16) or 255
-                local b = tonumber(clean:sub(5, 6), 16) or 255
+        if v.__type == "Color3" then
+            if typeof(v.r) == "number" and typeof(v.g) == "number" and typeof(v.b) == "number" then
+                local r = math.clamp(math.round(v.r), 0, 255)
+                local g = math.clamp(math.round(v.g), 0, 255)
+                local b = math.clamp(math.round(v.b), 0, 255)
                 if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
                     return (Color3 :: any).fromRGB(r, g, b)
                 end
                 return { R = r / 255, G = g / 255, B = b / 255 }
+            elseif typeof(v.hex) == "string" then
+                local clean = v.hex:gsub("#", "")
+                if #clean == 6 and clean:match("^%x%x%x%x%x%x$") then
+                    local r = tonumber(clean:sub(1, 2), 16) or 255
+                    local g = tonumber(clean:sub(3, 4), 16) or 255
+                    local b = tonumber(clean:sub(5, 6), 16) or 255
+                    if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
+                        return (Color3 :: any).fromRGB(r, g, b)
+                    end
+                    return { R = r / 255, G = g / 255, B = b / 255 }
+                end
             end
+        elseif typeof(v.R) == "number" and typeof(v.G) == "number" and typeof(v.B) == "number" then
+            if typeof(Color3) == "table" and (Color3 :: any).new then
+                return (Color3 :: any).new(math.clamp(v.R, 0, 1), math.clamp(v.G, 0, 1), math.clamp(v.B, 0, 1))
+            end
+            return { R = math.clamp(v.R, 0, 1), G = math.clamp(v.G, 0, 1), B = math.clamp(v.B, 0, 1) }
         end
         local out = {}
         for k, item in pairs(v) do
@@ -10331,11 +11573,21 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
         end
         local active = if typeof(rawDoc.activeProfile) == "string" and rawDoc.activeProfile ~= ""
             then rawDoc.activeProfile
-            else "Default"
+            else nil
+        local rawAutoload = if typeof(rawDoc.autoload) == "table" then rawDoc.autoload else nil
+        local autoloadCfg = if rawAutoload and typeof(rawAutoload.config) == "string" and rawAutoload.config ~= ""
+            then rawAutoload.config
+            else nil
+        local autoloadEnabled = if rawAutoload then (rawAutoload.enabled == true and autoloadCfg ~= nil and profiles[autoloadCfg] ~= nil) else false
         return {
             schemaVersion = SCHEMA_VERSION,
             workspaceId = tostring(rawDoc.workspaceId or workspaceId),
             activeProfile = active,
+            autoload = {
+                enabled = autoloadEnabled,
+                config = autoloadCfg,
+            },
+            workspace = validateWorkspace(rawDoc.workspace),
             profiles = profiles,
         }
     end
@@ -10427,7 +11679,12 @@ function configManager.new(window: any, props: { [string]: any }?)
         _doc = {
             schemaVersion = SCHEMA_VERSION,
             workspaceId = workspaceId,
-            activeProfile = "Default",
+            activeProfile = nil :: string?,
+            autoload = {
+                enabled = false,
+                config = nil :: string?,
+            },
+            workspace = {} :: { [string]: any },
             profiles = {} :: { [string]: any },
         },
     }, configManager)
@@ -10461,19 +11718,67 @@ function configManager:GetActiveProfile(): string
     return self._doc.activeProfile or "Default"
 end
 
-function configManager:ListProfiles(): { string }
-    local list = table.clone(DEFAULT_PROFILES)
-    for name in pairs(self._doc.profiles) do
-        if not table.find(list, name) then
-            table.insert(list, name)
+function configManager:ValidateConfigName(name: any): (boolean, string)
+    if typeof(name) ~= "string" then
+        return false, "Invalid configuration name"
+    end
+    local trimmed = name:match("^%s*(.-)%s*$") or ""
+    if trimmed == "" then
+        return false, "Configuration name cannot be empty"
+    end
+    if #trimmed > MAX_CONFIG_NAME_LEN then
+        return false, "Name must be 48 characters or fewer"
+    end
+    if trimmed == "." or trimmed == ".." or trimmed:find("[\\/:*?\"<>|%c]") then
+        return false, "Name contains invalid filename characters"
+    end
+    return true, trimmed
+end
+
+function configManager:ListConfigs(): { string }
+    local list: { string } = {}
+    if typeof(self._doc.profiles) == "table" then
+        for name in pairs(self._doc.profiles) do
+            if typeof(name) == "string" and name ~= "" then
+                table.insert(list, name)
+            end
         end
     end
+    table.sort(list, function(a, b)
+        local la = string.lower(a)
+        local lb = string.lower(b)
+        if la == lb then
+            return a < b
+        end
+        return la < lb
+    end)
     return list
+end
+
+function configManager:ListProfiles(): { string }
+    return self:ListConfigs()
+end
+
+function configManager:HasConfig(name: string): boolean
+    return typeof(name) == "string" and self._doc.profiles[name] ~= nil
 end
 
 function configManager:HasSavedProfile(name: string?): boolean
     local target = name or self:GetActiveProfile()
     return self._doc.profiles[target] ~= nil
+end
+
+function configManager:GetAutoload(): { enabled: boolean, config: string? }
+    local al = self._doc.autoload
+    if typeof(al) ~= "table" then
+        return { enabled = false, config = nil }
+    end
+    local cfg = if typeof(al.config) == "string" and al.config ~= "" then al.config else nil
+    local enabled = (al.enabled == true) and (cfg ~= nil) and self:HasConfig(cfg :: string)
+    return {
+        enabled = enabled,
+        config = cfg,
+    }
 end
 
 function configManager:_readDocumentFromPath(path: string): (boolean, { [string]: any }?)
@@ -10508,6 +11813,8 @@ local function encodeDedupJson(doc: { [string]: any }): (boolean, string?)
         schemaVersion = doc.schemaVersion,
         workspaceId = doc.workspaceId,
         activeProfile = doc.activeProfile,
+        autoload = doc.autoload,
+        workspace = doc.workspace,
         profiles = canonicalProfiles,
     })
 end
@@ -10531,12 +11838,26 @@ function configManager:LoadInitial(): { [string]: any }?
     end
 
     self._doc = doc :: any
-    local active = self:GetActiveProfile()
-    local profileData = self._doc.profiles[active]
+    local al = self:GetAutoload()
+    if al.enabled and al.config and self._doc.profiles[al.config] then
+        local dedupOk, dedupEncoded = encodeDedupJson(self._doc)
+        if dedupOk and dedupEncoded then
+            self._lastSavedJson = dedupEncoded
+        end
+        if typeof(self._doc.workspace) == "table" and next(self._doc.workspace) ~= nil then
+            return { workspace = self._doc.workspace }
+        end
+        return nil
+    end
+
+    local active = self._doc.activeProfile
+    local profileData = if typeof(active) == "string" then self._doc.profiles[active] else nil
     if not profileData then
         if self._doc.profiles["Default"] then
             self._doc.activeProfile = "Default"
             profileData = self._doc.profiles["Default"]
+        elseif typeof(self._doc.workspace) == "table" and next(self._doc.workspace) ~= nil then
+            profileData = { workspace = self._doc.workspace }
         else
             for name, entry in pairs(self._doc.profiles) do
                 self._doc.activeProfile = name
@@ -10555,8 +11876,28 @@ function configManager:LoadInitial(): { [string]: any }?
     return profileData
 end
 
+function configManager:ApplyAutoloadIfEnabled(): boolean
+    if self._autoloadApplied then
+        return false
+    end
+    local al = self:GetAutoload()
+    if not al.enabled or not al.config then
+        return false
+    end
+    if not self:HasConfig(al.config) then
+        if self._doc.autoload then
+            self._doc.autoload.enabled = false
+        end
+        return false
+    end
+    self._autoloadApplied = true
+    local ok = self:LoadConfigByName(al.config, { silentCallback = false })
+    return ok
+end
+
 function configManager:FinishInit()
     self._initializing = false
+    self:ApplyAutoloadIfEnabled()
 end
 
 function configManager:_captureWorkspaceState(): { [string]: any }
@@ -10738,10 +12079,285 @@ function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean,
         pcall((task :: any).cancel, self._debounceHandle)
         self._debounceHandle = nil
     end
+    self._doc.workspace = self:_captureWorkspaceState()
     local active = self:GetActiveProfile()
+    self._doc.activeProfile = active
     self._doc.profiles[active] = self:_buildActiveProfilePayload()
     self:_syncWindowProfileCache()
     return self:_writeDocument(force)
+end
+
+function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
+    if typeof(self._doc.autoload) ~= "table" then
+        self._doc.autoload = { enabled = false, config = nil }
+    end
+    if enabled then
+        local configs = self:ListConfigs()
+        if #configs == 0 then
+            self._doc.autoload.enabled = false
+            return false, "no_configs"
+        end
+        local target = self._doc.autoload.config
+        if not target or not self:HasConfig(target) then
+            target = configs[1]
+            self._doc.autoload.config = target
+        end
+        self._doc.autoload.enabled = true
+    else
+        self._doc.autoload.enabled = false
+    end
+    if self._enabled then
+        return self:_writeDocument(true)
+    end
+    return true, nil
+end
+
+function configManager:SetAutoloadConfig(name: string?): (boolean, string?)
+    if typeof(self._doc.autoload) ~= "table" then
+        self._doc.autoload = { enabled = false, config = nil }
+    end
+    if name == nil or name == "" then
+        self._doc.autoload.config = nil
+        self._doc.autoload.enabled = false
+    else
+        if not self:HasConfig(name) then
+            return false, "config_not_found"
+        end
+        self._doc.autoload.config = name
+    end
+    if self._enabled then
+        return self:_writeDocument(true)
+    end
+    return true, nil
+end
+
+function configManager:CreateConfig(name: string, allowOverwrite: boolean?): (boolean, string?)
+    local okName, normalizedOrErr = self:ValidateConfigName(name)
+    if not okName then
+        return false, normalizedOrErr
+    end
+    local target = normalizedOrErr
+    if self:HasConfig(target) and allowOverwrite ~= true then
+        return false, "already_exists"
+    end
+    local prevEntry = self._doc.profiles[target]
+    local prevActive = self._doc.activeProfile
+    self._doc.profiles[target] = self:_buildActiveProfilePayload()
+    self._doc.activeProfile = target
+    self._doc.workspace = self:_captureWorkspaceState()
+    self:_syncWindowProfileCache()
+    if self._enabled then
+        local okWrite, err = self:_writeDocument(true)
+        if not okWrite then
+            self._doc.profiles[target] = prevEntry
+            self._doc.activeProfile = prevActive
+            self:_syncWindowProfileCache()
+            return false, err
+        end
+    end
+    return true, target
+end
+
+function configManager:OverwriteConfig(name: string): (boolean, string?)
+    local okName, normalizedOrErr = self:ValidateConfigName(name)
+    if not okName then
+        return false, normalizedOrErr
+    end
+    local target = normalizedOrErr
+    if not self:HasConfig(target) then
+        return false, "config_not_found"
+    end
+    local prevEntry = self._doc.profiles[target]
+    self._doc.profiles[target] = self:_buildActiveProfilePayload()
+    self._doc.workspace = self:_captureWorkspaceState()
+    self:_syncWindowProfileCache()
+    if self._enabled then
+        local okWrite, err = self:_writeDocument(true)
+        if not okWrite then
+            self._doc.profiles[target] = prevEntry
+            self:_syncWindowProfileCache()
+            return false, err
+        end
+    end
+    return true, target
+end
+
+function configManager:RenameConfig(oldName: string, newName: string, allowOverwrite: boolean?): (boolean, string?)
+    if not self:HasConfig(oldName) then
+        return false, "config_not_found"
+    end
+    local okName, normalizedOrErr = self:ValidateConfigName(newName)
+    if not okName then
+        return false, normalizedOrErr
+    end
+    local target = normalizedOrErr
+    if target == oldName then
+        return true, target
+    end
+    if self:HasConfig(target) and allowOverwrite ~= true then
+        return false, "already_exists"
+    end
+
+    local prevOld = self._doc.profiles[oldName]
+    local prevNew = self._doc.profiles[target]
+    local prevActive = self._doc.activeProfile
+    local prevAutoloadCfg = if self._doc.autoload then self._doc.autoload.config else nil
+
+    self._doc.profiles[target] = cloneTable(prevOld)
+    self._doc.profiles[oldName] = nil
+    if self._doc.activeProfile == oldName then
+        self._doc.activeProfile = target
+    end
+    if typeof(self._doc.autoload) == "table" and self._doc.autoload.config == oldName then
+        self._doc.autoload.config = target
+    end
+    self:_syncWindowProfileCache()
+
+    if self._enabled then
+        local okWrite, err = self:_writeDocument(true)
+        if not okWrite then
+            self._doc.profiles[oldName] = prevOld
+            self._doc.profiles[target] = prevNew
+            self._doc.activeProfile = prevActive
+            if typeof(self._doc.autoload) == "table" then
+                self._doc.autoload.config = prevAutoloadCfg
+            end
+            self:_syncWindowProfileCache()
+            return false, err
+        end
+    end
+    return true, target
+end
+
+function configManager:DeleteConfig(name: string): (boolean, string?)
+    if not self:HasConfig(name) then
+        return false, "config_not_found"
+    end
+    local prevEntry = self._doc.profiles[name]
+    local prevActive = self._doc.activeProfile
+    local prevAutoload = if typeof(self._doc.autoload) == "table" then cloneTable(self._doc.autoload) else nil
+
+    self._doc.profiles[name] = nil
+    if self._doc.activeProfile == name then
+        self._doc.activeProfile = nil
+    end
+    if typeof(self._doc.autoload) == "table" and self._doc.autoload.config == name then
+        self._doc.autoload.enabled = false
+        self._doc.autoload.config = nil
+    end
+    self:_syncWindowProfileCache()
+
+    if self._enabled then
+        local okWrite, err = self:_writeDocument(true)
+        if not okWrite then
+            self._doc.profiles[name] = prevEntry
+            self._doc.activeProfile = prevActive
+            self._doc.autoload = prevAutoload
+            self:_syncWindowProfileCache()
+            return false, err
+        end
+    end
+    return true, nil
+end
+
+function configManager:LoadConfigByName(name: string, opts: { silentCallback: boolean? }?): (boolean, string?)
+    local profileData = self._doc.profiles[name]
+    if not profileData then
+        return false, "config_not_found"
+    end
+    self._doc.activeProfile = name
+    self:_syncWindowProfileCache()
+    local silent = if opts and opts.silentCallback ~= nil then opts.silentCallback else false
+    self._window:_applyLoadedProfile(profileData, { silentCallback = silent })
+    self._dirty = false
+    return true, nil
+end
+
+function configManager:ExportConfigJson(name: string): (boolean, string?, string?)
+    local profileData = self._doc.profiles[name]
+    if not profileData then
+        return false, nil, "config_not_found"
+    end
+    local doc = {
+        schemaVersion = SCHEMA_VERSION,
+        workspaceId = self._workspaceId,
+        activeProfile = name,
+        profiles = {
+            [name] = cloneTable(profileData),
+        },
+    }
+    local okEnc, encoded = encodeJson(doc)
+    if not okEnc or not encoded then
+        return false, nil, "json_encode_failed"
+    end
+
+    local copied = false
+    local okClip, setClipFn = pcall(function()
+        local env = getfenv() :: any
+        return if typeof(env) == "table" and typeof(env["setclipboard"]) == "function" then env["setclipboard"] else nil
+    end)
+    if okClip and typeof(setClipFn) == "function" then
+        copied = pcall(setClipFn, encoded)
+    end
+
+    local cleanPath, cleanFolder = storage.sanitizePath(self._folderName, name .. "_export")
+    local wroteFile = false
+    if cleanPath and self:IsPersistent() then
+        if cleanFolder then
+            self._adapter:ensureFolder(cleanFolder)
+        end
+        local okWrite = self._adapter:write(cleanPath, encoded)
+        wroteFile = okWrite == true
+    end
+
+    local targetInfo = if copied and wroteFile
+        then "clipboard_and_file:" .. tostring(cleanPath)
+        elseif copied then "clipboard"
+        elseif wroteFile then "file:" .. tostring(cleanPath)
+        else "json"
+    return true, encoded, targetInfo
+end
+
+function configManager:RefreshConfigs(): (boolean, string?)
+    if not self._enabled then
+        return false, "disabled"
+    end
+    local ok, doc = self:_readDocumentFromPath(self._primaryPath)
+    if not ok then
+        if self._adapter:exists(self._primaryPath) then
+            local bakOk, bakDoc = self:_readDocumentFromPath(self._backupPath)
+            if bakOk and bakDoc then
+                doc = bakDoc
+                self._lastError = "recovered_from_backup"
+            else
+                self._lastError = "corrupted_config"
+                return false, "corrupted_config"
+            end
+        else
+            -- Nothing saved on disk yet; keep clean empty state
+            self._doc.profiles = {}
+            if typeof(self._doc.autoload) == "table" then
+                self._doc.autoload.enabled = false
+                self._doc.autoload.config = nil
+            end
+            self:_syncWindowProfileCache()
+            return true, nil
+        end
+    end
+    self._doc = doc :: any
+    if typeof(self._doc.autoload) == "table" then
+        local cfg = self._doc.autoload.config
+        if not cfg or not self:HasConfig(cfg) then
+            self._doc.autoload.enabled = false
+            self._doc.autoload.config = nil
+        end
+    end
+    self:_syncWindowProfileCache()
+    local dedupOk, dedupEncoded = encodeDedupJson(self._doc)
+    if dedupOk and dedupEncoded then
+        self._lastSavedJson = dedupEncoded
+    end
+    return true, nil
 end
 
 function configManager:Flush(): (boolean, string?)
@@ -10796,12 +12412,7 @@ end
 
 function configManager:DeleteProfile(profileName: string?): (boolean, string?)
     local target = profileName or self:GetActiveProfile()
-    if not self._doc.profiles[target] then
-        return false, "profile_not_found"
-    end
-    self._doc.profiles[target] = nil
-    self:_syncWindowProfileCache()
-    return self:_writeDocument(true)
+    return self:DeleteConfig(target)
 end
 
 function configManager:ResetDefaults(): (boolean, string?)
@@ -13528,16 +15139,22 @@ __modules["src/utility/motionEngine"] = function(script, require)
 local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 
 local motionEngine = {}
+motionEngine.MODAL_DURATION = 0.44
 
-local function makeInfo(durationSec: number, isClosing: boolean?): TweenInfo
+local function makeInfo(durationSec: number, isClosing: boolean?, easingStyle: any?, easingDirection: any?): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        return TweenInfo.new(
-            durationSec,
-            Enum.EasingStyle.Quad,
-            if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out
-        )
+        local styleEnum = easingStyle or Enum.EasingStyle.Quad
+        local dirEnum = easingDirection or (if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out)
+        return TweenInfo.new(durationSec, styleEnum, dirEnum)
     end
     return ({ Time = durationSec } :: any) :: TweenInfo
+end
+
+local function makeSineInfo(durationSec: number): TweenInfo
+    if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
+        return TweenInfo.new(durationSec, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+    end
+    return ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
 end
 
 function motionEngine.open(
@@ -13620,6 +15237,87 @@ function motionEngine.close(
     end
 
     task.delay(durationSec + 0.01, function()
+        if getToken() == expectedToken then
+            panel.Visible = false
+            onDone()
+        end
+    end)
+end
+
+function motionEngine.openScaleFade(
+    panel: GuiObject,
+    scaleObj: UIScale?,
+    targetBgTrans: number,
+    animated: boolean,
+    expectedToken: number,
+    getToken: () -> number,
+    durationSec: number?,
+    easingStyle: any?,
+    easingDirection: any?
+)
+    local dur = durationSec or motionEngine.MODAL_DURATION
+    runtime.cancelTweens(panel, { BackgroundTransparency = true })
+    if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
+
+    if not animated then
+        panel.BackgroundTransparency = targetBgTrans
+        if scaleObj then scaleObj.Scale = 1 end
+        panel.Visible = true
+        return
+    end
+
+    local info = if easingStyle or easingDirection
+        then makeInfo(dur, false, easingStyle, easingDirection)
+        else makeSineInfo(dur)
+
+    if scaleObj then scaleObj.Scale = 0.96 end
+    panel.BackgroundTransparency = 1
+    panel.Visible = true
+
+    if scaleObj then
+        runtime.tween(scaleObj, info, { Scale = 1 }, true)
+    end
+    runtime.tween(panel, info, { BackgroundTransparency = targetBgTrans }, true)
+
+    task.delay(dur + 0.02, function()
+        if getToken() == expectedToken and panel.Parent then
+            panel.BackgroundTransparency = targetBgTrans
+            if scaleObj then scaleObj.Scale = 1 end
+        end
+    end)
+end
+
+function motionEngine.closeScaleFade(
+    panel: GuiObject,
+    scaleObj: UIScale?,
+    animated: boolean,
+    onDone: () -> (),
+    expectedToken: number,
+    getToken: () -> number,
+    durationSec: number?,
+    easingStyle: any?,
+    easingDirection: any?
+)
+    local dur = durationSec or motionEngine.MODAL_DURATION
+    runtime.cancelTweens(panel, { BackgroundTransparency = true })
+    if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
+
+    if not animated or not panel.Visible then
+        panel.Visible = false
+        onDone()
+        return
+    end
+
+    local info = if easingStyle or easingDirection
+        then makeInfo(dur, true, easingStyle, easingDirection)
+        else makeSineInfo(dur)
+
+    if scaleObj then
+        runtime.tween(scaleObj, info, { Scale = 0.96 }, true)
+    end
+    runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
+
+    task.delay(dur + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()
@@ -13777,6 +15475,75 @@ function positionEngine.compute(
     x = math.clamp(x, pad, math.max(pad, rootW - w - pad))
     y = math.clamp(y, topFloor, math.max(topFloor, rootH - h - pad))
     return math.round(x), math.round(y), math.round(w), math.round(h)
+end
+
+function positionEngine.computeSide(
+    overlayRoot: GuiObject,
+    anchor: GuiObject,
+    width: number,
+    height: number,
+    scale: number,
+    gap: number
+): (number, number, number, number, "right" | "left" | "below" | "above")
+    local s = math.max(0.5, scale or 1)
+    local rootPos = overlayRoot.AbsolutePosition
+    local rootAbs = overlayRoot.AbsoluteSize
+    local vp = getViewportSize()
+
+    local screenGui = overlayRoot:FindFirstAncestorOfClass("ScreenGui")
+    local inset = if screenGui and not screenGui.IgnoreGuiInset then getGuiInsetTop() else 0
+    local availableW = math.max(1, vp.X - math.max(0, rootPos.X))
+    local availableH = math.max(1, vp.Y - inset - math.max(0, rootPos.Y))
+    local rootW = math.min(if rootAbs.X > 0 then rootAbs.X else availableW, availableW) / s
+    local rootH = math.min(if rootAbs.Y > 0 then rootAbs.Y else availableH, availableH) / s
+
+    local aPos = anchor.AbsolutePosition
+    local aSize = anchor.AbsoluteSize
+
+    local relLeft = (aPos.X - rootPos.X) / s
+    local relRight = (aPos.X + aSize.X - rootPos.X) / s
+    local relTop = (aPos.Y - rootPos.Y) / s
+    local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
+
+    local pad = 10
+    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local w = math.max(1, math.min(width, math.max(1, rootW - pad * 2)))
+    local h = math.max(1, math.min(height, math.max(1, rootH - topFloor - pad)))
+    local g = gap or 6
+
+    local x: number
+    local y = math.clamp(relTop - 4, topFloor, math.max(topFloor, rootH - h - pad))
+    local side: "right" | "left" | "below" | "above" = "right"
+
+    if relRight + g + w <= rootW - pad then
+        x = relRight + g
+        side = "right"
+    elseif relLeft - g - w >= pad then
+        x = relLeft - g - w
+        side = "left"
+    elseif relBottom + g + h <= rootH - pad then
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        y = relBottom + g
+        side = "below"
+    elseif relTop - g - h >= topFloor then
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        y = relTop - g - h
+        side = "above"
+    else
+        local rightSpace = (rootW - pad) - (relRight + g)
+        local leftSpace = (relLeft - g) - pad
+        if rightSpace >= leftSpace then
+            x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
+            side = "right"
+        else
+            x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
+            side = "left"
+        end
+    end
+
+    x = math.clamp(x, pad, math.max(pad, rootW - w - pad))
+    y = math.clamp(y, topFloor, math.max(topFloor, rootH - h - pad))
+    return math.round(x), math.round(y), math.round(w), math.round(h), side
 end
 
 function positionEngine.bindAnchorLifecycle(
@@ -13965,7 +15732,15 @@ local function toColor3Safe(val: any): any
         return val
     end
     if typeof(val) == "table" then
-        if val.__type == "Color3" and typeof(val.hex) == "string" then
+        if typeof(val.r) == "number" and typeof(val.g) == "number" and typeof(val.b) == "number" then
+            local r = math.clamp(math.round(val.r), 0, 255)
+            local g = math.clamp(math.round(val.g), 0, 255)
+            local b = math.clamp(math.round(val.b), 0, 255)
+            if typeof(Color3) == "table" and (Color3 :: any).fromRGB then
+                return (Color3 :: any).fromRGB(r, g, b)
+            end
+            return { R = r / 255, G = g / 255, B = b / 255 }
+        elseif val.__type == "Color3" and typeof(val.hex) == "string" then
             val = val.hex
         elseif typeof(val.R) == "number" and typeof(val.G) == "number" and typeof(val.B) == "number" then
             if typeof(Color3) == "table" and (Color3 :: any).new then
@@ -14060,6 +15835,9 @@ function registry:validate(spec: ControlSpec, val: any): any
         if parsed ~= nil then return parsed end
         return toColor3Safe(spec.default) or spec.default
     elseif t == "key" then
+        if typeof(val) == "string" and val ~= "" then
+            return { key = val, mode = "Toggle" }
+        end
         if typeof(val) == "table" and typeof(val.key) == "string" and val.key ~= "" then
             local mode = tostring(val.mode or "Toggle")
             if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Press" then
@@ -14339,6 +16117,8 @@ runtime.Presets = {
     Toggle = makeTweenInfo(0.14, "Quad", "Out"),
     Spring = makeTweenInfo(0.16, "Quint", "Out"),
     Smooth = makeTweenInfo(0.18, "Quad", "Out"),
+    Modal = makeTweenInfo(0.44, "Sine", "InOut"),
+    Hint = makeTweenInfo(0.44, "Sine", "InOut"),
 }
 
 function runtime.escapeRichText(text: string): string
