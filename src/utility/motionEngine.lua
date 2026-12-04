@@ -7,6 +7,53 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local motionEngine = {}
 motionEngine.MODAL_DURATION = 0.44
 
+-- Weak-key cache of resting transparencies so rapid open/close never loses original values
+local restingCache: { [Instance]: { bg: number?, txt: number?, img: number? } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function snapshotResting(obj: Instance)
+    if restingCache[obj] then return restingCache[obj] end
+    local entry: { bg: number?, txt: number?, img: number? } = {}
+    if obj:IsA("GuiObject") then
+        local bg = (obj :: any).BackgroundTransparency
+        if typeof(bg) == "number" then entry.bg = bg end
+    end
+    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+        local txt = (obj :: any).TextTransparency
+        if typeof(txt) == "number" then entry.txt = txt end
+    end
+    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+        local img = (obj :: any).ImageTransparency
+        if typeof(img) == "number" then entry.img = img end
+    end
+    restingCache[obj] = entry
+    return entry
+end
+
+local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: TweenInfo, animated: boolean)
+    if typeof((panel :: any).GetDescendants) ~= "function" then return end
+    for _, desc in ipairs(panel:GetDescendants()) do
+        if desc:IsA("GuiObject") then
+            local rest = snapshotResting(desc)
+            local props: { [string]: any } = {}
+            if rest.bg ~= nil and rest.bg < 1 then
+                if fadeIn and animated then (desc :: any).BackgroundTransparency = 1 end
+                props.BackgroundTransparency = if fadeIn then rest.bg else 1
+            end
+            if rest.txt ~= nil and rest.txt < 1 then
+                if fadeIn and animated then (desc :: any).TextTransparency = 1 end
+                props.TextTransparency = if fadeIn then rest.txt else 1
+            end
+            if rest.img ~= nil and rest.img < 1 then
+                if fadeIn and animated then (desc :: any).ImageTransparency = 1 end
+                props.ImageTransparency = if fadeIn then rest.img else 1
+            end
+            if next(props) ~= nil then
+                runtime.tween(desc, info, props, animated)
+            end
+        end
+    end
+end
+
 local function makeInfo(durationSec: number, isClosing: boolean?, easingStyle: any?, easingDirection: any?): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
         local styleEnum = easingStyle or Enum.EasingStyle.Quad
@@ -128,6 +175,7 @@ function motionEngine.openScaleFade(
     if not animated then
         panel.BackgroundTransparency = targetBgTrans
         if scaleObj then scaleObj.Scale = 1 end
+        tweenSubtreeOpacity(panel, true, makeSineInfo(dur), false)
         panel.Visible = true
         return
     end
@@ -138,6 +186,7 @@ function motionEngine.openScaleFade(
 
     if scaleObj then scaleObj.Scale = 0.96 end
     panel.BackgroundTransparency = 1
+    tweenSubtreeOpacity(panel, true, info, true)
     panel.Visible = true
 
     if scaleObj then
@@ -182,6 +231,7 @@ function motionEngine.closeScaleFade(
         runtime.tween(scaleObj, info, { Scale = 0.96 }, true)
     end
     runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
+    tweenSubtreeOpacity(panel, false, info, true)
 
     task.delay(dur + 0.02, function()
         if getToken() == expectedToken then
