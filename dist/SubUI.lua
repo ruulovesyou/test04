@@ -3296,9 +3296,7 @@ function favoritesView.render(win: any)
             Parent = win._favPage,
         })
         instance.corner(emptyCard, style.Radii.Panel)
-        local esStroke = instance.stroke(emptyCard, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(emptyCard, "BackgroundColor3", "panel")
-        tb:bind(esStroke, "Color", "border")
 
         local iconBadge = instance.create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0),
@@ -3356,11 +3354,9 @@ function favoritesView.render(win: any)
         Parent = win._favPage,
     })
     instance.corner(card, style.Radii.Panel)
-    local cardStroke = instance.stroke(card, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
     instance.list(card, { Padding = UDim.new(0, style.Layout.ControlGap) })
     tb:bind(card, "BackgroundColor3", "panel")
-    tb:bind(cardStroke, "Color", "border")
 
     local hdr = instance.create("TextLabel", {
         Text = "Pinned controls",
@@ -3503,11 +3499,9 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Parent = targetColumn,
     })
     instance.corner(panel, style.Radii.Panel)
-    local panelStroke = instance.stroke(panel, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
     instance.list(panel, { Padding = UDim.new(0, 6) })
     tb:bind(panel, "BackgroundColor3", "panel")
-    tb:bind(panelStroke, "Color", "border")
 
     local header = instance.create("TextButton", {
         Name = "Header",
@@ -3559,17 +3553,6 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         tb:bind(chevron, "ImageColor3", "muted")
     end
 
-    local divider = instance.create("Frame", {
-        Name = "HeaderDivider",
-        Size = UDim2.new(1, 0, 0, 1),
-        BackgroundColor3 = tb:get("border"),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        LayoutOrder = 2,
-        Parent = panel,
-    })
-    tb:bind(divider, "BackgroundColor3", "border")
-
     local container = instance.create("Frame", {
         Name = "ControlsContainer",
         Size = UDim2.new(1, 0, 0, 0),
@@ -3586,7 +3569,6 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _title = titleText,
         _columnPref = props.Column or props.column,
         _panel = panel,
-        _divider = divider,
         _container = container,
         _chevron = chevron,
         _folded = false,
@@ -3603,9 +3585,6 @@ end
 function group:SetFolded(folded: boolean)
     self._folded = folded
     self._container.Visible = not folded
-    if self._divider then
-        self._divider.Visible = not folded
-    end
     if self._chevron then
         runtime.tween(
             self._chevron,
@@ -5168,10 +5147,8 @@ function notification:Notify(props: NotifyInput)
     })
     instance.shadow(toast, 24, style.Alpha.Shadow, slot)
     instance.corner(toast, style.Radii.Overlay)
-    local stroke = instance.stroke(toast, self._themeBinder:get("border"), 1, if animated then 1 else style.Alpha.OverlayBorder)
     instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
-    self._themeBinder:bind(stroke, "Color", "border")
 
     local iconSize = if isCustomIcon then 22 else 17
     local leadIcon = icons.create(iconInput, {
@@ -5232,7 +5209,6 @@ function notification:Notify(props: NotifyInput)
     if animated then
         local enterInfo = TweenInfo.new(style.Timing.Overlay, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = style.Alpha.Overlay }, true)
-        runtime.tween(stroke, enterInfo, { Transparency = style.Alpha.OverlayBorder }, true)
         runtime.tween(text, enterInfo, { TextTransparency = 0 }, true)
         if leadIcon then runtime.tween(leadIcon, enterInfo, { ImageTransparency = 0 }, true) end
         if closeIcon then runtime.tween(closeIcon, enterInfo, { ImageTransparency = 0 }, true) end
@@ -10492,9 +10468,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Parent = page,
     }) :: Frame
     instance.corner(emptyState, style.Radii.Panel)
-    local esStroke = instance.stroke(emptyState, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(emptyState, "BackgroundColor3", "panel")
-    tb:bind(esStroke, "Color", "border")
 
     local esIconWrap = instance.create("Frame", {
         AnchorPoint = Vector2.new(0.5, 0),
@@ -11817,9 +11791,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = screenGui,
     })
     instance.corner(main, style.Radii.Window)
-    local mainStroke = instance.stroke(main, Color3.fromRGB(53, 53, 53), 1, style.Alpha.Border)
     tb:bind(main, "BackgroundColor3", "main")
-    tb:bind(mainStroke, "Color", "border")
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
@@ -11849,17 +11821,6 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.corner(topFill, style.Radii.Window)
     tb:bind(topFill, "BackgroundColor3", "sidebar")
 
-    local topHairline = instance.create("Frame", {
-        Name = "TopDivider",
-        Size = UDim2.new(1, 0, 0, 1),
-        Position = UDim2.new(0, 0, 1, -1),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        ZIndex = 12,
-        Parent = top,
-    })
-    tb:bind(topHairline, "BackgroundColor3", "border")
 
     local brand = instance.create("Frame", {
         Name = "Brand",
@@ -11870,17 +11831,6 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = top,
     })
 
-    local brandRightLine = instance.create("Frame", {
-        Name = "BrandDivider",
-        Size = UDim2.new(0, 1, 1, 0),
-        Position = UDim2.new(1, -1, 0, 0),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        ZIndex = 12,
-        Parent = brand,
-    })
-    tb:bind(brandRightLine, "BackgroundColor3", "border")
 
     local brandInner = instance.create("Frame", {
         Name = "Inner",
@@ -11960,9 +11910,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = top,
     })
     instance.corner(searchWrap, style.Radii.Input)
-    local searchStroke = instance.stroke(searchWrap, Color3.fromRGB(53, 53, 53), 1, 0.25)
     tb:bind(searchWrap, "BackgroundColor3", "input")
-    tb:bind(searchStroke, "Color", "border")
 
     local searchIcon = icons.create("search", {
         Name = "SearchIcon",
@@ -12075,16 +12023,6 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.padding(sidebar, 10, 8, 8, 8)
     tb:bind(sidebar, "BackgroundColor3", "sidebar")
 
-    local sidebarRightLine = instance.create("Frame", {
-        Name = "SidebarDivider",
-        Size = UDim2.new(0, 1, 1, 18),
-        Position = UDim2.new(1, 8, 0, -10),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        Parent = sidebar,
-    })
-    tb:bind(sidebarRightLine, "BackgroundColor3", "border")
 
     local nav = instance.create("ScrollingFrame", {
         Name = "Navigation",
@@ -12158,16 +12096,6 @@ function window.new(framework: any, props: { [string]: any }?)
     })
     instance.padding(profile, 8, 4, 2, 4)
 
-    local profileHairline = instance.create("Frame", {
-        Name = "ProfileDivider",
-        Size = UDim2.new(1, 8, 0, 1),
-        Position = UDim2.fromOffset(-4, -8),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        Parent = profile,
-    })
-    tb:bind(profileHairline, "BackgroundColor3", "border")
 
     local avatar = instance.create("Frame", {
         Name = "Avatar",
@@ -12178,9 +12106,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = profile,
     })
     instance.corner(avatar, 14)
-    local avStroke = instance.stroke(avatar, Color3.fromRGB(53, 53, 53), 1, style.Alpha.Border)
     tb:bind(avatar, "BackgroundColor3", "input")
-    tb:bind(avStroke, "Color", "border")
 
     local avatarIcon = icons.create("user", {
         Name = "AvatarIcon",
@@ -12295,10 +12221,8 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = screenGui,
     }) :: TextButton
     instance.corner(reopen, 18)
-    local reopenStroke = instance.stroke(reopen, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
-    tb:bind(reopenStroke, "Color", "border")
 
     local reopenScale = instance.create("UIScale", {
         Name = "ReopenScale",
@@ -13193,17 +13117,6 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
     instance.padding(subList, 4, 2, 4, 16)
     instance.list(subList, { Padding = UDim.new(0, 2) })
 
-    local guideLine = instance.create("Frame", {
-        Name = "HierarchyGuide",
-        Position = UDim2.fromOffset(18, 38),
-        Size = UDim2.new(0, 1, 1, -44),
-        BackgroundColor3 = tb:get("border"),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        Visible = false,
-        Parent = catFrame,
-    })
-    tb:bind(guideLine, "BackgroundColor3", "border")
 
     local catObj: any = {
         _window = self,
@@ -13251,7 +13164,6 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         local headerBg = tb:get("hover")
         local headerTr = if catObj._hovered then 0.35 elseif open then 0.7 else 1
         local fg = if open then tb:get("text") else tb:get("muted")
-        guideLine.Visible = open and subCount > 0
 
         local anim = animated and self._animations
         runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
@@ -14013,7 +13925,7 @@ end
 __getNode("src/utility/componentRow")
 __modules["src/utility/componentRow"] = function(script, require)
 -- src/utility/componentRow.lua
--- Shared responsive component row anatomy: Name -> Favorite Icon -> Settings Icon -> Primary Control
+-- Shared responsive component row anatomy: Favorite Star (fixed left column) -> Element Name -> Settings Gear -> Primary Control
 -- Handles adaptive inline/stacked breakpoint (280px), independent accessory hitboxes, and zero overlap.
 
 local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
@@ -14079,7 +13991,6 @@ local function attachAccessoryFeedback(
             else base
         local anim = animated and animFn()
         if anim then
-            -- Smooth icon color shift
             setIconColor(targetCol)
             runtime.tween(btn, info, {
                 BackgroundTransparency = if hovered then 0.55 else 1,
@@ -14115,7 +14026,6 @@ function componentRow.create(
     local p = props or {}
     local o = opts or {}
     local tb = window._themeBinder
-    local resolved = cs.resolve(window, "toggle", p)
     local tweenInfo = runtime.Presets.Component
 
     local flag = o.flag or p.Flag or p.flag or p.Name or p.name or "Control"
@@ -14170,10 +14080,75 @@ function componentRow.create(
         Parent = row,
     }) :: Frame
 
-    -- Left Name Container (flexible, truncates with Ellipsis)
+    -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
+    local favBtn: TextButton? = nil
+    local favStarOutline: ImageLabel? = nil
+    local favStarFilled: TextLabel? = nil
+    local isFavorited = false
+    local repaintFav: ((boolean) -> ())? = nil
+    local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
+
+    if showFav then
+        favBtn = instance.create("TextButton", {
+            Name = "FavoriteBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            ZIndex = 5,
+            Parent = topRow,
+        }) :: TextButton
+        instance.corner(favBtn :: TextButton, style.Radii.Accessory)
+
+        local favIconPx = style.Layout.FavoriteIcon
+        favStarOutline = icons.create("star", {
+            Name = "StarOutline",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(favIconPx, favIconPx),
+            ImageColor3 = tb:get("muted"),
+            Visible = true,
+            ZIndex = 6,
+            Parent = favBtn,
+        })
+        favStarFilled = instance.create("TextLabel", {
+            Name = "StarFilled",
+            Text = "\u{2605}",
+            Font = Enum.Font.GothamBold,
+            TextSize = 13,
+            TextColor3 = tb:get("text"),
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(favIconPx, favIconPx),
+            Visible = false,
+            ZIndex = 6,
+            Parent = favBtn,
+        }) :: TextLabel
+
+        repaintFav = attachAccessoryFeedback(
+            favBtn :: TextButton,
+            tb,
+            function()
+                return if isFavorited then tb:get("text") else tb:get("muted")
+            end,
+            function(col)
+                if favStarOutline then favStarOutline.ImageColor3 = col end
+                if favStarFilled then favStarFilled.TextColor3 = col end
+            end,
+            function() return isFavorited end,
+            function() return window._animations end
+        )
+    end
+
+    -- 2. Left Name Container (starts right after fixed Favorite column, truncates with Ellipsis)
     local nameContainer = instance.create("Frame", {
         Name = "NameRegion",
-        Size = UDim2.new(1, 0, 1, 0),
+        Position = UDim2.fromOffset(favColumnW, 0),
+        Size = UDim2.new(1, -favColumnW, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = topRow,
@@ -14197,7 +14172,7 @@ function componentRow.create(
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
 
-    -- Right Cluster: [ExtraHeaderBtns | Favorite | 6px | Settings | 8px | ControlSlot]
+    -- 3. Right Cluster: [ExtraHeaderBtns | Settings Gear | 8px | ControlSlot]
     local rightCluster = instance.create("Frame", {
         Name = "RightCluster",
         AnchorPoint = Vector2.new(1, 0.5),
@@ -14214,82 +14189,12 @@ function componentRow.create(
         Padding = UDim.new(0, 0),
     })
 
-    local favBtn: TextButton? = nil
-    local favStarOutline: ImageLabel? = nil
-    local favStarFilled: TextLabel? = nil
-    local isFavorited = false
-    local repaintFav: ((boolean) -> ())? = nil
-
-    if showFav then
-        favBtn = instance.create("TextButton", {
-            Name = "FavoriteBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
-            LayoutOrder = 10,
-            ZIndex = 5,
-            Parent = rightCluster,
-        }) :: TextButton
-        instance.corner(favBtn :: TextButton, style.Radii.Accessory)
-
-        favStarOutline = icons.create("star", {
-            Name = "StarOutline",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
-            ImageColor3 = tb:get("muted"),
-            Visible = true,
-            ZIndex = 6,
-            Parent = favBtn,
-        })
-        favStarFilled = instance.create("TextLabel", {
-            Name = "StarFilled",
-            Text = "\u{2605}",
-            Font = Enum.Font.GothamBold,
-            TextSize = 15,
-            TextColor3 = tb:get("text"),
-            BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
-            Visible = false,
-            ZIndex = 6,
-            Parent = favBtn,
-        }) :: TextLabel
-
-        repaintFav = attachAccessoryFeedback(
-            favBtn :: TextButton,
-            tb,
-            function()
-                return if isFavorited then tb:get("text") else tb:get("muted")
-            end,
-            function(col)
-                if favStarOutline then favStarOutline.ImageColor3 = col end
-                if favStarFilled then favStarFilled.TextColor3 = col end
-            end,
-            function() return isFavorited end,
-            function() return window._animations end
-        )
-    end
-
     local gearBtn: TextButton? = nil
     local gearIcon: ImageLabel? = nil
     local settingsActive = false
     local repaintGear: ((boolean) -> ())? = nil
 
     if hasSettings then
-        if showFav then
-            instance.create("Frame", {
-                Name = "AccessoryGap",
-                Size = UDim2.fromOffset(style.Layout.AccessoryGap, 1),
-                BackgroundTransparency = 1,
-                LayoutOrder = 11,
-                Parent = rightCluster,
-            })
-        end
-
         gearBtn = instance.create("TextButton", {
             Name = "SettingsBtn",
             Text = "",
@@ -14328,7 +14233,7 @@ function componentRow.create(
     end
 
     local controlGapFrame: Frame? = nil
-    if showFav or hasSettings then
+    if hasSettings then
         controlGapFrame = instance.create("Frame", {
             Name = "ControlGap",
             Size = UDim2.fromOffset(style.Layout.AccessoryToControlGap, 1),
@@ -14393,7 +14298,7 @@ function componentRow.create(
         end
 
         local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local nameW = math.max(48, math.floor(availW - rightW - style.Layout.NameToControlGap))
+        local nameW = math.max(48, math.floor(availW - favColumnW - rightW - style.Layout.NameToControlGap))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
     end
 
@@ -20945,8 +20850,10 @@ local style = {
         FieldMaxWidth = 140,
         ResponsiveBreakpoint = 280,
         AccessoryIcon = 14,
+        FavoriteIcon = 12,
         AccessoryHit = 24,
         AccessoryGap = 6,
+        FavoriteToNameGap = 6,
         AccessoryToControlGap = 8,
         SettingsPopupWidth = 280,
         SettingsPopupPadding = 12,

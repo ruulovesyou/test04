@@ -1,6 +1,6 @@
 --!strict
 -- src/utility/componentRow.lua
--- Shared responsive component row anatomy: Name -> Favorite Icon -> Settings Icon -> Primary Control
+-- Shared responsive component row anatomy: Favorite Star (fixed left column) -> Element Name -> Settings Gear -> Primary Control
 -- Handles adaptive inline/stacked breakpoint (280px), independent accessory hitboxes, and zero overlap.
 
 local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
@@ -66,7 +66,6 @@ local function attachAccessoryFeedback(
             else base
         local anim = animated and animFn()
         if anim then
-            -- Smooth icon color shift
             setIconColor(targetCol)
             runtime.tween(btn, info, {
                 BackgroundTransparency = if hovered then 0.55 else 1,
@@ -102,7 +101,6 @@ function componentRow.create(
     local p = props or {}
     local o = opts or {}
     local tb = window._themeBinder
-    local resolved = cs.resolve(window, "toggle", p)
     local tweenInfo = runtime.Presets.Component
 
     local flag = o.flag or p.Flag or p.flag or p.Name or p.name or "Control"
@@ -157,10 +155,75 @@ function componentRow.create(
         Parent = row,
     }) :: Frame
 
-    -- Left Name Container (flexible, truncates with Ellipsis)
+    -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
+    local favBtn: TextButton? = nil
+    local favStarOutline: ImageLabel? = nil
+    local favStarFilled: TextLabel? = nil
+    local isFavorited = false
+    local repaintFav: ((boolean) -> ())? = nil
+    local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
+
+    if showFav then
+        favBtn = instance.create("TextButton", {
+            Name = "FavoriteBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            ZIndex = 5,
+            Parent = topRow,
+        }) :: TextButton
+        instance.corner(favBtn :: TextButton, style.Radii.Accessory)
+
+        local favIconPx = style.Layout.FavoriteIcon
+        favStarOutline = icons.create("star", {
+            Name = "StarOutline",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(favIconPx, favIconPx),
+            ImageColor3 = tb:get("muted"),
+            Visible = true,
+            ZIndex = 6,
+            Parent = favBtn,
+        })
+        favStarFilled = instance.create("TextLabel", {
+            Name = "StarFilled",
+            Text = "\u{2605}",
+            Font = Enum.Font.GothamBold,
+            TextSize = 13,
+            TextColor3 = tb:get("text"),
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(favIconPx, favIconPx),
+            Visible = false,
+            ZIndex = 6,
+            Parent = favBtn,
+        }) :: TextLabel
+
+        repaintFav = attachAccessoryFeedback(
+            favBtn :: TextButton,
+            tb,
+            function()
+                return if isFavorited then tb:get("text") else tb:get("muted")
+            end,
+            function(col)
+                if favStarOutline then favStarOutline.ImageColor3 = col end
+                if favStarFilled then favStarFilled.TextColor3 = col end
+            end,
+            function() return isFavorited end,
+            function() return window._animations end
+        )
+    end
+
+    -- 2. Left Name Container (starts right after fixed Favorite column, truncates with Ellipsis)
     local nameContainer = instance.create("Frame", {
         Name = "NameRegion",
-        Size = UDim2.new(1, 0, 1, 0),
+        Position = UDim2.fromOffset(favColumnW, 0),
+        Size = UDim2.new(1, -favColumnW, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = topRow,
@@ -184,7 +247,7 @@ function componentRow.create(
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
 
-    -- Right Cluster: [ExtraHeaderBtns | Favorite | 6px | Settings | 8px | ControlSlot]
+    -- 3. Right Cluster: [ExtraHeaderBtns | Settings Gear | 8px | ControlSlot]
     local rightCluster = instance.create("Frame", {
         Name = "RightCluster",
         AnchorPoint = Vector2.new(1, 0.5),
@@ -201,82 +264,12 @@ function componentRow.create(
         Padding = UDim.new(0, 0),
     })
 
-    local favBtn: TextButton? = nil
-    local favStarOutline: ImageLabel? = nil
-    local favStarFilled: TextLabel? = nil
-    local isFavorited = false
-    local repaintFav: ((boolean) -> ())? = nil
-
-    if showFav then
-        favBtn = instance.create("TextButton", {
-            Name = "FavoriteBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
-            LayoutOrder = 10,
-            ZIndex = 5,
-            Parent = rightCluster,
-        }) :: TextButton
-        instance.corner(favBtn :: TextButton, style.Radii.Accessory)
-
-        favStarOutline = icons.create("star", {
-            Name = "StarOutline",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
-            ImageColor3 = tb:get("muted"),
-            Visible = true,
-            ZIndex = 6,
-            Parent = favBtn,
-        })
-        favStarFilled = instance.create("TextLabel", {
-            Name = "StarFilled",
-            Text = "\u{2605}",
-            Font = Enum.Font.GothamBold,
-            TextSize = 15,
-            TextColor3 = tb:get("text"),
-            BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
-            Visible = false,
-            ZIndex = 6,
-            Parent = favBtn,
-        }) :: TextLabel
-
-        repaintFav = attachAccessoryFeedback(
-            favBtn :: TextButton,
-            tb,
-            function()
-                return if isFavorited then tb:get("text") else tb:get("muted")
-            end,
-            function(col)
-                if favStarOutline then favStarOutline.ImageColor3 = col end
-                if favStarFilled then favStarFilled.TextColor3 = col end
-            end,
-            function() return isFavorited end,
-            function() return window._animations end
-        )
-    end
-
     local gearBtn: TextButton? = nil
     local gearIcon: ImageLabel? = nil
     local settingsActive = false
     local repaintGear: ((boolean) -> ())? = nil
 
     if hasSettings then
-        if showFav then
-            instance.create("Frame", {
-                Name = "AccessoryGap",
-                Size = UDim2.fromOffset(style.Layout.AccessoryGap, 1),
-                BackgroundTransparency = 1,
-                LayoutOrder = 11,
-                Parent = rightCluster,
-            })
-        end
-
         gearBtn = instance.create("TextButton", {
             Name = "SettingsBtn",
             Text = "",
@@ -315,7 +308,7 @@ function componentRow.create(
     end
 
     local controlGapFrame: Frame? = nil
-    if showFav or hasSettings then
+    if hasSettings then
         controlGapFrame = instance.create("Frame", {
             Name = "ControlGap",
             Size = UDim2.fromOffset(style.Layout.AccessoryToControlGap, 1),
@@ -380,7 +373,7 @@ function componentRow.create(
         end
 
         local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local nameW = math.max(48, math.floor(availW - rightW - style.Layout.NameToControlGap))
+        local nameW = math.max(48, math.floor(availW - favColumnW - rightW - style.Layout.NameToControlGap))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
     end
 

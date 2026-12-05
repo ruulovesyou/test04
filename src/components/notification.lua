@@ -95,10 +95,8 @@ function notification:Notify(props: NotifyInput)
     })
     instance.shadow(toast, 24, style.Alpha.Shadow, slot)
     instance.corner(toast, style.Radii.Overlay)
-    local stroke = instance.stroke(toast, self._themeBinder:get("border"), 1, if animated then 1 else style.Alpha.OverlayBorder)
     instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
-    self._themeBinder:bind(stroke, "Color", "border")
 
     local iconSize = if isCustomIcon then 22 else 17
     local leadIcon = icons.create(iconInput, {
@@ -159,7 +157,6 @@ function notification:Notify(props: NotifyInput)
     if animated then
         local enterInfo = TweenInfo.new(style.Timing.Overlay, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = style.Alpha.Overlay }, true)
-        runtime.tween(stroke, enterInfo, { Transparency = style.Alpha.OverlayBorder }, true)
         runtime.tween(text, enterInfo, { TextTransparency = 0 }, true)
         if leadIcon then runtime.tween(leadIcon, enterInfo, { ImageTransparency = 0 }, true) end
         if closeIcon then runtime.tween(closeIcon, enterInfo, { ImageTransparency = 0 }, true) end

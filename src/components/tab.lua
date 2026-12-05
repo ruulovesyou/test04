@@ -142,9 +142,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Parent = page,
     }) :: Frame
     instance.corner(emptyState, style.Radii.Panel)
-    local esStroke = instance.stroke(emptyState, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(emptyState, "BackgroundColor3", "panel")
-    tb:bind(esStroke, "Color", "border")
 
     local esIconWrap = instance.create("Frame", {
         AnchorPoint = Vector2.new(0.5, 0),

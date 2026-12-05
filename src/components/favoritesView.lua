@@ -65,9 +65,7 @@ function favoritesView.render(win: any)
             Parent = win._favPage,
         })
         instance.corner(emptyCard, style.Radii.Panel)
-        local esStroke = instance.stroke(emptyCard, tb:get("border"), 1, style.Alpha.Border)
         tb:bind(emptyCard, "BackgroundColor3", "panel")
-        tb:bind(esStroke, "Color", "border")
 
         local iconBadge = instance.create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0),
@@ -125,11 +123,9 @@ function favoritesView.render(win: any)
         Parent = win._favPage,
     })
     instance.corner(card, style.Radii.Panel)
-    local cardStroke = instance.stroke(card, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
     instance.list(card, { Padding = UDim.new(0, style.Layout.ControlGap) })
     tb:bind(card, "BackgroundColor3", "panel")
-    tb:bind(cardStroke, "Color", "border")
 
     local hdr = instance.create("TextLabel", {
         Text = "Pinned controls",

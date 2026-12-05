@@ -46,11 +46,9 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Parent = targetColumn,
     })
     instance.corner(panel, style.Radii.Panel)
-    local panelStroke = instance.stroke(panel, tb:get("border"), 1, style.Alpha.Border)
     instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
     instance.list(panel, { Padding = UDim.new(0, 6) })
     tb:bind(panel, "BackgroundColor3", "panel")
-    tb:bind(panelStroke, "Color", "border")
 
     local header = instance.create("TextButton", {
         Name = "Header",
@@ -102,17 +100,6 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         tb:bind(chevron, "ImageColor3", "muted")
     end
 
-    local divider = instance.create("Frame", {
-        Name = "HeaderDivider",
-        Size = UDim2.new(1, 0, 0, 1),
-        BackgroundColor3 = tb:get("border"),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        LayoutOrder = 2,
-        Parent = panel,
-    })
-    tb:bind(divider, "BackgroundColor3", "border")
-
     local container = instance.create("Frame", {
         Name = "ControlsContainer",
         Size = UDim2.new(1, 0, 0, 0),
@@ -129,7 +116,6 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _title = titleText,
         _columnPref = props.Column or props.column,
         _panel = panel,
-        _divider = divider,
         _container = container,
         _chevron = chevron,
         _folded = false,
@@ -146,9 +132,6 @@ end
 function group:SetFolded(folded: boolean)
     self._folded = folded
     self._container.Visible = not folded
-    if self._divider then
-        self._divider.Visible = not folded
-    end
     if self._chevron then
         runtime.tween(
             self._chevron,

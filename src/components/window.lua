@@ -97,9 +97,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = screenGui,
     })
     instance.corner(main, style.Radii.Window)
-    local mainStroke = instance.stroke(main, Color3.fromRGB(53, 53, 53), 1, style.Alpha.Border)
     tb:bind(main, "BackgroundColor3", "main")
-    tb:bind(mainStroke, "Color", "border")
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
@@ -129,17 +127,6 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.corner(topFill, style.Radii.Window)
     tb:bind(topFill, "BackgroundColor3", "sidebar")
 
-    local topHairline = instance.create("Frame", {
-        Name = "TopDivider",
-        Size = UDim2.new(1, 0, 0, 1),
-        Position = UDim2.new(0, 0, 1, -1),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        ZIndex = 12,
-        Parent = top,
-    })
-    tb:bind(topHairline, "BackgroundColor3", "border")
 
     local brand = instance.create("Frame", {
         Name = "Brand",
@@ -150,17 +137,6 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = top,
     })
 
-    local brandRightLine = instance.create("Frame", {
-        Name = "BrandDivider",
-        Size = UDim2.new(0, 1, 1, 0),
-        Position = UDim2.new(1, -1, 0, 0),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        ZIndex = 12,
-        Parent = brand,
-    })
-    tb:bind(brandRightLine, "BackgroundColor3", "border")
 
     local brandInner = instance.create("Frame", {
         Name = "Inner",
@@ -240,9 +216,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = top,
     })
     instance.corner(searchWrap, style.Radii.Input)
-    local searchStroke = instance.stroke(searchWrap, Color3.fromRGB(53, 53, 53), 1, 0.25)
     tb:bind(searchWrap, "BackgroundColor3", "input")
-    tb:bind(searchStroke, "Color", "border")
 
     local searchIcon = icons.create("search", {
         Name = "SearchIcon",
@@ -355,16 +329,6 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.padding(sidebar, 10, 8, 8, 8)
     tb:bind(sidebar, "BackgroundColor3", "sidebar")
 
-    local sidebarRightLine = instance.create("Frame", {
-        Name = "SidebarDivider",
-        Size = UDim2.new(0, 1, 1, 18),
-        Position = UDim2.new(1, 8, 0, -10),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        Parent = sidebar,
-    })
-    tb:bind(sidebarRightLine, "BackgroundColor3", "border")
 
     local nav = instance.create("ScrollingFrame", {
         Name = "Navigation",
@@ -438,16 +402,6 @@ function window.new(framework: any, props: { [string]: any }?)
     })
     instance.padding(profile, 8, 4, 2, 4)
 
-    local profileHairline = instance.create("Frame", {
-        Name = "ProfileDivider",
-        Size = UDim2.new(1, 8, 0, 1),
-        Position = UDim2.fromOffset(-4, -8),
-        BackgroundColor3 = Color3.fromRGB(53, 53, 53),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        Parent = profile,
-    })
-    tb:bind(profileHairline, "BackgroundColor3", "border")
 
     local avatar = instance.create("Frame", {
         Name = "Avatar",
@@ -458,9 +412,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = profile,
     })
     instance.corner(avatar, 14)
-    local avStroke = instance.stroke(avatar, Color3.fromRGB(53, 53, 53), 1, style.Alpha.Border)
     tb:bind(avatar, "BackgroundColor3", "input")
-    tb:bind(avStroke, "Color", "border")
 
     local avatarIcon = icons.create("user", {
         Name = "AvatarIcon",
@@ -575,10 +527,8 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = screenGui,
     }) :: TextButton
     instance.corner(reopen, 18)
-    local reopenStroke = instance.stroke(reopen, Color3.fromRGB(53, 53, 53), 1, style.Alpha.OverlayBorder)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
-    tb:bind(reopenStroke, "Color", "border")
 
     local reopenScale = instance.create("UIScale", {
         Name = "ReopenScale",
@@ -1473,17 +1423,6 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
     instance.padding(subList, 4, 2, 4, 16)
     instance.list(subList, { Padding = UDim.new(0, 2) })
 
-    local guideLine = instance.create("Frame", {
-        Name = "HierarchyGuide",
-        Position = UDim2.fromOffset(18, 38),
-        Size = UDim2.new(0, 1, 1, -44),
-        BackgroundColor3 = tb:get("border"),
-        BackgroundTransparency = style.Alpha.Divider,
-        BorderSizePixel = 0,
-        Visible = false,
-        Parent = catFrame,
-    })
-    tb:bind(guideLine, "BackgroundColor3", "border")
 
     local catObj: any = {
         _window = self,
@@ -1531,7 +1470,6 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         local headerBg = tb:get("hover")
         local headerTr = if catObj._hovered then 0.35 elseif open then 0.7 else 1
         local fg = if open then tb:get("text") else tb:get("muted")
-        guideLine.Visible = open and subCount > 0
 
         local anim = animated and self._animations
         runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
