@@ -8,18 +8,23 @@ local style = {
         Window = 10,
         Panel = 8,
         Overlay = 8,
+        SettingsPopup = 12,
+        ResetDialog = 10,
         SidebarItem = 6,
         Control = 6,
         Input = 6,
+        Accessory = 5,
         Pill = 6,
         Thumb = 4,
     },
 
-    -- Typography Hierarchy (18 / 14 / 13 / 11)
+    -- Typography Hierarchy
     Text = {
         PageTitle = 18,
         CardTitle = 14,
+        PopupTitle = 13,
         Label = 13,
+        ComponentName = 12,
         Meta = 11,
     },
 
@@ -34,15 +39,33 @@ local style = {
         ControlGap = 4,
         PagePadding = 16,
         ColumnGap = 12,
-        RowHeight = 38,
+        RowHeight = 36,
         CompactRowHeight = 36, -- Minimum 36px row height floor
+        RowPadH = 8,
+        RowPadV = 6,
+        RowSpacing = 2,
+        NameToControlGap = 10,
+        FieldScale = 0.35,
+        FieldMinWidth = 72,
+        FieldMaxWidth = 140,
+        ResponsiveBreakpoint = 280,
+        AccessoryIcon = 14,
+        AccessoryHit = 24,
+        AccessoryGap = 6,
+        AccessoryToControlGap = 8,
+        SettingsPopupWidth = 280,
+        SettingsPopupPadding = 12,
+        SettingsPopupGap = 6,
+        SettingsFieldScale = 0.48,
+        ResetDialogWidth = 240,
+        ResetDialogPadding = 14,
         SliderRowHeight = 42,
         DisplayRowHeight = 46,
         ControlHeight = 28,
-        ToggleHitW = 42, -- Padded hitbox around 34x18 visual switch
+        ToggleHitW = 42, -- Padded hitbox around 34x19 visual switch
         ToggleHitH = 28,
-        GearHit = 26, -- >= 24px gear hitbox
-        FavStarGutter = 34, -- Reserved right padding for hover star button
+        GearHit = 24,
+        FavStarGutter = 34,
         ActiveIndicatorWidth = 3,
         ProfileHeight = 46,
     },

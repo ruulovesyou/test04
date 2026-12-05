@@ -1079,7 +1079,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     if isAutoY then
                         row.ClipsDescendants = false
                         row.AutomaticSize = Enum.AutomaticSize.Y
-                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Size = UDim2.new(1, 0, 0, targetH)
                     elseif anim then
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
@@ -1121,164 +1121,64 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     end
 
     if flag and flag ~= "" and kind ~= "paragraph" then
-        local menuStyle = cs.resolve(self, "contextmenu", p)
-        local hasList = row:FindFirstChildOfClass("UIListLayout") ~= nil
-        local headHost = if hasList then row:FindFirstChild("Head") else nil
-        local actionHost: GuiObject = (headHost or row) :: GuiObject
-
-        local function buildMenuItems(): { any }
-            local items: { any } = {}
-            local pinned = self._pins[flag] == true
-            if not cs.isNone(menuStyle.favorite) then
-                table.insert(items, {
-                    label = if pinned then "Unpin from Favorites" else "Pin to Favorites",
-                    icon = "star",
-                    checked = pinned,
-                    onClick = function()
-                        if self._pins[flag] then
-                            self._pins[flag] = nil
-                        else
-                            self._pins[flag] = true
-                        end
-                        if entry._syncStar then entry._syncStar() end
-                        if self._configManager then self._configManager:MarkDirty() end
-                        if self._favActive then self:_renderFavorites() end
-                    end,
-                })
-            end
-
-            local hasRegisteredSpec = self._registry:getSpec(flag) ~= nil
-            if not cs.isNone(menuStyle.copy) and hasRegisteredSpec then
-                local copyVal = formatCopyValue(self._registry:get(flag))
-                if copyVal ~= nil then
-                    table.insert(items, {
-                        label = "Copy value",
-                        icon = "copy",
-                        onClick = function()
-                            cs.copyToClipboard(copyVal)
-                        end,
-                    })
+        -- Wire shared always-visible Favorite accessory if present on the component
+        if elem and elem._rowMeta and elem._rowMeta.favBtn then
+            local rMeta = elem._rowMeta
+            local function syncFav(state: boolean?)
+                local pinned = if state ~= nil then state else (self._pins[flag] == true)
+                if rMeta.setFavorited then
+                    rMeta.setFavorited(pinned)
                 end
             end
-
-            if elem and elem._openSettings then
-                table.insert(items, {
-                    label = "Settings",
-                    icon = "settings",
-                    onClick = function()
-                        elem:_openSettings()
-                    end,
-                })
+            syncFav(self._pins[flag] == true)
+            entry._syncStar = function()
+                syncFav(self._pins[flag] == true)
             end
-
-            local customActions = p and (p.ContextActions or p.contextActions)
-            if typeof(customActions) == "table" then
-                for _, act in ipairs(customActions) do
-                    if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
-                        table.insert(items, {
-                            label = act.label or act.Label,
-                            icon = act.icon or act.Icon,
-                            disabled = act.disabled or act.Disabled,
-                            destructive = act.destructive or act.Destructive,
-                            confirm = act.confirm or act.Confirm,
-                            onClick = act.onClick or act.OnClick or act.Callback,
-                        })
-                    end
-                end
-            end
-
-            if not cs.isNone(menuStyle.reset) and hasRegisteredSpec then
-                table.insert(items, {
-                    label = "Reset value",
-                    icon = "rotate-ccw",
-                    destructive = (menuStyle.destructive ~= "none" and menuStyle.destructive ~= false),
-                    confirm = if menuStyle.confirmation == "enabled"
-                        then {
-                            Title = "Reset " .. label .. "?",
-                            Body = "Restore this control to its default value?",
-                            ConfirmText = "Reset",
-                            CancelText = "Cancel",
-                            Icon = "rotate-ccw",
-                        }
-                        else nil,
-                    onClick = function()
-                        self:Reset(flag)
-                    end,
-                })
-            end
-
-            return items
-        end
-
-        local function openElementMenu(anchorObj: GuiObject)
-            local dur = cs.resolveDuration(menuStyle)
-            local easeName, easeDir = cs.resolveEasing(menuStyle)
-            self._popover:OpenContextMenu(anchorObj, buildMenuItems(), {
-                width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
-                elementMenu = true,
-                noBackdrop = (menuStyle.backdrop == "none" or menuStyle.backdrop == false),
-                gap = if menuStyle.offset == "none" then 0 else 4,
-                placement = "right_aligned",
-                duration = dur,
-                easingStyle = (Enum.EasingStyle :: any)[easeName],
-                easingDirection = (Enum.EasingDirection :: any)[easeDir],
-            })
-        end
-
-        if menuStyle.trigger ~= "rightclick" and menuStyle.trigger ~= "none" then
-            if not hasList then
-                local rowPad = row:FindFirstChildOfClass("UIPadding")
-                if rowPad then
-                    (rowPad :: UIPadding).PaddingRight = UDim.new(0, 30)
-                end
-            elseif headHost then
-                local cntLbl = headHost:FindFirstChild("Count")
-                if cntLbl and cntLbl:IsA("TextLabel") then
-                    cntLbl.Position = UDim2.new(0.65, -26, 0, 0)
-                end
-            end
-
-            local menuBtn = instance.create("TextButton", {
-                Name = "ContextMenuBtn",
-                Text = "",
-                AutoButtonColor = false,
-                BackgroundColor3 = self._themeBinder:get("hover"),
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(20, 20),
-                Position = if hasList then UDim2.new(1, -20, 0.5, -10) else UDim2.new(1, 4, 0.5, -10),
-                ZIndex = 12,
-                Parent = actionHost,
-            }) :: TextButton
-            instance.corner(menuBtn, 4)
-            local dotsIcon = icons.create("more-horizontal", {
-                Name = "DotsIcon",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(12, 12),
-                ImageTransparency = 0.45,
-                ImageColor3 = self._themeBinder:get("muted"),
-                ZIndex = 13,
-                Parent = menuBtn,
-            })
-            if dotsIcon then
-                self._themeBinder:bind(dotsIcon, "ImageColor3", "muted")
-            end
-            instance.attachHover(menuBtn, self._themeBinder, "transparent", "hover", nil, runtime, function()
-                return self._animations
-            end)
-            entry._contextMenuBtn = menuBtn
-
-            menuBtn.MouseButton1Click:Connect(function()
+            rMeta.favBtn.MouseButton1Click:Connect(function()
                 if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                openElementMenu(menuBtn)
+                if self._pins[flag] then
+                    self._pins[flag] = nil
+                else
+                    self._pins[flag] = true
+                end
+                syncFav(self._pins[flag] == true)
+                if self._configManager then self._configManager:MarkDirty() end
+                if self._favActive then self:_renderFavorites() end
             end)
         end
 
-        if menuStyle.trigger == "rightclick" or menuStyle.trigger == "both" then
+        -- Preserve explicitly configured context menu functionality (default ellipsis removed)
+        local customActions = p and (p.ContextActions or p.contextActions)
+        local hasExplicitMenu = (typeof(customActions) == "table" and #customActions > 0) or (p and p.ContextMenu == true)
+        if hasExplicitMenu then
+            local menuStyle = cs.resolve(self, "contextmenu", p)
             row.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton2 then
                     if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                    openElementMenu(row)
+                    local items: { any } = {}
+                    if typeof(customActions) == "table" then
+                        for _, act in ipairs(customActions) do
+                            if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
+                                table.insert(items, {
+                                    label = act.label or act.Label,
+                                    icon = act.icon or act.Icon,
+                                    disabled = act.disabled or act.Disabled,
+                                    destructive = act.destructive or act.Destructive,
+                                    confirm = act.confirm or act.Confirm,
+                                    onClick = act.onClick or act.OnClick or act.Callback,
+                                })
+                            end
+                        end
+                    end
+                    if #items > 0 then
+                        self._popover:OpenContextMenu(row, items, {
+                            width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
+                            elementMenu = true,
+                            noBackdrop = true,
+                            gap = 0,
+                            placement = "right_aligned",
+                        })
+                    end
                 end
             end)
         end

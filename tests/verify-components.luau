@@ -456,21 +456,36 @@ assertEq(para._expandBtn.Text, "Show more", "Initial expand label is 'Show more'
 para._expandBtn.__events.MouseButton1Click:Fire()
 assertEq(para._expandBtn.Text, "Show less", "Expanded label switches to 'Show less'")
 
--- 10. Element Context Menu
-print("[10/12] Testing Element Context Menu...")
+-- 10. Shared Accessories, Component Settings Popup & Icon-Free Reset Dialog
+print("[10/12] Testing Shared Accessories, Component Settings & Reset Dialog...")
 local slEntry = win._entriesByFlag["s_val"]
-assertEq(slEntry._contextMenuBtn ~= nil, true, "Ellipsis context menu button created on control row")
-slEntry._contextMenuBtn.__events.MouseButton1Click:Fire()
-assertEq(win._popover._menu.Visible, true, "Element context menu opens on ellipsis click")
-assertEq(win._popover._menu.Size.X.Offset, 165, "Element context menu width = 165px")
-assertEq(win._popover._dimmer.Visible, false, "Element context menu does not dim background")
-assertEq(win._popover._menu.ScrollBarThickness, 0, "Element context menu scrollbar hidden")
--- Trigger Copy value (item 2: Pin, Copy, Reset)
-local copyItem = win._popover._menu:FindFirstChild("MenuItem_2")
-assertEq(copyItem ~= nil, true, "Copy value action exists")
-copyItem.__events.MouseButton1Click:Fire()
-assertEq(copiedText, "75", "Copy value copied current slider value to clipboard")
-assertEq(win._popover._menu.Visible, false, "Context menu closes after action")
+assertEq(slEntry._contextMenuBtn, nil, "Default ellipsis context menu button removed")
+assertEq(togPlain._rowMeta.favBtn ~= nil and togPlain._rowMeta.favBtn.Visible == true, true, "Favorite star always visible")
+assertEq(togPlain._rowMeta.gearBtn, nil, "Gear icon removed when no custom settings exist")
+assertEq(para._row:FindFirstChild("FavoriteBtn"), nil, "Paragraph does not get Favorite/Settings accessories")
+
+local togWithSet = grp:AddToggle("t_set", "With Settings", false, nil, nil, { Settings = true })
+assertEq(togWithSet._rowMeta.gearBtn ~= nil and togWithSet._rowMeta.gearBtn.Visible == true, true, "Gear icon visible when settings exist")
+togWithSet._rowMeta.favBtn.__events.MouseButton1Click:Fire()
+assertEq(win._pins["t_set"], true, "Clicking Favorite star pins component directly")
+assertEq(togWithSet._rowMeta.favBtn:FindFirstChild("StarFilled").Visible, true, "Favorited star uses filled appearance")
+
+togWithSet._rowMeta.gearBtn.__events.MouseButton1Click:Fire()
+assertEq(win._popover._pop ~= nil, true, "Gear opens component Settings popup")
+assertEq(win._popover._pop.Size.X.Offset, 280, "Settings popup width = 280px")
+assertEq(win._popover._popBody:FindFirstChild("SettingsTitle") ~= nil, true, "Plain Settings title present")
+assertEq(win._popover._pop:FindFirstChild("PopHead").Visible == false, true, "No close header on component Settings popup")
+
+win:Set("t_set_adj", 90)
+local resetBtn = win._popover._popBody:FindFirstChild("SettingsFooter"):FindFirstChild("ResetDefaultsBtn")
+resetBtn.__events.MouseButton1Click:Fire()
+assertEq(win._popover._activeModal ~= nil, true, "Icon-free Reset Defaults dialog opened")
+assertEq(win._popover._activeModal._card.Size.X.Offset, 240, "Reset dialog width = 240px")
+local dlgResetBtn = win._popover._activeModal._card:FindFirstChild("Foot"):FindFirstChild("ResetBtn")
+dlgResetBtn.__events.MouseButton1Click:Fire()
+assertEq(win:Get("t_set_adj"), 50, "Reset restored component sub-setting default")
+assertEq(togWithSet:Get(), false, "Reset preserved parent primary value")
+win._popover:Close()
 
 -- 11. Tooltip
 print("[11/12] Testing centralized Tooltip...")

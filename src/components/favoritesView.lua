@@ -159,70 +159,18 @@ function favoritesView.render(win: any)
             end)
             if ok and cloned and cloned._row then
                 renderedLive = true
-                local clonedRow = cloned._row
-                local hasList = clonedRow:FindFirstChildOfClass("UIListLayout") ~= nil
-                local headHost = if hasList then clonedRow:FindFirstChild("Head") else nil
-                local actionHost: GuiObject = (headHost or clonedRow) :: GuiObject
-                if not hasList then
-                    local rowPad = clonedRow:FindFirstChildOfClass("UIPadding")
-                    if rowPad then
-                        (rowPad :: UIPadding).PaddingRight = UDim.new(0, 30)
+                if cloned._rowMeta and cloned._rowMeta.favBtn then
+                    local rMeta = cloned._rowMeta
+                    if rMeta.setFavorited then
+                        rMeta.setFavorited(true)
                     end
+                    rMeta.favBtn.MouseButton1Click:Connect(function()
+                        win._pins[entry.flag] = nil
+                        if entry._syncStar then entry._syncStar() end
+                        if win._configManager then win._configManager:MarkDirty() end
+                        win:_renderFavorites()
+                    end)
                 end
-                local favMenuBtn = instance.create("TextButton", {
-                    Name = "ContextMenuBtn",
-                    Text = "",
-                    AutoButtonColor = false,
-                    BackgroundColor3 = tb:get("hover"),
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(20, 20),
-                    Position = if hasList then UDim2.new(1, -20, 0.5, -10) else UDim2.new(1, 4, 0.5, -10),
-                    ZIndex = 12,
-                    Parent = actionHost,
-                }) :: TextButton
-                instance.corner(favMenuBtn, 4)
-                local favDots = icons.create("more-horizontal", {
-                    Name = "DotsIcon",
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(12, 12),
-                    ImageTransparency = 0.45,
-                    ImageColor3 = tb:get("muted"),
-                    ZIndex = 13,
-                    Parent = favMenuBtn,
-                })
-                if favDots then tb:bind(favDots, "ImageColor3", "muted") end
-                instance.attachHover(favMenuBtn, tb, "transparent", "hover", nil, runtime, function() return win._animations end)
-
-                favMenuBtn.MouseButton1Click:Connect(function()
-                    win._popover:OpenContextMenu(favMenuBtn, {
-                        {
-                            label = "Go to " .. entry.tab._name,
-                            icon = "arrow-right",
-                            onClick = function()
-                                entry.group:SetFolded(false)
-                                entry.tab:Select()
-                            end,
-                        },
-                        {
-                            label = "Unpin from Favorites",
-                            icon = "star",
-                            checked = true,
-                            onClick = function()
-                                win._pins[entry.flag] = nil
-                                if entry._syncStar then entry._syncStar() end
-                                if win._configManager then win._configManager:MarkDirty() end
-                                win:_renderFavorites()
-                            end,
-                        },
-                    }, {
-                        width = 165,
-                        elementMenu = true,
-                        noBackdrop = true,
-                        gap = 0,
-                        placement = "right_aligned",
-                    })
-                end)
             elseif cloneHolder and cloneHolder.Parent then
                 cloneHolder:Destroy()
             end

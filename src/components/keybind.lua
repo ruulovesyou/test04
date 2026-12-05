@@ -8,6 +8,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 local dropdown = require(script.Parent.dropdown)
 
 local keybind = {}
@@ -129,12 +131,11 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local titleText = props.Title or props.title or props.Name or props.name or "Keybind"
     local defaultMode = if resolved.mode == "toggle" then "Toggle" elseif resolved.mode == "hold" then "Hold" else "Press"
     local defaultKey = normalizeDefault(props.Default or props.default, defaultMode)
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local useShortNames = (resolved.keyNames ~= "full")
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -143,99 +144,32 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         default = defaultKey,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local baseRowH = window:_rowHeight(style.Layout.CompactRowHeight)
-
-    local row: Frame
-    local headHost: Frame
-
-    if hasDesc then
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        instance.list(row, { Padding = UDim.new(0, 2) })
-        headHost = instance.create("Frame", {
-            Name = "Head",
-            Size = UDim2.new(1, 0, 0, math.max(30, baseRowH - rowPadV * 2)),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = row,
-        }) :: Frame
-    else
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, baseRowH),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        headHost = row
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    if resolved.surface == "hover" or resolved.surface == "surface" then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-    end
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+        controlMinWidth = 104,
+        controlMaxWidth = 148,
+    })
+    local row = rowMeta.row
+    local headHost = rowMeta.topRow
+    local ctrlH = if resolved.height == "compact" then 26 else 28
 
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = headHost,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
-
-    local ctrlScaleW = if typeof(resolved.width) == "number"
-        then math.clamp(resolved.width, 0.25, 0.65)
-        elseif resolved.width == "wide" then 0.5
-        else 0.35
-    local ctrlH = if resolved.height == "compact" then 26 else 30
-
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.nameWeight),
-        TextSize = cs.resolveTextSize(resolved.labelFontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1 - ctrlScaleW, -(textLeft + 10), 1, 0),
-        Parent = headHost,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
-
-    -- Right ~35% compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
+    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
     local cluster = instance.create("Frame", {
         Name = "KeybindCluster",
         BackgroundTransparency = 1,
-        Size = UDim2.new(ctrlScaleW, 0, 0, ctrlH),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = headHost,
+        Size = UDim2.new(1, 0, 0, ctrlH),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: Frame
-    instance.create("UISizeConstraint", {
-        MinSize = Vector2.new(124, ctrlH),
-        MaxSize = Vector2.new(260, ctrlH),
-        Parent = cluster,
-    })
 
     local showClear = not cs.isNone(resolved.clear)
     local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
@@ -376,8 +310,12 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
         _head = headHost,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _keyDisplay = keyDisplay,
         _clearBtn = clearBtn,
         _modeBtn = modeBtn,
@@ -385,6 +323,13 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, keybind)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function paintKeyField(animated: boolean)
         local isLight = cs.isLightTheme(tb)
@@ -674,15 +619,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
     instance.own(row, tb:onChange(function()
         paintKeyField(false)
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = window:_rowHeight(style.Layout.CompactRowHeight)
-        if hasDesc then
-            headHost.Size = UDim2.new(1, 0, 0, math.max(30, nextH - rowPadV * 2))
-        else
-            row.Size = UDim2.new(1, 0, 0, nextH)
-        end
     end))
 
     syncTextFromRegistry()

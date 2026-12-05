@@ -1,13 +1,14 @@
 --!strict
 -- src/components/dualSlider.lua
--- SubUI V19 monochrome stacked dual range slider (5px rounded rail, 16px circular light thumbs, borderless numeric boxes, 240ms Expo Out)
+-- SubUI V19 stacked dual range slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Rail + Twin Inputs)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local dualSlider = {}
 dualSlider.__index = dualSlider
@@ -20,6 +21,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local resolved = cs.resolve(window, "slider", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
+    local titleText = props.Title or props.title or props.Name or props.name or "Range"
     local min = tonumber(props.Min or props.min) or 0
     local max = tonumber(props.Max or props.max) or 100
     if min > max then min, max = max, min end
@@ -27,9 +29,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -42,56 +43,18 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         unit = unit,
     })
 
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, style.Radii.Control)
-    instance.padding(row, 6, 8, 6, 8)
-    instance.list(row, { Padding = UDim.new(0, 4) })
-    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-
-    local head = instance.create("Frame", {
-        Name = "Head",
-        Size = UDim2.new(1, 0, 0, 18),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = row,
-    }) :: Frame
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(14, 14),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = head,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-    local iconW = if leadIcon then 20 else 0
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Range",
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = window:_fontSize(-1),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(iconW, 0),
-        Size = UDim2.new(1, -(iconW + 26), 1, 0),
-        Parent = head,
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = true,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
     })
-    tb:bind(label, "TextColor3", "text")
 
     local dualBoxW = 40 + 10 + 40
     local thumbD = 16
@@ -99,11 +62,10 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local trackRow = instance.create("Frame", {
         Name = "TrackRow",
-        Size = UDim2.new(1, 0, 0, 26),
+        Size = UDim2.new(1, 0, 0, 24),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        LayoutOrder = 2,
-        Parent = row,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
 
     local track = instance.create("TextButton", {
@@ -163,7 +125,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         Name = "DualNums",
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(dualBoxW, 24),
-        Position = UDim2.new(1, -dualBoxW, 0.5, -12),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
         Parent = trackRow,
     })
 
@@ -216,14 +179,26 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
-        _row = row,
-        _head = head,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _head = rowMeta.topRow,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _min = min,
         _max = max,
         _step = step,
         _unit = unit,
+        _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, dualSlider)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function snap(v: number): number
         local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
@@ -293,7 +268,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local applyDrag = runtime.frameThrottle(function(x: number)
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if pendingOverlap then
             if math.abs(x - overlapStartX) < 2 then return end
             activeIndex = if x < overlapStartX then 1 else 2
@@ -332,7 +307,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     track.InputBegan:Connect(function(input)
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             stopDrag()
             local cur = registry:get(flag)
@@ -358,7 +333,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-    instance.own(row, stopDrag)
+    instance.own(rowMeta.row, stopDrag)
 
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
@@ -371,14 +346,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateDisplay(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         paintPalette(false)
     end))
 

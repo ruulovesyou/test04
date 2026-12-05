@@ -16,6 +16,7 @@ local lifecycle = require(script.lifecycle)
 local storage = require(script.storage)
 local configManager = require(script.configManager)
 local componentStyle = require(script.componentStyle)
+local componentRow = require(script.componentRow)
 
 return {
     Instance = instance,
@@ -27,6 +28,7 @@ return {
     Icons = icons,
     Style = style,
     ComponentStyle = componentStyle,
+    ComponentRow = componentRow,
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
     Lifecycle = lifecycle,

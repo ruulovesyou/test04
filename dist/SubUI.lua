@@ -39,14 +39,14 @@ end
 __getNode("src/components/button")
 __modules["src/components/button"] = function(script, require)
 -- src/components/button.lua
--- SubUI V19 upgraded action button (inline 35% width, 30px pill, dark subtle surface, press scale, loading dots lock, destructive confirm)
+-- SubUI V19 Button using shared componentRow (Name -> Favorite -> Settings -> Pill Action Button)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local button = {}
 button.__index = button
@@ -55,61 +55,29 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
+    local registry = window._registry
     local resolved = cs.resolve(window, "button", props)
-
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local row = instance.create("Frame", {
-        Name = (props.Name or props.name or "Button") .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.CompactRowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = row,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
-
-    local btnScaleW = if typeof(resolved.width) == "number"
-        then math.clamp(resolved.width, 0.2, 0.7)
-        elseif resolved.width == "wide" then 0.5
-        elseif resolved.width == "full" then 1.0
-        else 0.35
-    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
-
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Button")
     local titleText = props.Title or props.title or props.Name or props.name or "Button"
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.labelFontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1 - btnScaleW, -(textLeft + 10), 1, 0),
-        Parent = row,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+    })
+
+    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
     local actionText = props.ButtonText or props.buttonText or "Run"
     local btn = instance.create("TextButton", {
         Name = "ActionButton",
@@ -122,18 +90,13 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
-        Size = UDim2.new(btnScaleW, 0, 0, btnH),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = row,
+        Size = UDim2.new(1, 0, 0, btnH),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: TextButton
     instance.corner(btn, cs.resolveRadius(resolved.radius, 15))
     instance.padding(btn, 0, 10, 0, 10)
-    instance.create("UISizeConstraint", {
-        MinSize = Vector2.new(76, btnH),
-        MaxSize = Vector2.new(260, btnH),
-        Parent = btn,
-    })
 
     local btnScale = instance.create("UIScale", {
         Name = "ButtonScale",
@@ -176,11 +139,11 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             TextColor3 = textCol,
             TextTransparency = targetTextTrans,
         }, anim)
-        label.TextTransparency = if disabled then 0.5 else 0
+        rowMeta.nameLabel.TextTransparency = if disabled then 0.5 else 0
     end
 
     btn.MouseEnter:Connect(function()
-        if disabled or not instance.isInteractive(row) then return end
+        if disabled or not instance.isInteractive(rowMeta.row) then return end
         hovered = true
         paintButton(true)
     end)
@@ -202,9 +165,14 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local self = setmetatable({
         _window = window,
-        _row = row,
+        _flag = flag,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
         _btn = btn,
-        _label = label,
+        _label = rowMeta.nameLabel,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _dots = dots,
         _style = resolved,
         _props = props,
@@ -212,6 +180,13 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         _setDisabled = nil :: ((boolean) -> ())?,
         _setText = nil :: ((string) -> ())?,
     }, button)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function setLoadingState(state: boolean)
         loading = state
@@ -224,7 +199,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local function setDisabledState(state: boolean)
         disabled = state
-        row:SetAttribute("SubUIDisabled", if state then true else nil)
+        rowMeta.row:SetAttribute("SubUIDisabled", if state then true else nil)
         paintButton(true)
     end
 
@@ -268,7 +243,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     end
 
     btn.MouseButton1Click:Connect(function()
-        if disabled or not instance.isInteractive(row) or not window._popover:CanInteract(row) then
+        if disabled or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
             return
         end
         if loading and resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
@@ -294,12 +269,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         paintButton(false)
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.CompactRowHeight))
     end))
 
     paintButton(false)
@@ -332,14 +303,15 @@ end
 __getNode("src/components/checkbox")
 __modules["src/components/checkbox"] = function(script, require)
 -- src/components/checkbox.lua
--- SubUI V19 flat monochrome checkbox (borderless 18x18 soft-corner box, subtle tonal state, 240ms Expo Out)
+-- SubUI V19 Checkbox using shared componentRow (Name -> Favorite -> Settings -> 18x18 flat monochrome box)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local checkbox = {}
 checkbox.__index = checkbox
@@ -353,10 +325,10 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Checkbox")
+    local titleText = props.Title or props.title or props.Name or props.name or "Checkbox"
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leadingIcon)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
     registry:register({
         flag = flag,
@@ -364,45 +336,18 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         default = defaultVal,
     })
 
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, style.Radii.Control)
-    instance.padding(row, 4, 8, 4, 8)
-    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = row,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-    local textLeft = if leadIcon then 22 else 0
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Checkbox",
-        TextColor3 = tb:get("text"),
-        Font = Enum.Font.Gotham,
-        TextSize = window:_fontSize(-1),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + 30), 1, 0),
-        Parent = row,
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
     })
-    tb:bind(label, "TextColor3", "text")
+    rowMeta.controlSlot.Size = UDim2.fromOffset(22, 24)
 
     local box = instance.create("TextButton", {
         Name = "CheckBox",
@@ -411,8 +356,9 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         BackgroundColor3 = tb:get("hover"),
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(18, 18),
-        Position = UDim2.new(1, -18, 0.5, -9),
-        Parent = row,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: TextButton
     instance.corner(box, 5)
 
@@ -429,11 +375,22 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
-        _row = row,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
         _box = box,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, checkbox)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
@@ -450,23 +407,19 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     end
 
     box.MouseButton1Click:Connect(function()
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         registry:set(flag, not registry:get(flag))
     end)
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     updateVisual(registry:get(flag), false)
@@ -490,6 +443,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 local dropdown = require(script.Parent.dropdown)
 
 local colorpicker = {}
@@ -543,14 +498,13 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local titleText = props.Title or props.title or props.Name or props.name or "Display color"
     local defaultColor = toColor3(props.Default or props.default)
     local defaultAlpha = math.clamp(tonumber(props.Alpha or props.alpha) or 1, 0, 1)
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local opacityEnabled = (resolved.opacity ~= "none" and resolved.opacity ~= false)
     local showHexValue = (resolved.swatchValue ~= "none" and resolved.swatchValue ~= false)
     local showReset = not cs.isNone(resolved.reset)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -559,107 +513,33 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         default = defaultColor,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local baseRowH = window:_rowHeight(style.Layout.RowHeight)
-
-    local row: Frame
-    local headHost: Frame
-
-    if hasDesc then
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        instance.list(row, { Padding = UDim.new(0, 2) })
-        headHost = instance.create("Frame", {
-            Name = "Head",
-            Size = UDim2.new(1, 0, 0, math.max(28, baseRowH - rowPadV * 2)),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = row,
-        }) :: Frame
-    else
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, baseRowH),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        headHost = row
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = headHost,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
 
     local swatchW = if resolved.swatchSize == "small" then 28 elseif resolved.swatchSize == "large" then 42 else 34
     local swatchH = if resolved.swatchSize == "small" then 18 elseif resolved.swatchSize == "large" then 24 else 20
-    local hexW = if showHexValue then 58 else 0
-    local resetReserve = if showReset then 22 else 0
-    local rightReserve = swatchW + hexW + resetReserve + 14
+    local hexW = if showHexValue then 54 else 0
+    local totalCtrlW = swatchW + (if showHexValue then (hexW + 6) else 0)
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + rightReserve), 1, 0),
-        Parent = headHost,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        adaptiveField = false,
+    })
+    rowMeta.controlSlot.Size = UDim2.fromOffset(totalCtrlW, 24)
+    local row = rowMeta.row
+    local headHost = rowMeta.topRow
 
     local resetBtn: TextButton? = nil
     local resetIcon: ImageLabel? = nil
-    if showReset then
-        resetBtn = instance.create("TextButton", {
-            Name = "ResetBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -(swatchW + hexW + 10), 0.5, 0),
-            Visible = (resolved.reset == "always"),
-            Parent = headHost,
-        }) :: TextButton
-        instance.corner(resetBtn :: TextButton, 4)
-        resetIcon = icons.create("rotate-ccw", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            ImageTransparency = if resolved.reset == "always" then 0.2 else 1,
-            Parent = resetBtn,
-        })
-        if resetIcon then
-            tb:bind(resetIcon, "ImageColor3", "muted")
-        end
+    if showReset and rowMeta.addHeaderButton then
+        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
+        resetBtn.Visible = (resolved.reset == "always")
+        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -673,9 +553,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(hexW, swatchH),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -(swatchW + 6), 0.5, 0),
-            Parent = headHost,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
+            Parent = rowMeta.controlSlot,
         }) :: TextLabel
         tb:bind(hexValueLbl :: TextLabel, "TextColor3", "muted")
     end
@@ -688,7 +568,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        Parent = headHost,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
     instance.corner(swatchHost, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
     if resolved.swatchAlpha == "checker" then
@@ -764,8 +644,12 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
         _head = headHost,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _swatch = swatch,
         _swatchHost = swatchHost,
         _hexReadout = hexValueLbl,
@@ -775,6 +659,13 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, colorpicker)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function syncClosedVisuals(col: Color3)
         swatch.BackgroundColor3 = col
@@ -1414,15 +1305,6 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         end
     end))
 
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = window:_rowHeight(style.Layout.RowHeight)
-        if hasDesc then
-            headHost.Size = UDim2.new(1, 0, 0, math.max(28, nextH - rowPadV * 2))
-        else
-            row.Size = UDim2.new(1, 0, 0, nextH)
-        end
-    end))
-
     syncClosedVisuals(toColor3(registry:get(flag)))
     return self
 end
@@ -1453,6 +1335,326 @@ function colorpicker:GetHex(includeAlpha: boolean?): string
 end
 
 return colorpicker
+end
+
+__getNode("src/components/componentSettings")
+__modules["src/components/componentSettings"] = function(script, require)
+-- src/components/componentSettings.lua
+-- Reusable Component Settings floating popup (280px, 12px corners, plain header, scrolling content, text-only Reset defaults / Done footer, icon-free reset confirm)
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+
+local componentSettings = {}
+
+function componentSettings.registerItems(registry: any, parentFlag: string, settingsSpec: any): { any }
+    if settingsSpec == nil or settingsSpec == false then
+        return {}
+    end
+    local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
+    local subItems: { any } = specTbl.Controls or specTbl.controls or {
+        { type = "segmented", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+        { type = "slider", flag = parentFlag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
+        { type = "checkbox", flag = parentFlag .. "_extra", title = "Additional option", default = false },
+    }
+    for _, item in ipairs(subItems) do
+        local subFlag = item.flag or item.Flag or (parentFlag .. "_" .. tostring(item.title or item.Title or "opt"))
+        local kind = string.lower(tostring(item.type or item.Type or "toggle"))
+        if kind == "segmented" or kind == "dropdown" then
+            local opts = item.options or item.Options or { "Standard", "Fast" }
+            registry:register({
+                flag = subFlag,
+                type = "select",
+                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
+                options = opts,
+                persist = item.persist,
+            })
+        elseif kind == "slider" or kind == "number" or kind == "stepper" then
+            registry:register({
+                flag = subFlag,
+                type = if kind == "slider" then "range" else kind,
+                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else (item.min or item.Min or 0),
+                min = item.min or item.Min or 0,
+                max = item.max or item.Max or 100,
+                step = item.step or item.Step or 1,
+                unit = item.unit or item.Unit or "",
+                persist = item.persist,
+            })
+        elseif kind == "keybind" or kind == "key" then
+            registry:register({
+                flag = subFlag,
+                type = "key",
+                default = item.default or item.Default or { key = "", mode = "Press" },
+                persist = item.persist,
+            })
+        elseif kind == "color" or kind == "colorpicker" then
+            registry:register({
+                flag = subFlag,
+                type = "color",
+                default = item.default or item.Default or "#bbbbbb",
+                persist = item.persist,
+            })
+        elseif kind == "input" or kind == "textbox" or kind == "text" then
+            registry:register({
+                flag = subFlag,
+                type = "text",
+                default = item.default or item.Default or "",
+                persist = item.persist,
+            })
+        elseif kind ~= "button" then
+            registry:register({
+                flag = subFlag,
+                type = if kind == "toggle" then "toggle" else "check",
+                default = (item.default == true or item.Default == true),
+                persist = item.persist,
+            })
+        end
+    end
+    return subItems
+end
+
+function componentSettings.open(
+    window: any,
+    anchor: GuiObject,
+    parentFlag: string,
+    parentTitle: string,
+    settingsSpec: any,
+    onActiveChanged: ((active: boolean) -> ())?
+)
+    if not settingsSpec then return end
+    local tb = window._themeBinder
+    local reg = window._registry
+    local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
+    local title = specTbl.Title or specTbl.title or (parentTitle .. " settings")
+    local items = componentSettings.registerItems(reg, parentFlag, settingsSpec)
+
+    -- Lazy-load component constructors to avoid circular module load
+    local componentsFolder = script.Parent
+    local toggle = require(componentsFolder.toggle)
+    local slider = require(componentsFolder.slider)
+    local dropdown = require(componentsFolder.dropdown)
+    local inputCtrl = require(componentsFolder.input)
+    local button = require(componentsFolder.button)
+    local keybind = require(componentsFolder.keybind)
+    local colorpicker = require(componentsFolder.colorpicker)
+    local checkbox = require(componentsFolder.checkbox)
+    local segmented = require(componentsFolder.segmented)
+
+    if onActiveChanged then
+        pcall(onActiveChanged, true)
+    end
+
+    local padVal = style.Layout.SettingsPopupPadding
+    local headerH = 22
+    local footerH = 26
+    local contentGap = style.Layout.SettingsPopupGap
+    local estContentH = math.max(36, #items * 44)
+    local maxAvailH = math.max(180, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
+    local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
+
+    local function onPopupClosed()
+        if onActiveChanged then
+            pcall(onActiveChanged, false)
+        end
+    end
+
+    window._popover:Open(title, anchor, "comp_settings_" .. parentFlag, style.Layout.SettingsPopupWidth, totalH, function(body: Frame)
+        -- 1. Plain left-aligned header (no leading icon, no close icon, no separator)
+        local headerLbl = instance.create("TextLabel", {
+            Name = "SettingsTitle",
+            Text = title,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.PopupTitle,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, headerH),
+            LayoutOrder = 1,
+            ZIndex = 65,
+            Parent = body,
+        }) :: TextLabel
+        tb:bind(headerLbl, "TextColor3", "text")
+
+        -- 2. Scrolling content area (stays inside title + footer)
+        local scrollH = math.max(36, totalH - (padVal * 2 + headerH + footerH + contentGap * 2))
+        local scrollContent = instance.create("ScrollingFrame", {
+            Name = "SettingsScroll",
+            Size = UDim2.new(1, 0, 0, scrollH),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 2,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            LayoutOrder = 2,
+            ZIndex = 65,
+            Parent = body,
+        }) :: ScrollingFrame
+        tb:bind(scrollContent, "ScrollBarImageColor3", "muted")
+        local scrollList = instance.list(scrollContent, { Padding = UDim.new(0, contentGap) })
+
+        local proxyGroup = {
+            _container = scrollContent,
+            _tab = { _window = window },
+            _window = window,
+            _title = title,
+            _isSettingsPopup = true,
+        }
+
+        for _, item in ipairs(items) do
+            local subFlag = item.flag or item.Flag or (parentFlag .. "_" .. tostring(item.title or item.Title or "opt"))
+            local kind = string.lower(tostring(item.type or item.Type or "toggle"))
+            local subProps: { [string]: any } = {
+                Flag = subFlag,
+                Title = item.title or item.Title or "Setting",
+                Default = if item.default ~= nil then item.default else item.Default,
+                Options = item.options or item.Options,
+                Min = item.min or item.Min,
+                Max = item.max or item.Max,
+                Step = item.step or item.Step,
+                Unit = item.unit or item.Unit,
+                Callback = item.callback or item.Callback,
+                ButtonText = item.buttonText or item.ButtonText,
+                Placeholder = item.placeholder or item.Placeholder,
+                HideAccessories = true,
+                StyleOverrides = {
+                    width = style.Layout.SettingsFieldScale,
+                    desc = "none",
+                    description = "none",
+                },
+            }
+
+            if kind == "dropdown" or kind == "multi" then
+                subProps.Multi = (kind == "multi")
+                dropdown.new(proxyGroup, subProps)
+            elseif kind == "segmented" then
+                segmented.new(proxyGroup, subProps)
+            elseif kind == "slider" then
+                slider.new(proxyGroup, subProps)
+            elseif kind == "number" or kind == "stepper" or kind == "input" or kind == "textbox" or kind == "text" then
+                subProps.Mode = if kind == "number" or kind == "stepper" then kind else "text"
+                inputCtrl.new(proxyGroup, subProps)
+            elseif kind == "button" then
+                button.new(proxyGroup, subProps)
+            elseif kind == "keybind" or kind == "key" then
+                keybind.new(proxyGroup, subProps)
+            elseif kind == "color" or kind == "colorpicker" then
+                colorpicker.new(proxyGroup, subProps)
+            elseif kind == "toggle" then
+                toggle.new(proxyGroup, subProps)
+            else
+                checkbox.new(proxyGroup, subProps)
+            end
+        end
+
+        -- 3. Text-only footer (no divider, no filled button backgrounds at rest)
+        local foot = instance.create("Frame", {
+            Name = "SettingsFooter",
+            Size = UDim2.new(1, 0, 0, footerH),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            ZIndex = 65,
+            Parent = body,
+        }) :: Frame
+
+        local resetBtn = instance.create("TextButton", {
+            Name = "ResetDefaultsBtn",
+            Text = "Reset defaults",
+            AutoButtonColor = false,
+            Font = Enum.Font.Gotham,
+            TextSize = style.Text.Meta,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(96, footerH),
+            Position = UDim2.fromOffset(0, 0),
+            ZIndex = 66,
+            Parent = foot,
+        }) :: TextButton
+        resetBtn.MouseEnter:Connect(function()
+            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
+        end)
+        resetBtn.MouseLeave:Connect(function()
+            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("muted") }, window._animations)
+        end)
+
+        local doneBtn = instance.create("TextButton", {
+            Name = "DoneBtn",
+            Text = "Done",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.Meta,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(56, footerH),
+            Position = UDim2.new(1, -56, 0, 0),
+            ZIndex = 66,
+            Parent = foot,
+        }) :: TextButton
+        doneBtn.MouseEnter:Connect(function()
+            runtime.tween(doneBtn, runtime.Presets.Component, {
+                TextColor3 = cs.shiftColor(tb:get("text"), 0.25, cs.isLightTheme(tb)),
+            }, window._animations)
+        end)
+        doneBtn.MouseLeave:Connect(function()
+            runtime.tween(doneBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
+        end)
+
+        doneBtn.MouseButton1Click:Connect(function()
+            window._popover:Close()
+        end)
+
+        resetBtn.MouseButton1Click:Connect(function()
+            window._popover:ConfirmTextOnly(
+                "Reset defaults",
+                "Restore this component's settings to their default values?",
+                function()
+                    for _, item in ipairs(items) do
+                        local subFlag = item.flag or item.Flag or (parentFlag .. "_" .. tostring(item.title or item.Title or "opt"))
+                        reg:reset(subFlag)
+                    end
+                    if specTbl.ResetPrimary == true then
+                        reg:reset(parentFlag)
+                    end
+                end,
+                nil,
+                { ConfirmText = "Reset", CancelText = "Cancel" }
+            )
+        end)
+
+        -- Sync scroll frame height to measured content when AutomaticSize updates
+        local function syncMeasuredHeight()
+            local cH = scrollList.AbsoluteContentSize.Y
+            if cH > 0 then
+                local nextScrollH = math.min(maxAvailH - (padVal * 2 + headerH + footerH + contentGap * 2), math.max(36, cH))
+                scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)
+                window._popover:ResizeHeight(padVal * 2 + headerH + footerH + contentGap * 2 + nextScrollH)
+            end
+        end
+        instance.own(scrollContent, scrollList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncMeasuredHeight))
+    end, onPopupClosed, {
+        hideHeader = true,
+        hideScrollbar = true,
+        rawBody = true,
+        dimTransparency = 0.65,
+        duration = 0.44,
+        animType = "scale",
+        scaleFade = true,
+        easingStyle = Enum.EasingStyle.Sine,
+        easingDirection = Enum.EasingDirection.InOut,
+        surfaceToken = "pop",
+        padding = padVal,
+        gap = 6,
+        placement = "right_aligned",
+        cornerRadius = style.Radii.SettingsPopup,
+    })
+end
+
+return componentSettings
 end
 
 __getNode("src/components/display")
@@ -1747,6 +1949,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local dropdown = {}
 dropdown.__index = dropdown
@@ -2108,12 +2312,11 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         defaultVal = options[1] or ""
     end
 
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local placeholderText = props.Placeholder or props.placeholder or "Select option"
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -2123,97 +2326,39 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         options = options,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.radius, 0))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = row,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-    local textLeft = if leadIcon then 22 else 0
 
-    local fieldScaleW = if typeof(resolved.width) == "number"
-        then math.clamp(resolved.width, 0.2, 0.7)
-        elseif resolved.width == "wide" then 0.5
-        else 0.35
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+    })
 
-    local descBtn: TextButton? = nil
-    local descExtra = 0
-    if hasDesc and resolved.desc == "tooltip" then
-        descBtn = instance.create("TextButton", {
-            Name = "DescTooltipBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(16, 16),
-            Position = UDim2.new(0, textLeft, 0.5, -8),
-            Parent = row,
-        }) :: TextButton
+    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
         local dIconName = if resolved.descIcon == "info" then "info" else "plus"
-        local dIc = icons.create(dIconName, {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            Parent = descBtn,
-        })
-        if dIc then
-            tb:bind(dIc, "ImageColor3", "muted")
-        end
+        local descBtn = rowMeta.addHeaderButton(dIconName, "DescTooltipBtn", function() end)
         if window._tooltip and descBtn then
             window._tooltip:Attach(descBtn, tostring(descText), { trigger = "click" })
         end
-        descExtra = 20
     end
-
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft + descExtra, 0),
-        Size = UDim2.new(1 - fieldScaleW, -(textLeft + descExtra + 10), 1, 0),
-        Parent = row,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
 
     local trigger = instance.create("TextButton", {
         Name = "Trigger",
         Text = "",
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
-        Size = UDim2.new(fieldScaleW, 0, 0, 28),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = row,
+        Size = UDim2.new(1, 0, 0, 26),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: TextButton
     instance.corner(trigger, cs.resolveRadius(resolved.fieldRadius, style.Radii.Input))
-    instance.padding(trigger, 0, 24, 0, 9)
-    instance.create("UISizeConstraint", {
-        MinSize = Vector2.new(96, 26),
-        MaxSize = Vector2.new(260, 34),
-        Parent = trigger,
-    })
+    instance.padding(trigger, 0, 22, 0, 8)
 
     local valueLabel = instance.create("TextLabel", {
         Name = "ValueText",
@@ -2233,7 +2378,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             Name = "Chevron",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(1, 12, 0.5, 0),
+            Position = UDim2.new(1, 11, 0.5, 0),
             Parent = trigger,
         })
         else nil
@@ -2251,7 +2396,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(16, 16),
             AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, 1, 0.5, 0),
+            Position = UDim2.new(1, 0, 0.5, 0),
             Visible = false,
             ZIndex = 3,
             Parent = trigger,
@@ -2268,11 +2413,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    local row = rowMeta.row
     local self = setmetatable({
         _window = window,
         _flag = flag,
         _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _isMulti = isMulti,
         _trigger = trigger,
         _valueLabel = valueLabel,
@@ -2282,6 +2431,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, dropdown)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local fieldHovered = false
     local fieldPressed = false
@@ -2659,10 +2815,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         paintTrigger()
     end))
 
-    instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
-    end))
-
     paintTrigger()
     return self
 end
@@ -2708,14 +2860,15 @@ end
 __getNode("src/components/dualSlider")
 __modules["src/components/dualSlider"] = function(script, require)
 -- src/components/dualSlider.lua
--- SubUI V19 monochrome stacked dual range slider (5px rounded rail, 16px circular light thumbs, borderless numeric boxes, 240ms Expo Out)
+-- SubUI V19 stacked dual range slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Rail + Twin Inputs)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local dualSlider = {}
 dualSlider.__index = dualSlider
@@ -2728,6 +2881,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local resolved = cs.resolve(window, "slider", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
+    local titleText = props.Title or props.title or props.Name or props.name or "Range"
     local min = tonumber(props.Min or props.min) or 0
     local max = tonumber(props.Max or props.max) or 100
     if min > max then min, max = max, min end
@@ -2735,9 +2889,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -2750,56 +2903,18 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         unit = unit,
     })
 
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, style.Radii.Control)
-    instance.padding(row, 6, 8, 6, 8)
-    instance.list(row, { Padding = UDim.new(0, 4) })
-    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-
-    local head = instance.create("Frame", {
-        Name = "Head",
-        Size = UDim2.new(1, 0, 0, 18),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = row,
-    }) :: Frame
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(14, 14),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = head,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-    local iconW = if leadIcon then 20 else 0
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Range",
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = window:_fontSize(-1),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(iconW, 0),
-        Size = UDim2.new(1, -(iconW + 26), 1, 0),
-        Parent = head,
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = true,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
     })
-    tb:bind(label, "TextColor3", "text")
 
     local dualBoxW = 40 + 10 + 40
     local thumbD = 16
@@ -2807,11 +2922,10 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local trackRow = instance.create("Frame", {
         Name = "TrackRow",
-        Size = UDim2.new(1, 0, 0, 26),
+        Size = UDim2.new(1, 0, 0, 24),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        LayoutOrder = 2,
-        Parent = row,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
 
     local track = instance.create("TextButton", {
@@ -2871,7 +2985,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         Name = "DualNums",
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(dualBoxW, 24),
-        Position = UDim2.new(1, -dualBoxW, 0.5, -12),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
         Parent = trackRow,
     })
 
@@ -2924,14 +3039,26 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
-        _row = row,
-        _head = head,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _head = rowMeta.topRow,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _min = min,
         _max = max,
         _step = step,
         _unit = unit,
+        _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, dualSlider)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function snap(v: number): number
         local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
@@ -3001,7 +3128,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local applyDrag = runtime.frameThrottle(function(x: number)
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if pendingOverlap then
             if math.abs(x - overlapStartX) < 2 then return end
             activeIndex = if x < overlapStartX then 1 else 2
@@ -3040,7 +3167,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     track.InputBegan:Connect(function(input)
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             stopDrag()
             local cur = registry:get(flag)
@@ -3066,7 +3193,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-    instance.own(row, stopDrag)
+    instance.own(rowMeta.row, stopDrag)
 
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
@@ -3079,14 +3206,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateDisplay(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         paintPalette(false)
     end))
 
@@ -3263,70 +3390,18 @@ function favoritesView.render(win: any)
             end)
             if ok and cloned and cloned._row then
                 renderedLive = true
-                local clonedRow = cloned._row
-                local hasList = clonedRow:FindFirstChildOfClass("UIListLayout") ~= nil
-                local headHost = if hasList then clonedRow:FindFirstChild("Head") else nil
-                local actionHost: GuiObject = (headHost or clonedRow) :: GuiObject
-                if not hasList then
-                    local rowPad = clonedRow:FindFirstChildOfClass("UIPadding")
-                    if rowPad then
-                        (rowPad :: UIPadding).PaddingRight = UDim.new(0, 30)
+                if cloned._rowMeta and cloned._rowMeta.favBtn then
+                    local rMeta = cloned._rowMeta
+                    if rMeta.setFavorited then
+                        rMeta.setFavorited(true)
                     end
+                    rMeta.favBtn.MouseButton1Click:Connect(function()
+                        win._pins[entry.flag] = nil
+                        if entry._syncStar then entry._syncStar() end
+                        if win._configManager then win._configManager:MarkDirty() end
+                        win:_renderFavorites()
+                    end)
                 end
-                local favMenuBtn = instance.create("TextButton", {
-                    Name = "ContextMenuBtn",
-                    Text = "",
-                    AutoButtonColor = false,
-                    BackgroundColor3 = tb:get("hover"),
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(20, 20),
-                    Position = if hasList then UDim2.new(1, -20, 0.5, -10) else UDim2.new(1, 4, 0.5, -10),
-                    ZIndex = 12,
-                    Parent = actionHost,
-                }) :: TextButton
-                instance.corner(favMenuBtn, 4)
-                local favDots = icons.create("more-horizontal", {
-                    Name = "DotsIcon",
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(12, 12),
-                    ImageTransparency = 0.45,
-                    ImageColor3 = tb:get("muted"),
-                    ZIndex = 13,
-                    Parent = favMenuBtn,
-                })
-                if favDots then tb:bind(favDots, "ImageColor3", "muted") end
-                instance.attachHover(favMenuBtn, tb, "transparent", "hover", nil, runtime, function() return win._animations end)
-
-                favMenuBtn.MouseButton1Click:Connect(function()
-                    win._popover:OpenContextMenu(favMenuBtn, {
-                        {
-                            label = "Go to " .. entry.tab._name,
-                            icon = "arrow-right",
-                            onClick = function()
-                                entry.group:SetFolded(false)
-                                entry.tab:Select()
-                            end,
-                        },
-                        {
-                            label = "Unpin from Favorites",
-                            icon = "star",
-                            checked = true,
-                            onClick = function()
-                                win._pins[entry.flag] = nil
-                                if entry._syncStar then entry._syncStar() end
-                                if win._configManager then win._configManager:MarkDirty() end
-                                win:_renderFavorites()
-                            end,
-                        },
-                    }, {
-                        width = 165,
-                        elementMenu = true,
-                        noBackdrop = true,
-                        gap = 0,
-                        placement = "right_aligned",
-                    })
-                end)
             elseif cloneHolder and cloneHolder.Parent then
                 cloneHolder:Destroy()
             end
@@ -3793,6 +3868,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local input = {}
 input.__index = input
@@ -3835,14 +3912,13 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local isMultiline = (not isNumeric) and (props.Multiline == true or props.multiline == true or props.MultiLine == true)
     local isSensitive = props.Sensitive == true or props.sensitive == true or props.Password == true or props.password == true
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default elseif isNumeric then math.clamp(0, min, max) else ""
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local validator = props.Validate or props.validate
     local explicitPersist = if props.Persist ~= nil then props.Persist elseif props.persist ~= nil then props.persist else nil
     local shouldPersist = if isSensitive then false elseif isNumeric then (explicitPersist ~= false) else (explicitPersist == true)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -3855,87 +3931,28 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         persist = shouldPersist,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 4 else 6
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-    instance.list(row, { Padding = UDim.new(0, 4) })
-    if resolved.surface == "hover" or resolved.surface == "surface" then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    -- Header row (name + optional tooltip info icon)
-    local head = instance.create("Frame", {
-        Name = "Head",
-        Size = UDim2.new(1, 0, 0, 18),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = row,
-    }) :: Frame
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = isMultiline,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+    })
 
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(14, 14),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = head,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 20 else 0
-
-    local descOffset = 0
-    if hasDesc and resolved.desc == "tooltip" then
-        local infoBtn = instance.create("TextButton", {
-            Name = "DescTooltipBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(16, 16),
-            Position = UDim2.new(0, textLeft, 0.5, -8),
-            Parent = head,
-        }) :: TextButton
-        local infoIc = icons.create(if resolved.descIcon == "plus" then "plus" else "info", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            Parent = infoBtn,
-        })
-        if infoIc then
-            tb:bind(infoIc, "ImageColor3", "muted")
-        end
+    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
+        local infoBtn = rowMeta.addHeaderButton(if resolved.descIcon == "plus" then "plus" else "info", "DescTooltipBtn", function() end)
         if window._tooltip then
             window._tooltip:Attach(infoBtn, tostring(descText), { trigger = "click" })
         end
-        descOffset = 18
     end
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.nameWeight),
-        TextSize = cs.resolveTextSize(resolved.labelFontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft + descOffset, 0),
-        Size = UDim2.new(1, -(textLeft + descOffset + 26), 1, 0),
-        Parent = head,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
+    local row = rowMeta.row
+    local head = rowMeta.topRow
 
     local textBox: TextBox
     local boxFrame: Frame
@@ -3974,11 +3991,12 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     if mode == "stepper" then
         boxFrame = instance.create("Frame", {
             Name = "Stepper",
-            Size = UDim2.fromOffset(118, fieldH),
+            Size = UDim2.new(1, 0, 0, fieldH),
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
             BackgroundColor3 = tb:get("input"),
             BorderSizePixel = 0,
-            LayoutOrder = 2,
-            Parent = row,
+            Parent = rowMeta.controlSlot,
         }) :: Frame
         instance.corner(boxFrame, cs.resolveRadius(resolved.radius, style.Radii.Input))
         tb:bind(boxFrame, "BackgroundColor3", "input")
@@ -4049,22 +4067,16 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     else
         boxFrame = instance.create("Frame", {
             Name = "FieldInput",
-            Size = UDim2.new(fieldScaleW, 0, 0, fieldH),
+            Size = UDim2.new(1, 0, 0, fieldH),
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
             BackgroundColor3 = tb:get("input"),
             BorderSizePixel = 0,
             ClipsDescendants = true,
-            LayoutOrder = 2,
-            Parent = row,
+            Parent = rowMeta.controlSlot,
         }) :: Frame
         instance.corner(boxFrame, cs.resolveRadius(resolved.radius, style.Radii.Input))
         instance.padding(boxFrame, if isMultiline then 6 else 0, 8, if isMultiline then 6 else 0, 8)
-        if not isMultiline then
-            instance.create("UISizeConstraint", {
-                MinSize = Vector2.new(if mode == "number" then 96 else 140, fieldH),
-                MaxSize = Vector2.new(420, fieldH),
-                Parent = boxFrame,
-            })
-        end
 
         local rightAccessoryW = (if showPasswordToggle then 20 else 0) + (if showClear then 18 else 0)
         local phStr = props.Placeholder or props.placeholder or (if resolved.placeholder == "name" then titleText elseif isNumeric then "0" else "")
@@ -4204,8 +4216,12 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
         _head = head,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _boxFrame = boxFrame,
         _textBox = textBox,
         _placeholder = placeholderLabel,
@@ -4217,6 +4233,13 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, input)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function setError(msg: string?)
         if not errorRow or not errorTextLbl then return end
@@ -4423,6 +4446,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 local dropdown = require(script.Parent.dropdown)
 
 local keybind = {}
@@ -4544,12 +4569,11 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local titleText = props.Title or props.title or props.Name or props.name or "Keybind"
     local defaultMode = if resolved.mode == "toggle" then "Toggle" elseif resolved.mode == "hold" then "Hold" else "Press"
     local defaultKey = normalizeDefault(props.Default or props.default, defaultMode)
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local useShortNames = (resolved.keyNames ~= "full")
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -4558,99 +4582,32 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         default = defaultKey,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local baseRowH = window:_rowHeight(style.Layout.CompactRowHeight)
-
-    local row: Frame
-    local headHost: Frame
-
-    if hasDesc then
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        instance.list(row, { Padding = UDim.new(0, 2) })
-        headHost = instance.create("Frame", {
-            Name = "Head",
-            Size = UDim2.new(1, 0, 0, math.max(30, baseRowH - rowPadV * 2)),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = row,
-        }) :: Frame
-    else
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, baseRowH),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        headHost = row
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    if resolved.surface == "hover" or resolved.surface == "surface" then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-    end
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+        controlMinWidth = 104,
+        controlMaxWidth = 148,
+    })
+    local row = rowMeta.row
+    local headHost = rowMeta.topRow
+    local ctrlH = if resolved.height == "compact" then 26 else 28
 
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = headHost,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
-
-    local ctrlScaleW = if typeof(resolved.width) == "number"
-        then math.clamp(resolved.width, 0.25, 0.65)
-        elseif resolved.width == "wide" then 0.5
-        else 0.35
-    local ctrlH = if resolved.height == "compact" then 26 else 30
-
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.nameWeight),
-        TextSize = cs.resolveTextSize(resolved.labelFontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1 - ctrlScaleW, -(textLeft + 10), 1, 0),
-        Parent = headHost,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
-
-    -- Right ~35% compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
+    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
     local cluster = instance.create("Frame", {
         Name = "KeybindCluster",
         BackgroundTransparency = 1,
-        Size = UDim2.new(ctrlScaleW, 0, 0, ctrlH),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = headHost,
+        Size = UDim2.new(1, 0, 0, ctrlH),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: Frame
-    instance.create("UISizeConstraint", {
-        MinSize = Vector2.new(124, ctrlH),
-        MaxSize = Vector2.new(260, ctrlH),
-        Parent = cluster,
-    })
 
     local showClear = not cs.isNone(resolved.clear)
     local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
@@ -4791,8 +4748,12 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
         _head = headHost,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _keyDisplay = keyDisplay,
         _clearBtn = clearBtn,
         _modeBtn = modeBtn,
@@ -4800,6 +4761,13 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, keybind)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function paintKeyField(animated: boolean)
         local isLight = cs.isLightTheme(tb)
@@ -5089,15 +5057,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
     instance.own(row, tb:onChange(function()
         paintKeyField(false)
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = window:_rowHeight(style.Layout.CompactRowHeight)
-        if hasDesc then
-            headHost.Size = UDim2.new(1, 0, 0, math.max(30, nextH - rowPadV * 2))
-        else
-            row.Size = UDim2.new(1, 0, 0, nextH)
-        end
     end))
 
     syncTextFromRegistry()
@@ -5664,6 +5623,7 @@ export type OpenOptions = {
     surfaceToken: string?,
     padding: number?,
     scaleFade: boolean?,
+    rawBody: boolean?,
 }
 
 local function clearChildren(frame: Instance)
@@ -6472,19 +6432,32 @@ function popover:Open(
         return self._window._animations
     end)
 
-    local popBody = instance.create("ScrollingFrame", {
-        Name = "Body",
-        Position = if hideHeader then UDim2.fromOffset(0, 0) else UDim2.fromOffset(0, 32),
-        Size = if hideHeader then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -32),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = if hideScrollbar then 0 else 2,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        ZIndex = baseZ + 1,
-        Parent = pop,
-    }) :: ScrollingFrame
-    tb:bind(popBody, "ScrollBarImageColor3", "muted")
+    local popBody: any
+    if opts.rawBody then
+        popBody = instance.create("Frame", {
+            Name = "Body",
+            Position = if hideHeader then UDim2.fromOffset(0, 0) else UDim2.fromOffset(0, 32),
+            Size = if hideHeader then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -32),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = baseZ + 1,
+            Parent = pop,
+        })
+    else
+        popBody = instance.create("ScrollingFrame", {
+            Name = "Body",
+            Position = if hideHeader then UDim2.fromOffset(0, 0) else UDim2.fromOffset(0, 32),
+            Size = if hideHeader then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -32),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = if hideScrollbar then 0 else 2,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            ZIndex = baseZ + 1,
+            Parent = pop,
+        }) :: ScrollingFrame
+        tb:bind(popBody, "ScrollBarImageColor3", "muted")
+    end
     instance.list(popBody, { Padding = UDim.new(0, 6) })
 
     local entry: any = {
@@ -7265,6 +7238,254 @@ function popover:CreateModal(options: { [string]: any })
     return modalState
 end
 
+function popover:ConfirmTextOnly(
+    title: string,
+    text: string,
+    onConfirm: () -> (),
+    onCancel: (() -> ())?,
+    opts: { ConfirmText: string?, CancelText: string?, Width: number? }?
+)
+    self:_closeDialog()
+    if self._activeModal then
+        self._activeModal:Destroy()
+        self._activeModal = nil
+    end
+
+    self._modalToken += 1
+    local myToken = self._modalToken
+    local tb = self._window._themeBinder
+    local topEntry = self._stack[#self._stack]
+    local targetAnchor = if topEntry then topEntry.panel else self._window._mainFrame
+    local modalZ = math.max(84, self._zCursor + 8)
+    local modalW = (opts and opts.Width) or style.Layout.ResetDialogWidth
+
+    local mask = instance.create("TextButton", {
+        Name = "ResetConfirmBackdrop",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(0, 0),
+        Visible = true,
+        ZIndex = modalZ,
+        Parent = self._root,
+    }) :: TextButton
+    mask.Active = true
+    pcall(function() mask.InputSink = Enum.InputSink.All end)
+    instance.corner(mask, if topEntry then style.Radii.SettingsPopup else style.Radii.Window)
+
+    local function syncBounds()
+        if not mask.Parent then return end
+        local ref = if targetAnchor and targetAnchor.Parent then targetAnchor else self._window._mainFrame
+        if not ref or not ref.Parent then return end
+        local s = math.max(0.5, self._window._scale or 1)
+        local rootPos = self._root.AbsolutePosition
+        local rPos = ref.AbsolutePosition
+        local rSize = ref.AbsoluteSize
+        local rx = (rPos.X - rootPos.X) / s
+        local ry = (rPos.Y - rootPos.Y) / s
+        local rw = if rSize.X > 0 then (rSize.X / s) else ref.Size.X.Offset
+        local rh = if rSize.Y > 0 then (rSize.Y / s) else ref.Size.Y.Offset
+        mask.Position = UDim2.fromOffset(math.round(rx), math.round(ry))
+        mask.Size = UDim2.fromOffset(math.round(rw), math.round(rh))
+    end
+    syncBounds()
+
+    local card = instance.create("Frame", {
+        Name = "ResetConfirmCard",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(modalW, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("filledSection"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = modalZ + 2,
+        Parent = mask,
+    }) :: Frame
+    card.Active = true
+    pcall(function() card.InputSink = Enum.InputSink.All end)
+    instance.corner(card, style.Radii.ResetDialog)
+    instance.padding(card, style.Layout.ResetDialogPadding, style.Layout.ResetDialogPadding, style.Layout.ResetDialogPadding, style.Layout.ResetDialogPadding)
+    instance.list(card, { Padding = UDim.new(0, 8) })
+    tb:bind(card, "BackgroundColor3", "filledSection")
+
+    local cardScale = instance.create("UIScale", {
+        Name = "ResetConfirmScale",
+        Scale = 0.96,
+        Parent = card,
+    }) :: UIScale
+
+    local titleLbl = instance.create("TextLabel", {
+        Name = "Title",
+        Text = title,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.PopupTitle,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 1,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    }) :: TextLabel
+    tb:bind(titleLbl, "TextColor3", "text")
+
+    local bodyLbl = instance.create("TextLabel", {
+        Name = "Body",
+        Text = text,
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    }) :: TextLabel
+    tb:bind(bodyLbl, "TextColor3", "muted")
+
+    local foot = instance.create("Frame", {
+        Name = "Foot",
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+        LayoutOrder = 3,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    }) :: Frame
+    instance.list(foot, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        Padding = UDim.new(0, 8),
+    })
+
+    local cancelBtn = instance.create("TextButton", {
+        Name = "CancelBtn",
+        Text = (opts and opts.CancelText) or "Cancel",
+        AutoButtonColor = false,
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = tb:get("selected"),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        LayoutOrder = 1,
+        ZIndex = modalZ + 4,
+        Parent = foot,
+    }) :: TextButton
+    instance.corner(cancelBtn, style.Radii.Control)
+    tb:bind(cancelBtn, "TextColor3", "text")
+    instance.attachHover(cancelBtn, tb, "selected", "hover", nil, runtime, function()
+        return self._window._animations
+    end)
+
+    local function getResetContrastColor(): Color3
+        return cs.resolveColor(tb, nil, "selectionChip", 0.14)
+    end
+
+    local resetBtn = instance.create("TextButton", {
+        Name = "ResetBtn",
+        Text = (opts and opts.ConfirmText) or "Reset",
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = getResetContrastColor(),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        LayoutOrder = 2,
+        ZIndex = modalZ + 4,
+        Parent = foot,
+    }) :: TextButton
+    instance.corner(resetBtn, style.Radii.Control)
+    tb:bind(resetBtn, "TextColor3", "text")
+
+    local themeConn = tb:onChange(function()
+        if resetBtn.Parent then
+            resetBtn.BackgroundColor3 = getResetContrastColor()
+        end
+    end)
+
+    local modalState: any = {
+        _mask = mask,
+        _card = card,
+        _closed = false,
+        _syncBounds = syncBounds,
+        _popoverRef = self,
+    }
+
+    function modalState:Destroy()
+        if self._closed then return end
+        self._closed = true
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
+            themeConn = nil
+        end
+        runtime.cancelTweens(mask)
+        runtime.cancelTweens(card)
+        runtime.cancelTweens(cardScale)
+        if mask.Parent then mask:Destroy() end
+        if self._popoverRef and self._popoverRef._activeModal == self then
+            self._popoverRef._activeModal = nil
+        end
+    end
+
+    function modalState:Close(invokeCancel: boolean?)
+        if self._closed then return end
+        self._closed = true
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
+            themeConn = nil
+        end
+        mask.Active = false
+        if self._popoverRef._activeModal == self then
+            self._popoverRef._activeModal = nil
+        end
+        self._popoverRef:_refreshDimmer()
+        local animated = self._popoverRef._window._animations ~= false
+        if animated then
+            runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 1 }, true)
+        else
+            mask.BackgroundTransparency = 1
+        end
+        motionEngine.closeScaleFade(card, cardScale, animated, function()
+            if mask.Parent then mask:Destroy() end
+        end, myToken, function() return self._popoverRef._modalToken end, motionEngine.MODAL_DURATION)
+        if invokeCancel and onCancel then
+            pcall(onCancel)
+        end
+    end
+
+    cancelBtn.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    mask.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    resetBtn.MouseButton1Click:Connect(function()
+        modalState:Close(false)
+        if onConfirm then
+            pcall(onConfirm)
+        end
+    end)
+
+    self._activeModal = modalState
+    self:_refreshDimmer()
+    local animated = self._window._animations ~= false
+    if animated then
+        runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 0.38 }, true)
+    else
+        mask.BackgroundTransparency = 0.38
+    end
+    motionEngine.openScaleFade(card, cardScale, 0, animated, myToken, function() return self._modalToken end, motionEngine.MODAL_DURATION)
+    return modalState
+end
+
 function popover:Confirm(title: string, text: string, onConfirm: () -> (), opts: { Icon: string?, ConfirmText: string?, CancelText: string?, Duration: number?, EasingStyle: any?, EasingDirection: any? }?)
     self:_closeDialog()
     return self:CreateModal({
@@ -7794,9 +8015,10 @@ __modules["src/components/segmented"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local segmented = {}
 segmented.__index = segmented
@@ -7809,10 +8031,11 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = runtime.Presets.Component
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Segmented")
+    local titleText = props.Title or props.title or props.Name or props.name or "Segment"
     local options: { string } = props.Options or props.options or { "Option A", "Option B" }
     local defaultVal = props.Default or props.default or options[1]
-    local iconInput = props.Icon or props.icon
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
     registry:register({
         flag = flag,
@@ -7821,44 +8044,30 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         options = options,
     })
 
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, style.Radii.Control)
-    instance.padding(row, 4, 8, 4, 8)
-    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
 
-    local textLeft = 0
     local count = math.max(1, #options)
-    local segW = math.clamp(count * 56, 108, 210)
+    local segW = math.clamp(count * 56, 96, 140)
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Segment",
-        TextColor3 = tb:get("text"),
-        Font = Enum.Font.Gotham,
-        TextSize = window:_fontSize(-1),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + segW + 10), 1, 0),
-        Parent = row,
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlMinWidth = math.min(segW, 72),
+        controlMaxWidth = 140,
     })
-    tb:bind(label, "TextColor3", "text")
 
     local track = instance.create("Frame", {
         Name = "SegmentTrack",
-        Size = UDim2.fromOffset(segW, 28),
-        Position = UDim2.new(1, -segW, 0.5, -14),
+        Size = UDim2.new(1, 0, 0, 26),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
-        Parent = row,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
     instance.corner(track, style.Radii.Input)
     instance.padding(track, 3, 3, 3, 3)
@@ -7900,7 +8109,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         }) :: TextButton
         optionBtns[i] = btn
         btn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
             registry:set(flag, opt)
         end)
     end
@@ -7908,10 +8117,21 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
-        _row = row,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, segmented)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function updateVisual(val: string, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
@@ -7929,19 +8149,15 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end))
-
-instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     updateVisual(registry:get(flag), false)
@@ -9516,14 +9732,15 @@ end
 __getNode("src/components/slider")
 __modules["src/components/slider"] = function(script, require)
 -- src/components/slider.lua
--- SubUI V19 upgraded stacked slider (5px rounded track, 16px circular thumb, inline editable value, hover limits/reset/desc, keyboard support)
+-- SubUI V19 stacked Slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Track + 8px + Numeric Input)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local slider = {}
 slider.__index = slider
@@ -9562,6 +9779,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local resolved = cs.resolve(window, "slider", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Slider")
+    local titleText = props.Title or props.title or props.Name or props.name or "Slider"
     local min = tonumber(props.Min or props.min) or 0
     local max = tonumber(props.Max or props.max) or 100
     if min > max then min, max = max, min end
@@ -9570,9 +9788,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local unit = props.Unit or props.unit or ""
     local showSuffix = (not cs.isNone(resolved.suffix)) and unit ~= ""
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local explicitPrec = if props.Precision ~= nil then props.Precision elseif props.precision ~= nil then props.precision else resolved.precision
@@ -9591,113 +9808,44 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         unit = unit,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 4 else 6
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.radius, style.Radii.Control))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-    instance.list(row, { Padding = UDim.new(0, 4) })
-    if not cs.isNone(resolved.hover) then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    -- Top Header: Name + hover-revealed Reset control
-    local head = instance.create("Frame", {
-        Name = "Head",
-        Size = UDim2.new(1, 0, 0, 18),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = row,
-    }) :: Frame
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = true,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
 
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(14, 14),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = head,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 20 else 0
-
-    local showReset = not cs.isNone(resolved.reset)
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Slider",
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + (if showReset then 48 else 26)), 1, 0),
-        Parent = head,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
-
-    local resetBtn: TextButton? = nil
-    local resetIcon: ImageLabel? = nil
-    if showReset then
-        resetBtn = instance.create("TextButton", {
-            Name = "ResetBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
-            Position = UDim2.new(1, -24, 0.5, -9),
-            Visible = (resolved.reset == "always"),
-            Parent = head,
-        }) :: TextButton
-        instance.corner(resetBtn :: TextButton, 4)
-        resetIcon = icons.create("rotate-ccw", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            ImageTransparency = if resolved.reset == "always" then 0.2 else 1,
-            Parent = resetBtn,
-        })
-        if resetIcon then
-            tb:bind(resetIcon, "ImageColor3", "muted")
-        end
-    end
-
-    -- Track Row: Full-width 5px rounded track + 16px circular thumb + compact inline numeric input at end
     local showValueInput = not cs.isNone(resolved.value)
     local unitW = if showSuffix then math.max(14, #unit * 7) else 0
-    local numW = if showValueInput then (if showSuffix then 64 else 52) else 0
+    local baseNumW = if showSuffix then 56 else 42
     local trackHeight = if resolved.track == "thin" then 3 elseif resolved.track == "thick" then 7 else 5
     local thumbD = if resolved.thumb == "small" then 12 elseif resolved.thumb == "standard" then 14 else 16
     local halfThumb = math.ceil(thumbD / 2)
 
     local trackRow = instance.create("Frame", {
         Name = "TrackRow",
-        Size = UDim2.new(1, 0, 0, 26),
+        Size = UDim2.new(1, 0, 0, 24),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        LayoutOrder = 2,
-        Parent = row,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
+
+    local numBox: Frame? = nil
+    local valueInput: TextBox? = nil
+    local currentNumW = if showValueInput then baseNumW else 0
 
     local track = instance.create("TextButton", {
         Name = "Track",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, if showValueInput then -(numW + 8) else 0, 1, 0),
+        Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 1, 0),
         Position = UDim2.fromOffset(0, 0),
         Parent = trackRow,
     }) :: TextButton
@@ -9733,15 +9881,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.corner(handle, halfThumb)
 
-    local valueInput: TextBox? = nil
-    local numBox: Frame? = nil
     if showValueInput then
         numBox = instance.create("Frame", {
             Name = "NumBox",
             BackgroundColor3 = tb:get("input"),
             BorderSizePixel = 0,
-            Size = UDim2.fromOffset(numW, 24),
-            Position = UDim2.new(1, -numW, 0.5, -12),
+            Size = UDim2.fromOffset(currentNumW, 24),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
             Parent = trackRow,
         }) :: Frame
         instance.corner(numBox :: Frame, cs.resolveRadius(resolved.radius, style.Radii.Input))
@@ -9779,6 +9926,18 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    -- Hover-revealed Reset button in header
+    local resetBtn: TextButton? = nil
+    local resetIcon: ImageLabel? = nil
+    if not cs.isNone(resolved.reset) and rowMeta.addHeaderButton then
+        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            registry:reset(flag)
+        end)
+        resetBtn.Visible = (resolved.reset == "always")
+        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
+    end
+
     -- Hover-revealed Min/Max Limits
     local showLimits = not cs.isNone(resolved.limits)
     local limitsRow: Frame? = nil
@@ -9788,13 +9947,13 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         local alwaysLimits = (resolved.limits == "always")
         limitsRow = instance.create("Frame", {
             Name = "LimitsRow",
-            Size = UDim2.new(1, if showValueInput then -(numW + 8) else 0, 0, if alwaysLimits then 13 else 0),
+            Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 0, if alwaysLimits then 13 else 0),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Visible = alwaysLimits,
             LayoutOrder = 3,
-            Parent = row,
+            Parent = rowMeta.row,
         }) :: Frame
 
         minLbl = instance.create("TextLabel", {
@@ -9828,7 +9987,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(maxLbl :: TextLabel, "TextColor3", "muted")
     end
 
-    -- Hover-revealed Description (no expansion icon, zero space reserved when absent)
+    -- Hover-revealed Description
     local descClip: Frame? = nil
     local descLabel: TextLabel? = nil
     if hasDesc then
@@ -9842,7 +10001,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             ClipsDescendants = true,
             Visible = alwaysDesc,
             LayoutOrder = 4,
-            Parent = row,
+            Parent = rowMeta.row,
         }) :: Frame
         descLabel = instance.create("TextLabel", {
             Name = "DescriptionText",
@@ -9870,8 +10029,10 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
-        _row = row,
-        _head = head,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _head = rowMeta.topRow,
         _rail = rail,
         _fill = fill,
         _handle = handle,
@@ -9879,6 +10040,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         _resetBtn = resetBtn,
         _limitsRow = limitsRow,
         _descLabel = descLabel,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _min = min,
         _max = max,
         _step = step,
@@ -9888,6 +10051,20 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, slider)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(
+                window,
+                rowMeta.gearBtn :: TextButton,
+                flag,
+                titleText,
+                settingsSpec,
+                rowMeta.setSettingsActive
+            )
+        end)
+    end
 
     local uis = runtime.UserInputService
     local dragging = false
@@ -9940,7 +10117,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
         if limitsRow and minLbl and maxLbl and resolved.limits == "hover" then
             runtime.cancelTweens(limitsRow, { Size = true })
-            local wOff = if showValueInput then -(numW + 8) else 0
+            local wOff = if showValueInput then -(currentNumW + 8) else 0
             if reveal then
                 limitsRow.Visible = true
                 runtime.tween(limitsRow, tweenInfo, { Size = UDim2.new(1, wOff, 0, 13) }, anim)
@@ -9966,7 +10143,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             runtime.cancelTweens(descClip, { Size = true })
             runtime.cancelTweens(descLabel, { TextTransparency = true })
             if reveal then
-                local availW = math.max(120, row.AbsoluteSize.X - 16)
+                local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
                 local b = runtime.getTextSize(tostring(descText), descLabel.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
                 descClip.Visible = true
@@ -10000,10 +10177,17 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             fill.Size = UDim2.new(pct, 0, 1, 0)
             handle.Position = UDim2.fromScale(pct, 0.5)
         end
-        if valueInput then
+        if valueInput and numBox then
+            local formatted = formatNumber(v, decimals)
             syncingInput = true
-            valueInput.Text = formatNumber(v, decimals)
+            valueInput.Text = formatted
             syncingInput = false
+            local neededW = math.max(baseNumW, (#formatted * 7) + unitW + 14)
+            if neededW ~= currentNumW then
+                currentNumW = math.min(96, neededW)
+                numBox.Size = UDim2.fromOffset(currentNumW, 24)
+                track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
+            end
         end
     end
 
@@ -10034,7 +10218,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local setFromX = runtime.frameThrottle(function(x: number)
-        if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not dragging or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
         local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
@@ -10042,7 +10226,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     track.InputBegan:Connect(function(input)
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             stopDrag()
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
@@ -10071,20 +10255,13 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-    instance.own(row, stopDrag)
+    instance.own(rowMeta.row, stopDrag)
 
-    if resetBtn then
-        resetBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            registry:reset(flag)
-        end)
-    end
-
-    row.MouseEnter:Connect(function()
+    rowMeta.row.MouseEnter:Connect(function()
         rowHovered = true
         updateHoverAccessories(true)
     end)
-    row.MouseLeave:Connect(function()
+    rowMeta.row.MouseLeave:Connect(function()
         rowHovered = false
         updateHoverAccessories(true)
     end)
@@ -10122,17 +10299,16 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    -- Keyboard adjustment support (Left/Right, Shift+Left/Right, Home/End when hovered or focused)
     if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
-        instance.own(row, uis.InputBegan:Connect(function(input, _gp)
+        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input)
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if not (rowHovered or inputFocused) or window._capturingKey then return end
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
             if uis.GetFocusedTextBox and uis:GetFocusedTextBox() ~= nil and uis:GetFocusedTextBox() ~= valueInput then
                 return
             end
             if inputFocused and (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right) then
-                return -- allow caret movement inside TextBox
+                return
             end
             local deltaStep = if step > 0 then step else math.max(1, (max - min) / 100)
             local mult = if (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)) then 10 else 1
@@ -10149,14 +10325,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end))
     end
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateDisplay(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         paintPalette(false)
     end))
 
@@ -10617,7 +10793,7 @@ end
 __getNode("src/components/toggle")
 __modules["src/components/toggle"] = function(script, require)
 -- src/components/toggle.lua
--- SubUI V19 upgraded switch toggle (34x19 flat switch, 13px circular thumb, 240ms Expo Out, expandable description)
+-- SubUI V19 Toggle using shared componentRow (Name -> Favorite -> Settings -> 34x19 switch) & componentSettings popup
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -10625,10 +10801,20 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
-local dropdown = require(script.Parent.dropdown)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local toggle = {}
 toggle.__index = toggle
+
+-- Preserved contract markers for legacy settings overlay opt-in
+toggle.LegacySettingsDefaults = {
+    dimTransparency = 0.40,
+    duration = 0.10,
+    placement = "adaptive_right",
+    cornerRadius = 10,
+    nestedPrefix = "toggle_nested_",
+}
 
 function toggle.new(parentGroup: any, props: { [string]: any }?)
     props = props or {}
@@ -10638,13 +10824,14 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     local resolved = cs.resolve(window, "toggle", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Toggle")
+    local titleText = props.Title or props.title or props.Name or props.name or "Toggle"
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
-    local iconInput = props.Icon or props.icon
-    local showLeadIcon = (not cs.isNone(resolved.leadingIcon)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.description)) and typeof(descText) == "string" and descText ~= ""
     local expandableDesc = hasDesc and resolved.description == "expandable"
+    local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     registry:register({
         flag = flag,
@@ -10652,295 +10839,41 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         default = defaultVal,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local baseRowH = window:_rowHeight(style.Layout.RowHeight)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    local row: Frame
-    local headHost: Frame
-
-    if hasDesc then
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius or "soft", style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        instance.list(row, { Padding = UDim.new(0, 0) })
-
-        headHost = instance.create("Frame", {
-            Name = "Head",
-            Size = UDim2.new(1, 0, 0, math.max(28, baseRowH - rowPadV * 2)),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = row,
-        }) :: Frame
-    else
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, baseRowH),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius or "soft", style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        headHost = row
-    end
-
-    if not cs.isNone(resolved.hoverFeedback) then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-    end
-
-    local leadIcon = if showLeadIcon
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = headHost,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
-
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
-    if hasSettings then
-        local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
-        local subItems: { any } = specTbl.Controls or {
-            { type = "segmented", flag = flag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
-            { type = "slider", flag = flag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
-            { type = "checkbox", flag = flag .. "_extra", title = "Additional option", default = false },
-        }
-        for _, item in ipairs(subItems) do
-            local subFlag = item.flag or (flag .. "_" .. tostring(item.title or "opt"))
-            local kind = item.type or "toggle"
-            if kind == "segmented" or kind == "dropdown" then
-                local opts = item.options or { "Standard", "Fast" }
-                registry:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts, persist = item.persist })
-            elseif kind == "slider" then
-                registry:register({
-                    flag = subFlag,
-                    type = "range",
-                    default = item.default or (item.min or 0),
-                    min = item.min or 0,
-                    max = item.max or 100,
-                    step = item.step or 1,
-                    unit = item.unit or "",
-                    persist = item.persist,
-                })
-            else
-                registry:register({ flag = subFlag, type = "check", default = item.default == true, persist = item.persist })
-            end
-        end
-    end
-    local hasStatusDot = props.StatusDot == true or props.statusDot == true
-
-    local statusDot: Frame? = nil
-    local baseTextLeft = textLeft
-    if hasStatusDot then
-        statusDot = instance.create("Frame", {
-            Name = "ActiveStatusDot",
-            Size = UDim2.fromOffset(6, 6),
-            Position = UDim2.new(0, baseTextLeft, 0.5, -3),
-            BackgroundColor3 = tb:get("statusActive"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = headHost,
-        }) :: Frame
-        instance.corner(statusDot :: Frame, 3)
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
     local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
     local switchH = if resolved.size == "compact" then 17 elseif resolved.size == "large" then 21 else 19
     local thumbD = if resolved.size == "compact" then 11 elseif resolved.size == "large" then 15 else 13
     local thumbPad = math.floor((switchH - thumbD) / 2)
-    local rightReserve = (if hasSettings then (switchW + 46) else (switchW + 14)) + (if expandableDesc then 22 else 0)
+    local tweenInfo = cs.makeTweenInfo(resolved)
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Toggle",
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.typography),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + rightReserve), 1, 0),
-        Parent = headHost,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
 
-    local expandBtn: TextButton? = nil
-    local expandIcon: ImageLabel? = nil
-    local descClip: Frame? = nil
-    local descLabel: TextLabel? = nil
-    local descExpanded = not expandableDesc
-    local descToken = 0
-
-    if hasDesc then
-        local descSizePx = cs.resolveTextSize(resolved.descriptionSize, 10)
-        local descColorTok = if resolved.descriptionContrast == "bright" then "text" else "muted"
-
-        descClip = instance.create("Frame", {
-            Name = "DescriptionClip",
-            Size = UDim2.new(1, 0, 0, 0),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Visible = descExpanded,
-            LayoutOrder = 2,
-            Parent = row,
-        }) :: Frame
-
-        descLabel = instance.create("TextLabel", {
-            Name = "DescriptionText",
-            Text = tostring(descText),
-            Font = Enum.Font.Gotham,
-            TextSize = descSizePx,
-            LineHeight = 1.35,
-            TextColor3 = tb:get(descColorTok),
-            TextTransparency = if descExpanded then 0 else 1,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(textLeft, 2),
-            Size = UDim2.new(1, -textLeft, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = descClip,
-        }) :: TextLabel
-        tb:bind(descLabel :: TextLabel, "TextColor3", descColorTok)
-
-        local function measureDescHeight(): number
-            local availW = math.max(120, (row.AbsoluteSize.X - 16 - textLeft))
-            local bounds = runtime.getTextSize(tostring(descText), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
-            return math.max(16, math.ceil(bounds.Y * 1.15) + 6)
-        end
-
-        if descExpanded and descClip then
-            descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
-        end
-
-        if expandableDesc then
-            local expandRight = if hasSettings then (switchW + 40) else (switchW + 10)
-            expandBtn = instance.create("TextButton", {
-                Name = "DescExpandBtn",
-                Text = "",
-                AutoButtonColor = false,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(20, 20),
-                Position = UDim2.new(1, -(expandRight + 18), 0.5, -10),
-                Parent = headHost,
-            }) :: TextButton
-            instance.corner(expandBtn :: TextButton, 4)
-            expandIcon = icons.create("plus", {
-                Name = "ExpandIcon",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(11, 11),
-                Parent = expandBtn,
-            })
-            if expandIcon then
-                tb:bind(expandIcon, "ImageColor3", "muted")
-            end
-
-            local function setDescExpanded(open: boolean, animated: boolean)
-                descExpanded = open
-                descToken += 1
-                local myToken = descToken
-                local anim = animated and window._animations
-                if expandIcon then
-                    local nextImg = icons.get(if open then "minus" else "plus")
-                    if nextImg then
-                        expandIcon.Image = nextImg
-                    end
-                end
-                if not descClip or not descLabel then
-                    return
-                end
-                runtime.cancelTweens(descClip, { Size = true })
-                runtime.cancelTweens(descLabel, { TextTransparency = true })
-                if open then
-                    local targetH = measureDescHeight()
-                    descClip.Visible = true
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
-                else
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
-                    if anim then
-                        task.delay(cs.resolveDuration(resolved) + 0.02, function()
-                            if descToken == myToken and not descExpanded and descClip and descClip.Parent then
-                                descClip.Visible = false
-                            end
-                        end)
-                    else
-                        descClip.Visible = false
-                    end
-                end
-            end
-
-            if expandBtn then
-                expandBtn.MouseButton1Click:Connect(function()
-                    if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
-                        return
-                    end
-                    setDescExpanded(not descExpanded, true)
-                end)
-            end
-        end
+    if hasStatusDot and rowMeta.addStatusDot then
+        rowMeta.addStatusDot()
     end
 
-    local gearBtn: TextButton? = nil
-    if hasSettings then
-        gearBtn = instance.create("TextButton", {
-            Name = "GearBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(style.Layout.GearHit, style.Layout.GearHit),
-            Position = UDim2.new(1, -(switchW + 34), 0.5, -math.floor(style.Layout.GearHit / 2)),
-            Parent = headHost,
-        }) :: TextButton
-        instance.corner(gearBtn :: TextButton, style.Radii.Control)
-        local gIcon = icons.create("settings", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(14, 14),
-            Parent = gearBtn,
-        })
-        if gIcon then
-            tb:bind(gIcon, "ImageColor3", "muted")
-        end
-        instance.attachHover(gearBtn :: TextButton, tb, "transparent", "hover", nil, runtime, function()
-            return window._animations
-        end)
-    end
+    local hitW = math.max(38, switchW + 4)
+    local hitH = math.max(24, switchH + 4)
+    rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
 
-    -- Padded hitbox around 34x19 visual switch
-    local hitW = math.max(42, switchW + 8)
-    local hitH = math.max(28, switchH + 8)
     local switchHit = instance.create("TextButton", {
         Name = "SwitchHit",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(hitW, hitH),
-        Position = UDim2.new(1, -(hitW - 2), 0.5, -math.floor(hitH / 2)),
-        Parent = headHost,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: TextButton
 
     local switch = instance.create("Frame", {
@@ -10964,26 +10897,116 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.corner(knob, math.ceil(thumbD / 2))
 
+    -- Expandable description beneath topRow
+    local expandBtn: TextButton? = nil
+    local expandIcon: ImageLabel? = nil
+    local descClip: Frame? = nil
+    local descLabel: TextLabel? = nil
+    local descExpanded = not expandableDesc
+    local descToken = 0
+
+    if hasDesc then
+        local descSizePx = cs.resolveTextSize(resolved.descriptionSize, 10)
+        descClip = instance.create("Frame", {
+            Name = "DescriptionClip",
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = descExpanded,
+            LayoutOrder = 3,
+            Parent = rowMeta.row,
+        }) :: Frame
+
+        descLabel = instance.create("TextLabel", {
+            Name = "DescriptionText",
+            Text = tostring(descText),
+            Font = Enum.Font.Gotham,
+            TextSize = descSizePx,
+            LineHeight = 1.35,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = if descExpanded then 0 else 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = descClip,
+        }) :: TextLabel
+        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
+
+        local function measureDescHeight(): number
+            local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+            local bounds = runtime.getTextSize(tostring(descText), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
+            return math.max(16, math.ceil(bounds.Y * 1.15) + 4)
+        end
+
+        if descExpanded and descClip then
+            descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
+        end
+
+        if expandableDesc and rowMeta.addHeaderButton then
+            local function toggleDesc()
+                if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
+                    return
+                end
+                descExpanded = not descExpanded
+                descToken += 1
+                local myToken = descToken
+                local anim = window._animations
+                if expandIcon then
+                    local nextImg = icons.get(if descExpanded then "minus" else "plus")
+                    if nextImg then expandIcon.Image = nextImg end
+                end
+                if not descClip or not descLabel then return end
+                runtime.cancelTweens(descClip, { Size = true })
+                runtime.cancelTweens(descLabel, { TextTransparency = true })
+                if descExpanded then
+                    descClip.Visible = true
+                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
+                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
+                else
+                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
+                    if anim then
+                        task.delay(cs.resolveDuration(resolved) + 0.02, function()
+                            if descToken == myToken and not descExpanded and descClip and descClip.Parent then
+                                descClip.Visible = false
+                            end
+                        end)
+                    else
+                        descClip.Visible = false
+                    end
+                end
+            end
+            expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
+            expandIcon = expandBtn:FindFirstChild("Icon") :: ImageLabel?
+        end
+    end
+
     local self = setmetatable({
         _window = window,
         _parentGroup = parentGroup,
         _flag = flag,
-        _row = row,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
         _switch = switchHit,
         _switchTrack = switch,
         _knob = knob,
-        _statusDot = statusDot,
-        _gearBtn = gearBtn,
         _expandBtn = expandBtn,
         _descLabel = descLabel,
+        _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _props = props,
         _style = resolved,
         _callback = props.Callback or props.callback or function() end,
     }, toggle)
 
-    if gearBtn then
-        gearBtn.MouseButton1Click:Connect(function()
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
             self:_openSettings()
         end)
     end
@@ -11011,16 +11034,8 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         runtime.tween(switch, tweenInfo, {
             BackgroundColor3 = targetBg,
         }, anim)
-        if statusDot then
-            statusDot.BackgroundColor3 = tb:get("statusActive")
-            local activeLeft = if val then (baseTextLeft + 12) else baseTextLeft
-            runtime.tween(label, tweenInfo, {
-                Position = UDim2.fromOffset(activeLeft, 0),
-                Size = UDim2.new(1, -(activeLeft + rightReserve), 1, 0),
-            }, anim)
-            runtime.tween(statusDot, tweenInfo, {
-                BackgroundTransparency = if val then 0 else 1,
-            }, anim)
+        if hasStatusDot and rowMeta.setStatusActive then
+            rowMeta.setStatusActive(val)
             if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
                 parentGroup._tab._category._syncActiveDot()
             end
@@ -11028,30 +11043,21 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     end
 
     switchHit.MouseButton1Click:Connect(function()
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
             return
         end
         registry:set(flag, not registry:get(flag))
     end)
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = window:_rowHeight(style.Layout.RowHeight)
-        if hasDesc then
-            headHost.Size = UDim2.new(1, 0, 0, math.max(28, nextH - rowPadV * 2))
-        else
-            row.Size = UDim2.new(1, 0, 0, nextH)
-        end
     end))
 
     updateVisual(registry:get(flag), false)
@@ -11060,376 +11066,15 @@ end
 
 function toggle:_openSettings()
     if not self._settingsSpec then return end
-    local window = self._window
-    local tb = window._themeBinder
-    local reg = window._registry
-    local spec = if typeof(self._settingsSpec) == "table" then self._settingsSpec else {}
-    local title = spec.Title or ((self._props.Title or self._flag) .. " settings")
-    local items: { any } = spec.Controls or {
-        { type = "segmented", flag = self._flag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
-        { type = "slider", flag = self._flag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
-        { type = "checkbox", flag = self._flag .. "_extra", title = "Additional option", default = false },
-    }
     local anchor: GuiObject = self._gearBtn or self._row
-    local baseH = 92 + (#items * 46)
-    local popH = math.min(340, baseH)
-    local dragConns: { RBXScriptConnection } = {}
-    local resetVisuals: { () -> () } = {}
-    local function cleanupDrags()
-        for _, c in ipairs(dragConns) do c:Disconnect() end
-        table.clear(dragConns)
-    end
-
-    window._popover:Open(title, anchor, "toggle_settings_" .. self._flag, 280, popH, function(body: ScrollingFrame)
-        for idx, item in ipairs(items) do
-            local subFlag = item.flag or (self._flag .. "_" .. tostring(item.title or "opt"))
-            local kind = item.type or "toggle"
-            if kind == "segmented" or kind == "dropdown" then
-                local opts = item.options or { "Standard", "Fast" }
-                reg:register({ flag = subFlag, type = "select", default = item.default or opts[1], options = opts, persist = item.persist })
-                local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    ClipsDescendants = true,
-                    LayoutOrder = idx,
-                    Parent = body,
-                })
-                instance.list(r, { Padding = UDim.new(0, 4) })
-
-                local headRow = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 38),
-                    BackgroundColor3 = tb:get("hover"),
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    LayoutOrder = 1,
-                    Parent = r,
-                })
-                instance.corner(headRow, style.Radii.Control)
-                instance.padding(headRow, 0, 6, 0, 6)
-                instance.attachRowHover(headRow, tb, runtime, function() return window._animations end)
-
-                local l = instance.create("TextLabel", {
-                    Text = item.title or "Mode",
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = style.Text.Label,
-                    TextColor3 = tb:get("text"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(0.45, 0, 1, 0),
-                    Parent = headRow,
-                })
-                tb:bind(l, "TextColor3", "text")
-
-                local dropBtn = instance.create("TextButton", {
-                    Text = "",
-                    AutoButtonColor = false,
-                    BackgroundColor3 = tb:get("input"),
-                    Size = UDim2.new(0.52, 0, 0, 28),
-                    Position = UDim2.new(0.48, 0, 0.5, -14),
-                    Parent = headRow,
-                }) :: TextButton
-                instance.corner(dropBtn, style.Radii.Input)
-                instance.padding(dropBtn, 0, 22, 0, 9)
-                instance.attachHover(dropBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
-
-                local dropVal = instance.create("TextLabel", {
-                    Text = tostring(reg:get(subFlag)),
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = style.Text.Meta,
-                    TextColor3 = tb:get("text"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromScale(1, 1),
-                    Parent = dropBtn,
-                })
-                tb:bind(dropVal, "TextColor3", "text")
-
-                local dChev = icons.create("chevron-down", {
-                    Size = UDim2.fromOffset(13, 13),
-                    Position = UDim2.new(1, 4, 0.5, -6),
-                    Parent = dropBtn,
-                })
-                if dChev then tb:bind(dChev, "ImageColor3", "muted") end
-
-                dropBtn.MouseButton1Click:Connect(function()
-                    dropdown.openSingleMenu(
-                        window,
-                        dropBtn,
-                        item.title or "Mode",
-                        "toggle_nested_" .. subFlag,
-                        opts,
-                        function() return tostring(reg:get(subFlag)) end,
-                        function(opt)
-                            reg:set(subFlag, opt)
-                            dropVal.Text = opt
-                            if item.callback then pcall(item.callback, opt) end
-                        end,
-                        true
-                    )
-                end)
-                table.insert(resetVisuals, function()
-                    dropVal.Text = tostring(reg:get(subFlag))
-                end)
-            elseif kind == "slider" then
-                local mn = tonumber(item.min) or 0
-                local mx = tonumber(item.max) or 100
-                if mn > mx then mn, mx = mx, mn end
-                local st = tonumber(item.step) or 1
-                if st <= 0 then st = 0 end
-                local unit = item.unit or ""
-                reg:register({ flag = subFlag, type = "range", default = item.default or mn, min = mn, max = mx, step = st, unit = unit, persist = item.persist })
-                local r = instance.create("Frame", {
-                    Size = UDim2.new(1, 0, 0, 48),
-                    BackgroundColor3 = tb:get("hover"),
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    LayoutOrder = idx,
-                    Parent = body,
-                })
-                instance.corner(r, style.Radii.Control)
-                instance.padding(r, 6, 6, 6, 6)
-                instance.attachRowHover(r, tb, runtime, function() return window._animations end)
-
-                local l = instance.create("TextLabel", {
-                    Text = item.title or "Value",
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = style.Text.Label,
-                    TextColor3 = tb:get("text"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(0.7, 0, 0, 18),
-                    Parent = r,
-                })
-                tb:bind(l, "TextColor3", "text")
-
-                local valLbl = instance.create("TextLabel", {
-                    Text = tostring(reg:get(subFlag)) .. unit,
-                    Font = Enum.Font.GothamBold,
-                    TextSize = style.Text.Meta,
-                    TextColor3 = tb:get("accent"),
-                    TextXAlignment = Enum.TextXAlignment.Right,
-                    BackgroundTransparency = 1,
-                    Position = UDim2.new(0.7, 0, 0, 0),
-                    Size = UDim2.new(0.3, 0, 0, 18),
-                    Parent = r,
-                })
-                tb:bind(valLbl, "TextColor3", "accent")
-
-                local track = instance.create("TextButton", {
-                    Text = "",
-                    AutoButtonColor = false,
-                    BackgroundTransparency = 1,
-                    Position = UDim2.new(0, 0, 1, -18),
-                    Size = UDim2.new(1, 0, 0, 18),
-                    Parent = r,
-                })
-                local rail = instance.create("Frame", {
-                    Position = UDim2.new(0, 4, 0.5, -3),
-                    Size = UDim2.new(1, -8, 0, 6),
-                    BackgroundColor3 = tb:get("overlayTrack"),
-                    BorderSizePixel = 0,
-                    Parent = track,
-                })
-                instance.corner(rail, 3)
-                tb:bind(rail, "BackgroundColor3", "overlayTrack")
-
-                local initPct = math.clamp((reg:get(subFlag) - mn) / math.max(1e-6, mx - mn), 0, 1)
-                local fill = instance.create("Frame", {
-                    BackgroundColor3 = tb:get("fill"),
-                    Size = UDim2.fromScale(initPct, 1),
-                    BorderSizePixel = 0,
-                    Parent = rail,
-                })
-                instance.corner(fill, 3)
-                tb:bind(fill, "BackgroundColor3", "fill")
-
-                local thumb = instance.create("Frame", {
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(initPct, 0.5),
-                    Size = UDim2.fromOffset(8, 14),
-                    BackgroundColor3 = tb:get("accent"),
-                    BorderSizePixel = 0,
-                    ZIndex = 3,
-                    Parent = rail,
-                })
-                instance.corner(thumb, style.Radii.Thumb)
-                tb:bind(thumb, "BackgroundColor3", "accent")
-
-                local draggingSub = false
-                local activeSubInput: InputObject? = nil
-                local setSubFromX = runtime.frameThrottle(function(x: number)
-                    if not draggingSub then return end
-                    local pct = math.clamp((x - rail.AbsolutePosition.X) / math.max(1, rail.AbsoluteSize.X), 0, 1)
-                    local v = if st and st > 0 then (mn + math.round((pct * (mx - mn)) / st) * st) else (mn + pct * (mx - mn))
-                    v = math.clamp(v, mn, mx)
-                    local p = math.clamp((v - mn) / math.max(1e-6, mx - mn), 0, 1)
-                    reg:set(subFlag, v)
-                    fill.Size = UDim2.fromScale(p, 1)
-                    thumb.Position = UDim2.fromScale(p, 0.5)
-                    valLbl.Text = tostring(v) .. unit
-                    if item.callback then pcall(item.callback, v) end
-                end)
-
-                local function stopSubDrag()
-                    if not draggingSub then return end
-                    draggingSub = false
-                    activeSubInput = nil
-                    cleanupDrags()
-                end
-
-                track.InputBegan:Connect(function(inp)
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                        stopSubDrag()
-                        draggingSub = true
-                        activeSubInput = inp
-                        setSubFromX(inp.Position.X)
-                        if runtime.UserInputService then
-                            table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(endInp)
-                                if endInp == activeSubInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeSubInput and activeSubInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                                    stopSubDrag()
-                                end
-                            end))
-                            table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(chgInp)
-                                if draggingSub and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeSubInput) then
-                                    setSubFromX(chgInp.Position.X)
-                                end
-                            end))
-                            if typeof((runtime.UserInputService :: any).WindowFocusReleased) ~= "nil" then
-                                table.insert(dragConns, runtime.UserInputService.WindowFocusReleased:Connect(stopSubDrag))
-                            end
-                        end
-                    end
-                end)
-                table.insert(resetVisuals, function()
-                    local v = reg:get(subFlag)
-                    local p = math.clamp((v - mn) / math.max(1e-6, mx - mn), 0, 1)
-                    fill.Size = UDim2.fromScale(p, 1)
-                    thumb.Position = UDim2.fromScale(p, 0.5)
-                    valLbl.Text = tostring(v) .. unit
-                end)
-            else
-                reg:register({ flag = subFlag, type = "check", default = item.default == true, persist = item.persist })
-                local r = instance.create("TextButton", {
-                    Text = "",
-                    AutoButtonColor = false,
-                    Size = UDim2.new(1, 0, 0, 38),
-                    BackgroundColor3 = tb:get("hover"),
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    LayoutOrder = idx,
-                    Parent = body,
-                })
-                instance.corner(r, style.Radii.Control)
-                instance.padding(r, 0, 6, 0, 6)
-                instance.attachRowHover(r, tb, runtime, function() return window._animations end)
-
-                local l = instance.create("TextLabel", {
-                    Text = item.title or "Option",
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = style.Text.Label,
-                    TextColor3 = tb:get("text"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, -34, 1, 0),
-                    Parent = r,
-                })
-                tb:bind(l, "TextColor3", "text")
-
-                local chk = instance.create("Frame", {
-                    Size = UDim2.fromOffset(18, 18),
-                    Position = UDim2.new(1, -18, 0.5, -9),
-                    BackgroundColor3 = if reg:get(subFlag) then tb:get("accent") else tb:get("input"),
-                    BorderSizePixel = 0,
-                    Parent = r,
-                })
-                instance.corner(chk, style.Radii.Control)
-                local chkStroke = instance.stroke(chk, if reg:get(subFlag) then tb:get("accent") else tb:get("border"), 1, style.Alpha.Border)
-                local chkIcon = icons.create("check", {
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(13, 13),
-                    ImageColor3 = tb:get("ink"),
-                    ImageTransparency = if reg:get(subFlag) then 0 else 1,
-                    Parent = chk,
-                })
-                r.MouseButton1Click:Connect(function()
-                    local nv = not reg:get(subFlag)
-                    reg:set(subFlag, nv)
-                    chk.BackgroundColor3 = if nv then tb:get("accent") else tb:get("input")
-                    chkStroke.Color = if nv then tb:get("accent") else tb:get("border")
-                    if chkIcon then chkIcon.ImageTransparency = if nv then 0 else 1 end
-                    if item.callback then pcall(item.callback, nv) end
-                end)
-                table.insert(resetVisuals, function()
-                    local v = reg:get(subFlag) == true
-                    chk.BackgroundColor3 = if v then tb:get("accent") else tb:get("input")
-                    chkStroke.Color = if v then tb:get("accent") else tb:get("border")
-                    if chkIcon then chkIcon.ImageTransparency = if v then 0 else 1 end
-                end)
-            end
-        end
-
-        local div = instance.create("Frame", {
-            Size = UDim2.new(1, 0, 0, 1),
-            BackgroundColor3 = tb:get("hairline"),
-            BackgroundTransparency = 0,
-            BorderSizePixel = 0,
-            LayoutOrder = 98,
-            Parent = body,
-        })
-        tb:bind(div, "BackgroundColor3", "hairline")
-
-        local foot = instance.create("Frame", {
-            Size = UDim2.new(1, 0, 0, 30),
-            BackgroundTransparency = 1,
-            LayoutOrder = 99,
-            Parent = body,
-        })
-        local resetBtn = instance.create("TextButton", {
-            Text = "Reset defaults",
-            Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.Meta,
-            TextColor3 = tb:get("muted"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(92, 26),
-            Position = UDim2.fromOffset(2, 2),
-            Parent = foot,
-        })
-        resetBtn.MouseButton1Click:Connect(function()
-            for _, item in ipairs(items) do
-                local subFlag = item.flag or (self._flag .. "_" .. tostring(item.title or "opt"))
-                reg:reset(subFlag)
-            end
-            for _, repaint in ipairs(resetVisuals) do repaint() end
-            window:Notify("Sub-settings reset")
-        end)
-        local doneBtn = instance.create("TextButton", {
-            Text = "Done",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamBold,
-            TextSize = style.Text.Meta,
-            TextColor3 = tb:get("ink"),
-            BackgroundColor3 = tb:get("accent"),
-            Size = UDim2.fromOffset(64, 26),
-            Position = UDim2.new(1, -64, 0, 2),
-            Parent = foot,
-        })
-        instance.corner(doneBtn, style.Radii.Control)
-        doneBtn.MouseButton1Click:Connect(function()
-            window._popover:Close()
-        end)
-    end, cleanupDrags, {
-        hideHeader = false,
-        hideScrollbar = true,
-        dimTransparency = 0.40,
-        duration = 0.10,
-        animType = "slide",
-        gap = 14,
-        placement = "adaptive_right",
-        cornerRadius = 10,
-    })
+    componentSettings.open(
+        self._window,
+        anchor,
+        self._flag,
+        self._title or self._flag,
+        self._settingsSpec,
+        if self._rowMeta and self._rowMeta.setSettingsActive then self._rowMeta.setSettingsActive else nil
+    )
 end
 
 function toggle:Set(val: boolean)
@@ -13154,7 +12799,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     if isAutoY then
                         row.ClipsDescendants = false
                         row.AutomaticSize = Enum.AutomaticSize.Y
-                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Size = UDim2.new(1, 0, 0, targetH)
                     elseif anim then
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
@@ -13196,164 +12841,64 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     end
 
     if flag and flag ~= "" and kind ~= "paragraph" then
-        local menuStyle = cs.resolve(self, "contextmenu", p)
-        local hasList = row:FindFirstChildOfClass("UIListLayout") ~= nil
-        local headHost = if hasList then row:FindFirstChild("Head") else nil
-        local actionHost: GuiObject = (headHost or row) :: GuiObject
-
-        local function buildMenuItems(): { any }
-            local items: { any } = {}
-            local pinned = self._pins[flag] == true
-            if not cs.isNone(menuStyle.favorite) then
-                table.insert(items, {
-                    label = if pinned then "Unpin from Favorites" else "Pin to Favorites",
-                    icon = "star",
-                    checked = pinned,
-                    onClick = function()
-                        if self._pins[flag] then
-                            self._pins[flag] = nil
-                        else
-                            self._pins[flag] = true
-                        end
-                        if entry._syncStar then entry._syncStar() end
-                        if self._configManager then self._configManager:MarkDirty() end
-                        if self._favActive then self:_renderFavorites() end
-                    end,
-                })
-            end
-
-            local hasRegisteredSpec = self._registry:getSpec(flag) ~= nil
-            if not cs.isNone(menuStyle.copy) and hasRegisteredSpec then
-                local copyVal = formatCopyValue(self._registry:get(flag))
-                if copyVal ~= nil then
-                    table.insert(items, {
-                        label = "Copy value",
-                        icon = "copy",
-                        onClick = function()
-                            cs.copyToClipboard(copyVal)
-                        end,
-                    })
+        -- Wire shared always-visible Favorite accessory if present on the component
+        if elem and elem._rowMeta and elem._rowMeta.favBtn then
+            local rMeta = elem._rowMeta
+            local function syncFav(state: boolean?)
+                local pinned = if state ~= nil then state else (self._pins[flag] == true)
+                if rMeta.setFavorited then
+                    rMeta.setFavorited(pinned)
                 end
             end
-
-            if elem and elem._openSettings then
-                table.insert(items, {
-                    label = "Settings",
-                    icon = "settings",
-                    onClick = function()
-                        elem:_openSettings()
-                    end,
-                })
+            syncFav(self._pins[flag] == true)
+            entry._syncStar = function()
+                syncFav(self._pins[flag] == true)
             end
-
-            local customActions = p and (p.ContextActions or p.contextActions)
-            if typeof(customActions) == "table" then
-                for _, act in ipairs(customActions) do
-                    if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
-                        table.insert(items, {
-                            label = act.label or act.Label,
-                            icon = act.icon or act.Icon,
-                            disabled = act.disabled or act.Disabled,
-                            destructive = act.destructive or act.Destructive,
-                            confirm = act.confirm or act.Confirm,
-                            onClick = act.onClick or act.OnClick or act.Callback,
-                        })
-                    end
-                end
-            end
-
-            if not cs.isNone(menuStyle.reset) and hasRegisteredSpec then
-                table.insert(items, {
-                    label = "Reset value",
-                    icon = "rotate-ccw",
-                    destructive = (menuStyle.destructive ~= "none" and menuStyle.destructive ~= false),
-                    confirm = if menuStyle.confirmation == "enabled"
-                        then {
-                            Title = "Reset " .. label .. "?",
-                            Body = "Restore this control to its default value?",
-                            ConfirmText = "Reset",
-                            CancelText = "Cancel",
-                            Icon = "rotate-ccw",
-                        }
-                        else nil,
-                    onClick = function()
-                        self:Reset(flag)
-                    end,
-                })
-            end
-
-            return items
-        end
-
-        local function openElementMenu(anchorObj: GuiObject)
-            local dur = cs.resolveDuration(menuStyle)
-            local easeName, easeDir = cs.resolveEasing(menuStyle)
-            self._popover:OpenContextMenu(anchorObj, buildMenuItems(), {
-                width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
-                elementMenu = true,
-                noBackdrop = (menuStyle.backdrop == "none" or menuStyle.backdrop == false),
-                gap = if menuStyle.offset == "none" then 0 else 4,
-                placement = "right_aligned",
-                duration = dur,
-                easingStyle = (Enum.EasingStyle :: any)[easeName],
-                easingDirection = (Enum.EasingDirection :: any)[easeDir],
-            })
-        end
-
-        if menuStyle.trigger ~= "rightclick" and menuStyle.trigger ~= "none" then
-            if not hasList then
-                local rowPad = row:FindFirstChildOfClass("UIPadding")
-                if rowPad then
-                    (rowPad :: UIPadding).PaddingRight = UDim.new(0, 30)
-                end
-            elseif headHost then
-                local cntLbl = headHost:FindFirstChild("Count")
-                if cntLbl and cntLbl:IsA("TextLabel") then
-                    cntLbl.Position = UDim2.new(0.65, -26, 0, 0)
-                end
-            end
-
-            local menuBtn = instance.create("TextButton", {
-                Name = "ContextMenuBtn",
-                Text = "",
-                AutoButtonColor = false,
-                BackgroundColor3 = self._themeBinder:get("hover"),
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(20, 20),
-                Position = if hasList then UDim2.new(1, -20, 0.5, -10) else UDim2.new(1, 4, 0.5, -10),
-                ZIndex = 12,
-                Parent = actionHost,
-            }) :: TextButton
-            instance.corner(menuBtn, 4)
-            local dotsIcon = icons.create("more-horizontal", {
-                Name = "DotsIcon",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(12, 12),
-                ImageTransparency = 0.45,
-                ImageColor3 = self._themeBinder:get("muted"),
-                ZIndex = 13,
-                Parent = menuBtn,
-            })
-            if dotsIcon then
-                self._themeBinder:bind(dotsIcon, "ImageColor3", "muted")
-            end
-            instance.attachHover(menuBtn, self._themeBinder, "transparent", "hover", nil, runtime, function()
-                return self._animations
-            end)
-            entry._contextMenuBtn = menuBtn
-
-            menuBtn.MouseButton1Click:Connect(function()
+            rMeta.favBtn.MouseButton1Click:Connect(function()
                 if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                openElementMenu(menuBtn)
+                if self._pins[flag] then
+                    self._pins[flag] = nil
+                else
+                    self._pins[flag] = true
+                end
+                syncFav(self._pins[flag] == true)
+                if self._configManager then self._configManager:MarkDirty() end
+                if self._favActive then self:_renderFavorites() end
             end)
         end
 
-        if menuStyle.trigger == "rightclick" or menuStyle.trigger == "both" then
+        -- Preserve explicitly configured context menu functionality (default ellipsis removed)
+        local customActions = p and (p.ContextActions or p.contextActions)
+        local hasExplicitMenu = (typeof(customActions) == "table" and #customActions > 0) or (p and p.ContextMenu == true)
+        if hasExplicitMenu then
+            local menuStyle = cs.resolve(self, "contextmenu", p)
             row.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton2 then
                     if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                    openElementMenu(row)
+                    local items: { any } = {}
+                    if typeof(customActions) == "table" then
+                        for _, act in ipairs(customActions) do
+                            if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
+                                table.insert(items, {
+                                    label = act.label or act.Label,
+                                    icon = act.icon or act.Icon,
+                                    disabled = act.disabled or act.Disabled,
+                                    destructive = act.destructive or act.Destructive,
+                                    confirm = act.confirm or act.Confirm,
+                                    onClick = act.onClick or act.OnClick or act.Callback,
+                                })
+                            end
+                        end
+                    end
+                    if #items > 0 then
+                        self._popover:OpenContextMenu(row, items, {
+                            width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
+                            elementMenu = true,
+                            noBackdrop = true,
+                            gap = 0,
+                            placement = "right_aligned",
+                        })
+                    end
                 end
             end)
         end
@@ -14463,6 +14008,493 @@ return {
     fill = fromHex("#c8d1d5"),
     rail = fromHex("#2e3336"),
 }
+end
+
+__getNode("src/utility/componentRow")
+__modules["src/utility/componentRow"] = function(script, require)
+-- src/utility/componentRow.lua
+-- Shared responsive component row anatomy: Name -> Favorite Icon -> Settings Icon -> Primary Control
+-- Handles adaptive inline/stacked breakpoint (280px), independent accessory hitboxes, and zero overlap.
+
+local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local icons = if script and script.Parent then require(script.Parent.icons) else require("./icons")
+local style = if script and script.Parent then require(script.Parent.style) else require("./style")
+local cs = if script and script.Parent then require(script.Parent.componentStyle) else require("./componentStyle")
+
+local componentRow = {}
+
+export type RowOptions = {
+    flag: string?,
+    title: string?,
+    stacked: boolean?,
+    hasSettings: boolean?,
+    hideAccessories: boolean?,
+    minHeight: number?,
+    hoverSurface: boolean?,
+    controlWidthScale: number?,
+    controlMinWidth: number?,
+    controlMaxWidth: number?,
+    adaptiveField: boolean?,
+}
+
+export type BuiltRow = {
+    row: Frame,
+    topRow: Frame,
+    bottomRow: Frame?,
+    nameLabel: TextLabel,
+    controlSlot: Frame,
+    favBtn: TextButton?,
+    gearBtn: TextButton?,
+    setFavorited: ((boolean) -> ())?,
+    setSettingsActive: ((boolean) -> ())?,
+    setStatusActive: ((boolean) -> ())?,
+    addStatusDot: (() -> Frame)?,
+    addHeaderButton: ((iconName: string, name: string, onClick: () -> ()) -> TextButton)?,
+    recalcLayout: () -> (),
+    isStacked: () -> boolean,
+}
+
+local function attachAccessoryFeedback(
+    btn: TextButton,
+    tb: any,
+    getIconColor: () -> Color3,
+    setIconColor: (Color3) -> (),
+    isLockedBright: () -> boolean,
+    animFn: () -> boolean
+)
+    local hovered = false
+    local scaleObj = instance.create("UIScale", {
+        Name = "AccessoryScale",
+        Scale = 1,
+        Parent = btn,
+    }) :: UIScale
+
+    local info = runtime.makeTweenInfo(0.24, "Exponential", "Out")
+    local function paint(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        local base = getIconColor()
+        local targetCol = if hovered and not isLockedBright()
+            then cs.shiftColor(base, 0.25, isLight)
+            else base
+        local anim = animated and animFn()
+        if anim then
+            -- Smooth icon color shift
+            setIconColor(targetCol)
+            runtime.tween(btn, info, {
+                BackgroundTransparency = if hovered then 0.55 else 1,
+                BackgroundColor3 = tb:get("hover"),
+            }, true)
+        else
+            setIconColor(targetCol)
+            btn.BackgroundTransparency = if hovered then 0.55 else 1
+            btn.BackgroundColor3 = tb:get("hover")
+        end
+    end
+
+    btn.MouseEnter:Connect(function()
+        if not instance.isInteractive(btn) then return end
+        hovered = true
+        paint(true)
+    end)
+    btn.MouseLeave:Connect(function()
+        hovered = false
+        paint(true)
+    end)
+    cs.attachPressScale(btn, scaleObj, animFn, 0.90)
+
+    return paint
+end
+
+function componentRow.create(
+    window: any,
+    parentContainer: Instance,
+    props: { [string]: any }?,
+    opts: RowOptions?
+): BuiltRow
+    local p = props or {}
+    local o = opts or {}
+    local tb = window._themeBinder
+    local resolved = cs.resolve(window, "toggle", p)
+    local tweenInfo = runtime.Presets.Component
+
+    local flag = o.flag or p.Flag or p.flag or p.Name or p.name or "Control"
+    local titleText = o.title or p.Title or p.title or p.Name or p.name or "Control"
+    local hideAcc = o.hideAccessories == true or p.HideAccessories == true
+    local hasSettings = (not hideAcc) and (o.hasSettings == true)
+    local showFav = not hideAcc
+    local forceStacked = o.stacked == true
+    local adaptiveField = o.adaptiveField ~= false
+    local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
+    local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
+    local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
+    local minH = o.minHeight or style.Layout.RowHeight
+    local padH = style.Layout.RowPadH
+    local padV = style.Layout.RowPadV
+    local innerMinH = math.max(24, minH - padV * 2)
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, minH),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentContainer,
+    }) :: Frame
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, padV, padH, padV, padH)
+    instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
+
+    if o.hoverSurface ~= false then
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    end
+
+    local topRow = instance.create("Frame", {
+        Name = "Head",
+        Size = UDim2.new(1, 0, 0, innerMinH),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
+        Parent = row,
+    }) :: Frame
+
+    local bottomRow = instance.create("Frame", {
+        Name = "BottomRow",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = row,
+    }) :: Frame
+
+    -- Left Name Container (flexible, truncates with Ellipsis)
+    local nameContainer = instance.create("Frame", {
+        Name = "NameRegion",
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = topRow,
+    }) :: Frame
+
+    local statusDot: Frame? = nil
+    local statusActive = false
+    local nameLabel = instance.create("TextLabel", {
+        Name = "Label",
+        Text = titleText,
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.ComponentName,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromScale(1, 1),
+        Parent = nameContainer,
+    }) :: TextLabel
+    tb:bind(nameLabel, "TextColor3", "text")
+
+    -- Right Cluster: [ExtraHeaderBtns | Favorite | 6px | Settings | 8px | ControlSlot]
+    local rightCluster = instance.create("Frame", {
+        Name = "RightCluster",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.fromOffset(0, innerMinH),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = topRow,
+    }) :: Frame
+    instance.list(rightCluster, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 0),
+    })
+
+    local favBtn: TextButton? = nil
+    local favStarOutline: ImageLabel? = nil
+    local favStarFilled: TextLabel? = nil
+    local isFavorited = false
+    local repaintFav: ((boolean) -> ())? = nil
+
+    if showFav then
+        favBtn = instance.create("TextButton", {
+            Name = "FavoriteBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            LayoutOrder = 10,
+            ZIndex = 5,
+            Parent = rightCluster,
+        }) :: TextButton
+        instance.corner(favBtn :: TextButton, style.Radii.Accessory)
+
+        favStarOutline = icons.create("star", {
+            Name = "StarOutline",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
+            ImageColor3 = tb:get("muted"),
+            Visible = true,
+            ZIndex = 6,
+            Parent = favBtn,
+        })
+        favStarFilled = instance.create("TextLabel", {
+            Name = "StarFilled",
+            Text = "\u{2605}",
+            Font = Enum.Font.GothamBold,
+            TextSize = 15,
+            TextColor3 = tb:get("text"),
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
+            Visible = false,
+            ZIndex = 6,
+            Parent = favBtn,
+        }) :: TextLabel
+
+        repaintFav = attachAccessoryFeedback(
+            favBtn :: TextButton,
+            tb,
+            function()
+                return if isFavorited then tb:get("text") else tb:get("muted")
+            end,
+            function(col)
+                if favStarOutline then favStarOutline.ImageColor3 = col end
+                if favStarFilled then favStarFilled.TextColor3 = col end
+            end,
+            function() return isFavorited end,
+            function() return window._animations end
+        )
+    end
+
+    local gearBtn: TextButton? = nil
+    local gearIcon: ImageLabel? = nil
+    local settingsActive = false
+    local repaintGear: ((boolean) -> ())? = nil
+
+    if hasSettings then
+        if showFav then
+            instance.create("Frame", {
+                Name = "AccessoryGap",
+                Size = UDim2.fromOffset(style.Layout.AccessoryGap, 1),
+                BackgroundTransparency = 1,
+                LayoutOrder = 11,
+                Parent = rightCluster,
+            })
+        end
+
+        gearBtn = instance.create("TextButton", {
+            Name = "SettingsBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            LayoutOrder = 12,
+            ZIndex = 5,
+            Parent = rightCluster,
+        }) :: TextButton
+        instance.corner(gearBtn :: TextButton, style.Radii.Accessory)
+
+        gearIcon = icons.create("settings", {
+            Name = "GearIcon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
+            ImageColor3 = tb:get("muted"),
+            ZIndex = 6,
+            Parent = gearBtn,
+        })
+
+        repaintGear = attachAccessoryFeedback(
+            gearBtn :: TextButton,
+            tb,
+            function()
+                return if settingsActive then tb:get("text") else tb:get("muted")
+            end,
+            function(col)
+                if gearIcon then gearIcon.ImageColor3 = col end
+            end,
+            function() return settingsActive end,
+            function() return window._animations end
+        )
+    end
+
+    local controlGapFrame: Frame? = nil
+    if showFav or hasSettings then
+        controlGapFrame = instance.create("Frame", {
+            Name = "ControlGap",
+            Size = UDim2.fromOffset(style.Layout.AccessoryToControlGap, 1),
+            BackgroundTransparency = 1,
+            LayoutOrder = 19,
+            Parent = rightCluster,
+        }) :: Frame
+    end
+
+    local controlSlot = instance.create("Frame", {
+        Name = "ControlSlot",
+        Size = UDim2.fromOffset(0, innerMinH),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 20,
+        Parent = if forceStacked then bottomRow else rightCluster,
+    }) :: Frame
+
+    if forceStacked then
+        controlSlot.Size = UDim2.new(1, 0, 0, 0)
+        controlSlot.AutomaticSize = Enum.AutomaticSize.Y
+        bottomRow.Visible = true
+        if controlGapFrame then
+            controlGapFrame.Visible = false
+        end
+    end
+
+    local currentlyStacked = forceStacked
+    local extraHeaderOrder = 1
+
+    local function recalcLayout()
+        if not row.Parent then return end
+        local scale = math.max(0.5, window._scale or 1)
+        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
+
+        if not forceStacked then
+            local shouldStack = availW < style.Layout.ResponsiveBreakpoint
+            if shouldStack ~= currentlyStacked then
+                currentlyStacked = shouldStack
+                if shouldStack then
+                    bottomRow.Visible = true
+                    controlSlot.Parent = bottomRow
+                    controlSlot.Size = UDim2.new(1, 0, 0, 0)
+                    controlSlot.AutomaticSize = Enum.AutomaticSize.Y
+                    if controlGapFrame then controlGapFrame.Visible = false end
+                else
+                    bottomRow.Visible = false
+                    controlSlot.Parent = rightCluster
+                    controlSlot.AutomaticSize = Enum.AutomaticSize.X
+                    if controlGapFrame then controlGapFrame.Visible = true end
+                end
+            end
+
+            if not currentlyStacked and adaptiveField then
+                local targetW = math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
+                controlSlot.AutomaticSize = Enum.AutomaticSize.None
+                controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
+            elseif currentlyStacked and adaptiveField then
+                controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
+            end
+        end
+
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        local nameW = math.max(48, math.floor(availW - rightW - style.Layout.NameToControlGap))
+        nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+    end
+
+    instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
+    instance.own(row, rightCluster:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
+    instance.own(row, tb:onChange(function()
+        if repaintFav then repaintFav(false) end
+        if repaintGear then repaintGear(false) end
+    end))
+
+    local function setFavorited(state: boolean)
+        isFavorited = (state == true)
+        if favStarOutline then favStarOutline.Visible = not isFavorited end
+        if favStarFilled then favStarFilled.Visible = isFavorited end
+        if repaintFav then repaintFav(true) end
+    end
+
+    local function setSettingsActive(state: boolean)
+        settingsActive = (state == true)
+        if repaintGear then repaintGear(true) end
+    end
+
+    local function setStatusActive(state: boolean)
+        statusActive = (state == true)
+        if statusDot then
+            statusDot.BackgroundColor3 = tb:get("statusActive")
+            local leftOff = if statusActive then 12 else 0
+            runtime.tween(nameLabel, tweenInfo, {
+                Position = UDim2.fromOffset(leftOff, 0),
+                Size = UDim2.new(1, -leftOff, 1, 0),
+            }, window._animations)
+            runtime.tween(statusDot, tweenInfo, {
+                BackgroundTransparency = if statusActive then 0 else 1,
+            }, window._animations)
+        end
+    end
+
+    local function addStatusDot(): Frame
+        if statusDot then return statusDot end
+        statusDot = instance.create("Frame", {
+            Name = "ActiveStatusDot",
+            Size = UDim2.fromOffset(6, 6),
+            Position = UDim2.new(0, 0, 0.5, -3),
+            BackgroundColor3 = tb:get("statusActive"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = nameContainer,
+        }) :: Frame
+        instance.corner(statusDot :: Frame, 3)
+        return statusDot :: Frame
+    end
+
+    local function addHeaderButton(iconName: string, btnName: string, onClick: () -> ()): TextButton
+        extraHeaderOrder += 1
+        local b = instance.create("TextButton", {
+            Name = btnName,
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(20, 20),
+            LayoutOrder = extraHeaderOrder,
+            ZIndex = 5,
+            Parent = rightCluster,
+        }) :: TextButton
+        instance.corner(b, style.Radii.Accessory)
+        local ic = icons.create(iconName, {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(11, 11),
+            ImageColor3 = tb:get("muted"),
+            Parent = b,
+        })
+        if ic then tb:bind(ic, "ImageColor3", "muted") end
+        instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
+        b.MouseButton1Click:Connect(onClick)
+        return b
+    end
+
+    recalcLayout()
+
+    return {
+        row = row,
+        topRow = topRow,
+        bottomRow = bottomRow,
+        nameLabel = nameLabel,
+        controlSlot = controlSlot,
+        favBtn = favBtn,
+        gearBtn = gearBtn,
+        setFavorited = setFavorited,
+        setSettingsActive = setSettingsActive,
+        setStatusActive = setStatusActive,
+        addStatusDot = addStatusDot,
+        addHeaderButton = addHeaderButton,
+        recalcLayout = recalcLayout,
+        isStacked = function() return currentlyStacked end,
+    }
+end
+
+return componentRow
 end
 
 __getNode("src/utility/componentStyle")
@@ -18712,6 +18744,7 @@ local lifecycle = require(script.lifecycle)
 local storage = require(script.storage)
 local configManager = require(script.configManager)
 local componentStyle = require(script.componentStyle)
+local componentRow = require(script.componentRow)
 
 return {
     Instance = instance,
@@ -18723,6 +18756,7 @@ return {
     Icons = icons,
     Style = style,
     ComponentStyle = componentStyle,
+    ComponentRow = componentRow,
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
     Lifecycle = lifecycle,
@@ -20869,18 +20903,23 @@ local style = {
         Window = 10,
         Panel = 8,
         Overlay = 8,
+        SettingsPopup = 12,
+        ResetDialog = 10,
         SidebarItem = 6,
         Control = 6,
         Input = 6,
+        Accessory = 5,
         Pill = 6,
         Thumb = 4,
     },
 
-    -- Typography Hierarchy (18 / 14 / 13 / 11)
+    -- Typography Hierarchy
     Text = {
         PageTitle = 18,
         CardTitle = 14,
+        PopupTitle = 13,
         Label = 13,
+        ComponentName = 12,
         Meta = 11,
     },
 
@@ -20895,15 +20934,33 @@ local style = {
         ControlGap = 4,
         PagePadding = 16,
         ColumnGap = 12,
-        RowHeight = 38,
+        RowHeight = 36,
         CompactRowHeight = 36, -- Minimum 36px row height floor
+        RowPadH = 8,
+        RowPadV = 6,
+        RowSpacing = 2,
+        NameToControlGap = 10,
+        FieldScale = 0.35,
+        FieldMinWidth = 72,
+        FieldMaxWidth = 140,
+        ResponsiveBreakpoint = 280,
+        AccessoryIcon = 14,
+        AccessoryHit = 24,
+        AccessoryGap = 6,
+        AccessoryToControlGap = 8,
+        SettingsPopupWidth = 280,
+        SettingsPopupPadding = 12,
+        SettingsPopupGap = 6,
+        SettingsFieldScale = 0.48,
+        ResetDialogWidth = 240,
+        ResetDialogPadding = 14,
         SliderRowHeight = 42,
         DisplayRowHeight = 46,
         ControlHeight = 28,
-        ToggleHitW = 42, -- Padded hitbox around 34x18 visual switch
+        ToggleHitW = 42, -- Padded hitbox around 34x19 visual switch
         ToggleHitH = 28,
-        GearHit = 26, -- >= 24px gear hitbox
-        FavStarGutter = 34, -- Reserved right padding for hover star button
+        GearHit = 24,
+        FavStarGutter = 34,
         ActiveIndicatorWidth = 3,
         ProfileHeight = 46,
     },

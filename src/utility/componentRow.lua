@@ -1,0 +1,484 @@
+--!strict
+-- src/utility/componentRow.lua
+-- Shared responsive component row anatomy: Name -> Favorite Icon -> Settings Icon -> Primary Control
+-- Handles adaptive inline/stacked breakpoint (280px), independent accessory hitboxes, and zero overlap.
+
+local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local icons = if script and script.Parent then require(script.Parent.icons) else require("./icons")
+local style = if script and script.Parent then require(script.Parent.style) else require("./style")
+local cs = if script and script.Parent then require(script.Parent.componentStyle) else require("./componentStyle")
+
+local componentRow = {}
+
+export type RowOptions = {
+    flag: string?,
+    title: string?,
+    stacked: boolean?,
+    hasSettings: boolean?,
+    hideAccessories: boolean?,
+    minHeight: number?,
+    hoverSurface: boolean?,
+    controlWidthScale: number?,
+    controlMinWidth: number?,
+    controlMaxWidth: number?,
+    adaptiveField: boolean?,
+}
+
+export type BuiltRow = {
+    row: Frame,
+    topRow: Frame,
+    bottomRow: Frame?,
+    nameLabel: TextLabel,
+    controlSlot: Frame,
+    favBtn: TextButton?,
+    gearBtn: TextButton?,
+    setFavorited: ((boolean) -> ())?,
+    setSettingsActive: ((boolean) -> ())?,
+    setStatusActive: ((boolean) -> ())?,
+    addStatusDot: (() -> Frame)?,
+    addHeaderButton: ((iconName: string, name: string, onClick: () -> ()) -> TextButton)?,
+    recalcLayout: () -> (),
+    isStacked: () -> boolean,
+}
+
+local function attachAccessoryFeedback(
+    btn: TextButton,
+    tb: any,
+    getIconColor: () -> Color3,
+    setIconColor: (Color3) -> (),
+    isLockedBright: () -> boolean,
+    animFn: () -> boolean
+)
+    local hovered = false
+    local scaleObj = instance.create("UIScale", {
+        Name = "AccessoryScale",
+        Scale = 1,
+        Parent = btn,
+    }) :: UIScale
+
+    local info = runtime.makeTweenInfo(0.24, "Exponential", "Out")
+    local function paint(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        local base = getIconColor()
+        local targetCol = if hovered and not isLockedBright()
+            then cs.shiftColor(base, 0.25, isLight)
+            else base
+        local anim = animated and animFn()
+        if anim then
+            -- Smooth icon color shift
+            setIconColor(targetCol)
+            runtime.tween(btn, info, {
+                BackgroundTransparency = if hovered then 0.55 else 1,
+                BackgroundColor3 = tb:get("hover"),
+            }, true)
+        else
+            setIconColor(targetCol)
+            btn.BackgroundTransparency = if hovered then 0.55 else 1
+            btn.BackgroundColor3 = tb:get("hover")
+        end
+    end
+
+    btn.MouseEnter:Connect(function()
+        if not instance.isInteractive(btn) then return end
+        hovered = true
+        paint(true)
+    end)
+    btn.MouseLeave:Connect(function()
+        hovered = false
+        paint(true)
+    end)
+    cs.attachPressScale(btn, scaleObj, animFn, 0.90)
+
+    return paint
+end
+
+function componentRow.create(
+    window: any,
+    parentContainer: Instance,
+    props: { [string]: any }?,
+    opts: RowOptions?
+): BuiltRow
+    local p = props or {}
+    local o = opts or {}
+    local tb = window._themeBinder
+    local resolved = cs.resolve(window, "toggle", p)
+    local tweenInfo = runtime.Presets.Component
+
+    local flag = o.flag or p.Flag or p.flag or p.Name or p.name or "Control"
+    local titleText = o.title or p.Title or p.title or p.Name or p.name or "Control"
+    local hideAcc = o.hideAccessories == true or p.HideAccessories == true
+    local hasSettings = (not hideAcc) and (o.hasSettings == true)
+    local showFav = not hideAcc
+    local forceStacked = o.stacked == true
+    local adaptiveField = o.adaptiveField ~= false
+    local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
+    local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
+    local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
+    local minH = o.minHeight or style.Layout.RowHeight
+    local padH = style.Layout.RowPadH
+    local padV = style.Layout.RowPadV
+    local innerMinH = math.max(24, minH - padV * 2)
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, minH),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentContainer,
+    }) :: Frame
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, padV, padH, padV, padH)
+    instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
+
+    if o.hoverSurface ~= false then
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    end
+
+    local topRow = instance.create("Frame", {
+        Name = "Head",
+        Size = UDim2.new(1, 0, 0, innerMinH),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
+        Parent = row,
+    }) :: Frame
+
+    local bottomRow = instance.create("Frame", {
+        Name = "BottomRow",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = row,
+    }) :: Frame
+
+    -- Left Name Container (flexible, truncates with Ellipsis)
+    local nameContainer = instance.create("Frame", {
+        Name = "NameRegion",
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = topRow,
+    }) :: Frame
+
+    local statusDot: Frame? = nil
+    local statusActive = false
+    local nameLabel = instance.create("TextLabel", {
+        Name = "Label",
+        Text = titleText,
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.ComponentName,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromScale(1, 1),
+        Parent = nameContainer,
+    }) :: TextLabel
+    tb:bind(nameLabel, "TextColor3", "text")
+
+    -- Right Cluster: [ExtraHeaderBtns | Favorite | 6px | Settings | 8px | ControlSlot]
+    local rightCluster = instance.create("Frame", {
+        Name = "RightCluster",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.fromOffset(0, innerMinH),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = topRow,
+    }) :: Frame
+    instance.list(rightCluster, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 0),
+    })
+
+    local favBtn: TextButton? = nil
+    local favStarOutline: ImageLabel? = nil
+    local favStarFilled: TextLabel? = nil
+    local isFavorited = false
+    local repaintFav: ((boolean) -> ())? = nil
+
+    if showFav then
+        favBtn = instance.create("TextButton", {
+            Name = "FavoriteBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            LayoutOrder = 10,
+            ZIndex = 5,
+            Parent = rightCluster,
+        }) :: TextButton
+        instance.corner(favBtn :: TextButton, style.Radii.Accessory)
+
+        favStarOutline = icons.create("star", {
+            Name = "StarOutline",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
+            ImageColor3 = tb:get("muted"),
+            Visible = true,
+            ZIndex = 6,
+            Parent = favBtn,
+        })
+        favStarFilled = instance.create("TextLabel", {
+            Name = "StarFilled",
+            Text = "\u{2605}",
+            Font = Enum.Font.GothamBold,
+            TextSize = 15,
+            TextColor3 = tb:get("text"),
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
+            Visible = false,
+            ZIndex = 6,
+            Parent = favBtn,
+        }) :: TextLabel
+
+        repaintFav = attachAccessoryFeedback(
+            favBtn :: TextButton,
+            tb,
+            function()
+                return if isFavorited then tb:get("text") else tb:get("muted")
+            end,
+            function(col)
+                if favStarOutline then favStarOutline.ImageColor3 = col end
+                if favStarFilled then favStarFilled.TextColor3 = col end
+            end,
+            function() return isFavorited end,
+            function() return window._animations end
+        )
+    end
+
+    local gearBtn: TextButton? = nil
+    local gearIcon: ImageLabel? = nil
+    local settingsActive = false
+    local repaintGear: ((boolean) -> ())? = nil
+
+    if hasSettings then
+        if showFav then
+            instance.create("Frame", {
+                Name = "AccessoryGap",
+                Size = UDim2.fromOffset(style.Layout.AccessoryGap, 1),
+                BackgroundTransparency = 1,
+                LayoutOrder = 11,
+                Parent = rightCluster,
+            })
+        end
+
+        gearBtn = instance.create("TextButton", {
+            Name = "SettingsBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            LayoutOrder = 12,
+            ZIndex = 5,
+            Parent = rightCluster,
+        }) :: TextButton
+        instance.corner(gearBtn :: TextButton, style.Radii.Accessory)
+
+        gearIcon = icons.create("settings", {
+            Name = "GearIcon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(style.Layout.AccessoryIcon, style.Layout.AccessoryIcon),
+            ImageColor3 = tb:get("muted"),
+            ZIndex = 6,
+            Parent = gearBtn,
+        })
+
+        repaintGear = attachAccessoryFeedback(
+            gearBtn :: TextButton,
+            tb,
+            function()
+                return if settingsActive then tb:get("text") else tb:get("muted")
+            end,
+            function(col)
+                if gearIcon then gearIcon.ImageColor3 = col end
+            end,
+            function() return settingsActive end,
+            function() return window._animations end
+        )
+    end
+
+    local controlGapFrame: Frame? = nil
+    if showFav or hasSettings then
+        controlGapFrame = instance.create("Frame", {
+            Name = "ControlGap",
+            Size = UDim2.fromOffset(style.Layout.AccessoryToControlGap, 1),
+            BackgroundTransparency = 1,
+            LayoutOrder = 19,
+            Parent = rightCluster,
+        }) :: Frame
+    end
+
+    local controlSlot = instance.create("Frame", {
+        Name = "ControlSlot",
+        Size = UDim2.fromOffset(0, innerMinH),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 20,
+        Parent = if forceStacked then bottomRow else rightCluster,
+    }) :: Frame
+
+    if forceStacked then
+        controlSlot.Size = UDim2.new(1, 0, 0, 0)
+        controlSlot.AutomaticSize = Enum.AutomaticSize.Y
+        bottomRow.Visible = true
+        if controlGapFrame then
+            controlGapFrame.Visible = false
+        end
+    end
+
+    local currentlyStacked = forceStacked
+    local extraHeaderOrder = 1
+
+    local function recalcLayout()
+        if not row.Parent then return end
+        local scale = math.max(0.5, window._scale or 1)
+        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
+
+        if not forceStacked then
+            local shouldStack = availW < style.Layout.ResponsiveBreakpoint
+            if shouldStack ~= currentlyStacked then
+                currentlyStacked = shouldStack
+                if shouldStack then
+                    bottomRow.Visible = true
+                    controlSlot.Parent = bottomRow
+                    controlSlot.Size = UDim2.new(1, 0, 0, 0)
+                    controlSlot.AutomaticSize = Enum.AutomaticSize.Y
+                    if controlGapFrame then controlGapFrame.Visible = false end
+                else
+                    bottomRow.Visible = false
+                    controlSlot.Parent = rightCluster
+                    controlSlot.AutomaticSize = Enum.AutomaticSize.X
+                    if controlGapFrame then controlGapFrame.Visible = true end
+                end
+            end
+
+            if not currentlyStacked and adaptiveField then
+                local targetW = math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
+                controlSlot.AutomaticSize = Enum.AutomaticSize.None
+                controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
+            elseif currentlyStacked and adaptiveField then
+                controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
+            end
+        end
+
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        local nameW = math.max(48, math.floor(availW - rightW - style.Layout.NameToControlGap))
+        nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+    end
+
+    instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
+    instance.own(row, rightCluster:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
+    instance.own(row, tb:onChange(function()
+        if repaintFav then repaintFav(false) end
+        if repaintGear then repaintGear(false) end
+    end))
+
+    local function setFavorited(state: boolean)
+        isFavorited = (state == true)
+        if favStarOutline then favStarOutline.Visible = not isFavorited end
+        if favStarFilled then favStarFilled.Visible = isFavorited end
+        if repaintFav then repaintFav(true) end
+    end
+
+    local function setSettingsActive(state: boolean)
+        settingsActive = (state == true)
+        if repaintGear then repaintGear(true) end
+    end
+
+    local function setStatusActive(state: boolean)
+        statusActive = (state == true)
+        if statusDot then
+            statusDot.BackgroundColor3 = tb:get("statusActive")
+            local leftOff = if statusActive then 12 else 0
+            runtime.tween(nameLabel, tweenInfo, {
+                Position = UDim2.fromOffset(leftOff, 0),
+                Size = UDim2.new(1, -leftOff, 1, 0),
+            }, window._animations)
+            runtime.tween(statusDot, tweenInfo, {
+                BackgroundTransparency = if statusActive then 0 else 1,
+            }, window._animations)
+        end
+    end
+
+    local function addStatusDot(): Frame
+        if statusDot then return statusDot end
+        statusDot = instance.create("Frame", {
+            Name = "ActiveStatusDot",
+            Size = UDim2.fromOffset(6, 6),
+            Position = UDim2.new(0, 0, 0.5, -3),
+            BackgroundColor3 = tb:get("statusActive"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = nameContainer,
+        }) :: Frame
+        instance.corner(statusDot :: Frame, 3)
+        return statusDot :: Frame
+    end
+
+    local function addHeaderButton(iconName: string, btnName: string, onClick: () -> ()): TextButton
+        extraHeaderOrder += 1
+        local b = instance.create("TextButton", {
+            Name = btnName,
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(20, 20),
+            LayoutOrder = extraHeaderOrder,
+            ZIndex = 5,
+            Parent = rightCluster,
+        }) :: TextButton
+        instance.corner(b, style.Radii.Accessory)
+        local ic = icons.create(iconName, {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(11, 11),
+            ImageColor3 = tb:get("muted"),
+            Parent = b,
+        })
+        if ic then tb:bind(ic, "ImageColor3", "muted") end
+        instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
+        b.MouseButton1Click:Connect(onClick)
+        return b
+    end
+
+    recalcLayout()
+
+    return {
+        row = row,
+        topRow = topRow,
+        bottomRow = bottomRow,
+        nameLabel = nameLabel,
+        controlSlot = controlSlot,
+        favBtn = favBtn,
+        gearBtn = gearBtn,
+        setFavorited = setFavorited,
+        setSettingsActive = setSettingsActive,
+        setStatusActive = setStatusActive,
+        addStatusDot = addStatusDot,
+        addHeaderButton = addHeaderButton,
+        recalcLayout = recalcLayout,
+        isStacked = function() return currentlyStacked end,
+    }
+end
+
+return componentRow

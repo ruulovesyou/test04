@@ -31,6 +31,7 @@ export type OpenOptions = {
     surfaceToken: string?,
     padding: number?,
     scaleFade: boolean?,
+    rawBody: boolean?,
 }
 
 local function clearChildren(frame: Instance)
@@ -839,19 +840,32 @@ function popover:Open(
         return self._window._animations
     end)
 
-    local popBody = instance.create("ScrollingFrame", {
-        Name = "Body",
-        Position = if hideHeader then UDim2.fromOffset(0, 0) else UDim2.fromOffset(0, 32),
-        Size = if hideHeader then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -32),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = if hideScrollbar then 0 else 2,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        ZIndex = baseZ + 1,
-        Parent = pop,
-    }) :: ScrollingFrame
-    tb:bind(popBody, "ScrollBarImageColor3", "muted")
+    local popBody: any
+    if opts.rawBody then
+        popBody = instance.create("Frame", {
+            Name = "Body",
+            Position = if hideHeader then UDim2.fromOffset(0, 0) else UDim2.fromOffset(0, 32),
+            Size = if hideHeader then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -32),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = baseZ + 1,
+            Parent = pop,
+        })
+    else
+        popBody = instance.create("ScrollingFrame", {
+            Name = "Body",
+            Position = if hideHeader then UDim2.fromOffset(0, 0) else UDim2.fromOffset(0, 32),
+            Size = if hideHeader then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -32),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = if hideScrollbar then 0 else 2,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            ZIndex = baseZ + 1,
+            Parent = pop,
+        }) :: ScrollingFrame
+        tb:bind(popBody, "ScrollBarImageColor3", "muted")
+    end
     instance.list(popBody, { Padding = UDim.new(0, 6) })
 
     local entry: any = {
@@ -1629,6 +1643,254 @@ function popover:CreateModal(options: { [string]: any })
         end)
     end
 
+    return modalState
+end
+
+function popover:ConfirmTextOnly(
+    title: string,
+    text: string,
+    onConfirm: () -> (),
+    onCancel: (() -> ())?,
+    opts: { ConfirmText: string?, CancelText: string?, Width: number? }?
+)
+    self:_closeDialog()
+    if self._activeModal then
+        self._activeModal:Destroy()
+        self._activeModal = nil
+    end
+
+    self._modalToken += 1
+    local myToken = self._modalToken
+    local tb = self._window._themeBinder
+    local topEntry = self._stack[#self._stack]
+    local targetAnchor = if topEntry then topEntry.panel else self._window._mainFrame
+    local modalZ = math.max(84, self._zCursor + 8)
+    local modalW = (opts and opts.Width) or style.Layout.ResetDialogWidth
+
+    local mask = instance.create("TextButton", {
+        Name = "ResetConfirmBackdrop",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(0, 0),
+        Visible = true,
+        ZIndex = modalZ,
+        Parent = self._root,
+    }) :: TextButton
+    mask.Active = true
+    pcall(function() mask.InputSink = Enum.InputSink.All end)
+    instance.corner(mask, if topEntry then style.Radii.SettingsPopup else style.Radii.Window)
+
+    local function syncBounds()
+        if not mask.Parent then return end
+        local ref = if targetAnchor and targetAnchor.Parent then targetAnchor else self._window._mainFrame
+        if not ref or not ref.Parent then return end
+        local s = math.max(0.5, self._window._scale or 1)
+        local rootPos = self._root.AbsolutePosition
+        local rPos = ref.AbsolutePosition
+        local rSize = ref.AbsoluteSize
+        local rx = (rPos.X - rootPos.X) / s
+        local ry = (rPos.Y - rootPos.Y) / s
+        local rw = if rSize.X > 0 then (rSize.X / s) else ref.Size.X.Offset
+        local rh = if rSize.Y > 0 then (rSize.Y / s) else ref.Size.Y.Offset
+        mask.Position = UDim2.fromOffset(math.round(rx), math.round(ry))
+        mask.Size = UDim2.fromOffset(math.round(rw), math.round(rh))
+    end
+    syncBounds()
+
+    local card = instance.create("Frame", {
+        Name = "ResetConfirmCard",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(modalW, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("filledSection"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = modalZ + 2,
+        Parent = mask,
+    }) :: Frame
+    card.Active = true
+    pcall(function() card.InputSink = Enum.InputSink.All end)
+    instance.corner(card, style.Radii.ResetDialog)
+    instance.padding(card, style.Layout.ResetDialogPadding, style.Layout.ResetDialogPadding, style.Layout.ResetDialogPadding, style.Layout.ResetDialogPadding)
+    instance.list(card, { Padding = UDim.new(0, 8) })
+    tb:bind(card, "BackgroundColor3", "filledSection")
+
+    local cardScale = instance.create("UIScale", {
+        Name = "ResetConfirmScale",
+        Scale = 0.96,
+        Parent = card,
+    }) :: UIScale
+
+    local titleLbl = instance.create("TextLabel", {
+        Name = "Title",
+        Text = title,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.PopupTitle,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 1,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    }) :: TextLabel
+    tb:bind(titleLbl, "TextColor3", "text")
+
+    local bodyLbl = instance.create("TextLabel", {
+        Name = "Body",
+        Text = text,
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    }) :: TextLabel
+    tb:bind(bodyLbl, "TextColor3", "muted")
+
+    local foot = instance.create("Frame", {
+        Name = "Foot",
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+        LayoutOrder = 3,
+        ZIndex = modalZ + 3,
+        Parent = card,
+    }) :: Frame
+    instance.list(foot, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        Padding = UDim.new(0, 8),
+    })
+
+    local cancelBtn = instance.create("TextButton", {
+        Name = "CancelBtn",
+        Text = (opts and opts.CancelText) or "Cancel",
+        AutoButtonColor = false,
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = tb:get("selected"),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        LayoutOrder = 1,
+        ZIndex = modalZ + 4,
+        Parent = foot,
+    }) :: TextButton
+    instance.corner(cancelBtn, style.Radii.Control)
+    tb:bind(cancelBtn, "TextColor3", "text")
+    instance.attachHover(cancelBtn, tb, "selected", "hover", nil, runtime, function()
+        return self._window._animations
+    end)
+
+    local function getResetContrastColor(): Color3
+        return cs.resolveColor(tb, nil, "selectionChip", 0.14)
+    end
+
+    local resetBtn = instance.create("TextButton", {
+        Name = "ResetBtn",
+        Text = (opts and opts.ConfirmText) or "Reset",
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = getResetContrastColor(),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        LayoutOrder = 2,
+        ZIndex = modalZ + 4,
+        Parent = foot,
+    }) :: TextButton
+    instance.corner(resetBtn, style.Radii.Control)
+    tb:bind(resetBtn, "TextColor3", "text")
+
+    local themeConn = tb:onChange(function()
+        if resetBtn.Parent then
+            resetBtn.BackgroundColor3 = getResetContrastColor()
+        end
+    end)
+
+    local modalState: any = {
+        _mask = mask,
+        _card = card,
+        _closed = false,
+        _syncBounds = syncBounds,
+        _popoverRef = self,
+    }
+
+    function modalState:Destroy()
+        if self._closed then return end
+        self._closed = true
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
+            themeConn = nil
+        end
+        runtime.cancelTweens(mask)
+        runtime.cancelTweens(card)
+        runtime.cancelTweens(cardScale)
+        if mask.Parent then mask:Destroy() end
+        if self._popoverRef and self._popoverRef._activeModal == self then
+            self._popoverRef._activeModal = nil
+        end
+    end
+
+    function modalState:Close(invokeCancel: boolean?)
+        if self._closed then return end
+        self._closed = true
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
+            themeConn = nil
+        end
+        mask.Active = false
+        if self._popoverRef._activeModal == self then
+            self._popoverRef._activeModal = nil
+        end
+        self._popoverRef:_refreshDimmer()
+        local animated = self._popoverRef._window._animations ~= false
+        if animated then
+            runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 1 }, true)
+        else
+            mask.BackgroundTransparency = 1
+        end
+        motionEngine.closeScaleFade(card, cardScale, animated, function()
+            if mask.Parent then mask:Destroy() end
+        end, myToken, function() return self._popoverRef._modalToken end, motionEngine.MODAL_DURATION)
+        if invokeCancel and onCancel then
+            pcall(onCancel)
+        end
+    end
+
+    cancelBtn.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    mask.MouseButton1Click:Connect(function()
+        modalState:Close(true)
+    end)
+    resetBtn.MouseButton1Click:Connect(function()
+        modalState:Close(false)
+        if onConfirm then
+            pcall(onConfirm)
+        end
+    end)
+
+    self._activeModal = modalState
+    self:_refreshDimmer()
+    local animated = self._window._animations ~= false
+    if animated then
+        runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 0.38 }, true)
+    else
+        mask.BackgroundTransparency = 0.38
+    end
+    motionEngine.openScaleFade(card, cardScale, 0, animated, myToken, function() return self._modalToken end, motionEngine.MODAL_DURATION)
     return modalState
 end
 

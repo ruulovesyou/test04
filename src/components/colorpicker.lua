@@ -8,6 +8,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 local dropdown = require(script.Parent.dropdown)
 
 local colorpicker = {}
@@ -61,14 +63,13 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local titleText = props.Title or props.title or props.Name or props.name or "Display color"
     local defaultColor = toColor3(props.Default or props.default)
     local defaultAlpha = math.clamp(tonumber(props.Alpha or props.alpha) or 1, 0, 1)
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local opacityEnabled = (resolved.opacity ~= "none" and resolved.opacity ~= false)
     local showHexValue = (resolved.swatchValue ~= "none" and resolved.swatchValue ~= false)
     local showReset = not cs.isNone(resolved.reset)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -77,107 +78,33 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         default = defaultColor,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local baseRowH = window:_rowHeight(style.Layout.RowHeight)
-
-    local row: Frame
-    local headHost: Frame
-
-    if hasDesc then
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        instance.list(row, { Padding = UDim.new(0, 2) })
-        headHost = instance.create("Frame", {
-            Name = "Head",
-            Size = UDim2.new(1, 0, 0, math.max(28, baseRowH - rowPadV * 2)),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = row,
-        }) :: Frame
-    else
-        row = instance.create("Frame", {
-            Name = flag .. "_Row",
-            Size = UDim2.new(1, 0, 0, baseRowH),
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Parent = parentGroup._container,
-        }) :: Frame
-        instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-        instance.padding(row, rowPadV, 8, rowPadV, 8)
-        headHost = row
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = headHost,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
 
     local swatchW = if resolved.swatchSize == "small" then 28 elseif resolved.swatchSize == "large" then 42 else 34
     local swatchH = if resolved.swatchSize == "small" then 18 elseif resolved.swatchSize == "large" then 24 else 20
-    local hexW = if showHexValue then 58 else 0
-    local resetReserve = if showReset then 22 else 0
-    local rightReserve = swatchW + hexW + resetReserve + 14
+    local hexW = if showHexValue then 54 else 0
+    local totalCtrlW = swatchW + (if showHexValue then (hexW + 6) else 0)
 
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + rightReserve), 1, 0),
-        Parent = headHost,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        adaptiveField = false,
+    })
+    rowMeta.controlSlot.Size = UDim2.fromOffset(totalCtrlW, 24)
+    local row = rowMeta.row
+    local headHost = rowMeta.topRow
 
     local resetBtn: TextButton? = nil
     local resetIcon: ImageLabel? = nil
-    if showReset then
-        resetBtn = instance.create("TextButton", {
-            Name = "ResetBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -(swatchW + hexW + 10), 0.5, 0),
-            Visible = (resolved.reset == "always"),
-            Parent = headHost,
-        }) :: TextButton
-        instance.corner(resetBtn :: TextButton, 4)
-        resetIcon = icons.create("rotate-ccw", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            ImageTransparency = if resolved.reset == "always" then 0.2 else 1,
-            Parent = resetBtn,
-        })
-        if resetIcon then
-            tb:bind(resetIcon, "ImageColor3", "muted")
-        end
+    if showReset and rowMeta.addHeaderButton then
+        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
+        resetBtn.Visible = (resolved.reset == "always")
+        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -191,9 +118,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(hexW, swatchH),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -(swatchW + 6), 0.5, 0),
-            Parent = headHost,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
+            Parent = rowMeta.controlSlot,
         }) :: TextLabel
         tb:bind(hexValueLbl :: TextLabel, "TextColor3", "muted")
     end
@@ -206,7 +133,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        Parent = headHost,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
     instance.corner(swatchHost, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
     if resolved.swatchAlpha == "checker" then
@@ -282,8 +209,12 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
+        _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
         _head = headHost,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _swatch = swatch,
         _swatchHost = swatchHost,
         _hexReadout = hexValueLbl,
@@ -293,6 +224,13 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, colorpicker)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function syncClosedVisuals(col: Color3)
         swatch.BackgroundColor3 = col
@@ -929,15 +867,6 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         syncClosedVisuals(col)
         if not (meta and meta.silentCallback) then
             pcall(self._callback, col, old)
-        end
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = window:_rowHeight(style.Layout.RowHeight)
-        if hasDesc then
-            headHost.Size = UDim2.new(1, 0, 0, math.max(28, nextH - rowPadV * 2))
-        else
-            row.Size = UDim2.new(1, 0, 0, nextH)
         end
     end))
 

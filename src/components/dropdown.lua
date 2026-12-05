@@ -8,6 +8,8 @@ local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local dropdown = {}
 dropdown.__index = dropdown
@@ -369,12 +371,11 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         defaultVal = options[1] or ""
     end
 
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local placeholderText = props.Placeholder or props.placeholder or "Select option"
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
@@ -384,97 +385,39 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         options = options,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.radius, 0))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = row,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
-    local textLeft = if leadIcon then 22 else 0
 
-    local fieldScaleW = if typeof(resolved.width) == "number"
-        then math.clamp(resolved.width, 0.2, 0.7)
-        elseif resolved.width == "wide" then 0.5
-        else 0.35
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+    })
 
-    local descBtn: TextButton? = nil
-    local descExtra = 0
-    if hasDesc and resolved.desc == "tooltip" then
-        descBtn = instance.create("TextButton", {
-            Name = "DescTooltipBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(16, 16),
-            Position = UDim2.new(0, textLeft, 0.5, -8),
-            Parent = row,
-        }) :: TextButton
+    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
         local dIconName = if resolved.descIcon == "info" then "info" else "plus"
-        local dIc = icons.create(dIconName, {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            Parent = descBtn,
-        })
-        if dIc then
-            tb:bind(dIc, "ImageColor3", "muted")
-        end
+        local descBtn = rowMeta.addHeaderButton(dIconName, "DescTooltipBtn", function() end)
         if window._tooltip and descBtn then
             window._tooltip:Attach(descBtn, tostring(descText), { trigger = "click" })
         end
-        descExtra = 20
     end
-
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft + descExtra, 0),
-        Size = UDim2.new(1 - fieldScaleW, -(textLeft + descExtra + 10), 1, 0),
-        Parent = row,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
 
     local trigger = instance.create("TextButton", {
         Name = "Trigger",
         Text = "",
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
-        Size = UDim2.new(fieldScaleW, 0, 0, 28),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = row,
+        Size = UDim2.new(1, 0, 0, 26),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: TextButton
     instance.corner(trigger, cs.resolveRadius(resolved.fieldRadius, style.Radii.Input))
-    instance.padding(trigger, 0, 24, 0, 9)
-    instance.create("UISizeConstraint", {
-        MinSize = Vector2.new(96, 26),
-        MaxSize = Vector2.new(260, 34),
-        Parent = trigger,
-    })
+    instance.padding(trigger, 0, 22, 0, 8)
 
     local valueLabel = instance.create("TextLabel", {
         Name = "ValueText",
@@ -494,7 +437,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             Name = "Chevron",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(1, 12, 0.5, 0),
+            Position = UDim2.new(1, 11, 0.5, 0),
             Parent = trigger,
         })
         else nil
@@ -512,7 +455,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(16, 16),
             AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, 1, 0.5, 0),
+            Position = UDim2.new(1, 0, 0.5, 0),
             Visible = false,
             ZIndex = 3,
             Parent = trigger,
@@ -529,11 +472,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    local row = rowMeta.row
     local self = setmetatable({
         _window = window,
         _flag = flag,
         _title = titleText,
         _row = row,
+        _rowMeta = rowMeta,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _isMulti = isMulti,
         _trigger = trigger,
         _valueLabel = valueLabel,
@@ -543,6 +490,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, dropdown)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local fieldHovered = false
     local fieldPressed = false
@@ -918,10 +872,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
     instance.own(row, tb:onChange(function()
         paintTrigger()
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
     paintTrigger()

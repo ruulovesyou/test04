@@ -139,7 +139,7 @@ local GroupInfo = TabGeneral:CreateGroup("Information", "info")
 GroupInfo:AddParagraph(
     "info",
     "Configuration overview",
-    "Customize individual features and their behavior across all six themes. Click the ellipsis button on any control to pin it to Favorites, copy its current value, or reset it to defaults. Press Ctrl+K at any time to jump directly to any control in the workspace.",
+    "Customize individual features and their behavior across all six themes. Click the star icon on any control to pin it to Favorites, or click the gear icon to open its dedicated settings popup. Press Ctrl+K at any time to jump directly to any control.",
     "info",
     {
         Badge = "New",

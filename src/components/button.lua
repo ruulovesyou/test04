@@ -1,13 +1,13 @@
 --!strict
 -- src/components/button.lua
--- SubUI V19 upgraded action button (inline 35% width, 30px pill, dark subtle surface, press scale, loading dots lock, destructive confirm)
+-- SubUI V19 Button using shared componentRow (Name -> Favorite -> Settings -> Pill Action Button)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local button = {}
 button.__index = button
@@ -16,61 +16,29 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
+    local registry = window._registry
     local resolved = cs.resolve(window, "button", props)
-
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
-    local rowPadV = if resolved.spacing == "tight" then 2 else 4
-    local row = instance.create("Frame", {
-        Name = (props.Name or props.name or "Button") .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.CompactRowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.rowRadius, style.Radii.Control))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(15, 15),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = row,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 22 else 0
-
-    local btnScaleW = if typeof(resolved.width) == "number"
-        then math.clamp(resolved.width, 0.2, 0.7)
-        elseif resolved.width == "wide" then 0.5
-        elseif resolved.width == "full" then 1.0
-        else 0.35
-    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
-
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Button")
     local titleText = props.Title or props.title or props.Name or props.name or "Button"
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = titleText,
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.labelFontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1 - btnScaleW, -(textLeft + 10), 1, 0),
-        Parent = row,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+    })
+
+    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
     local actionText = props.ButtonText or props.buttonText or "Run"
     local btn = instance.create("TextButton", {
         Name = "ActionButton",
@@ -83,18 +51,13 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         AutoButtonColor = false,
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
-        Size = UDim2.new(btnScaleW, 0, 0, btnH),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = row,
+        Size = UDim2.new(1, 0, 0, btnH),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
     }) :: TextButton
     instance.corner(btn, cs.resolveRadius(resolved.radius, 15))
     instance.padding(btn, 0, 10, 0, 10)
-    instance.create("UISizeConstraint", {
-        MinSize = Vector2.new(76, btnH),
-        MaxSize = Vector2.new(260, btnH),
-        Parent = btn,
-    })
 
     local btnScale = instance.create("UIScale", {
         Name = "ButtonScale",
@@ -137,11 +100,11 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             TextColor3 = textCol,
             TextTransparency = targetTextTrans,
         }, anim)
-        label.TextTransparency = if disabled then 0.5 else 0
+        rowMeta.nameLabel.TextTransparency = if disabled then 0.5 else 0
     end
 
     btn.MouseEnter:Connect(function()
-        if disabled or not instance.isInteractive(row) then return end
+        if disabled or not instance.isInteractive(rowMeta.row) then return end
         hovered = true
         paintButton(true)
     end)
@@ -163,9 +126,14 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local self = setmetatable({
         _window = window,
-        _row = row,
+        _flag = flag,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
         _btn = btn,
-        _label = label,
+        _label = rowMeta.nameLabel,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _dots = dots,
         _style = resolved,
         _props = props,
@@ -173,6 +141,13 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         _setDisabled = nil :: ((boolean) -> ())?,
         _setText = nil :: ((string) -> ())?,
     }, button)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
 
     local function setLoadingState(state: boolean)
         loading = state
@@ -185,7 +160,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local function setDisabledState(state: boolean)
         disabled = state
-        row:SetAttribute("SubUIDisabled", if state then true else nil)
+        rowMeta.row:SetAttribute("SubUIDisabled", if state then true else nil)
         paintButton(true)
     end
 
@@ -229,7 +204,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     end
 
     btn.MouseButton1Click:Connect(function()
-        if disabled or not instance.isInteractive(row) or not window._popover:CanInteract(row) then
+        if disabled or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
             return
         end
         if loading and resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
@@ -255,12 +230,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         paintButton(false)
-    end))
-
-    instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.CompactRowHeight))
     end))
 
     paintButton(false)

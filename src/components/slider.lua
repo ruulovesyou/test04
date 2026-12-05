@@ -1,13 +1,14 @@
 --!strict
 -- src/components/slider.lua
--- SubUI V19 upgraded stacked slider (5px rounded track, 16px circular thumb, inline editable value, hover limits/reset/desc, keyboard support)
+-- SubUI V19 stacked Slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Track + 8px + Numeric Input)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.componentSettings)
 
 local slider = {}
 slider.__index = slider
@@ -46,6 +47,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local resolved = cs.resolve(window, "slider", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Slider")
+    local titleText = props.Title or props.title or props.Name or props.name or "Slider"
     local min = tonumber(props.Min or props.min) or 0
     local max = tonumber(props.Max or props.max) or 100
     if min > max then min, max = max, min end
@@ -54,9 +56,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local unit = props.Unit or props.unit or ""
     local showSuffix = (not cs.isNone(resolved.suffix)) and unit ~= ""
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
-    local iconInput = props.Icon or props.icon
-    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local descText = props.Description or props.description
     local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
     local explicitPrec = if props.Precision ~= nil then props.Precision elseif props.precision ~= nil then props.precision else resolved.precision
@@ -75,113 +76,44 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         unit = unit,
     })
 
-    local rowPadV = if resolved.spacing == "tight" then 4 else 6
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.radius, style.Radii.Control))
-    instance.padding(row, rowPadV, 8, rowPadV, 8)
-    instance.list(row, { Padding = UDim.new(0, 4) })
-    if not cs.isNone(resolved.hover) then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    -- Top Header: Name + hover-revealed Reset control
-    local head = instance.create("Frame", {
-        Name = "Head",
-        Size = UDim2.new(1, 0, 0, 18),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = row,
-    }) :: Frame
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = true,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
 
-    local leadIcon = if showLead
-        then icons.create(iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(14, 14),
-            Position = UDim2.new(0, 0, 0.5, -7),
-            Parent = head,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 20 else 0
-
-    local showReset = not cs.isNone(resolved.reset)
-    local label = instance.create("TextLabel", {
-        Name = "Label",
-        Text = props.Title or props.title or props.Name or props.name or "Slider",
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + (if showReset then 48 else 26)), 1, 0),
-        Parent = head,
-    }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
-
-    local resetBtn: TextButton? = nil
-    local resetIcon: ImageLabel? = nil
-    if showReset then
-        resetBtn = instance.create("TextButton", {
-            Name = "ResetBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
-            Position = UDim2.new(1, -24, 0.5, -9),
-            Visible = (resolved.reset == "always"),
-            Parent = head,
-        }) :: TextButton
-        instance.corner(resetBtn :: TextButton, 4)
-        resetIcon = icons.create("rotate-ccw", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(11, 11),
-            ImageTransparency = if resolved.reset == "always" then 0.2 else 1,
-            Parent = resetBtn,
-        })
-        if resetIcon then
-            tb:bind(resetIcon, "ImageColor3", "muted")
-        end
-    end
-
-    -- Track Row: Full-width 5px rounded track + 16px circular thumb + compact inline numeric input at end
     local showValueInput = not cs.isNone(resolved.value)
     local unitW = if showSuffix then math.max(14, #unit * 7) else 0
-    local numW = if showValueInput then (if showSuffix then 64 else 52) else 0
+    local baseNumW = if showSuffix then 56 else 42
     local trackHeight = if resolved.track == "thin" then 3 elseif resolved.track == "thick" then 7 else 5
     local thumbD = if resolved.thumb == "small" then 12 elseif resolved.thumb == "standard" then 14 else 16
     local halfThumb = math.ceil(thumbD / 2)
 
     local trackRow = instance.create("Frame", {
         Name = "TrackRow",
-        Size = UDim2.new(1, 0, 0, 26),
+        Size = UDim2.new(1, 0, 0, 24),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        LayoutOrder = 2,
-        Parent = row,
+        Parent = rowMeta.controlSlot,
     }) :: Frame
+
+    local numBox: Frame? = nil
+    local valueInput: TextBox? = nil
+    local currentNumW = if showValueInput then baseNumW else 0
 
     local track = instance.create("TextButton", {
         Name = "Track",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, if showValueInput then -(numW + 8) else 0, 1, 0),
+        Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 1, 0),
         Position = UDim2.fromOffset(0, 0),
         Parent = trackRow,
     }) :: TextButton
@@ -217,15 +149,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.corner(handle, halfThumb)
 
-    local valueInput: TextBox? = nil
-    local numBox: Frame? = nil
     if showValueInput then
         numBox = instance.create("Frame", {
             Name = "NumBox",
             BackgroundColor3 = tb:get("input"),
             BorderSizePixel = 0,
-            Size = UDim2.fromOffset(numW, 24),
-            Position = UDim2.new(1, -numW, 0.5, -12),
+            Size = UDim2.fromOffset(currentNumW, 24),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
             Parent = trackRow,
         }) :: Frame
         instance.corner(numBox :: Frame, cs.resolveRadius(resolved.radius, style.Radii.Input))
@@ -263,6 +194,18 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    -- Hover-revealed Reset button in header
+    local resetBtn: TextButton? = nil
+    local resetIcon: ImageLabel? = nil
+    if not cs.isNone(resolved.reset) and rowMeta.addHeaderButton then
+        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            registry:reset(flag)
+        end)
+        resetBtn.Visible = (resolved.reset == "always")
+        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
+    end
+
     -- Hover-revealed Min/Max Limits
     local showLimits = not cs.isNone(resolved.limits)
     local limitsRow: Frame? = nil
@@ -272,13 +215,13 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         local alwaysLimits = (resolved.limits == "always")
         limitsRow = instance.create("Frame", {
             Name = "LimitsRow",
-            Size = UDim2.new(1, if showValueInput then -(numW + 8) else 0, 0, if alwaysLimits then 13 else 0),
+            Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 0, if alwaysLimits then 13 else 0),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Visible = alwaysLimits,
             LayoutOrder = 3,
-            Parent = row,
+            Parent = rowMeta.row,
         }) :: Frame
 
         minLbl = instance.create("TextLabel", {
@@ -312,7 +255,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(maxLbl :: TextLabel, "TextColor3", "muted")
     end
 
-    -- Hover-revealed Description (no expansion icon, zero space reserved when absent)
+    -- Hover-revealed Description
     local descClip: Frame? = nil
     local descLabel: TextLabel? = nil
     if hasDesc then
@@ -326,7 +269,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             ClipsDescendants = true,
             Visible = alwaysDesc,
             LayoutOrder = 4,
-            Parent = row,
+            Parent = rowMeta.row,
         }) :: Frame
         descLabel = instance.create("TextLabel", {
             Name = "DescriptionText",
@@ -354,8 +297,10 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local self = setmetatable({
         _window = window,
         _flag = flag,
-        _row = row,
-        _head = head,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _head = rowMeta.topRow,
         _rail = rail,
         _fill = fill,
         _handle = handle,
@@ -363,6 +308,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         _resetBtn = resetBtn,
         _limitsRow = limitsRow,
         _descLabel = descLabel,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
         _min = min,
         _max = max,
         _step = step,
@@ -372,6 +319,20 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         _props = props,
         _callback = props.Callback or props.callback or function() end,
     }, slider)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(
+                window,
+                rowMeta.gearBtn :: TextButton,
+                flag,
+                titleText,
+                settingsSpec,
+                rowMeta.setSettingsActive
+            )
+        end)
+    end
 
     local uis = runtime.UserInputService
     local dragging = false
@@ -424,7 +385,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
         if limitsRow and minLbl and maxLbl and resolved.limits == "hover" then
             runtime.cancelTweens(limitsRow, { Size = true })
-            local wOff = if showValueInput then -(numW + 8) else 0
+            local wOff = if showValueInput then -(currentNumW + 8) else 0
             if reveal then
                 limitsRow.Visible = true
                 runtime.tween(limitsRow, tweenInfo, { Size = UDim2.new(1, wOff, 0, 13) }, anim)
@@ -450,7 +411,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             runtime.cancelTweens(descClip, { Size = true })
             runtime.cancelTweens(descLabel, { TextTransparency = true })
             if reveal then
-                local availW = math.max(120, row.AbsoluteSize.X - 16)
+                local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
                 local b = runtime.getTextSize(tostring(descText), descLabel.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
                 descClip.Visible = true
@@ -484,10 +445,17 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             fill.Size = UDim2.new(pct, 0, 1, 0)
             handle.Position = UDim2.fromScale(pct, 0.5)
         end
-        if valueInput then
+        if valueInput and numBox then
+            local formatted = formatNumber(v, decimals)
             syncingInput = true
-            valueInput.Text = formatNumber(v, decimals)
+            valueInput.Text = formatted
             syncingInput = false
+            local neededW = math.max(baseNumW, (#formatted * 7) + unitW + 14)
+            if neededW ~= currentNumW then
+                currentNumW = math.min(96, neededW)
+                numBox.Size = UDim2.fromOffset(currentNumW, 24)
+                track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
+            end
         end
     end
 
@@ -518,7 +486,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local setFromX = runtime.frameThrottle(function(x: number)
-        if not dragging or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not dragging or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         local absX = rail.AbsolutePosition.X
         local absW = math.max(1, rail.AbsoluteSize.X)
         local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
@@ -526,7 +494,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     track.InputBegan:Connect(function(input)
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             stopDrag()
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
@@ -555,20 +523,13 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end
     end)
 
-    instance.own(row, stopDrag)
+    instance.own(rowMeta.row, stopDrag)
 
-    if resetBtn then
-        resetBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            registry:reset(flag)
-        end)
-    end
-
-    row.MouseEnter:Connect(function()
+    rowMeta.row.MouseEnter:Connect(function()
         rowHovered = true
         updateHoverAccessories(true)
     end)
-    row.MouseLeave:Connect(function()
+    rowMeta.row.MouseLeave:Connect(function()
         rowHovered = false
         updateHoverAccessories(true)
     end)
@@ -606,17 +567,16 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    -- Keyboard adjustment support (Left/Right, Shift+Left/Right, Home/End when hovered or focused)
     if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
-        instance.own(row, uis.InputBegan:Connect(function(input, _gp)
+        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input)
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if not (rowHovered or inputFocused) or window._capturingKey then return end
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
             if uis.GetFocusedTextBox and uis:GetFocusedTextBox() ~= nil and uis:GetFocusedTextBox() ~= valueInput then
                 return
             end
             if inputFocused and (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right) then
-                return -- allow caret movement inside TextBox
+                return
             end
             local deltaStep = if step > 0 then step else math.max(1, (max - min) / 100)
             local mult = if (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)) then 10 else 1
@@ -633,14 +593,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end))
     end
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateDisplay(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-    instance.own(row, tb:onChange(function()
+    instance.own(rowMeta.row, tb:onChange(function()
         paintPalette(false)
     end))
 
