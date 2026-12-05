@@ -1,12 +1,13 @@
 --!strict
 -- src/components/toggle.lua
--- Scaled V18 switch toggle (40px row, 38x20 pill, 16x16 knob, 120ms slide, optional Lucide/rbxassetid Icon)
+-- SubUI V19 upgraded switch toggle (34x19 flat switch, 13px circular thumb, 240ms Expo Out, expandable description)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 local dropdown = require(script.Parent.dropdown)
 
 local toggle = {}
@@ -17,11 +18,16 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
+    local resolved = cs.resolve(window, "toggle", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Toggle")
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
     local iconInput = props.Icon or props.icon
+    local showLeadIcon = (not cs.isNone(resolved.leadingIcon)) and iconInput ~= nil
     local isCustomIcon = icons.isCustomAsset(iconInput)
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.description)) and typeof(descText) == "string" and descText ~= ""
+    local expandableDesc = hasDesc and resolved.description == "expandable"
 
     registry:register({
         flag = flag,
@@ -29,28 +35,65 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         default = defaultVal,
     })
 
-    local row = instance.create("Frame", {
-        Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, style.Radii.Control)
-    instance.padding(row, 4, 8, 4, 8)
-    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    local rowPadV = if resolved.spacing == "tight" then 2 else 4
+    local baseRowH = window:_rowHeight(style.Layout.RowHeight)
+    local tweenInfo = cs.makeTweenInfo(resolved)
 
-    local leadIcon = icons.create(iconInput, {
-        Name = "RowIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
-        Parent = row,
-    })
+    local row: Frame
+    local headHost: Frame
+
+    if hasDesc then
+        row = instance.create("Frame", {
+            Name = flag .. "_Row",
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = parentGroup._container,
+        }) :: Frame
+        instance.corner(row, cs.resolveRadius(resolved.rowRadius or "soft", style.Radii.Control))
+        instance.padding(row, rowPadV, 8, rowPadV, 8)
+        instance.list(row, { Padding = UDim.new(0, 0) })
+
+        headHost = instance.create("Frame", {
+            Name = "Head",
+            Size = UDim2.new(1, 0, 0, math.max(28, baseRowH - rowPadV * 2)),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            LayoutOrder = 1,
+            Parent = row,
+        }) :: Frame
+    else
+        row = instance.create("Frame", {
+            Name = flag .. "_Row",
+            Size = UDim2.new(1, 0, 0, baseRowH),
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = parentGroup._container,
+        }) :: Frame
+        instance.corner(row, cs.resolveRadius(resolved.rowRadius or "soft", style.Radii.Control))
+        instance.padding(row, rowPadV, 8, rowPadV, 8)
+        headHost = row
+    end
+
+    if not cs.isNone(resolved.hoverFeedback) then
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+    end
+
+    local leadIcon = if showLeadIcon
+        then icons.create(iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(15, 15),
+            Position = UDim2.new(0, 0, 0.5, -7),
+            Parent = headHost,
+        })
+        else nil
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
-    local textLeft = if leadIcon then 23 else 0
+    local textLeft = if leadIcon then 22 else 0
 
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = settingsSpec ~= nil and settingsSpec ~= false
@@ -94,26 +137,153 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
             BackgroundColor3 = tb:get("statusActive"),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            Parent = row,
+            Parent = headHost,
         }) :: Frame
         instance.corner(statusDot :: Frame, 3)
         textLeft += 12
     end
 
+    local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
+    local switchH = if resolved.size == "compact" then 17 elseif resolved.size == "large" then 21 else 19
+    local thumbD = if resolved.size == "compact" then 11 elseif resolved.size == "large" then 15 else 13
+    local thumbPad = math.floor((switchH - thumbD) / 2)
+    local rightReserve = (if hasSettings then (switchW + 46) else (switchW + 14)) + (if expandableDesc then 22 else 0)
+
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Toggle",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-1), -- 13px
+        Font = cs.resolveFont(resolved.typography),
+        TextSize = cs.resolveTextSize(resolved.fontSize, window:_fontSize(-1)),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + (if hasSettings then 82 else 48)), 1, 0),
-        Parent = row,
-    })
+        Size = UDim2.new(1, -(textLeft + rightReserve), 1, 0),
+        Parent = headHost,
+    }) :: TextLabel
     tb:bind(label, "TextColor3", "text")
+
+    local expandBtn: TextButton? = nil
+    local expandIcon: ImageLabel? = nil
+    local descClip: Frame? = nil
+    local descLabel: TextLabel? = nil
+    local descExpanded = not expandableDesc
+    local descToken = 0
+
+    if hasDesc then
+        local descSizePx = cs.resolveTextSize(resolved.descriptionSize, 10)
+        local descColorTok = if resolved.descriptionContrast == "bright" then "text" else "muted"
+
+        descClip = instance.create("Frame", {
+            Name = "DescriptionClip",
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = descExpanded,
+            LayoutOrder = 2,
+            Parent = row,
+        }) :: Frame
+
+        descLabel = instance.create("TextLabel", {
+            Name = "DescriptionText",
+            Text = tostring(descText),
+            Font = Enum.Font.Gotham,
+            TextSize = descSizePx,
+            LineHeight = 1.35,
+            TextColor3 = tb:get(descColorTok),
+            TextTransparency = if descExpanded then 0 else 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(textLeft, 2),
+            Size = UDim2.new(1, -textLeft, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = descClip,
+        }) :: TextLabel
+        tb:bind(descLabel :: TextLabel, "TextColor3", descColorTok)
+
+        local function measureDescHeight(): number
+            local availW = math.max(120, (row.AbsoluteSize.X - 16 - textLeft))
+            local bounds = runtime.getTextSize(tostring(descText), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
+            return math.max(16, math.ceil(bounds.Y * 1.15) + 6)
+        end
+
+        if descExpanded and descClip then
+            descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
+        end
+
+        if expandableDesc then
+            local expandRight = if hasSettings then (switchW + 40) else (switchW + 10)
+            expandBtn = instance.create("TextButton", {
+                Name = "DescExpandBtn",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(20, 20),
+                Position = UDim2.new(1, -(expandRight + 18), 0.5, -10),
+                Parent = headHost,
+            }) :: TextButton
+            instance.corner(expandBtn :: TextButton, 4)
+            expandIcon = icons.create("plus", {
+                Name = "ExpandIcon",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(11, 11),
+                Parent = expandBtn,
+            })
+            if expandIcon then
+                tb:bind(expandIcon, "ImageColor3", "muted")
+            end
+
+            local function setDescExpanded(open: boolean, animated: boolean)
+                descExpanded = open
+                descToken += 1
+                local myToken = descToken
+                local anim = animated and window._animations
+                if expandIcon then
+                    local nextImg = icons.get(if open then "minus" else "plus")
+                    if nextImg then
+                        expandIcon.Image = nextImg
+                    end
+                end
+                if not descClip or not descLabel then
+                    return
+                end
+                runtime.cancelTweens(descClip, { Size = true })
+                runtime.cancelTweens(descLabel, { TextTransparency = true })
+                if open then
+                    local targetH = measureDescHeight()
+                    descClip.Visible = true
+                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
+                else
+                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
+                    if anim then
+                        task.delay(cs.resolveDuration(resolved) + 0.02, function()
+                            if descToken == myToken and not descExpanded and descClip and descClip.Parent then
+                                descClip.Visible = false
+                            end
+                        end)
+                    else
+                        descClip.Visible = false
+                    end
+                end
+            end
+
+            if expandBtn then
+                expandBtn.MouseButton1Click:Connect(function()
+                    if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
+                        return
+                    end
+                    setDescExpanded(not descExpanded, true)
+                end)
+            end
+        end
+    end
 
     local gearBtn: TextButton? = nil
     if hasSettings then
@@ -124,8 +294,8 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(style.Layout.GearHit, style.Layout.GearHit),
-            Position = UDim2.new(1, -72, 0.5, -math.floor(style.Layout.GearHit / 2)),
-            Parent = row,
+            Position = UDim2.new(1, -(switchW + 34), 0.5, -math.floor(style.Layout.GearHit / 2)),
+            Parent = headHost,
         }) :: TextButton
         instance.corner(gearBtn :: TextButton, style.Radii.Control)
         local gIcon = icons.create("settings", {
@@ -143,38 +313,39 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    -- Padded 42x28 hitbox around 34x18 visual switch (keeps visual compact while meeting hit target floor)
+    -- Padded hitbox around 34x19 visual switch
+    local hitW = math.max(42, switchW + 8)
+    local hitH = math.max(28, switchH + 8)
     local switchHit = instance.create("TextButton", {
         Name = "SwitchHit",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(style.Layout.ToggleHitW, style.Layout.ToggleHitH),
-        Position = UDim2.new(1, -40, 0.5, -math.floor(style.Layout.ToggleHitH / 2)),
-        Parent = row,
+        Size = UDim2.fromOffset(hitW, hitH),
+        Position = UDim2.new(1, -(hitW - 2), 0.5, -math.floor(hitH / 2)),
+        Parent = headHost,
     }) :: TextButton
 
     local switch = instance.create("Frame", {
         Name = "Switch",
         BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(34, 18),
+        Size = UDim2.fromOffset(switchW, switchH),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         BorderSizePixel = 0,
         Parent = switchHit,
-    })
-    instance.corner(switch, 9)
-    local swStroke = instance.stroke(switch, tb:get("border"), 1, style.Alpha.Border)
+    }) :: Frame
+    instance.corner(switch, math.ceil(switchH / 2))
 
     local knob = instance.create("Frame", {
         Name = "Knob",
-        BackgroundColor3 = tb:get("muted"),
-        Size = UDim2.fromOffset(12, 12),
-        Position = UDim2.fromOffset(3, 3),
+        BackgroundColor3 = tb:get("text"),
+        Size = UDim2.fromOffset(thumbD, thumbD),
+        Position = UDim2.fromOffset(thumbPad, thumbPad),
         BorderSizePixel = 0,
         Parent = switch,
-    })
-    instance.corner(knob, 6)
+    }) :: Frame
+    instance.corner(knob, math.ceil(thumbD / 2))
 
     local self = setmetatable({
         _window = window,
@@ -182,11 +353,15 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         _flag = flag,
         _row = row,
         _switch = switchHit,
+        _switchTrack = switch,
         _knob = knob,
         _statusDot = statusDot,
         _gearBtn = gearBtn,
+        _expandBtn = expandBtn,
+        _descLabel = descLabel,
         _settingsSpec = settingsSpec,
         _props = props,
+        _style = resolved,
         _callback = props.Callback or props.callback or function() end,
     }, toggle)
 
@@ -196,26 +371,32 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
+    local function resolveSwitchPalette(val: boolean): (Color3, Color3)
+        local isLight = cs.isLightTheme(tb)
+        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "input", -0.04)
+        local onTrack = if resolved.contrast == "high"
+            then tb:get("accent")
+            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.06 else 0.14)
+        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if resolved.contrast == "high" then "ink" else "text", 0)
+        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, "text", if isLight then 0.12 else -0.18)
+        return if val then onTrack else offTrack, if val then thumbOn else thumbOff
+    end
+
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then 19 else 3
-        local targetBg = if val then tb:get("accent") else tb:get("input")
-        local targetKnob = if val then tb:get("ink") else tb:get("muted")
+        local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
+        local targetBg, targetKnob = resolveSwitchPalette(val)
 
-        runtime.tween(knob, runtime.Presets.Toggle, {
-            Position = UDim2.fromOffset(targetX, 3),
+        runtime.tween(knob, tweenInfo, {
+            Position = UDim2.fromOffset(targetX, thumbPad),
             BackgroundColor3 = targetKnob,
         }, anim)
-        runtime.tween(switch, runtime.Presets.Toggle, {
+        runtime.tween(switch, tweenInfo, {
             BackgroundColor3 = targetBg,
-        }, anim)
-        runtime.tween(swStroke, runtime.Presets.Toggle, {
-            Color = tb:get("border"),
-            Transparency = if val then 1 else style.Alpha.Border,
         }, anim)
         if statusDot then
             statusDot.BackgroundColor3 = tb:get("statusActive")
-            runtime.tween(statusDot, runtime.Presets.Toggle, {
+            runtime.tween(statusDot, tweenInfo, {
                 BackgroundTransparency = if val then 0 else 1,
             }, anim)
             if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
@@ -225,22 +406,30 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     end
 
     switchHit.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
+            return
+        end
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-instance.own(row, tb:onChange(function()
+    instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
     end))
 
-instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
+    instance.own(row, window._layoutSignal:Connect(function()
+        local nextH = window:_rowHeight(style.Layout.RowHeight)
+        if hasDesc then
+            headHost.Size = UDim2.new(1, 0, 0, math.max(28, nextH - rowPadV * 2))
+        else
+            row.Size = UDim2.new(1, 0, 0, nextH)
+        end
     end))
 
     updateVisual(registry:get(flag), false)

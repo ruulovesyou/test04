@@ -15,6 +15,7 @@ local motionEngine = require(script.motionEngine)
 local lifecycle = require(script.lifecycle)
 local storage = require(script.storage)
 local configManager = require(script.configManager)
+local componentStyle = require(script.componentStyle)
 
 return {
     Instance = instance,
@@ -25,6 +26,7 @@ return {
     Drag = drag,
     Icons = icons,
     Style = style,
+    ComponentStyle = componentStyle,
     PositionEngine = positionEngine,
     MotionEngine = motionEngine,
     Lifecycle = lifecycle,

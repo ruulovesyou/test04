@@ -11,6 +11,7 @@ local drag = require(utility.drag)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
@@ -854,33 +855,46 @@ function window.new(framework: any, props: { [string]: any }?)
 
     self._searchPortal = searchPortal.attach(self, initScope)
     if runtime.UserInputService then
+        local function resolveInputToken(input: InputObject): string?
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                return input.KeyCode.Name
+            elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+                return "MouseButton1"
+            elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+                return "MouseButton2"
+            elseif input.UserInputType == Enum.UserInputType.MouseButton3 then
+                return "MouseButton3"
+            end
+            return nil
+        end
+
         self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
-            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             local uis = runtime.UserInputService
-            local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
-            if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
-                searchBox:CaptureFocus()
-                return
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+                if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
+                    searchBox:CaptureFocus()
+                    return
+                end
+                if self._searchPortal and self._searchPortal:HandleKey(input.KeyCode) then
+                    return
+                end
             end
-            if self._searchPortal and self._searchPortal:HandleKey(input.KeyCode) then
-                return
-            end
-            if not gp and not self._capturingKey and self._keybinds then
-                local keyName = input.KeyCode.Name
+            local keyName = resolveInputToken(input)
+            if keyName and not gp and not self._capturingKey and self._keybinds then
                 for _, kb in ipairs(self._keybinds) do
                     if kb.onInputBegan then
-                        kb.onInputBegan(keyName)
+                        kb.onInputBegan(keyName, input)
                     end
                 end
             end
         end))
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
-            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            if not self._capturingKey and self._keybinds then
-                local keyName = input.KeyCode.Name
+            local keyName = resolveInputToken(input)
+            if keyName and not self._capturingKey and self._keybinds then
                 for _, kb in ipairs(self._keybinds) do
                     if kb.onInputEnded then
-                        kb.onInputEnded(keyName)
+                        kb.onInputEnded(keyName, input)
                     end
                 end
             end
@@ -984,6 +998,25 @@ function window:_rowHeight(base: number?): number
     return math.max(style.Layout.CompactRowHeight, b)
 end
 
+local function formatCopyValue(val: any): string?
+    if val == nil then
+        return nil
+    end
+    if typeof(val) == "Color3" then
+        return string.format("#%02X%02X%02X", math.round(val.R * 255), math.round(val.G * 255), math.round(val.B * 255))
+    elseif typeof(val) == "table" then
+        if val.key ~= nil then
+            return tostring(val.key)
+        end
+        local parts = {}
+        for _, item in ipairs(val) do
+            table.insert(parts, tostring(item))
+        end
+        return table.concat(parts, ", ")
+    end
+    return tostring(val)
+end
+
 function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
     local entry: any = {
         row = row,
@@ -1006,11 +1039,21 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     if p then
         local tipText = p.Tooltip or p.tooltip
         if typeof(tipText) == "string" and tipText ~= "" and self._tooltip then
-            self._tooltip:Attach(row, tipText)
+            self._tooltip:Attach(row, tipText, {
+                shortcut = p.Shortcut or p.shortcut,
+                showDisabled = true,
+            })
+        end
+        if self._tooltip then
+            local rowLbl = row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
+            if rowLbl and rowLbl:IsA("TextLabel") then
+                self._tooltip:AttachTruncated(rowLbl)
+            end
         end
 
         local dep = p.Depends or p.depends
         if typeof(dep) == "table" and dep.flag then
+            local isAutoY = (row.AutomaticSize == Enum.AutomaticSize.Y)
             local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
             local function evalDepends(animated: boolean?)
                 entry._visibilityToken = (entry._visibilityToken or 0) + 1
@@ -1033,7 +1076,11 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 local anim = (animated == true) and self._animations
                 if match then
                     row.Visible = true
-                    if anim then
+                    if isAutoY then
+                        row.ClipsDescendants = false
+                        row.AutomaticSize = Enum.AutomaticSize.Y
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                    elseif anim then
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
@@ -1044,7 +1091,11 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.Size = UDim2.new(1, 0, 0, targetH)
                     end
                 else
-                    if anim then
+                    if isAutoY then
+                        row.AutomaticSize = Enum.AutomaticSize.None
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Visible = false
+                    elseif anim then
                         row.ClipsDescendants = true
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
                         task.delay(style.Timing.Toggle + 0.02, function()
@@ -1069,17 +1120,116 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         end
     end
 
-    if flag and flag ~= "" then
-        -- Hover Favorites Star in reserved right gutter (parent to Head on UIListLayout rows so it never drops below controls)
-        if kind ~= "paragraph" then
-            local hasList = row:FindFirstChildOfClass("UIListLayout") ~= nil
-            local headHost = if hasList then row:FindFirstChild("Head") else nil
-            local starHost: GuiObject = (headHost or row) :: GuiObject
+    if flag and flag ~= "" and kind ~= "paragraph" then
+        local menuStyle = cs.resolve(self, "contextmenu", p)
+        local hasList = row:FindFirstChildOfClass("UIListLayout") ~= nil
+        local headHost = if hasList then row:FindFirstChild("Head") else nil
+        local actionHost: GuiObject = (headHost or row) :: GuiObject
 
+        local function buildMenuItems(): { any }
+            local items: { any } = {}
+            local pinned = self._pins[flag] == true
+            if not cs.isNone(menuStyle.favorite) then
+                table.insert(items, {
+                    label = if pinned then "Unpin from Favorites" else "Pin to Favorites",
+                    icon = "star",
+                    checked = pinned,
+                    onClick = function()
+                        if self._pins[flag] then
+                            self._pins[flag] = nil
+                        else
+                            self._pins[flag] = true
+                        end
+                        if entry._syncStar then entry._syncStar() end
+                        if self._configManager then self._configManager:MarkDirty() end
+                        if self._favActive then self:_renderFavorites() end
+                    end,
+                })
+            end
+
+            local hasRegisteredSpec = self._registry:getSpec(flag) ~= nil
+            if not cs.isNone(menuStyle.copy) and hasRegisteredSpec then
+                local copyVal = formatCopyValue(self._registry:get(flag))
+                if copyVal ~= nil then
+                    table.insert(items, {
+                        label = "Copy value",
+                        icon = "copy",
+                        onClick = function()
+                            cs.copyToClipboard(copyVal)
+                        end,
+                    })
+                end
+            end
+
+            if elem and elem._openSettings then
+                table.insert(items, {
+                    label = "Settings",
+                    icon = "settings",
+                    onClick = function()
+                        elem:_openSettings()
+                    end,
+                })
+            end
+
+            local customActions = p and (p.ContextActions or p.contextActions)
+            if typeof(customActions) == "table" then
+                for _, act in ipairs(customActions) do
+                    if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
+                        table.insert(items, {
+                            label = act.label or act.Label,
+                            icon = act.icon or act.Icon,
+                            disabled = act.disabled or act.Disabled,
+                            destructive = act.destructive or act.Destructive,
+                            confirm = act.confirm or act.Confirm,
+                            onClick = act.onClick or act.OnClick or act.Callback,
+                        })
+                    end
+                end
+            end
+
+            if not cs.isNone(menuStyle.reset) and hasRegisteredSpec then
+                table.insert(items, {
+                    label = "Reset value",
+                    icon = "rotate-ccw",
+                    destructive = (menuStyle.destructive ~= "none" and menuStyle.destructive ~= false),
+                    confirm = if menuStyle.confirmation == "enabled"
+                        then {
+                            Title = "Reset " .. label .. "?",
+                            Body = "Restore this control to its default value?",
+                            ConfirmText = "Reset",
+                            CancelText = "Cancel",
+                            Icon = "rotate-ccw",
+                        }
+                        else nil,
+                    onClick = function()
+                        self:Reset(flag)
+                    end,
+                })
+            end
+
+            return items
+        end
+
+        local function openElementMenu(anchorObj: GuiObject)
+            local dur = cs.resolveDuration(menuStyle)
+            local easeName, easeDir = cs.resolveEasing(menuStyle)
+            self._popover:OpenContextMenu(anchorObj, buildMenuItems(), {
+                width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
+                elementMenu = true,
+                noBackdrop = (menuStyle.backdrop == "none" or menuStyle.backdrop == false),
+                gap = if menuStyle.offset == "none" then 0 else 4,
+                placement = "right_aligned",
+                duration = dur,
+                easingStyle = (Enum.EasingStyle :: any)[easeName],
+                easingDirection = (Enum.EasingDirection :: any)[easeDir],
+            })
+        end
+
+        if menuStyle.trigger ~= "rightclick" and menuStyle.trigger ~= "none" then
             if not hasList then
                 local rowPad = row:FindFirstChildOfClass("UIPadding")
                 if rowPad then
-                    (rowPad :: UIPadding).PaddingRight = UDim.new(0, style.Layout.FavStarGutter)
+                    (rowPad :: UIPadding).PaddingRight = UDim.new(0, 30)
                 end
             elseif headHost then
                 local cntLbl = headHost:FindFirstChild("Count")
@@ -1088,95 +1238,50 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 end
             end
 
-            local starBtn = instance.create("TextButton", {
-                Name = "FavStarBtn",
+            local menuBtn = instance.create("TextButton", {
+                Name = "ContextMenuBtn",
                 Text = "",
                 AutoButtonColor = false,
+                BackgroundColor3 = self._themeBinder:get("hover"),
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(24, 24),
-                Position = if hasList then UDim2.new(1, -22, 0.5, -12) else UDim2.new(1, 2, 0.5, -12),
+                Size = UDim2.fromOffset(20, 20),
+                Position = if hasList then UDim2.new(1, -20, 0.5, -10) else UDim2.new(1, 4, 0.5, -10),
                 ZIndex = 12,
-                Parent = starHost,
+                Parent = actionHost,
             }) :: TextButton
-            local starIcon = icons.create("star", {
-                Name = "StarIcon",
+            instance.corner(menuBtn, 4)
+            local dotsIcon = icons.create("more-horizontal", {
+                Name = "DotsIcon",
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(13, 13),
-                ImageTransparency = if self._pins[flag] then 0.1 else 1,
-                ImageColor3 = if self._pins[flag] then self._themeBinder:get("accent") else self._themeBinder:get("muted"),
+                Size = UDim2.fromOffset(12, 12),
+                ImageTransparency = 0.45,
+                ImageColor3 = self._themeBinder:get("muted"),
                 ZIndex = 13,
-                Parent = starBtn,
+                Parent = menuBtn,
             })
-            local rowHovered = false
-            local function syncStar(animated: boolean)
-                if not starIcon then return end
-                local isPinned = self._pins[flag] == true
-                local targetTrans = if isPinned then 0.05 elseif rowHovered then 0.25 else 1
-                local targetCol = if isPinned then self._themeBinder:get("accent") else self._themeBinder:get("muted")
-                runtime.tween(starIcon, runtime.Presets.Fast, {
-                    ImageTransparency = targetTrans,
-                    ImageColor3 = targetCol,
-                }, animated and self._animations)
+            if dotsIcon then
+                self._themeBinder:bind(dotsIcon, "ImageColor3", "muted")
             end
-            row.MouseEnter:Connect(function() rowHovered = true; syncStar(true) end)
-            row.MouseLeave:Connect(function() rowHovered = false; syncStar(true) end)
-            entry._syncStar = function() syncStar(true) end
-            starBtn.MouseButton1Click:Connect(function()
-                if self._pins[flag] then
-                    self._pins[flag] = nil
-                    self:Notify("Removed from favorites")
-                else
-                    self._pins[flag] = true
-                    self:Notify("Added to favorites")
-                end
-                syncStar(true)
-                if self._configManager then self._configManager:MarkDirty() end
-                if self._favActive then self:_renderFavorites() end
+            instance.attachHover(menuBtn, self._themeBinder, "transparent", "hover", nil, runtime, function()
+                return self._animations
+            end)
+            entry._contextMenuBtn = menuBtn
+
+            menuBtn.MouseButton1Click:Connect(function()
+                if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
+                openElementMenu(menuBtn)
             end)
         end
 
-        row.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton2 then
-                local pinned = self._pins[flag] == true
-                local items: { any } = {
-                    {
-                        label = if pinned then "Remove favorite" else "Add to favorites",
-                        icon = "star",
-                        onClick = function()
-                            if self._pins[flag] then
-                                self._pins[flag] = nil
-                                self:Notify("Removed from favorites")
-                            else
-                                self._pins[flag] = true
-                                self:Notify("Added to favorites")
-                            end
-                            if entry._syncStar then entry._syncStar() end
-                            if self._configManager then self._configManager:MarkDirty() end
-                            if self._favActive then self:_renderFavorites() end
-                        end,
-                    },
-                }
-                if elem and elem._openSettings then
-                    table.insert(items, {
-                        label = "Settings",
-                        icon = "settings",
-                        onClick = function()
-                            elem:_openSettings()
-                        end,
-                    })
+        if menuStyle.trigger == "rightclick" or menuStyle.trigger == "both" then
+            row.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                    if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
+                    openElementMenu(row)
                 end
-                table.insert(items, {
-                    label = "Reset defaults",
-                    icon = "rotate-ccw",
-                    onClick = function()
-                        self:Reset(flag)
-                        self:Notify("Default value restored")
-                    end,
-                })
-                self._popover:OpenContextMenu(row, items)
-            end
-        end)
+            end)
+        end
     end
 end
 
@@ -1213,6 +1318,15 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
             instance.corner(blocker, style.Radii.Control)
             pcall(function() blocker.InputSink = Enum.InputSink.All end)
             tb:bind(blocker, "BackgroundColor3", "panel")
+            if self._tooltip and entry.props then
+                local tipText = entry.props.Tooltip or entry.props.tooltip
+                if typeof(tipText) == "string" and tipText ~= "" then
+                    self._tooltip:Attach(blocker, tipText, {
+                        shortcut = entry.props.Shortcut or entry.props.shortcut,
+                        showDisabled = true,
+                    })
+                end
+            end
             entry._disabledOverlay = blocker
         end
         entry._disabledOverlay.Visible = true

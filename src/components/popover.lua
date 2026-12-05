@@ -7,6 +7,7 @@ local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local motionEngine = require(utility.motionEngine)
 local updatesModal = require(script.Parent.updatesModal)
@@ -25,6 +26,11 @@ export type OpenOptions = {
     gap: number?,
     placement: positionEngine.PlacementMode?,
     cornerRadius: number?,
+    easingStyle: any?,
+    easingDirection: any?,
+    surfaceToken: string?,
+    padding: number?,
+    scaleFade: boolean?,
 }
 
 local function clearChildren(frame: Instance)
@@ -336,7 +342,7 @@ function popover:_refreshDimmer()
             minTrans = if minTrans == nil then entry.dimTrans else math.min(minTrans, entry.dimTrans)
         end
     end
-    if self._menu.Visible then
+    if self._menu.Visible and not (self._menuOpts and self._menuOpts.noBackdrop) then
         minTrans = if minTrans == nil then 0.75 else math.min(minTrans, 0.75)
     end
     if self._dialogMask.Visible then
@@ -510,26 +516,44 @@ function popover:CloseTop()
     table.insert(self._closing, top)
     self:_refreshDimmer()
 
-    motionEngine.close(
-        top.panel,
-        top.scaleObj,
-        top.animType,
-        top.duration,
-        self._window._animations,
-        function()
-            for i = #self._closing, 1, -1 do
-                if self._closing[i] == top then
-                    table.remove(self._closing, i)
-                    break
-                end
+    local onCloseDone = function()
+        for i = #self._closing, 1, -1 do
+            if self._closing[i] == top then
+                table.remove(self._closing, i)
+                break
             end
-            self:_destroyEntry(top)
-            if #self._stack == 0 and #self._closing == 0 then self._zCursor = 62 end
-            self:_refreshDimmer()
-        end,
-        myToken,
-        function() return top.token end
-    )
+        end
+        self:_destroyEntry(top)
+        if #self._stack == 0 and #self._closing == 0 then self._zCursor = 62 end
+        self:_refreshDimmer()
+    end
+
+    if top.scaleFade then
+        motionEngine.closeScaleFade(
+            top.panel,
+            top.scaleObj,
+            self._window._animations,
+            onCloseDone,
+            myToken,
+            function() return top.token end,
+            top.duration,
+            top.easingStyle,
+            top.easingDirection
+        )
+    else
+        motionEngine.close(
+            top.panel,
+            top.scaleObj,
+            top.animType,
+            top.duration,
+            self._window._animations,
+            onCloseDone,
+            myToken,
+            function() return top.token end,
+            top.easingStyle,
+            top.easingDirection
+        )
+    end
 end
 
 function popover:CloseContextMenu(animated: boolean?)
@@ -538,6 +562,10 @@ function popover:CloseContextMenu(animated: boolean?)
     if self._menuCleanup then
         self._menuCleanup()
         self._menuCleanup = nil
+    end
+    if self._menuKeyConn then
+        self._menuKeyConn:Disconnect()
+        self._menuKeyConn = nil
     end
     local prevAnchor = self._menuAnchor
     self._menuAnchor = nil
@@ -553,8 +581,12 @@ function popover:CloseContextMenu(animated: boolean?)
         return
     end
 
-    local useAnim = (animated ~= false) and (opts ~= nil and opts.animated440 == true) and (self._window._animations ~= false)
-    if useAnim then
+    local useAnim440 = (animated ~= false) and (opts ~= nil and opts.animated440 == true) and (self._window._animations ~= false)
+    local useElementAnim = (animated ~= false) and (opts ~= nil and opts.elementMenu == true) and (self._window._animations ~= false)
+    if useAnim440 or useElementAnim then
+        local closeDur = if useAnim440 then motionEngine.MODAL_DURATION else (opts and opts.duration or 0.24)
+        local easeStyle = if useElementAnim then (opts and opts.easingStyle or Enum.EasingStyle.Exponential) else nil
+        local easeDir = if useElementAnim then (opts and opts.easingDirection or Enum.EasingDirection.Out) else nil
         motionEngine.closeScaleFade(self._menu, self._menuScale, true, function()
             if self._menuToken == myToken then
                 clearChildren(self._menu)
@@ -563,7 +595,7 @@ function popover:CloseContextMenu(animated: boolean?)
                 self._menu.BackgroundTransparency = 0
                 self:_refreshDimmer()
             end
-        end, myToken, function() return self._menuToken end, motionEngine.MODAL_DURATION)
+        end, myToken, function() return self._menuToken end, closeDur, easeStyle, easeDir)
         self:_refreshDimmer()
     else
         runtime.cancelTweens(self._menu)
@@ -729,12 +761,13 @@ function popover:Open(
     local gap = if opts.gap ~= nil then opts.gap else 8
     local placement: positionEngine.PlacementMode = opts.placement or "adaptive_below"
     local dimTrans = if opts.dimTransparency ~= nil then opts.dimTransparency else 0.75
+    local surfaceToken = opts.surfaceToken or "pop"
 
     -- Borderless overlay frame (Section 5 & 6: Border = None)
     local pop = instance.create("Frame", {
         Name = "Popover_" .. kind,
         Size = UDim2.fromOffset(width, height),
-        BackgroundColor3 = tb:get("pop"),
+        BackgroundColor3 = tb:get(surfaceToken),
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         Visible = false,
@@ -745,10 +778,10 @@ function popover:Open(
     pop.Active = true
     pcall(function() pop.InputSink = Enum.InputSink.All end)
     instance.corner(pop, radius)
-    local padVal = if hideHeader then 8 else 14
+    local padVal = if opts.padding ~= nil then opts.padding elseif hideHeader then 8 else 14
     local popPad = instance.padding(pop, padVal, padVal, padVal, padVal)
     instance.shadow(pop, 28, style.Alpha.Shadow, self._root)
-    tb:bind(pop, "BackgroundColor3", "pop")
+    tb:bind(pop, "BackgroundColor3", surfaceToken)
 
     local popScale = instance.create("UIScale", {
         Name = "PopScale",
@@ -832,6 +865,9 @@ function popover:Open(
         pad = popPad,
         animType = animType,
         duration = duration,
+        easingStyle = opts.easingStyle,
+        easingDirection = opts.easingDirection,
+        scaleFade = opts.scaleFade == true,
         dimTrans = dimTrans,
         gap = gap,
         placement = placement,
@@ -893,31 +929,52 @@ function popover:Open(
     self:_refreshDimmer()
     self._token += 1
     local myToken = entry.token
-    motionEngine.open(
-        pop,
-        popScale,
-        animType,
-        duration,
-        pop.Position,
-        0,
-        self._window._animations,
-        myToken,
-        function() return entry.token end
-    )
+    if entry.scaleFade then
+        motionEngine.openScaleFade(
+            pop,
+            popScale,
+            0,
+            self._window._animations,
+            myToken,
+            function() return entry.token end,
+            duration,
+            entry.easingStyle,
+            entry.easingDirection
+        )
+    else
+        motionEngine.open(
+            pop,
+            popScale,
+            animType,
+            duration,
+            pop.Position,
+            0,
+            self._window._animations,
+            myToken,
+            function() return entry.token end,
+            entry.easingStyle,
+            entry.easingDirection
+        )
+    end
 end
 
 function popover:OpenContextMenu(
     anchor: GuiObject,
-    items: { { label: string, icon: string?, checked: boolean?, onClick: () -> () } },
-    opts: { width: number?, keepStackOpen: boolean?, animated440: boolean?, gap: number?, placement: string?, onClose: (() -> ())? }?
+    items: { { label: string, icon: string?, checked: boolean?, disabled: boolean?, destructive: boolean?, confirm: any?, onClick: () -> () } },
+    opts: { width: number?, keepStackOpen: boolean?, animated440: boolean?, elementMenu: boolean?, noBackdrop: boolean?, gap: number?, placement: string?, duration: number?, easingStyle: any?, easingDirection: any?, onClose: (() -> ())? }?
 )
     local keepStackOpen = opts ~= nil and opts.keepStackOpen == true
-    if keepStackOpen then
+    local isElementMenu = opts ~= nil and opts.elementMenu == true
+    if keepStackOpen or isElementMenu then
         if self._menu.Visible and self._menuAnchor == anchor then
             self:CloseContextMenu(true)
             return
         end
-        self:CloseContextMenu(false)
+        if keepStackOpen then
+            self:CloseContextMenu(false)
+        else
+            self:Close()
+        end
     else
         self:Close()
     end
@@ -929,71 +986,156 @@ function popover:OpenContextMenu(
     self._menuAnchor = anchor
 
     local menuZ = if keepStackOpen then math.max(74, self._zCursor + 6) else 68
-    local menuWidth = (opts and opts.width) or 188
+    local menuWidth = (opts and opts.width) or (if isElementMenu then 165 else 188)
     local rowH = if opts and opts.animated440 then 28 else 30
-    local padH = if opts and opts.animated440 then 4 else 6
+    local padH = if (opts and opts.animated440) or isElementMenu then 4 else 6
+    local rowCorner = if isElementMenu then 4 else style.Radii.Control
+    local textSize = if isElementMenu then 11 else 12
+    local textFont = if isElementMenu then Enum.Font.Gotham else Enum.Font.GothamMedium
+
     self._menu.ZIndex = menuZ
+    self._menu.ScrollBarThickness = if isElementMenu then 0 else 2
     self._menu.BackgroundColor3 = if opts and opts.animated440 then tb:get("filledSection") else tb:get("pop")
+    local existingPad = self._menu:FindFirstChildOfClass("UIPadding")
+    if existingPad and existingPad:IsA("UIPadding") then
+        existingPad.PaddingTop = UDim.new(0, padH)
+        existingPad.PaddingRight = UDim.new(0, padH)
+        existingPad.PaddingBottom = UDim.new(0, padH)
+        existingPad.PaddingLeft = UDim.new(0, padH)
+    end
 
     clearChildren(self._menu)
-    for i, item in ipairs(items) do
-        local btn = instance.create("TextButton", {
-            Name = "MenuItem_" .. tostring(i),
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("hover"),
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, rowH),
-            LayoutOrder = i,
-            ZIndex = menuZ + 1,
-            Parent = self._menu,
-        })
-        instance.corner(btn, style.Radii.Control)
-        instance.padding(btn, 0, 8, 0, 8)
-        instance.attachRowHover(btn, tb, runtime, function()
-            return self._window._animations
-        end)
+    local visibleItems: { { btn: TextButton, item: any } } = {}
+    local focusIdx = 0
 
-        local hasIcon = typeof(item.icon) == "string" and item.icon ~= ""
-        if hasIcon then
-            local ic = icons.create(item.icon :: string, {
-                Size = UDim2.fromOffset(13, 13),
-                Position = UDim2.new(0, 0, 0.5, -6),
+    local function paintMenuFocus()
+        for idx, entry in ipairs(visibleItems) do
+            local isFocused = (idx == focusIdx)
+            entry.btn.BackgroundColor3 = tb:get("hover")
+            entry.btn.BackgroundTransparency = if isFocused then 0.25 else 1
+        end
+    end
+
+    local function invokeItem(item: any)
+        if keepStackOpen then
+            self:CloseContextMenu(false)
+        else
+            self:Close()
+        end
+        local function runAction()
+            local ok, err = pcall(item.onClick)
+            if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
+        end
+        if item.confirm then
+            local cTbl = if typeof(item.confirm) == "table" then item.confirm else {}
+            self:Confirm(
+                cTbl.Title or item.label,
+                cTbl.Body or ("Are you sure you want to " .. string.lower(item.label) .. "?"),
+                runAction,
+                {
+                    Icon = cTbl.Icon or "alert-triangle",
+                    ConfirmText = cTbl.ConfirmText or "Confirm",
+                    CancelText = cTbl.CancelText or "Cancel",
+                    Duration = 0.24,
+                    EasingStyle = Enum.EasingStyle.Exponential,
+                    EasingDirection = Enum.EasingDirection.Out,
+                }
+            )
+        else
+            runAction()
+        end
+    end
+
+    local visibleCount = 0
+    for i, item in ipairs(items) do
+        if item.disabled ~= true then
+            visibleCount += 1
+            local btn = instance.create("TextButton", {
+                Name = "MenuItem_" .. tostring(i),
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundColor3 = tb:get("hover"),
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, rowH),
+                LayoutOrder = visibleCount,
+                ZIndex = menuZ + 1,
+                Parent = self._menu,
+            }) :: TextButton
+            instance.corner(btn, rowCorner)
+            instance.padding(btn, 0, 8, 0, 8)
+            instance.attachRowHover(btn, tb, runtime, function()
+                return self._window._animations
+            end)
+
+            if isElementMenu then
+                cs.attachPressScale(btn, nil, function() return self._window._animations end, 0.97)
+                cs.attachFocusFeedback(btn, function(isFoc)
+                    btn.BackgroundColor3 = tb:get("hover")
+                    btn.BackgroundTransparency = if isFoc then 0.25 else 1
+                end)
+            end
+
+            local hasIcon = typeof(item.icon) == "string" and item.icon ~= ""
+            local isDestructive = item.destructive == true
+            if hasIcon then
+                local ic = icons.create(item.icon :: string, {
+                    Size = UDim2.fromOffset(13, 13),
+                    Position = UDim2.new(0, 0, 0.5, -6),
+                    ZIndex = menuZ + 2,
+                    Parent = btn,
+                })
+                if ic then
+                    tb:bind(ic, "ImageColor3", if item.checked or isDestructive then "text" else "muted")
+                end
+            end
+
+            local labelCol = if isDestructive
+                then cs.shiftColor(tb:get("text"), 0.2, cs.isLightTheme(tb))
+                else tb:get("text")
+            local lbl = instance.create("TextLabel", {
+                Text = item.label,
+                Font = if isDestructive and isElementMenu then Enum.Font.GothamMedium else textFont,
+                TextSize = textSize,
+                TextColor3 = labelCol,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                BackgroundTransparency = 1,
+                Position = if hasIcon then UDim2.fromOffset(20, 0) else UDim2.fromOffset(0, 0),
+                Size = if hasIcon then UDim2.new(1, -20, 1, 0) else UDim2.new(1, 0, 1, 0),
                 ZIndex = menuZ + 2,
                 Parent = btn,
             })
-            if ic then tb:bind(ic, "ImageColor3", if item.checked then "text" else "muted") end
-        end
-
-        local lbl = instance.create("TextLabel", {
-            Text = item.label,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Position = if hasIcon then UDim2.fromOffset(20, 0) else UDim2.fromOffset(0, 0),
-            Size = if hasIcon then UDim2.new(1, -20, 1, 0) else UDim2.new(1, 0, 1, 0),
-            ZIndex = menuZ + 2,
-            Parent = btn,
-        })
-        tb:bind(lbl, "TextColor3", "text")
-
-        btn.MouseButton1Click:Connect(function()
-            if keepStackOpen then
-                self:CloseContextMenu(false)
-            else
-                self:Close()
+            if not isDestructive then
+                tb:bind(lbl, "TextColor3", "text")
             end
-            local ok, err = pcall(item.onClick)
-            if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
-        end)
+
+            table.insert(visibleItems, { btn = btn, item = item })
+            local myIdx = #visibleItems
+            btn.MouseEnter:Connect(function()
+                focusIdx = myIdx
+                if isElementMenu then paintMenuFocus() end
+            end)
+            btn.MouseLeave:Connect(function()
+                if focusIdx == myIdx then
+                    focusIdx = 0
+                    if isElementMenu then paintMenuFocus() end
+                end
+            end)
+            btn.MouseButton1Click:Connect(function()
+                invokeItem(item)
+            end)
+        end
     end
 
-    local approxHeight = #items * (rowH + 2) + padH * 2
+    if visibleCount == 0 then
+        self:CloseContextMenu(false)
+        return
+    end
+
+    local approxHeight = visibleCount * (rowH + 2) + padH * 2
     self._menuHeight = approxHeight
     local scale = math.max(0.5, self._window._scale or 1)
+    local menuGap = if opts and opts.gap ~= nil then opts.gap elseif isElementMenu then 0 else 6
     if opts and opts.placement == "side" then
         local x, y, w, h, side = positionEngine.computeSide(self._root, anchor, menuWidth, approxHeight, scale, opts.gap or 6)
         self._menu.Size = UDim2.fromOffset(w, h)
@@ -1008,7 +1150,7 @@ function popover:OpenContextMenu(
             self._menu.Position = UDim2.fromOffset(x, y)
         end
     else
-        local x, y, w, h = positionEngine.compute(self._root, anchor, menuWidth, approxHeight, scale, (opts and opts.gap) or 6, ((opts and opts.placement) or "adaptive_below") :: any)
+        local x, y, w, h = positionEngine.compute(self._root, anchor, menuWidth, approxHeight, scale, menuGap, ((opts and opts.placement) or (if isElementMenu then "right_aligned" else "adaptive_below")) :: any)
         self._menu.AnchorPoint = Vector2.new(0, 0)
         self._menu.Size = UDim2.fromOffset(w, h)
         self._menu.Position = UDim2.fromOffset(x, y)
@@ -1019,8 +1161,30 @@ function popover:OpenContextMenu(
             if keepStackOpen then self:CloseContextMenu(false) else self:Close() end
         end, self._root, self._window._uiScale, self._window._mainFrame)
 
+    if isElementMenu and runtime.UserInputService then
+        self._menuKeyConn = runtime.UserInputService.InputBegan:Connect(function(inp)
+            if not self._menu.Visible or inp.UserInputType ~= Enum.UserInputType.Keyboard or #visibleItems == 0 then
+                return
+            end
+            if inp.KeyCode == Enum.KeyCode.Down then
+                focusIdx = if focusIdx >= #visibleItems then 1 else focusIdx + 1
+                paintMenuFocus()
+            elseif inp.KeyCode == Enum.KeyCode.Up then
+                focusIdx = if focusIdx <= 1 then #visibleItems else focusIdx - 1
+                paintMenuFocus()
+            elseif inp.KeyCode == Enum.KeyCode.Return and focusIdx >= 1 and visibleItems[focusIdx] then
+                invokeItem(visibleItems[focusIdx].item)
+            end
+        end)
+    end
+
     if opts and opts.animated440 then
         motionEngine.openScaleFade(self._menu, self._menuScale, 0, self._window._animations ~= false, myToken, function() return self._menuToken end, motionEngine.MODAL_DURATION)
+    elseif isElementMenu then
+        local dur = (opts and opts.duration) or 0.24
+        local eStyle = (opts and opts.easingStyle) or Enum.EasingStyle.Exponential
+        local eDir = (opts and opts.easingDirection) or Enum.EasingDirection.Out
+        motionEngine.openScaleFade(self._menu, self._menuScale, 0, self._window._animations ~= false, myToken, function() return self._menuToken end, dur, eStyle, eDir)
     else
         self._menuScale.Scale = 1
         self._menu.BackgroundTransparency = 0
@@ -1351,6 +1515,13 @@ function popover:CreateModal(options: { [string]: any })
     end
     modalState._popoverRef = self
 
+    local modalDur = if typeof(options.Duration) == "number" then options.Duration else motionEngine.MODAL_DURATION
+    local modalEaseStyle = options.EasingStyle
+    local modalEaseDir = options.EasingDirection
+    local modalTweenInfo = if modalEaseStyle or modalEaseDir or options.Duration ~= nil
+        then runtime.makeTweenInfo(modalDur, tostring(if modalEaseStyle then modalEaseStyle.Name else "Sine"), tostring(if modalEaseDir then modalEaseDir.Name else "InOut"))
+        else runtime.Presets.Modal
+
     function modalState:Close(invokeCancel: boolean?)
         if self._closed then return end
         self._closed = true
@@ -1369,7 +1540,7 @@ function popover:CreateModal(options: { [string]: any })
 
         local animated = self._popoverRef._window._animations ~= false
         if animated then
-            runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 1 }, true)
+            runtime.tween(mask, modalTweenInfo, { BackgroundTransparency = 1 }, true)
         else
             mask.BackgroundTransparency = 1
         end
@@ -1377,7 +1548,7 @@ function popover:CreateModal(options: { [string]: any })
             if mask.Parent then
                 mask:Destroy()
             end
-        end, myToken, function() return self._popoverRef._modalToken end, motionEngine.MODAL_DURATION)
+        end, myToken, function() return self._popoverRef._modalToken end, modalDur, modalEaseStyle, modalEaseDir)
 
         if invokeCancel and typeof(options.OnCancel) == "function" then
             pcall(options.OnCancel)
@@ -1439,11 +1610,11 @@ function popover:CreateModal(options: { [string]: any })
 
     local animated = self._window._animations ~= false
     if animated then
-        runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 0.38 }, true)
+        runtime.tween(mask, modalTweenInfo, { BackgroundTransparency = 0.38 }, true)
     else
         mask.BackgroundTransparency = 0.38
     end
-    motionEngine.openScaleFade(card, cardScale, 0, animated, myToken, function() return self._modalToken end, motionEngine.MODAL_DURATION)
+    motionEngine.openScaleFade(card, cardScale, 0, animated, myToken, function() return self._modalToken end, modalDur, modalEaseStyle, modalEaseDir)
 
     if inputBox and (not options.Input or options.Input.AutoFocus ~= false) then
         task.defer(function()
@@ -1461,14 +1632,17 @@ function popover:CreateModal(options: { [string]: any })
     return modalState
 end
 
-function popover:Confirm(title: string, text: string, onConfirm: () -> (), opts: { Icon: string?, ConfirmText: string?, CancelText: string? }?)
+function popover:Confirm(title: string, text: string, onConfirm: () -> (), opts: { Icon: string?, ConfirmText: string?, CancelText: string?, Duration: number?, EasingStyle: any?, EasingDirection: any? }?)
     self:_closeDialog()
     return self:CreateModal({
         Title = title,
-        Icon = opts and opts.Icon,
+        Icon = (opts and opts.Icon) or "alert-triangle",
         Body = text,
         ConfirmText = (opts and opts.ConfirmText) or "Confirm",
         CancelText = (opts and opts.CancelText) or "Cancel",
+        Duration = opts and opts.Duration,
+        EasingStyle = opts and opts.EasingStyle,
+        EasingDirection = opts and opts.EasingDirection,
         OnConfirm = function()
             if onConfirm then
                 onConfirm()

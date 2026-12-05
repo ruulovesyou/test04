@@ -69,10 +69,16 @@ end
 
 local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        return TweenInfo.new(duration, (Enum.EasingStyle :: any)[styleName], (Enum.EasingDirection :: any)[dirName])
+        local resolvedStyle = (Enum.EasingStyle :: any)[styleName]
+            or (if styleName == "Expo" then (Enum.EasingStyle :: any).Exponential else nil)
+            or Enum.EasingStyle.Quad
+        local resolvedDir = (Enum.EasingDirection :: any)[dirName] or Enum.EasingDirection.Out
+        return TweenInfo.new(duration, resolvedStyle, resolvedDir)
     end
     return ({ Time = duration, EasingStyle = styleName, EasingDirection = dirName } :: any) :: TweenInfo
 end
+
+runtime.makeTweenInfo = makeTweenInfo
 
 runtime.Presets = {
     Glide = makeTweenInfo(0.12, "Quad", "Out"),
@@ -80,6 +86,9 @@ runtime.Presets = {
     Toggle = makeTweenInfo(0.14, "Quad", "Out"),
     Spring = makeTweenInfo(0.16, "Quint", "Out"),
     Smooth = makeTweenInfo(0.18, "Quad", "Out"),
+    Component = makeTweenInfo(0.24, "Exponential", "Out"),
+    Dropdown = makeTweenInfo(0.24, "Sine", "InOut"),
+    Tooltip = makeTweenInfo(0.44, "Exponential", "Out"),
     Modal = makeTweenInfo(0.44, "Sine", "InOut"),
     Hint = makeTweenInfo(0.44, "Sine", "InOut"),
 }

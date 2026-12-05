@@ -1,119 +1,385 @@
 --!strict
 -- src/components/tooltip.lua
--- Shared floating hover tooltip (450ms delay, soft elevation shadow, viewport-clamped)
+-- SubUI V19 centralized Tooltip manager (light-gray 85% surface, 10x5 triangle pointer, 500ms click/focus/longpress, instant switch, 440ms Expo Out scale+fade)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
-local style = require(utility.style)
 local positionEngine = require(utility.positionEngine)
+local motionEngine = require(utility.motionEngine)
+local cs = require(utility.componentStyle)
 
 local tooltip = {}
 tooltip.__index = tooltip
 
+local function resolveLightTooltipColors(tb: any): (Color3, Color3)
+    local isLight = cs.isLightTheme(tb)
+    if isLight then
+        return Color3.fromRGB(236, 236, 236), Color3.fromRGB(24, 24, 24)
+    end
+    local accent = tb:get("accent")
+    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
+    local ink = tb:get("ink")
+    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
+    return surface, darkText
+end
+
 function tooltip.new(window: any)
     local tb = window._themeBinder
     local root = window._overlayRoot or window._mainFrame
+    local resolved = cs.resolve(window, "tooltip", nil)
+    local bgCol, txtCol = resolveLightTooltipColors(tb)
+    local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
 
     local frame = instance.create("Frame", {
         Name = "SharedTooltip",
-        Size = UDim2.fromOffset(0, 26),
+        Size = UDim2.fromOffset(0, 24),
         AutomaticSize = Enum.AutomaticSize.None,
-        ClipsDescendants = true,
-        BackgroundColor3 = tb:get("pop"),
-        BackgroundTransparency = style.Alpha.Overlay,
+        ClipsDescendants = false,
+        BackgroundColor3 = bgCol,
+        BackgroundTransparency = bgTrans,
         BorderSizePixel = 0,
+        Active = false,
         Visible = false,
         ZIndex = 95,
         Parent = root,
     }) :: Frame
-    instance.corner(frame, style.Radii.Control)
-    instance.padding(frame, 6, 10, 6, 10)
-    local stroke = instance.stroke(frame, tb:get("border"), 1, style.Alpha.OverlayBorder)
-    instance.shadow(frame, 20, style.Alpha.TooltipShadow, root)
-    tb:bind(frame, "BackgroundColor3", "pop")
-    tb:bind(stroke, "Color", "border")
+    pcall(function() (frame :: any).Interactable = false end)
+    instance.corner(frame, cs.resolveRadius(resolved.radius, 6))
+    instance.padding(frame, 4, 6, 4, 6)
+
+    -- Subtle shadow layer (borderless, asset-free)
+    local subtleShadow = instance.create("Frame", {
+        Name = "TooltipDropShadow",
+        Size = UDim2.new(1, 4, 1, 4),
+        Position = UDim2.fromOffset(-2, 2),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 0.82,
+        BorderSizePixel = 0,
+        Active = false,
+        ZIndex = 94,
+        Parent = frame,
+    }) :: Frame
+    pcall(function() (subtleShadow :: any).Interactable = false end)
+    instance.corner(subtleShadow, 7)
+
+    local tipScale = instance.create("UIScale", {
+        Name = "TooltipScale",
+        Scale = 1,
+        Parent = frame,
+    }) :: UIScale
+
+    -- 10x5 triangular pointer (asset-free rotated diamond clipped inside 10x5 frame)
+    local arrowWrap = instance.create("Frame", {
+        Name = "ArrowWrap",
+        Size = UDim2.fromOffset(10, 5),
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, -9),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Active = false,
+        ZIndex = 96,
+        Parent = frame,
+    }) :: Frame
+    local arrowDiamond = instance.create("Frame", {
+        Name = "ArrowDiamond",
+        Size = UDim2.fromOffset(7, 7),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 1, 0),
+        Rotation = 45,
+        BackgroundColor3 = bgCol,
+        BackgroundTransparency = bgTrans,
+        BorderSizePixel = 0,
+        Active = false,
+        ZIndex = 96,
+        Parent = arrowWrap,
+    }) :: Frame
 
     local label = instance.create("TextLabel", {
         Name = "TipText",
         Text = "",
-        Font = Enum.Font.Gotham,
-        TextSize = window:_fontSize(-2),
-        TextColor3 = tb:get("text"),
+        Font = cs.resolveFont(resolved.weight),
+        TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+        LineHeight = 1.5,
+        TextColor3 = txtCol,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
         TextWrapped = true,
         AutomaticSize = Enum.AutomaticSize.None,
         BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
-        ZIndex = 61,
+        Active = false,
+        ZIndex = 96,
         Parent = frame,
     }) :: TextLabel
-    tb:bind(label, "TextColor3", "text")
-
-    instance.create("UISizeConstraint", {
-        MaxSize = Vector2.new(260, 120),
-        Parent = label,
-    })
 
     local self = setmetatable({
         _window = window,
         _frame = frame,
+        _shadow = subtleShadow,
+        _scale = tipScale,
+        _arrowWrap = arrowWrap,
+        _arrowDiamond = arrowDiamond,
         _label = label,
+        _style = resolved,
+        _bgTrans = bgTrans,
         _token = 0,
+        _activeTarget = nil :: GuiObject?,
+        _globalConns = {} :: { RBXScriptConnection },
     }, tooltip)
+
+    local function syncTheme()
+        local sCol, tCol = resolveLightTooltipColors(tb)
+        frame.BackgroundColor3 = sCol
+        arrowDiamond.BackgroundColor3 = sCol
+        label.TextColor3 = tCol
+    end
+    instance.own(frame, tb:onChange(syncTheme))
+
+    -- Dismiss on Escape or outside interaction (non-consuming, zero hide delay)
+    local uis = runtime.UserInputService
+    if uis then
+        table.insert(self._globalConns, uis.InputBegan:Connect(function(inp)
+            if not self._frame.Visible then return end
+            if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
+                self:Hide(true)
+            elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                local target = self._activeTarget
+                if target and target.Parent and inp.Position then
+                    local p, s = target.AbsolutePosition, target.AbsoluteSize
+                    local inside = s.X > 0 and inp.Position.X >= p.X and inp.Position.X <= p.X + s.X
+                        and inp.Position.Y >= p.Y and inp.Position.Y <= p.Y + s.Y
+                    if inside then
+                        return
+                    end
+                end
+                self:Hide(true)
+            end
+        end))
+    end
 
     return self
 end
 
-function tooltip:Show(target: GuiObject, text: string)
-    self:Hide()
-    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible
-        or not instance.isInteractive(target) or not self._window._popover:CanInteract(target) then
-        self:Hide()
+local function isAncestryVisible(target: GuiObject): boolean
+    local cur: Instance? = target
+    while cur do
+        if cur:IsA("GuiObject") and not cur.Visible then
+            return false
+        end
+        cur = cur.Parent
+    end
+    return target.Parent ~= nil
+end
+
+function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?, showDisabled: boolean?, style: { [string]: any }? }?)
+    self:Hide(false)
+    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
         return
     end
+    local resolved = if opts and opts.style then opts.style else self._style
+    local allowDisabled = (opts and opts.showDisabled == true) or (resolved.showDisabled == "enabled")
+    if allowDisabled then
+        if not isAncestryVisible(target) or not self._window._popover:CanInteract(target) then
+            return
+        end
+    else
+        if not instance.isInteractive(target) or not self._window._popover:CanInteract(target) then
+            return
+        end
+    end
+
     local root = self._window._overlayRoot or self._window._mainFrame
-    self._label.Text = text
-    local bounds = runtime.getTextSize(text, self._label.TextSize, self._label.Font, Vector2.new(260, 10000))
+    local displayText = text
+    if opts and typeof(opts.shortcut) == "string" and opts.shortcut ~= "" and resolved.shortcut ~= "none" then
+        displayText = text .. "  (" .. opts.shortcut .. ")"
+    end
+
+    self._activeTarget = target
+    self._label.Text = displayText
+    local textSizePx = self._label.TextSize
+    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(256, 10000))
+    local baseLine = math.max(12, textSizePx + 2)
+    local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
+    local boxW = math.max(48, math.min(268, math.ceil(bounds.X) + 14))
+    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 8)
+    local gap = if resolved.offset == "none" then 0 elseif resolved.offset == "wide" then 10 else 6
+    local showArrow = (resolved.arrow ~= "none" and resolved.arrow ~= false)
+
     local function place()
         local s = math.max(0.5, self._window._scale or 1)
-        local x, y, w, h = positionEngine.compute(root, target, math.max(80, bounds.X + 20), math.min(132, bounds.Y + 12), s, 6, "adaptive_below")
+        local x, y, w, h, side, arrowRelX = positionEngine.computeAnchored(root, target, boxW, boxH, s, gap, "below")
         self._frame.Position = UDim2.fromOffset(x, y)
         self._frame.Size = UDim2.fromOffset(w, h)
+        self._arrowWrap.Visible = showArrow
+        if showArrow then
+            if side == "above" then
+                self._arrowWrap.AnchorPoint = Vector2.new(0.5, 0)
+                self._arrowWrap.Position = UDim2.new(0, arrowRelX, 1, 4)
+                self._arrowDiamond.Position = UDim2.new(0.5, 0, 0, 0)
+            else
+                self._arrowWrap.AnchorPoint = Vector2.new(0.5, 1)
+                self._arrowWrap.Position = UDim2.new(0, arrowRelX, 0, -4)
+                self._arrowDiamond.Position = UDim2.new(0.5, 0, 1, 0)
+            end
+        end
     end
+
     place()
-    self._frame.Visible = true
-    self._cleanupAnchor = positionEngine.bindAnchorLifecycle(target, place, function() self:Hide() end, root, self._window._uiScale, self._window._mainFrame)
-end
+    self._cleanupAnchor = positionEngine.bindAnchorLifecycle(target, place, function() self:Hide(false) end, root, self._window._uiScale, self._window._mainFrame)
 
-function tooltip:Hide()
     self._token += 1
-    if self._cleanupAnchor then self._cleanupAnchor(); self._cleanupAnchor = nil end
-    self._frame.Visible = false
+    local myToken = self._token
+    local dur = cs.resolveDuration(resolved, resolved.duration)
+    local easeName, easeDir = cs.resolveEasing(resolved)
+    motionEngine.openScaleFade(
+        self._frame,
+        self._scale,
+        self._bgTrans,
+        self._window._animations ~= false,
+        myToken,
+        function() return self._token end,
+        dur,
+        (Enum.EasingStyle :: any)[easeName] or Enum.EasingStyle.Exponential,
+        (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
+    )
 end
 
-function tooltip:Attach(target: GuiObject, text: string?)
+function tooltip:Hide(animated: boolean?)
+    self._token += 1
+    local myToken = self._token
+    self._activeTarget = nil
+    if self._cleanupAnchor then
+        self._cleanupAnchor()
+        self._cleanupAnchor = nil
+    end
+
+    if animated == true and self._frame.Visible and self._window._animations ~= false then
+        local dur = cs.resolveDuration(self._style, self._style.exitDuration or self._style.duration)
+        local easeName, easeDir = cs.resolveEasing(self._style)
+        motionEngine.closeScaleFade(
+            self._frame,
+            self._scale,
+            true,
+            function()
+                if self._token == myToken then
+                    self._frame.Visible = false
+                    self._scale.Scale = 1
+                end
+            end,
+            myToken,
+            function() return self._token end,
+            dur,
+            (Enum.EasingStyle :: any)[easeName] or Enum.EasingStyle.Exponential,
+            (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
+        )
+    else
+        runtime.cancelTweens(self._frame)
+        runtime.cancelTweens(self._scale)
+        self._frame.Visible = false
+        self._scale.Scale = 1
+        self._frame.BackgroundTransparency = self._bgTrans
+    end
+end
+
+function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: string?, shortcut: string?, delay: number?, showDisabled: boolean? }?)
     if not text or text == "" then return end
-    target.MouseEnter:Connect(function()
+    local triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
+    local baseDelay = if opts and typeof(opts.delay) == "number" then opts.delay else 0.50
+
+    local function scheduleShow(overrideDelay: number?)
+        local isSwitching = self._frame.Visible and self._activeTarget ~= target
+        local waitSec = if isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
         self._token += 1
         local myToken = self._token
-        task.delay(0.45, function()
-            if self._token == myToken and target.Parent then
-                self:Show(target, text)
+        if waitSec <= 0 then
+            if target.Parent then
+                self:Show(target, text, opts)
+            end
+        else
+            task.delay(waitSec, function()
+                if self._token == myToken and target.Parent then
+                    self:Show(target, text, opts)
+                end
+            end)
+        end
+    end
+
+    -- Click activation (default) + Touch long-press
+    local longPressToken = 0
+    instance.own(target, target.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            if triggerMode == "click" or triggerMode == "both" then
+                if self._frame.Visible and self._activeTarget == target then
+                    self:Hide(true)
+                else
+                    scheduleShow(baseDelay)
+                end
+            else
+                self:Hide(false)
+            end
+        elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
+            longPressToken += 1
+            local myLP = longPressToken
+            task.delay(0.50, function()
+                if longPressToken == myLP and target.Parent then
+                    self:Show(target, text, opts)
+                end
+            end)
+        end
+    end))
+
+    instance.own(target, target.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.Touch then
+            longPressToken += 1
+        end
+    end))
+
+    -- Hover trigger when configured
+    if triggerMode == "hover" or triggerMode == "both" then
+        instance.own(target, target.MouseEnter:Connect(function()
+            scheduleShow(baseDelay)
+        end))
+        instance.own(target, target.MouseLeave:Connect(function()
+            self:Hide(true)
+        end))
+    end
+
+    -- Keyboard focus trigger
+    if self._style.focus == "enabled" then
+        cs.attachFocusFeedback(target, function(isFocused)
+            if isFocused then
+                scheduleShow(baseDelay)
+            elseif self._activeTarget == target then
+                self:Hide(true)
             end
         end)
-    end)
-    target.MouseLeave:Connect(function()
-        self:Hide()
-    end)
-    target.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
-            self:Hide()
+    end
+end
+
+-- Automatic full-text tooltip for truncated labels
+function tooltip:AttachTruncated(labelObj: TextLabel)
+    if self._style.truncated == "none" or self._style.truncated == false then
+        return
+    end
+    instance.own(labelObj, labelObj.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            local fits = true
+            pcall(function() fits = (labelObj :: any).TextFits ~= false end)
+            if not fits and labelObj.Text ~= "" then
+                self:Show(labelObj, labelObj.Text, { showDisabled = true })
+            end
         end
-    end)
+    end))
 end
 
 function tooltip:Destroy()
-    self:Hide()
+    self:Hide(false)
+    for _, c in ipairs(self._globalConns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(self._globalConns)
     if self._frame and self._frame.Parent then
         self._frame:Destroy()
     end

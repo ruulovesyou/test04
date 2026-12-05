@@ -11,6 +11,7 @@ SubUI = {
     Version = "19.0",
     Utility = utility,
     Style = utility.Style,
+    ComponentStyle = utility.ComponentStyle,
     Themes = themes,
     Icons = utility.Icons,
     Scale = {
@@ -90,6 +91,30 @@ end
 
 function SubUI:SetStorageAdapter(adapter: any)
     self._storageAdapter = adapter
+end
+
+function SubUI:SetGlobalStyle(tokens: { [string]: any }?)
+    utility.ComponentStyle.setGlobal(tokens)
+end
+
+function SubUI:GetGlobalStyle(): { [string]: any }
+    return utility.ComponentStyle.getGlobal()
+end
+
+function SubUI:SetComponentStyle(componentName: string, overrides: { [string]: any }?)
+    utility.ComponentStyle.setComponent(componentName, overrides)
+end
+
+function SubUI:GetComponentStyle(componentName: string): { [string]: any }
+    return utility.ComponentStyle.getComponent(componentName)
+end
+
+function SubUI:RegisterStyle(name: string, styleDef: { [string]: any }?)
+    utility.ComponentStyle.registerStyle(name, styleDef)
+end
+
+function SubUI:GetStyle(name: string): { [string]: any }?
+    return utility.ComponentStyle.getStyle(name)
 end
 
 function SubUI:CreateModal(options: { [string]: any })

@@ -195,7 +195,9 @@ function registry:validate(spec: ControlSpec, val: any): any
         return { a, b }
     elseif t == "select" or t == "segment" then
         local opts = if typeof(spec.options) == "table" then spec.options else {}
+        if val == "" and t == "select" then return "" end
         if table.find(opts, val) then return val end
+        if spec.default == "" and t == "select" then return "" end
         if opts[1] ~= nil then return opts[1] end
         return spec.default
     elseif t == "multi" then
@@ -215,20 +217,23 @@ function registry:validate(spec: ControlSpec, val: any): any
         if parsed ~= nil then return parsed end
         return toColor3Safe(spec.default) or spec.default
     elseif t == "key" then
-        if typeof(val) == "string" and val ~= "" then
-            return { key = val, mode = "Toggle" }
+        local defaultMode = if typeof(spec.default) == "table" and typeof(spec.default.mode) == "string"
+            then tostring(spec.default.mode)
+            else "Toggle"
+        if typeof(val) == "string" then
+            return { key = val, mode = defaultMode }
         end
-        if typeof(val) == "table" and typeof(val.key) == "string" and val.key ~= "" then
-            local mode = tostring(val.mode or "Toggle")
+        if typeof(val) == "table" and typeof(val.key) == "string" then
+            local mode = tostring(val.mode or defaultMode)
             if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Press" then
-                mode = "Toggle"
+                mode = defaultMode
             end
             return { key = val.key, mode = mode }
         end
-        if typeof(spec.default) == "table" and spec.default.key then
-            return { key = tostring(spec.default.key), mode = tostring(spec.default.mode or "Toggle") }
+        if typeof(spec.default) == "table" and typeof(spec.default.key) == "string" then
+            return { key = tostring(spec.default.key), mode = defaultMode }
         end
-        return { key = "Insert", mode = "Toggle" }
+        return { key = "Insert", mode = defaultMode }
     elseif t == "text" or t == "status" then
         if val == nil then
             return tostring(spec.default or "")

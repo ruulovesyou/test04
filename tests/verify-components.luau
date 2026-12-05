@@ -1,0 +1,501 @@
+-- tests/verify-components.luau
+-- Comprehensive headless verification for all 10 SubUI V19 upgraded component groups,
+-- style precedence, 6-theme switching, Favorites sync, and zero lifecycle leaks.
+
+local function makeSignal()
+    local listeners = {}
+    local sig = {}
+    function sig:Connect(fn)
+        table.insert(listeners, fn)
+        local conn = { Connected = true }
+        function conn:Disconnect()
+            if not self.Connected then return end
+            self.Connected = false
+            for i = #listeners, 1, -1 do
+                if listeners[i] == fn then table.remove(listeners, i); break end
+            end
+        end
+        return conn
+    end
+    function sig:Fire(...)
+        for _, fn in ipairs(table.clone(listeners)) do fn(...) end
+    end
+    return sig
+end
+
+Vector2 = {}
+Vector2.__index = Vector2
+function Vector2.new(x, y) return setmetatable({ X = x or 0, Y = y or 0 }, Vector2) end
+Vector2.zero = Vector2.new(0, 0)
+Vector2.__sub = function(a, b) return Vector2.new(a.X - b.X, a.Y - b.Y) end
+Vector2.__add = function(a, b) return Vector2.new(a.X + b.X, a.Y + b.Y) end
+
+UDim = { new = function(s, o) return { Scale = s or 0, Offset = o or 0 } end }
+UDim2 = {}
+UDim2.__index = UDim2
+function UDim2.new(xs, xo, ys, yo) return setmetatable({ X = { Scale = xs or 0, Offset = xo or 0 }, Y = { Scale = ys or 0, Offset = yo or 0 } }, UDim2) end
+function UDim2.fromOffset(x, y) return UDim2.new(0, x or 0, 0, y or 0) end
+function UDim2.fromScale(x, y) return UDim2.new(x or 0, 0, y or 0, 0) end
+
+Color3 = {}
+Color3.__index = Color3
+function Color3.new(r, g, b) return setmetatable({ R = r or 0, G = g or 0, B = b or 0 }, Color3) end
+function Color3.fromRGB(r, g, b) return Color3.new((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end
+function Color3.fromHSV(h, s, v)
+    local i = math.floor(h * 6)
+    local f = h * 6 - i
+    local p = v * (1 - s)
+    local q = v * (1 - f * s)
+    local t = v * (1 - (1 - f) * s)
+    local m = i % 6
+    if m == 0 then return Color3.new(v, t, p)
+    elseif m == 1 then return Color3.new(q, v, p)
+    elseif m == 2 then return Color3.new(p, v, t)
+    elseif m == 3 then return Color3.new(p, q, v)
+    elseif m == 4 then return Color3.new(t, p, v)
+    else return Color3.new(v, p, q) end
+end
+function Color3:ToHSV()
+    local r, g, b = self.R, self.G, self.B
+    local mx = math.max(r, g, b)
+    local mn = math.min(r, g, b)
+    local d = mx - mn
+    local h = 0
+    if d > 1e-6 then
+        if mx == r then h = ((g - b) / d) % 6
+        elseif mx == g then h = (b - r) / d + 2
+        else h = (r - g) / d + 4 end
+        h = h / 6
+    end
+    local s = if mx == 0 then 0 else d / mx
+    return h, s, mx
+end
+function Color3:Lerp(other, alpha)
+    return Color3.new(self.R + (other.R - self.R) * alpha, self.G + (other.G - self.G) * alpha, self.B + (other.B - self.B) * alpha)
+end
+Color3.__eq = function(a, b) return math.abs(a.R - b.R) < 1e-3 and math.abs(a.G - b.G) < 1e-3 and math.abs(a.B - b.B) < 1e-3 end
+
+TweenInfo = { new = function(t, st, dir) return { Time = t or 0.15, EasingStyle = st, EasingDirection = dir } end }
+NumberSequenceKeypoint = { new = function(t, v) return { Time = t, Value = v } end }
+NumberSequence = { new = function(k) return { Keypoints = k } end }
+ColorSequenceKeypoint = { new = function(t, v) return { Time = t, Value = v } end }
+ColorSequence = { new = function(k) return { Keypoints = k } end }
+Font = { new = function(f, w, st) return { Family = f, Weight = w, Style = st } end }
+Enum = setmetatable({}, {
+    __index = function(self, cat)
+        local tbl = setmetatable({}, {
+            __index = function(t, name)
+                local item = { Name = name, EnumType = cat }
+                t[name] = item
+                return item
+            end
+        })
+        self[cat] = tbl
+        return tbl
+    end
+})
+
+local realTypeof = typeof
+typeof = function(v)
+    if type(v) == "table" then
+        local mt = getmetatable(v)
+        if mt == Color3 then return "Color3" end
+        if v.__isInstance then return "Instance" end
+        if v.EnumType then return "EnumItem" end
+    end
+    return realTypeof(v)
+end
+
+local now = 0
+local delayedQueue = {}
+task = {
+    spawn = function(fn, ...) fn(...) end,
+    defer = function(fn, ...) table.insert(delayedQueue, { at = now, fn = fn, args = { ... }, cancelled = false }) end,
+    delay = function(sec, fn, ...)
+        local item = { at = now + (sec or 0), fn = fn, args = { ... }, cancelled = false }
+        table.insert(delayedQueue, item)
+        return item
+    end,
+    cancel = function(handle) if type(handle) == "table" then handle.cancelled = true end end,
+    wait = function(sec) now += (sec or 0.016) end,
+}
+local function pumpTasks(dt)
+    now += (dt or 0)
+    local ran = true
+    while ran do
+        ran = false
+        for i = 1, #delayedQueue do
+            local item = delayedQueue[i]
+            if item and not item.cancelled and item.at <= now then
+                table.remove(delayedQueue, i)
+                item.fn(table.unpack(item.args))
+                ran = true
+                break
+            end
+        end
+    end
+end
+
+local function makeInstance(className)
+    local props = {
+        Name = className, ClassName = className, Parent = nil, Visible = true, Active = true,
+        Interactable = true, Selectable = true, TextEditable = true, ScrollingEnabled = true,
+        ClipsDescendants = false, BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        TextColor3 = Color3.fromRGB(255, 255, 255), ImageColor3 = Color3.fromRGB(255, 255, 255),
+        Text = "", Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(200, 30),
+        AnchorPoint = Vector2.zero, ZIndex = 1, LayoutOrder = 0, Scale = 1, TextSize = 12,
+        AbsolutePosition = Vector2.new(20, 20), AbsoluteSize = Vector2.new(300, 30),
+        CanvasPosition = Vector2.zero, IgnoreGuiInset = false, DisplayOrder = 0,
+        AutomaticSize = Enum.AutomaticSize.None, TextFits = true, ScrollBarThickness = 2,
+    }
+    local children, attrs, propSignals, attrSignals, destroyed, obj = {}, {}, {}, {}, false, nil
+    local events = {
+        Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
+        MouseLeave = makeSignal(), MouseButton1Click = makeSignal(), InputBegan = makeSignal(),
+        InputEnded = makeSignal(), InputChanged = makeSignal(), Focused = makeSignal(),
+        FocusLost = makeSignal(), ChildAdded = makeSignal(), SelectionGained = makeSignal(), SelectionLost = makeSignal(),
+    }
+    local methods = {}
+    function methods:IsA(cls)
+        if cls == props.ClassName or cls == "Instance" then return true end
+        if cls == "GuiObject" then
+            return props.ClassName == "Frame" or props.ClassName == "TextButton" or props.ClassName == "TextLabel"
+                or props.ClassName == "TextBox" or props.ClassName == "ScrollingFrame" or props.ClassName == "ImageLabel"
+        end
+        return false
+    end
+    function methods:GetChildren() return table.clone(children) end
+    function methods:GetDescendants()
+        local out = {}
+        local function walk(n) for _, c in ipairs(n:GetChildren()) do table.insert(out, c); walk(c) end end
+        walk(self)
+        return out
+    end
+    function methods:FindFirstChild(name)
+        for _, c in ipairs(children) do if c.Name == name then return c end end
+        return nil
+    end
+    function methods:FindFirstChildOfClass(cls)
+        for _, c in ipairs(children) do if c.ClassName == cls then return c end end
+        return nil
+    end
+    function methods:FindFirstAncestorOfClass(cls)
+        local p = props.Parent
+        while p do if p.ClassName == cls then return p end; p = p.Parent end
+        return nil
+    end
+    function methods:IsDescendantOf(anc)
+        local p = props.Parent
+        while p do if p == anc then return true end; p = p.Parent end
+        return false
+    end
+    function methods:GetPropertyChangedSignal(pName)
+        if not propSignals[pName] then propSignals[pName] = makeSignal() end
+        return propSignals[pName]
+    end
+    function methods:GetAttribute(k) return attrs[k] end
+    function methods:SetAttribute(k, v) attrs[k] = v; if attrSignals[k] then attrSignals[k]:Fire() end end
+    function methods:GetAttributeChangedSignal(k)
+        if not attrSignals[k] then attrSignals[k] = makeSignal() end
+        return attrSignals[k]
+    end
+    function methods:CaptureFocus() events.Focused:Fire() end
+    function methods:ReleaseFocus() events.FocusLost:Fire(false) end
+    function methods:IsFocused() return false end
+    function methods:Destroy()
+        if destroyed then return end
+        destroyed = true
+        events.Destroying:Fire()
+        for _, c in ipairs(table.clone(children)) do c:Destroy() end
+        self.Parent = nil
+    end
+    obj = setmetatable({ __isInstance = true, __events = events, __children = children }, {
+        __index = function(_, k) return methods[k] or events[k] or props[k] end,
+        __newindex = function(self, k, v)
+            if k == "Parent" then
+                local oldP = props.Parent
+                if oldP == v then return end
+                if oldP and oldP.__children then
+                    for i = #oldP.__children, 1, -1 do
+                        if oldP.__children[i] == self then table.remove(oldP.__children, i) break end
+                    end
+                end
+                props.Parent = v
+                if v and v.__children then table.insert(v.__children, self) end
+                events.AncestryChanged:Fire(self, v)
+                return
+            end
+            props[k] = v
+            if k == "Size" and typeof(v) == "table" and v.X and v.Y then
+                props.AbsoluteSize = Vector2.new(if v.X.Offset > 0 then v.X.Offset else 360, if v.Y.Offset > 0 then v.Y.Offset else 30)
+            elseif k == "Position" and typeof(v) == "table" and v.X and v.Y then
+                props.AbsolutePosition = Vector2.new(v.X.Offset or 0, v.Y.Offset or 0)
+            end
+            if propSignals[k] then propSignals[k]:Fire() end
+        end,
+    })
+    return obj
+end
+Instance = { new = makeInstance }
+
+local playerGui = makeInstance("PlayerGui")
+local localPlayer = makeInstance("Player")
+localPlayer.Name = "CompTester"; localPlayer.DisplayName = "CompTester"; localPlayer.UserId = 42
+playerGui.Parent = localPlayer
+local coreGui = makeInstance("CoreGui")
+local camera = makeInstance("Camera"); camera.ViewportSize = Vector2.new(1920, 1080)
+local workspaceSvc = makeInstance("Workspace"); workspaceSvc.CurrentCamera = camera
+local uisBegan, uisChanged, uisEnded = makeSignal(), makeSignal(), makeSignal()
+local renderStepped = makeSignal()
+local services = {
+    Players = { LocalPlayer = localPlayer, PlayerRemoving = makeSignal() },
+    CoreGui = coreGui,
+    Workspace = workspaceSvc,
+    UserInputService = {
+        InputBegan = uisBegan, InputChanged = uisChanged, InputEnded = uisEnded,
+        IsKeyDown = function() return false end, GetFocusedTextBox = function() return nil end,
+    },
+    TweenService = {
+        Create = function(_, inst, _info, targetProps)
+            local comp = makeSignal()
+            return {
+                Completed = comp,
+                Play = function() for k, v in pairs(targetProps) do inst[k] = v end; comp:Fire() end,
+                Cancel = function() end,
+            }
+        end,
+    },
+    RunService = { IsStudio = function() return true end, RenderStepped = renderStepped, Heartbeat = renderStepped },
+    TextService = {
+        GetTextSize = function(_, t, sz, _f, box)
+            local charW = math.max(5, math.floor((sz or 11) * 0.55))
+            local maxW = if box and box.X > 0 then box.X else 256
+            local totalW = #tostring(t) * charW
+            local lines = math.max(1, math.ceil(totalW / maxW))
+            return Vector2.new(math.min(maxW, totalW), lines * ((sz or 11) + 2))
+        end,
+    },
+    GuiService = { GetGuiInset = function() return Vector2.new(0, 36), Vector2.new(0, 0) end },
+    HttpService = { JSONEncode = function() return "{}" end, JSONDecode = function() return {} end },
+}
+game = { PlaceId = 888, GetService = function(_, n) return services[n] end }
+workspace = workspaceSvc
+warn = function(...) end
+
+local copiedText = nil
+setclipboard = function(str) copiedText = str end
+
+local function assertEq(actual, expected, msg)
+    if actual ~= expected then
+        error(string.format("FAIL: %s (got %s, expected %s)", msg or "", tostring(actual), tostring(expected)), 2)
+    end
+end
+
+local SubUI = require("./dist/SubUI")
+
+-- 1. Style Precedence & Customization Engine
+print("[1/12] Testing ComponentStyle precedence cascade...")
+SubUI:SetGlobalStyle({ duration = 0.30 })
+SubUI:SetComponentStyle("toggle", { spacing = "tight", contrast = "high" })
+SubUI:RegisterStyle("myPill", { contrast = "subtle", customTag = "named" })
+local r1 = SubUI.ComponentStyle.resolve(nil, "toggle", { Style = "myPill", StyleOverrides = { spacing = "compact" } })
+assertEq(r1.duration, 0.30, "Global style overrides default duration")
+assertEq(r1.contrast, "subtle", "Named style overrides component style")
+assertEq(r1.spacing, "compact", "Per-element override wins over component & named style")
+assertEq(r1.customTag, "named", "Named style custom property preserved")
+SubUI.ComponentStyle.resetCustomizations()
+local rDef = SubUI.ComponentStyle.resolve(nil, "toggle", nil)
+assertEq(rDef.duration, 0.24, "Default duration restored to 240ms")
+assertEq(rDef.easing, "expo", "Default easing is Expo Out")
+
+local win = SubUI:CreateWindow({ Name = "Component Upgrade Audit", Scale = 1, Theme = "Original", Animations = false })
+local tab = win:CreateTab("Components")
+local grp = tab:CreateGroup("All Ten")
+
+-- 2. Toggle
+print("[2/12] Testing Toggle component...")
+local togCount = 0
+local togPlain = grp:AddToggle("t_plain", "Plain Toggle", false, function() togCount += 1 end)
+assertEq(togPlain._switchTrack.Size.X.Offset, 34, "Toggle switch width = 34px")
+assertEq(togPlain._switchTrack.Size.Y.Offset, 19, "Toggle switch height = 19px")
+assertEq(togPlain._knob.Size.X.Offset, 13, "Toggle thumb diameter = 13px")
+assertEq(togPlain._row:FindFirstChild("RowIcon"), nil, "No leading icon by default")
+assertEq(togPlain._row:FindFirstChild("DescriptionClip"), nil, "No description layout space when absent")
+togPlain:Set(true)
+assertEq(togPlain:Get(), true, "Toggle programmatic Set/Get")
+assertEq(togCount, 1, "Toggle callback fired once")
+
+local togDesc = grp:AddToggle("t_desc", "Expandable Toggle", false, nil, nil, { Description = "Extra details beneath toggle." })
+assertEq(togDesc._expandBtn ~= nil, true, "Expandable description button created")
+local dClip = togDesc._row:FindFirstChild("DescriptionClip")
+assertEq(dClip ~= nil and dClip.Visible == false, true, "Description collapsed initially")
+togDesc._expandBtn.__events.MouseButton1Click:Fire()
+assertEq(dClip.Visible, true, "Description expands on click")
+
+-- 3. Slider
+print("[3/12] Testing Slider component...")
+local slCount = 0
+local sl = grp:AddSlider("s_val", "Volume", 50, 0, 100, 5, function() slCount += 1 end, "%", nil, { Description = "Adjust audio gain." })
+assertEq(sl._rail.Size.Y.Offset, 5, "Slider rail height = 5px")
+assertEq(sl._handle.Size.X.Offset, 16, "Slider thumb diameter = 16px")
+assertEq(sl._valueInput ~= nil and sl._valueInput.Text == "50", true, "Slider numeric input synced")
+assertEq(sl._row:FindFirstChild("Unit") == nil and sl._valueInput.Parent:FindFirstChild("Unit") == nil, true, "Suffix hidden by default")
+assertEq(sl._limitsRow ~= nil and sl._limitsRow.Visible == false, true, "Limits hidden before hover")
+sl._row.__events.MouseEnter:Fire()
+assertEq(sl._limitsRow.Visible, true, "Limits revealed on hover")
+assertEq(sl._resetBtn.Visible, true, "Reset control revealed on hover")
+sl:Set(73)
+assertEq(sl:Get(), 75, "Slider snapped to step=5 and clamped")
+assertEq(sl._valueInput.Text, "75", "Input synchronized after Set")
+assertEq(slCount, 1, "No duplicate slider callbacks")
+
+-- 4. Dropdown (Single & Multi)
+print("[4/12] Testing Dropdown component...")
+local ddSingle = grp:AddDropdown("dd_one", "Target", "", { "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta" })
+assertEq(ddSingle._valueLabel.Text, "Select option", "Empty single dropdown displays 'Select option'")
+ddSingle._trigger.__events.MouseButton1Click:Fire()
+assertEq(win._popover._pop ~= nil, true, "Single dropdown opens floating overlay")
+assertEq(win._popover._popBody:FindFirstChild("SearchWrap") ~= nil, true, "Search auto-enabled for > 6 options")
+assertEq(win._popover._popBody.ScrollBarThickness, 0, "Dropdown scrollbar hidden")
+win._popover:Close()
+ddSingle:Set("Gamma")
+ddSingle:Refresh({ "Gamma", "Omega" })
+assertEq(ddSingle:Get(), "Gamma", "Dropdown Refresh preserves still-valid selection")
+
+local ddMulti = grp:AddMulti("dd_many", "Filters", { "One", "Two" }, { "One", "Two", "Three" })
+assertEq(ddMulti._valueLabel.Text, "One, Two", "Multi-select closed display shows comma-separated names")
+ddMulti._trigger.__events.MouseButton1Click:Fire()
+assertEq(win._popover._popBody:FindFirstChild("BulkActions") ~= nil, true, "Multi-select shows Select All / Clear All")
+assertEq(win._popover._popBody:FindFirstChild("Footer"), nil, "Multi-select has no menu footer")
+assertEq(win._popover._popBody:FindFirstChild("SearchWrap"), nil, "Search hidden for <= 6 options")
+win._popover:Close()
+
+-- 5. Button
+print("[5/12] Testing Button component...")
+local btnRuns = 0
+local btn = grp:AddButton("b_run", "Execute Task", "Execute", function() btnRuns += 1 end)
+assertEq(btn._btn.Size.Y.Offset, 30, "Button height = 30px")
+assertEq(btn._btn:FindFirstChildOfClass("UICorner").CornerRadius.Scale, 0.5, "Button uses pill corners")
+btn._btn.__events.MouseButton1Click:Fire()
+assertEq(btnRuns, 1, "Button executes callback")
+
+local destRuns = 0
+local destBtn = grp:AddButton("b_del", "Purge Data", "Purge", function() destRuns += 1 end, nil, { Destructive = true })
+destBtn._btn.__events.MouseButton1Click:Fire()
+assertEq(destRuns, 0, "Destructive button requires confirmation first")
+assertEq(win._popover._activeModal ~= nil, true, "Confirmation modal opened")
+win._popover._activeModal:Close(true)
+
+-- 6. Textbox
+print("[6/12] Testing Textbox component...")
+local tbHits = 0
+local tbCtrl = grp:AddInput("tb_name", "Username", "", function() tbHits += 1 end, nil, {
+    Validate = function(v)
+        if #v < 3 then return false, "Too short" end
+        return true
+    end,
+})
+assertEq(tbCtrl._placeholder ~= nil and tbCtrl._placeholder.Text == "Username", true, "Default placeholder equals element name")
+assertEq(tbCtrl._boxFrame.Size.Y.Offset, 30, "Single-line textbox height = 30px")
+tbCtrl._textBox.Text = "ab"
+tbCtrl._textBox.__events.FocusLost:Fire(true)
+assertEq(tbCtrl._errorRow.Visible, true, "Inline validation error shown on invalid submit")
+assertEq(tbHits, 0, "Invalid submission blocked callback")
+tbCtrl._textBox.Text = "alice"
+tbCtrl._textBox.__events.FocusLost:Fire(true)
+assertEq(tbCtrl._errorRow.Visible, false, "Inline validation clears on valid submit")
+assertEq(tbCtrl:Get(), "alice", "Valid value committed and kept")
+assertEq(tbHits, 1, "Callback fired once")
+
+local pwCtrl = grp:AddInput("tb_pw", "Secret Key", "", nil, nil, { Password = true, Persist = true })
+assertEq(win._registry:isPersistent("tb_pw"), false, "Password excluded from persistence by default")
+assertEq(pwCtrl._pwToggleBtn ~= nil, true, "Password visibility toggle created")
+
+local mlCtrl = grp:AddInput("tb_ml", "Notes", "", nil, nil, { Multiline = true })
+assertEq(mlCtrl._boxFrame.Size.Y.Offset, 64, "Compact multiline height = 64px")
+
+-- 7. Keybind
+print("[7/12] Testing Keybind component...")
+local kb = grp:AddKeybind("kb_act", "Trigger", nil)
+assertEq(kb._keyDisplay.Text, "-", "Unbound keybind displays dash '-'")
+assertEq(kb:Get().mode, "Press", "New keybind defaults to Press mode")
+assertEq(kb._clearBtn ~= nil and kb._clearBtn.Visible == true, true, "Clear button always visible")
+assertEq(kb._modeBtn ~= nil, true, "Activation mode dropdown button present")
+kb:Set({ key = "LeftControl + K", mode = "Press" })
+assertEq(kb._keyDisplay.Text, "Ctrl + K", "Short modifier combo formatting")
+kb:Set({ key = "MouseButton1", mode = "Press" })
+assertEq(kb._keyDisplay.Text, "M1", "Short mouse button formatting")
+kb._clearBtn.__events.MouseButton1Click:Fire()
+assertEq(kb._keyDisplay.Text, "-", "Clear button unbinds to dash")
+
+-- 8. Color Picker
+print("[8/12] Testing Color Picker component...")
+local cp = grp:AddColor("cp_col", "Tint", "#336699")
+assertEq(cp._swatchHost.Size.X.Offset, 34, "Color swatch width = 34px")
+assertEq(cp._swatchHost.Size.Y.Offset, 20, "Color swatch height = 20px")
+assertEq(cp._hexReadout ~= nil and cp._hexReadout.Text == "#336699", true, "Closed HEX readout synced")
+assertEq(typeof(cp:Get()), "Color3", "ColorPicker:Get() returns pure Color3")
+cp:SetAlpha(0.5)
+assertEq(cp:GetAlpha(), 0.5, "Alpha getter/setter works")
+assertEq(math.abs(cp._swatch.BackgroundTransparency - 0.5) < 1e-3, true, "Swatch transparency tracks alpha")
+cp._swatch.__events.MouseButton1Click:Fire()
+assertEq(win._popover._pop ~= nil and win._popover._pop.Size.X.Offset == 240, true, "Floating picker width = 240px")
+assertEq(win._popover._popBody:FindFirstChild("OpacityBar") ~= nil, true, "Opacity slider present below hue")
+assertEq(win._popover._popBody:FindFirstChild("RecentColors") ~= nil, true, "Recent colors section present")
+win._popover:Close()
+
+-- 9. Labels & Paragraphs
+print("[9/12] Testing Labels & Paragraphs...")
+local longCopy = string.rep("SubUI paragraph line content with plenty of wrapping words. ", 8)
+local para = grp:AddParagraph("p_info", "Section Notice", longCopy, "info", { Badge = "New" })
+assertEq(para._titleLabel.TextSize, 15, "Paragraph title = 15px")
+assertEq(para._bodyLabel.TextSize, 11, "Paragraph body = 11px")
+assertEq(para._badgeLabel ~= nil and para._badgeLabel.Text == "New", true, "Inline pill badge rendered")
+assertEq(para._expandBtn.Visible, true, "Show more button shown for > 2 lines")
+assertEq(para._expandBtn.Text, "Show more", "Initial expand label is 'Show more'")
+para._expandBtn.__events.MouseButton1Click:Fire()
+assertEq(para._expandBtn.Text, "Show less", "Expanded label switches to 'Show less'")
+
+-- 10. Element Context Menu
+print("[10/12] Testing Element Context Menu...")
+local slEntry = win._entriesByFlag["s_val"]
+assertEq(slEntry._contextMenuBtn ~= nil, true, "Ellipsis context menu button created on control row")
+slEntry._contextMenuBtn.__events.MouseButton1Click:Fire()
+assertEq(win._popover._menu.Visible, true, "Element context menu opens on ellipsis click")
+assertEq(win._popover._menu.Size.X.Offset, 165, "Element context menu width = 165px")
+assertEq(win._popover._dimmer.Visible, false, "Element context menu does not dim background")
+assertEq(win._popover._menu.ScrollBarThickness, 0, "Element context menu scrollbar hidden")
+-- Trigger Copy value (item 2: Pin, Copy, Reset)
+local copyItem = win._popover._menu:FindFirstChild("MenuItem_2")
+assertEq(copyItem ~= nil, true, "Copy value action exists")
+copyItem.__events.MouseButton1Click:Fire()
+assertEq(copiedText, "75", "Copy value copied current slider value to clipboard")
+assertEq(win._popover._menu.Visible, false, "Context menu closes after action")
+
+-- 11. Tooltip
+print("[11/12] Testing centralized Tooltip...")
+local tip = win._tooltip
+assertEq(tip._frame.Active, false, "Tooltip is non-interactive")
+assertEq(tip._frame.BackgroundTransparency, 0.15, "Tooltip surface ~85% opacity")
+assertEq(tip._arrowWrap ~= nil, true, "Triangular pointer present")
+tip:Show(togPlain._row, "Click tip", { shortcut = "Ctrl+T" })
+assertEq(tip._frame.Visible, true, "Tooltip shown")
+assertEq(tip._label.Text:find("Ctrl%+T") ~= nil, true, "Plain-text shortcut hint included")
+tip:Hide(false)
+assertEq(tip._frame.Visible, false, "Tooltip hidden immediately")
+
+-- 12. All 6 Themes + Favorites Sync + Clean Destruction
+print("[12/12] Testing all 6 themes, Favorites sync, and zero leaks...")
+for _, themeName in ipairs({ "Original", "Obsidian", "Graphite", "Midnight", "Titanium", "Porcelain" }) do
+    win:SetTheme(themeName)
+    assertEq(win._themeName, themeName, "Theme switched to " .. themeName)
+end
+win._pins["t_plain"] = true
+win:_renderFavorites()
+win:Set("t_plain", false)
+assertEq(togPlain:Get(), false, "Favorites clone shares original registry value")
+win:Destroy()
+assertEq(#win._themeBinder._bindings, 0, "All theme bindings cleaned on destroy")
+assertEq(#win._themeBinder._callbacks, 0, "All theme callbacks cleaned on destroy")
+
+print("ALL 12 COMPONENT UPGRADE SUITES PASSED!")

@@ -79,7 +79,9 @@ function motionEngine.open(
     targetBgTrans: number,
     animated: boolean,
     expectedToken: number,
-    getToken: () -> number
+    getToken: () -> number,
+    easingStyle: any?,
+    easingDirection: any?
 )
     runtime.cancelTweens(panel, { Position = true, BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
@@ -91,7 +93,7 @@ function motionEngine.open(
         return
     end
 
-    local info = makeInfo(durationSec, false)
+    local info = makeInfo(durationSec, false, easingStyle, easingDirection)
     if animType == "scale" and scaleObj then
         scaleObj.Scale = 0.98
         panel.Position = targetPos
@@ -128,7 +130,9 @@ function motionEngine.close(
     animated: boolean,
     onDone: () -> (),
     expectedToken: number,
-    getToken: () -> number
+    getToken: () -> number,
+    easingStyle: any?,
+    easingDirection: any?
 )
     runtime.cancelTweens(panel, { Position = true, BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
@@ -138,7 +142,7 @@ function motionEngine.close(
         return
     end
 
-    local info = makeInfo(durationSec, true)
+    local info = makeInfo(durationSec, true, easingStyle, easingDirection)
     if animType == "scale" and scaleObj then
         runtime.tween(scaleObj, info, { Scale = 0.98 }, true)
         runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
