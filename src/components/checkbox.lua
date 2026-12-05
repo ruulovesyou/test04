@@ -1,12 +1,13 @@
 --!strict
 -- src/components/checkbox.lua
--- V18 crisp 16x16 rounded checkbox with animated check icon
+-- SubUI V19 flat monochrome checkbox (borderless 18x18 soft-corner box, subtle tonal state, 240ms Expo Out)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 
 local checkbox = {}
 checkbox.__index = checkbox
@@ -16,10 +17,13 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
+    local resolved = cs.resolve(window, "toggle", props)
+    local tweenInfo = cs.makeTweenInfo(resolved)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Checkbox")
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
     local iconInput = props.Icon or props.icon
+    local showLead = (not cs.isNone(resolved.leadingIcon)) and iconInput ~= nil
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
     registry:register({
@@ -40,22 +44,24 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 4, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
-        Name = "RowIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
-        Parent = row,
-    })
+    local leadIcon = if showLead
+        then icons.create(iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(15, 15),
+            Position = UDim2.new(0, 0, 0.5, -7),
+            Parent = row,
+        })
+        else nil
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
-    local textLeft = if leadIcon then 23 else 0
+    local textLeft = if leadIcon then 22 else 0
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Checkbox",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamMedium,
+        Font = Enum.Font.Gotham,
         TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -70,20 +76,20 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         Name = "CheckBox",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
+        BackgroundColor3 = tb:get("hover"),
+        BorderSizePixel = 0,
         Size = UDim2.fromOffset(18, 18),
         Position = UDim2.new(1, -18, 0.5, -9),
         Parent = row,
     }) :: TextButton
-    instance.corner(box, style.Radii.Control)
-    local boxStroke = instance.stroke(box, tb:get("border"), 1, style.Alpha.Border)
+    instance.corner(box, 5)
 
     local checkIcon = icons.create("check", {
         Name = "CheckMark",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(13, 13),
-        ImageColor3 = tb:get("ink"),
+        Size = UDim2.fromOffset(12, 12),
+        ImageColor3 = tb:get("text"),
         ImageTransparency = 1,
         Parent = box,
     })
@@ -99,34 +105,35 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetBg = if val then tb:get("accent") else tb:get("input")
-        local targetStroke = if val then tb:get("accent") else tb:get("border")
-        local targetTrans = if val then 0 else 1
+        local isLight = cs.isLightTheme(tb)
+        local offBg = cs.resolveColor(tb, nil, "hover", 0.06)
+        local onBg = cs.resolveColor(tb, nil, "selectionChip", if isLight then 0.14 else 0.18)
+        local markCol = cs.resolveColor(tb, nil, if isLight then "main" else "text", 0)
 
-        runtime.tween(box, runtime.Presets.Toggle, { BackgroundColor3 = targetBg }, anim)
-        runtime.tween(boxStroke, runtime.Presets.Toggle, { Color = targetStroke }, anim)
+        runtime.tween(box, tweenInfo, { BackgroundColor3 = if val then onBg else offBg }, anim)
         if checkIcon then
-            checkIcon.ImageColor3 = tb:get("ink")
-            runtime.tween(checkIcon, runtime.Presets.Fast, { ImageTransparency = targetTrans }, anim)
+            checkIcon.ImageColor3 = markCol
+            runtime.tween(checkIcon, tweenInfo, { ImageTransparency = if val then 0 else 1 }, anim)
         end
     end
 
     box.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-instance.own(row, tb:onChange(function()
+    instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
     end))
 
-instance.own(row, window._layoutSignal:Connect(function()
+    instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 

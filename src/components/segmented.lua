@@ -7,6 +7,7 @@ local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 
 local segmented = {}
 segmented.__index = segmented
@@ -16,6 +17,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
+    local tweenInfo = runtime.Presets.Component
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Segmented")
     local options: { string } = props.Options or props.options or { "Option A", "Option B" }
@@ -42,25 +44,15 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 4, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
-        Name = "RowIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
-        Parent = row,
-    })
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 23 else 0
-
+    local textLeft = 0
     local count = math.max(1, #options)
-    local segW = math.clamp(count * 64, 118, 224)
+    local segW = math.clamp(count * 56, 108, 210)
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Segment",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamMedium,
+        Font = Enum.Font.Gotham,
         TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -73,17 +65,15 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
 
     local track = instance.create("Frame", {
         Name = "SegmentTrack",
-        Size = UDim2.fromOffset(segW, 26),
-        Position = UDim2.new(1, -segW, 0.5, -13),
+        Size = UDim2.fromOffset(segW, 28),
+        Position = UDim2.new(1, -segW, 0.5, -14),
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
         Parent = row,
     }) :: Frame
-    instance.corner(track, style.Radii.Control)
-    local trkStroke = instance.stroke(track, tb:get("border"), 1, style.Alpha.Border)
-    instance.padding(track, 2, 2, 2, 2)
+    instance.corner(track, style.Radii.Input)
+    instance.padding(track, 3, 3, 3, 3)
     tb:bind(track, "BackgroundColor3", "input")
-    tb:bind(trkStroke, "Color", "border")
 
     local pill = instance.create("Frame", {
         Name = "ActivePill",
@@ -95,7 +85,6 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         Parent = track,
     }) :: Frame
     instance.corner(pill, 4)
-    tb:bind(pill, "BackgroundColor3", "selected")
 
     local btnRow = instance.create("Frame", {
         Name = "ButtonRow",
@@ -110,8 +99,8 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         local btn = instance.create("TextButton", {
             Name = "Opt_" .. opt,
             Text = opt,
-            Font = Enum.Font.GothamMedium,
-            TextSize = window:_fontSize(-2),
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
@@ -122,6 +111,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         }) :: TextButton
         optionBtns[i] = btn
         btn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             registry:set(flag, opt)
         end)
     end
@@ -138,12 +128,13 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         local anim = if animate ~= nil then (animate and window._animations) else false
         local idx = table.find(options, val) or 1
         local targetPos = UDim2.fromScale((idx - 1) / count, 0)
-        runtime.tween(pill, runtime.Presets.Spring, { Position = targetPos }, anim)
+        pill.BackgroundColor3 = cs.resolveColor(tb, nil, "selectionChip", 0.04)
+        runtime.tween(pill, tweenInfo, { Position = targetPos }, anim)
 
         for i, btn in ipairs(optionBtns) do
             local isActive = (i == idx)
-            btn.Font = if isActive then Enum.Font.GothamBold else Enum.Font.GothamMedium
-            runtime.tween(btn, runtime.Presets.Fast, {
+            btn.Font = if isActive then Enum.Font.GothamMedium else Enum.Font.Gotham
+            runtime.tween(btn, tweenInfo, {
                 TextColor3 = if isActive then tb:get("text") else tb:get("muted"),
             }, anim)
         end
@@ -198,9 +189,7 @@ function segmented.newNested(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.corner(bar, style.Radii.Control)
     instance.padding(bar, 3, 3, 3, 3)
-    local barStroke = instance.stroke(bar, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(bar, "BackgroundColor3", "input")
-    tb:bind(barStroke, "Color", "border")
 
     local pill = instance.create("Frame", {
         Name = "ActivePill",

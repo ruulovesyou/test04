@@ -332,13 +332,14 @@ end
 __getNode("src/components/checkbox")
 __modules["src/components/checkbox"] = function(script, require)
 -- src/components/checkbox.lua
--- V18 crisp 16x16 rounded checkbox with animated check icon
+-- SubUI V19 flat monochrome checkbox (borderless 18x18 soft-corner box, subtle tonal state, 240ms Expo Out)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 
 local checkbox = {}
 checkbox.__index = checkbox
@@ -348,10 +349,13 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
+    local resolved = cs.resolve(window, "toggle", props)
+    local tweenInfo = cs.makeTweenInfo(resolved)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Checkbox")
     local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
     local iconInput = props.Icon or props.icon
+    local showLead = (not cs.isNone(resolved.leadingIcon)) and iconInput ~= nil
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
     registry:register({
@@ -372,22 +376,24 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 4, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
-        Name = "RowIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
-        Parent = row,
-    })
+    local leadIcon = if showLead
+        then icons.create(iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(15, 15),
+            Position = UDim2.new(0, 0, 0.5, -7),
+            Parent = row,
+        })
+        else nil
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
-    local textLeft = if leadIcon then 23 else 0
+    local textLeft = if leadIcon then 22 else 0
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Checkbox",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamMedium,
+        Font = Enum.Font.Gotham,
         TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -402,20 +408,20 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         Name = "CheckBox",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
+        BackgroundColor3 = tb:get("hover"),
+        BorderSizePixel = 0,
         Size = UDim2.fromOffset(18, 18),
         Position = UDim2.new(1, -18, 0.5, -9),
         Parent = row,
     }) :: TextButton
-    instance.corner(box, style.Radii.Control)
-    local boxStroke = instance.stroke(box, tb:get("border"), 1, style.Alpha.Border)
+    instance.corner(box, 5)
 
     local checkIcon = icons.create("check", {
         Name = "CheckMark",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(13, 13),
-        ImageColor3 = tb:get("ink"),
+        Size = UDim2.fromOffset(12, 12),
+        ImageColor3 = tb:get("text"),
         ImageTransparency = 1,
         Parent = box,
     })
@@ -431,34 +437,35 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
 
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetBg = if val then tb:get("accent") else tb:get("input")
-        local targetStroke = if val then tb:get("accent") else tb:get("border")
-        local targetTrans = if val then 0 else 1
+        local isLight = cs.isLightTheme(tb)
+        local offBg = cs.resolveColor(tb, nil, "hover", 0.06)
+        local onBg = cs.resolveColor(tb, nil, "selectionChip", if isLight then 0.14 else 0.18)
+        local markCol = cs.resolveColor(tb, nil, if isLight then "main" else "text", 0)
 
-        runtime.tween(box, runtime.Presets.Toggle, { BackgroundColor3 = targetBg }, anim)
-        runtime.tween(boxStroke, runtime.Presets.Toggle, { Color = targetStroke }, anim)
+        runtime.tween(box, tweenInfo, { BackgroundColor3 = if val then onBg else offBg }, anim)
         if checkIcon then
-            checkIcon.ImageColor3 = tb:get("ink")
-            runtime.tween(checkIcon, runtime.Presets.Fast, { ImageTransparency = targetTrans }, anim)
+            checkIcon.ImageColor3 = markCol
+            runtime.tween(checkIcon, tweenInfo, { ImageTransparency = if val then 0 else 1 }, anim)
         end
     end
 
     box.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
         registry:set(flag, not registry:get(flag))
     end)
 
-instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-instance.own(row, tb:onChange(function()
+    instance.own(row, tb:onChange(function()
         updateVisual(registry:get(flag), false)
     end))
 
-instance.own(row, window._layoutSignal:Connect(function()
+    instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
@@ -2701,13 +2708,14 @@ end
 __getNode("src/components/dualSlider")
 __modules["src/components/dualSlider"] = function(script, require)
 -- src/components/dualSlider.lua
--- Scaled V18 dual range slider (42px row, two 6x18->6x22 animated handles, twin 28px numeric inputs)
+-- SubUI V19 monochrome stacked dual range slider (5px rounded rail, 16px circular light thumbs, borderless numeric boxes, 240ms Expo Out)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 
 local dualSlider = {}
 dualSlider.__index = dualSlider
@@ -2717,6 +2725,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
+    local resolved = cs.resolve(window, "slider", props)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
     local min = tonumber(props.Min or props.min) or 0
@@ -2727,7 +2736,9 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }
     local iconInput = props.Icon or props.icon
+    local showLead = (not cs.isNone(resolved.leading)) and iconInput ~= nil
     local isCustomIcon = icons.isCustomAsset(iconInput)
+    local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
         flag = flag,
@@ -2741,137 +2752,154 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
-        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight)),
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("hover"),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = parentGroup._container,
     }) :: Frame
     instance.corner(row, style.Radii.Control)
-    instance.padding(row, 4, 8, 4, 8)
+    instance.padding(row, 6, 8, 6, 8)
+    instance.list(row, { Padding = UDim.new(0, 4) })
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
-        Name = "RowIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
+    local head = instance.create("Frame", {
+        Name = "Head",
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
         Parent = row,
-    })
+    }) :: Frame
+
+    local leadIcon = if showLead
+        then icons.create(iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(14, 14),
+            Position = UDim2.new(0, 0, 0.5, -7),
+            Parent = head,
+        })
+        else nil
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
-    local iconW = if leadIcon then 22 else 0
-    local labelW = 96
-    local unitW = if unit ~= "" then math.max(16, #unit * 8) else 0
-    local dualBoxW = 42 + 12 + 42 + unitW
+    local iconW = if leadIcon then 20 else 0
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Range",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamMedium,
+        Font = cs.resolveFont(resolved.weight),
         TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(iconW, 0),
-        Size = UDim2.new(0, labelW, 1, 0),
-        Parent = row,
+        Size = UDim2.new(1, -(iconW + 26), 1, 0),
+        Parent = head,
     })
     tb:bind(label, "TextColor3", "text")
 
-    local trackLeft = iconW + labelW + 8
+    local dualBoxW = 40 + 10 + 40
+    local thumbD = 16
+    local halfThumb = 8
+
+    local trackRow = instance.create("Frame", {
+        Name = "TrackRow",
+        Size = UDim2.new(1, 0, 0, 26),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        LayoutOrder = 2,
+        Parent = row,
+    }) :: Frame
+
     local track = instance.create("TextButton", {
         Name = "Track",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, -(trackLeft + dualBoxW + 10), 0, 28),
-        Position = UDim2.new(0, trackLeft, 0.5, -14),
-        Parent = row,
+        Size = UDim2.new(1, -(dualBoxW + 8), 1, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Parent = trackRow,
     })
 
     local rail = instance.create("Frame", {
         Name = "Rail",
-        Position = UDim2.new(0, 4, 0.5, -3),
-        Size = UDim2.new(1, -8, 0, 6),
+        Position = UDim2.new(0, halfThumb, 0.5, -2),
+        Size = UDim2.new(1, -(halfThumb * 2), 0, 5),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
         Parent = track,
     })
     instance.corner(rail, 3)
-    tb:bind(rail, "BackgroundColor3", "rail")
 
     local fill = instance.create("Frame", {
         Name = "Fill",
-        BackgroundColor3 = tb:get("fill"),
+        BackgroundColor3 = tb:get("muted"),
         BorderSizePixel = 0,
         Size = UDim2.new(0, 0, 1, 0),
         Parent = rail,
     })
     instance.corner(fill, 3)
-    tb:bind(fill, "BackgroundColor3", "fill")
 
     local handleMin = instance.create("Frame", {
         Name = "HandleMin",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(8, 16),
+        Size = UDim2.fromOffset(thumbD, thumbD),
         Position = UDim2.fromScale(0, 0.5),
-        BackgroundColor3 = tb:get("accent"),
+        BackgroundColor3 = tb:get("text"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handleMin, style.Radii.Thumb)
-    tb:bind(handleMin, "BackgroundColor3", "accent")
+    instance.corner(handleMin, halfThumb)
 
     local handleMax = instance.create("Frame", {
         Name = "HandleMax",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(8, 16),
+        Size = UDim2.fromOffset(thumbD, thumbD),
         Position = UDim2.fromScale(1, 0.5),
-        BackgroundColor3 = tb:get("accent"),
+        BackgroundColor3 = tb:get("text"),
         BorderSizePixel = 0,
         ZIndex = 3,
         Parent = rail,
     })
-    instance.corner(handleMax, style.Radii.Thumb)
-    tb:bind(handleMax, "BackgroundColor3", "accent")
+    instance.corner(handleMax, halfThumb)
 
     local dualHolder = instance.create("Frame", {
         Name = "DualNums",
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(dualBoxW, 28),
-        Position = UDim2.new(1, -dualBoxW, 0.5, -14),
-        Parent = row,
+        Size = UDim2.fromOffset(dualBoxW, 24),
+        Position = UDim2.new(1, -dualBoxW, 0.5, -12),
+        Parent = trackRow,
     })
 
     local minInput = instance.create("TextBox", {
         Name = "MinInput",
         Text = "",
-        Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-2),
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
         TextColor3 = tb:get("text"),
         BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
         ClearTextOnFocus = false,
-        Size = UDim2.fromOffset(42, 28),
+        Size = UDim2.fromOffset(40, 24),
         Position = UDim2.fromOffset(0, 0),
         Parent = dualHolder,
     }) :: TextBox
     instance.corner(minInput, style.Radii.Input)
-    local minSt = instance.stroke(minInput, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(minInput, "BackgroundColor3", "input")
     tb:bind(minInput, "TextColor3", "text")
-    tb:bind(minSt, "Color", "border")
 
     local dash = instance.create("TextLabel", {
         Text = "-",
         Font = Enum.Font.Gotham,
-        TextSize = window:_fontSize(-2),
+        TextSize = 10,
         TextColor3 = tb:get("muted"),
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(42, 0),
-        Size = UDim2.fromOffset(12, 28),
+        Position = UDim2.fromOffset(40, 0),
+        Size = UDim2.fromOffset(10, 24),
         Parent = dualHolder,
     })
     tb:bind(dash, "TextColor3", "muted")
@@ -2879,40 +2907,25 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local maxInput = instance.create("TextBox", {
         Name = "MaxInput",
         Text = "",
-        Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-2),
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
         TextColor3 = tb:get("text"),
         BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
         ClearTextOnFocus = false,
-        Size = UDim2.fromOffset(42, 28),
-        Position = UDim2.fromOffset(54, 0),
+        Size = UDim2.fromOffset(40, 24),
+        Position = UDim2.fromOffset(50, 0),
         Parent = dualHolder,
     }) :: TextBox
     instance.corner(maxInput, style.Radii.Input)
-    local maxSt = instance.stroke(maxInput, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(maxInput, "BackgroundColor3", "input")
     tb:bind(maxInput, "TextColor3", "text")
-    tb:bind(maxSt, "Color", "border")
-
-    if unit ~= "" then
-        local uLbl = instance.create("TextLabel", {
-            Text = unit,
-            Font = Enum.Font.Gotham,
-            TextSize = window:_fontSize(-2),
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(96, 0),
-            Size = UDim2.fromOffset(unitW, 28),
-            Parent = dualHolder,
-        })
-        tb:bind(uLbl, "TextColor3", "muted")
-    end
 
     local self = setmetatable({
         _window = window,
         _flag = flag,
         _row = row,
+        _head = head,
         _min = min,
         _max = max,
         _step = step,
@@ -2933,18 +2946,30 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local grabOffset = 0
     local dragConns: { RBXScriptConnection } = {}
 
+    local function paintPalette(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        rail.BackgroundColor3 = tb:get("rail")
+        fill.BackgroundColor3 = cs.resolveColor(tb, nil, "muted", if isLight then -0.08 else -0.05)
+        local restThumb = cs.resolveColor(tb, nil, "text", if isLight then 0.08 else -0.06)
+        local brightThumb = if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255)
+        runtime.tween(handleMin, tweenInfo, { BackgroundColor3 = if activeIndex == 1 then brightThumb else restThumb }, animated and window._animations)
+        runtime.tween(handleMax, tweenInfo, { BackgroundColor3 = if activeIndex == 2 then brightThumb else restThumb }, animated and window._animations)
+        handleMin.ZIndex = if activeIndex == 1 then 4 else 3
+        handleMax.ZIndex = if activeIndex == 2 then 4 else 3
+    end
+
     local function updateDisplay(val: { number }, animated: boolean?)
         local a, b = val[1], val[2]
         local span = math.max(1e-6, max - min)
         local pA = math.clamp((a - min) / span, 0, 1)
         local pB = math.clamp((b - min) / span, 0, 1)
         if not activeIndex and animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Spring, {
+            runtime.tween(fill, tweenInfo, {
                 Position = UDim2.fromScale(pA, 0),
                 Size = UDim2.new(pB - pA, 0, 1, 0),
             }, true)
-            runtime.tween(handleMin, runtime.Presets.Spring, { Position = UDim2.fromScale(pA, 0.5) }, true)
-            runtime.tween(handleMax, runtime.Presets.Spring, { Position = UDim2.fromScale(pB, 0.5) }, true)
+            runtime.tween(handleMin, tweenInfo, { Position = UDim2.fromScale(pA, 0.5) }, true)
+            runtime.tween(handleMax, tweenInfo, { Position = UDim2.fromScale(pB, 0.5) }, true)
         else
             fill.Position = UDim2.fromScale(pA, 0)
             fill.Size = UDim2.new(pB - pA, 0, 1, 0)
@@ -2953,13 +2978,6 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         end
         minInput.Text = tostring(a)
         maxInput.Text = tostring(b)
-    end
-
-    local function animateHandles(idx: number?)
-        runtime.tween(handleMin, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, if idx == 1 then 20 else 16) }, window._animations)
-        runtime.tween(handleMax, runtime.Presets.Fast, { Size = UDim2.fromOffset(8, if idx == 2 then 20 else 16) }, window._animations)
-        handleMin.ZIndex = if idx == 1 then 4 else 3
-        handleMax.ZIndex = if idx == 2 then 4 else 3
     end
 
     local function stopDrag()
@@ -2972,7 +2990,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             pcall(function() c:Disconnect() end)
         end
         table.clear(dragConns)
-        animateHandles(nil)
+        paintPalette(true)
     end
 
     local function valueFromX(x: number): number
@@ -2988,7 +3006,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             if math.abs(x - overlapStartX) < 2 then return end
             activeIndex = if x < overlapStartX then 1 else 2
             pendingOverlap = false
-            animateHandles(activeIndex)
+            paintPalette(true)
         end
         if not activeIndex then return end
         local cur = registry:get(flag)
@@ -3033,7 +3051,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
                 overlapStartX = input.Position.X
                 grabOffset = input.Position.X - c1
                 activeIndex = 1
-                animateHandles(1)
+                paintPalette(true)
                 bindDragListeners(input)
                 return
             end
@@ -3041,8 +3059,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             local v = valueFromX(input.Position.X)
             activeIndex = if math.abs(v - cur[1]) <= math.abs(v - cur[2]) then 1 else 2
             local chosenCenter = if activeIndex == 1 then c1 else c2
-            grabOffset = if math.abs(input.Position.X - chosenCenter) <= 8 then (input.Position.X - chosenCenter) else 0
-            animateHandles(activeIndex)
+            grabOffset = if math.abs(input.Position.X - chosenCenter) <= halfThumb then (input.Position.X - chosenCenter) else 0
+            paintPalette(true)
             bindDragListeners(input)
             applyDrag(input.Position.X)
         end
@@ -3061,18 +3079,19 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
     end)
 
-instance.own(row, registry:on(flag, function(val, old, meta)
+    instance.own(row, registry:on(flag, function(val, old, meta)
         updateDisplay(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
     end))
 
-instance.own(row, window._layoutSignal:Connect(function()
-        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.SliderRowHeight))
+    instance.own(row, tb:onChange(function()
+        paintPalette(false)
     end))
 
-    updateDisplay(registry:get(flag))
+    paintPalette(false)
+    updateDisplay(registry:get(flag), false)
     return self
 end
 
@@ -7777,6 +7796,7 @@ local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
+local cs = require(utility.componentStyle)
 
 local segmented = {}
 segmented.__index = segmented
@@ -7786,6 +7806,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
+    local tweenInfo = runtime.Presets.Component
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Segmented")
     local options: { string } = props.Options or props.options or { "Option A", "Option B" }
@@ -7812,25 +7833,15 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 4, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
-        Name = "RowIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 0, 0.5, -8),
-        Parent = row,
-    })
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", "muted")
-    end
-    local textLeft = if leadIcon then 23 else 0
-
+    local textLeft = 0
     local count = math.max(1, #options)
-    local segW = math.clamp(count * 64, 118, 224)
+    local segW = math.clamp(count * 56, 108, 210)
 
     local label = instance.create("TextLabel", {
         Name = "Label",
         Text = props.Title or props.title or props.Name or props.name or "Segment",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamMedium,
+        Font = Enum.Font.Gotham,
         TextSize = window:_fontSize(-1),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -7843,17 +7854,15 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
 
     local track = instance.create("Frame", {
         Name = "SegmentTrack",
-        Size = UDim2.fromOffset(segW, 26),
-        Position = UDim2.new(1, -segW, 0.5, -13),
+        Size = UDim2.fromOffset(segW, 28),
+        Position = UDim2.new(1, -segW, 0.5, -14),
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
         Parent = row,
     }) :: Frame
-    instance.corner(track, style.Radii.Control)
-    local trkStroke = instance.stroke(track, tb:get("border"), 1, style.Alpha.Border)
-    instance.padding(track, 2, 2, 2, 2)
+    instance.corner(track, style.Radii.Input)
+    instance.padding(track, 3, 3, 3, 3)
     tb:bind(track, "BackgroundColor3", "input")
-    tb:bind(trkStroke, "Color", "border")
 
     local pill = instance.create("Frame", {
         Name = "ActivePill",
@@ -7865,7 +7874,6 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         Parent = track,
     }) :: Frame
     instance.corner(pill, 4)
-    tb:bind(pill, "BackgroundColor3", "selected")
 
     local btnRow = instance.create("Frame", {
         Name = "ButtonRow",
@@ -7880,8 +7888,8 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         local btn = instance.create("TextButton", {
             Name = "Opt_" .. opt,
             Text = opt,
-            Font = Enum.Font.GothamMedium,
-            TextSize = window:_fontSize(-2),
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
@@ -7892,6 +7900,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         }) :: TextButton
         optionBtns[i] = btn
         btn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             registry:set(flag, opt)
         end)
     end
@@ -7908,12 +7917,13 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         local anim = if animate ~= nil then (animate and window._animations) else false
         local idx = table.find(options, val) or 1
         local targetPos = UDim2.fromScale((idx - 1) / count, 0)
-        runtime.tween(pill, runtime.Presets.Spring, { Position = targetPos }, anim)
+        pill.BackgroundColor3 = cs.resolveColor(tb, nil, "selectionChip", 0.04)
+        runtime.tween(pill, tweenInfo, { Position = targetPos }, anim)
 
         for i, btn in ipairs(optionBtns) do
             local isActive = (i == idx)
-            btn.Font = if isActive then Enum.Font.GothamBold else Enum.Font.GothamMedium
-            runtime.tween(btn, runtime.Presets.Fast, {
+            btn.Font = if isActive then Enum.Font.GothamMedium else Enum.Font.Gotham
+            runtime.tween(btn, tweenInfo, {
                 TextColor3 = if isActive then tb:get("text") else tb:get("muted"),
             }, anim)
         end
@@ -7968,9 +7978,7 @@ function segmented.newNested(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.corner(bar, style.Radii.Control)
     instance.padding(bar, 3, 3, 3, 3)
-    local barStroke = instance.stroke(bar, tb:get("border"), 1, style.Alpha.Border)
     tb:bind(bar, "BackgroundColor3", "input")
-    tb:bind(barStroke, "Color", "border")
 
     local pill = instance.create("Frame", {
         Name = "ActivePill",
@@ -10738,18 +10746,18 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     local statusDot: Frame? = nil
+    local baseTextLeft = textLeft
     if hasStatusDot then
         statusDot = instance.create("Frame", {
             Name = "ActiveStatusDot",
             Size = UDim2.fromOffset(6, 6),
-            Position = UDim2.new(0, textLeft, 0.5, -3),
+            Position = UDim2.new(0, baseTextLeft, 0.5, -3),
             BackgroundColor3 = tb:get("statusActive"),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             Parent = headHost,
         }) :: Frame
         instance.corner(statusDot :: Frame, 3)
-        textLeft += 12
     end
 
     local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
@@ -10982,12 +10990,12 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local function resolveSwitchPalette(val: boolean): (Color3, Color3)
         local isLight = cs.isLightTheme(tb)
-        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "input", -0.04)
+        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "hover", 0.06)
         local onTrack = if resolved.contrast == "high"
             then tb:get("accent")
-            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.06 else 0.14)
-        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if resolved.contrast == "high" then "ink" else "text", 0)
-        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, "text", if isLight then 0.12 else -0.18)
+            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.14 else 0.18)
+        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if isLight then "main" else "text", 0)
+        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, if isLight then "main" else "text", if isLight then 0 else -0.22)
         return if val then onTrack else offTrack, if val then thumbOn else thumbOff
     end
 
@@ -11005,6 +11013,11 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         }, anim)
         if statusDot then
             statusDot.BackgroundColor3 = tb:get("statusActive")
+            local activeLeft = if val then (baseTextLeft + 12) else baseTextLeft
+            runtime.tween(label, tweenInfo, {
+                Position = UDim2.fromOffset(activeLeft, 0),
+                Size = UDim2.new(1, -(activeLeft + rightReserve), 1, 0),
+            }, anim)
             runtime.tween(statusDot, tweenInfo, {
                 BackgroundTransparency = if val then 0 else 1,
             }, anim)

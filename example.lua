@@ -35,17 +35,21 @@ local TabNested = CatUtils:CreateTab("Nested")
 local CatMisc = Window:CreateCategory("Miscellaneous", "sparkles")
 local TabStatus = CatMisc:CreateTab("Status")
 
--- 3. General tab (2-column layout with rich control variety)
+-- 3. General tab (2-column layout showcasing upgraded monochrome components)
 local GroupConfig = TabGeneral:CreateGroup("Configuration", "sliders")
 
-GroupConfig:AddDropdown("mode", "Mode", "Default", { "Default", "Automatic", "Manual", "Custom" }, function(val)
+GroupConfig:AddDropdown("mode", "Mode", "Default", { "Default", "Automatic", "Manual", "Balanced", "Precision", "Stealth", "Custom" }, function(val)
     print("Mode changed to:", val)
-end)
+end, nil, {
+    Description = "More than 6 options automatically enables live search inside the dropdown.",
+})
 
 GroupConfig:AddToggle("autofarm", "Autofarm", false, function(val)
     print("Autofarm:", val)
 end, nil, {
-    Tooltip = "Automates target collection when enabled. Click the gear for sub-settings.",
+    Description = "Automates target collection when enabled. Click + to expand or use the gear icon for sub-settings.",
+    Tooltip = "Automates target collection when enabled.",
+    Shortcut = "RightShift",
     Settings = true,
     StatusDot = true,
 })
@@ -53,7 +57,7 @@ end, nil, {
 GroupConfig:AddToggle("feature_b", "Feature B", false, function(val)
     print("Feature B:", val)
 end, nil, {
-    Tooltip = "Secondary automation pass with configurable adjustment.",
+    Description = "Secondary automation pass with configurable adjustment.",
     Settings = true,
 })
 
@@ -64,7 +68,11 @@ GroupConfig:AddMulti(
     { "Option A", "Option B", "Option C", "Option D" },
     function(val)
         print("Selection updated:", table.concat(val, ", "))
-    end
+    end,
+    nil,
+    {
+        Description = "Select multiple targets or use Select All / Clear All.",
+    }
 )
 
 local GroupAdd = TabGeneral:CreateGroup("Additional features", "zap")
@@ -77,11 +85,23 @@ end, nil, {
 
 GroupAdd:AddSlider("adjustment", "Adjustment", 65, 0, 100, 1, function(val)
     print("Adjustment:", val .. "%")
-end, "%")
+end, "%", nil, {
+    Description = "Hover the slider to reveal min/max limits and the reset button.",
+})
 
 GroupAdd:AddDual("range", "Range", { 20, 80 }, 0, 100, 1, function(val)
     print("Range set to:", val[1], "to", val[2])
 end)
+
+GroupAdd:AddInput("profile_tag", "Profile tag", "", function(val)
+    print("Profile tag:", val)
+end, nil, {
+    Description = "Uses element name as dim italic placeholder; hover to clear.",
+    Validate = function(v)
+        if #v > 24 then return false, "Keep under 24 characters" end
+        return true
+    end,
+})
 
 GroupAdd:AddNumber("value", "Value", 10, 0, 1000, 1, function(val)
     print("Value:", val)
@@ -103,14 +123,27 @@ end)
 
 GroupPrefs:AddColor("display_color", "Display color", "#bbbbbb", function(val)
     print("Color changed to:", val)
-end)
+end, nil, {
+    Description = "Click swatch for 240px floating HSV/RGB/HEX & opacity picker with recent colors.",
+})
+
+GroupPrefs:AddInput("api_token", "Access token", "", function(val)
+    print("Token updated (length):", #val)
+end, nil, {
+    Password = true,
+    Description = "Password values are masked with a visibility toggle and excluded from saved configs.",
+})
 
 local GroupInfo = TabGeneral:CreateGroup("Information", "info")
 
 GroupInfo:AddParagraph(
     "info",
     "Configuration overview",
-    "Customize individual features and their behavior. Right-click any control to pin it to Favorites, or press Ctrl+K to search."
+    "Customize individual features and their behavior across all six themes. Click the ellipsis button on any control to pin it to Favorites, copy its current value, or reset it to defaults. Press Ctrl+K at any time to jump directly to any control in the workspace.",
+    "info",
+    {
+        Badge = "New",
+    }
 )
 
 -- 4. Features & Advanced tabs (with live reactive Depends reveal)
@@ -192,10 +225,16 @@ GroupTools:AddButton("run_demo", "Demo task", "Run demo", function()
     end)
 end)
 GroupTools:AddButton("reset_all", "Restore defaults", "Reset", function()
-    Window:Confirm("Reset configuration?", "This restores default values for the active session.", function()
-        SubUI:Notify("Defaults restored")
-    end)
-end)
+    SubUI:Notify("Defaults restored")
+end, nil, {
+    Destructive = true,
+    Confirm = {
+        Title = "Reset configuration?",
+        Body = "This restores default values for the active session.",
+        ConfirmText = "Reset",
+        CancelText = "Cancel",
+    },
+})
 
 local GroupNested = TabNested:CreateGroup("Inline Sub-Tabs", "layers")
 local nestedCard = GroupNested:CreateNested({ Title = "Sections", Tabs = { "General", "Advanced" } })

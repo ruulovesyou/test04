@@ -129,18 +129,18 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     local statusDot: Frame? = nil
+    local baseTextLeft = textLeft
     if hasStatusDot then
         statusDot = instance.create("Frame", {
             Name = "ActiveStatusDot",
             Size = UDim2.fromOffset(6, 6),
-            Position = UDim2.new(0, textLeft, 0.5, -3),
+            Position = UDim2.new(0, baseTextLeft, 0.5, -3),
             BackgroundColor3 = tb:get("statusActive"),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             Parent = headHost,
         }) :: Frame
         instance.corner(statusDot :: Frame, 3)
-        textLeft += 12
     end
 
     local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
@@ -373,12 +373,12 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local function resolveSwitchPalette(val: boolean): (Color3, Color3)
         local isLight = cs.isLightTheme(tb)
-        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "input", -0.04)
+        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "hover", 0.06)
         local onTrack = if resolved.contrast == "high"
             then tb:get("accent")
-            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.06 else 0.14)
-        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if resolved.contrast == "high" then "ink" else "text", 0)
-        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, "text", if isLight then 0.12 else -0.18)
+            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.14 else 0.18)
+        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if isLight then "main" else "text", 0)
+        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, if isLight then "main" else "text", if isLight then 0 else -0.22)
         return if val then onTrack else offTrack, if val then thumbOn else thumbOff
     end
 
@@ -396,6 +396,11 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         }, anim)
         if statusDot then
             statusDot.BackgroundColor3 = tb:get("statusActive")
+            local activeLeft = if val then (baseTextLeft + 12) else baseTextLeft
+            runtime.tween(label, tweenInfo, {
+                Position = UDim2.fromOffset(activeLeft, 0),
+                Size = UDim2.new(1, -(activeLeft + rightReserve), 1, 0),
+            }, anim)
             runtime.tween(statusDot, tweenInfo, {
                 BackgroundTransparency = if val then 0 else 1,
             }, anim)
