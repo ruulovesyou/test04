@@ -2,6 +2,8 @@
 -- src/utility/signal.lua
 -- Pure Lua signal implementation
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local signal = {}
 signal.__index = signal
 
@@ -61,7 +63,9 @@ function signal:Fire(...: any)
     for _, fn in ipairs(copy) do
         local ok, err = pcall(fn, ...)
         if not ok then
-            warn("[Signal Error]: " .. tostring(err))
+            if not security.isSecureMode(nil, nil) then
+                warn("[Signal Error]: " .. tostring(err))
+            end
         end
     end
 end

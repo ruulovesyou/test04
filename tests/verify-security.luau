@@ -766,12 +766,22 @@ zWin:Notify({ Title = "Alert", Content = "Pure code", Duration = 2 })
 -- Layer 1: instance.create with external rbxassetid MUST be intercepted BEFORE property setter
 local preCount = #rawAssetWriteLog
 local l1Img = SubUI.Utility.Instance.create("ImageLabel", {
-    Name = "BlockedAtCreate",
+    Name = "SubUI_SecretName",
     Image = "rbxassetid://999888777",
     Parent = zGrp._container,
 })
 assertEq(#rawAssetWriteLog, preCount, "Layer 1 blocked rbxassetid BEFORE touching Roblox Image property")
 assertEq(l1Img.Image, "", "Layer 1 cleared Image property")
+assertEq(l1Img.Name:find("SubUI", 1, true), nil, "Layer 1 stripped SubUI name fingerprint")
+
+-- Layer 1 also blocks external FontFace (custom font rbxassetid)
+local l1Font = SubUI.Utility.Instance.create("TextLabel", {
+    Name = "CustomFontLabel",
+    FontFace = { Family = "rbxassetid://12187365364" },
+    Parent = zGrp._container,
+})
+assertEq(l1Font.FontFace, nil, "Layer 1 blocked external rbxassetid FontFace")
+assertTrue(zWin:GetSecurityDiagnostics().integrity.ok, "Environment integrity check reports ok")
 
 -- Strict blocks ForceAsset = true
 local forcedIc = SubUI.Icons.create("star", { Parent = zGrp._container, ForceAsset = true })

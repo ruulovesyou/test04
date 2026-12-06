@@ -1262,6 +1262,13 @@ local ASSET_CLASS_PROPS: { [string]: { string } } = {
     MeshPart = { "MeshId", "TextureID" },
     SpecialMesh = { "MeshId", "TextureId" },
     ScrollingFrame = { "TopImage", "MidImage", "BottomImage" },
+    VideoFrame = { "Video" },
+}
+
+local FONT_CLASSES: { [string]: boolean } = {
+    TextLabel = true,
+    TextButton = true,
+    TextBox = true,
 }
 
 local MUTATION_WATCH_CLASSES: { [string]: { string } } = {
@@ -1272,6 +1279,8 @@ local MUTATION_WATCH_CLASSES: { [string]: { string } } = {
     Texture = { "Texture" },
     MeshPart = { "MeshId", "TextureID" },
     SpecialMesh = { "MeshId", "TextureId" },
+    ScrollingFrame = { "TopImage", "MidImage", "BottomImage" },
+    VideoFrame = { "Video" },
 }
 
 function security.isExternalAsset(val: any): boolean
@@ -1307,29 +1316,57 @@ local function recordAssetViolation(ctx: SecurityContext?, instName: string, pro
 end
 
 -- Layer 1: Pre-assignment interception inside instance.create (zero transient ContentProvider fetch)
+-- Also strips any "SubUI*" Instance.Name fingerprints when randomizeNames is active.
 function security.sanitizeCreateProps(className: string, props: { [string]: any }?, parentInst: Instance?): { [string]: any }?
     if not props then
         return props
     end
-    local propList = ASSET_CLASS_PROPS[className]
-    if not propList then
-        return props
-    end
     local ctx = security.getContextFor(parentInst, nil)
-    if not ctx or not ctx.zeroAsset then
+    if not ctx then
         return props
     end
+
     local sanitized: { [string]: any }? = nil
-    for _, propName in ipairs(propList) do
-        local rawVal = props[propName]
-        if security.isExternalAsset(rawVal) then
-            if not sanitized then
-                sanitized = table.clone(props)
-            end
-            (sanitized :: any)[propName] = ""
-            recordAssetViolation(ctx, tostring(props.Name or className), propName, tostring(rawVal), "create", true)
+
+    if ctx.randomizeNames and typeof(props.Name) == "string" then
+        if string.lower(props.Name):find("subui", 1, true) then
+            sanitized = table.clone(props);
+            (sanitized :: any).Name = security.randomName(10)
         end
     end
+
+    if not ctx.zeroAsset then
+        return sanitized or props
+    end
+
+    local propList = ASSET_CLASS_PROPS[className]
+    if propList then
+        for _, propName in ipairs(propList) do
+            local rawVal = props[propName]
+            if security.isExternalAsset(rawVal) then
+                if not sanitized then
+                    sanitized = table.clone(props)
+                end;
+                (sanitized :: any)[propName] = ""
+                recordAssetViolation(ctx, tostring(props.Name or className), propName, tostring(rawVal), "create", true)
+            end
+        end
+    end
+
+    if FONT_CLASSES[className] and props.FontFace ~= nil then
+        local okFam, fam = pcall(function() return (props.FontFace :: any).Family end)
+        if okFam and security.isExternalAsset(fam) then
+            if not sanitized then
+                sanitized = table.clone(props)
+            end;
+            (sanitized :: any).FontFace = nil
+            if (sanitized :: any).Font == nil and typeof(Enum) ~= "nil" then
+                (sanitized :: any).Font = Enum.Font.Gotham
+            end
+            recordAssetViolation(ctx, tostring(props.Name or className), "FontFace", tostring(fam), "create", true)
+        end
+    end
+
     return sanitized or props
 end
 
@@ -1337,22 +1374,42 @@ end
 local function inspectInstanceAssets(inst: Instance, ctx: SecurityContext?, neutralize: boolean, stage: string, outList: { any }?)
     local okCls, cls = pcall(function() return (inst :: any).ClassName end)
     if not okCls or typeof(cls) ~= "string" then return end
-    local propList = ASSET_CLASS_PROPS[cls]
-    if not propList then return end
 
-    for _, propName in ipairs(propList) do
-        local okVal, val = pcall(function() return (inst :: any)[propName] end)
-        if okVal and security.isExternalAsset(val) then
-            local cleared = false
-            if neutralize then
-                local okSet = pcall(function() (inst :: any)[propName] = "" end)
-                cleared = okSet
+    local propList = ASSET_CLASS_PROPS[cls]
+    if propList then
+        for _, propName in ipairs(propList) do
+            local okVal, val = pcall(function() return (inst :: any)[propName] end)
+            if okVal and security.isExternalAsset(val) then
+                local cleared = false
+                if neutralize then
+                    local okSet = pcall(function() (inst :: any)[propName] = "" end)
+                    cleared = okSet
+                end
+                local okName, nm = pcall(function() return (inst :: any).Name end)
+                local label = if okName then tostring(nm) else cls
+                recordAssetViolation(ctx, label, propName, tostring(val), stage, cleared)
+                if outList then
+                    table.insert(outList, { path = label, property = propName, asset = tostring(val), neutralized = cleared })
+                end
             end
-            local okName, nm = pcall(function() return (inst :: any).Name end)
-            local label = if okName then tostring(nm) else cls
-            recordAssetViolation(ctx, label, propName, tostring(val), stage, cleared)
-            if outList then
-                table.insert(outList, { path = label, property = propName, asset = tostring(val), neutralized = cleared })
+        end
+    end
+
+    if FONT_CLASSES[cls] then
+        local okFace, face = pcall(function() return (inst :: any).FontFace end)
+        if okFace and face ~= nil then
+            local okFam, fam = pcall(function() return (face :: any).Family end)
+            if okFam and security.isExternalAsset(fam) then
+                local cleared = false
+                if neutralize and typeof(Enum) ~= "nil" then
+                    cleared = pcall(function() (inst :: any).Font = Enum.Font.Gotham end)
+                end
+                local okName, nm = pcall(function() return (inst :: any).Name end)
+                local label = if okName then tostring(nm) else cls
+                recordAssetViolation(ctx, label, "FontFace", tostring(fam), stage, cleared)
+                if outList then
+                    table.insert(outList, { path = label, property = "FontFace", asset = tostring(fam), neutralized = cleared })
+                end
             end
         end
     end
@@ -1663,15 +1720,41 @@ function security.attachRespawnPersistence(
     end
 end
 
+-- Environment & Hook Integrity Check
+function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string } }
+    local issues: { string } = {}
+    if game == nil then
+        table.insert(issues, "missing_game")
+    else
+        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
+        if not okGs then table.insert(issues, "invalid_GetService") end
+    end
+    if Instance == nil or typeof((Instance :: any).new) ~= "function" then
+        table.insert(issues, "invalid_Instance_new")
+    end
+    for _, svcName in ipairs({ "Players", "TweenService", "UserInputService" }) do
+        if security.getService(svcName) == nil then
+            table.insert(issues, "missing_service:" .. svcName)
+        end
+    end
+    return {
+        ok = (#issues == 0),
+        issues = issues,
+    }
+end
+
 -- Deep-cloned read-only diagnostics snapshots
 function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     if ctx and ctx._diag then
-        return deepClone(ctx._diag)
+        local snap = deepClone(ctx._diag)
+        snap.integrity = security.checkEnvironmentIntegrity()
+        return snap
     end
     local caps = security.probeCapabilities(false)
     local resolved = security.resolveContext(nil, nil)
     local snap = deepClone(resolved._diag)
     snap.capabilities = deepClone(caps)
+    snap.integrity = security.checkEnvironmentIntegrity()
     snap.recentFailures = deepClone(globalFailures)
     snap.totalGlobalFailures = globalFailureTotal
     return snap
