@@ -5,6 +5,8 @@
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local security = require(utility.security)
+local lifecycle = require(utility.lifecycle)
 local positionEngine = require(utility.positionEngine)
 local motionEngine = require(utility.motionEngine)
 local cs = require(utility.componentStyle)
@@ -31,8 +33,9 @@ function tooltip.new(window: any)
     local bgCol, txtCol = resolveLightTooltipColors(tb)
     local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
 
+    local secCtx = window._security or security.getContextFor(root, nil)
     local frame = instance.create("Frame", {
-        Name = "SharedTooltip",
+        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "SharedTooltip",
         Size = UDim2.fromOffset(0, 24),
         AutomaticSize = Enum.AutomaticSize.None,
         ClipsDescendants = false,
@@ -125,6 +128,8 @@ function tooltip.new(window: any)
         _style = resolved,
         _bgTrans = bgTrans,
         _token = 0,
+        _destroyed = false,
+        _scope = lifecycle.new(secCtx),
         _activeTarget = nil :: GuiObject?,
         _globalConns = {} :: { RBXScriptConnection },
     }, tooltip)
@@ -275,6 +280,7 @@ function tooltip:Hide(animated: boolean?)
             (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
         )
     else
+        motionEngine.cancel(self._frame)
         runtime.cancelTweens(self._frame)
         runtime.cancelTweens(self._scale)
         self._frame.Visible = false
@@ -298,8 +304,8 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 self:Show(target, text, opts)
             end
         else
-            task.delay(waitSec, function()
-                if self._token == myToken and target.Parent then
+            self._scope:delay(waitSec, function()
+                if not self._destroyed and self._token == myToken and target.Parent then
                     self:Show(target, text, opts)
                 end
             end)
@@ -322,8 +328,8 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
         elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
             longPressToken += 1
             local myLP = longPressToken
-            task.delay(0.50, function()
-                if longPressToken == myLP and target.Parent then
+            self._scope:delay(0.50, function()
+                if not self._destroyed and longPressToken == myLP and target.Parent then
                     self:Show(target, text, opts)
                 end
             end)
@@ -375,13 +381,21 @@ function tooltip:AttachTruncated(labelObj: TextLabel)
 end
 
 function tooltip:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
     self:Hide(false)
+    if self._scope then
+        self._scope:clean()
+    end
     for _, c in ipairs(self._globalConns) do
         pcall(function() c:Disconnect() end)
     end
     table.clear(self._globalConns)
-    if self._frame and self._frame.Parent then
-        self._frame:Destroy()
+    if self._frame then
+        runtime.cancelTweensRecursive(self._frame)
+        if self._frame.Parent then
+            pcall(function() self._frame:Destroy() end)
+        end
     end
 end
 

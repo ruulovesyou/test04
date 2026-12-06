@@ -2,83 +2,17 @@
 -- src/utility/runtime.lua
 -- Safe service wrappers, animation presets, 60fps frame throttling, RichText escaping, and GUI parent resolution
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local runtime = {}
-
-local function resolveHostFn(name: string): any
-    local ok, fn = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" then
-            if typeof(env[name]) == "function" then
-                return env[name]
-            end
-            if typeof(env["getgenv"]) == "function" then
-                local gOk, genv = pcall(env["getgenv"])
-                if gOk and typeof(genv) == "table" and typeof(genv[name]) == "function" then
-                    return genv[name]
-                end
-            end
-        end
-        return nil
-    end)
-    return if ok and typeof(fn) == "function" then fn else nil
-end
-
-local function readHostFlag(name: string): boolean?
-    local ok, val = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" then
-            if typeof(env["getgenv"]) == "function" then
-                local gOk, genv = pcall(env["getgenv"])
-                if gOk and typeof(genv) == "table" and typeof(genv[name]) == "boolean" then
-                    return genv[name]
-                end
-            end
-            if typeof(env[name]) == "boolean" then
-                return env[name]
-            end
-        end
-        if typeof(_G) == "table" and typeof((_G :: any)[name]) == "boolean" then
-            return (_G :: any)[name]
-        end
-        return nil
-    end)
-    return if ok and typeof(val) == "boolean" then val else nil
-end
-
-local cachedCloneRef: ((any) -> any)? = resolveHostFn("cloneref")
-local cachedGethui: (() -> any)? = resolveHostFn("gethui")
-local cachedProtectGui: ((Instance) -> ())? = (function(): ((Instance) -> ())?
-    local fn = resolveHostFn("protect_gui") or resolveHostFn("protectgui")
-    if fn then return fn end
-    local ok, synFn = pcall(function()
-        local env = getfenv() :: any
-        local synTbl = if typeof(env) == "table" then env["syn"] else nil
-        if typeof(synTbl) == "table" and typeof(synTbl["protect_gui"]) == "function" then
-            return synTbl["protect_gui"]
-        end
-        return nil
-    end)
-    return if ok and typeof(synFn) == "function" then synFn else nil
-end)()
+runtime.Security = security
 
 function runtime.cloneRef<T>(inst: T): T
-    if inst ~= nil and cachedCloneRef then
-        local ok, cloned = pcall(cachedCloneRef, inst)
-        if ok and cloned ~= nil then
-            return cloned
-        end
-    end
-    return inst
+    return security.cloneRef(inst)
 end
 
 local function safeGetService(serviceName: string): any
-    local ok, service = pcall(function()
-        return game:GetService(serviceName)
-    end)
-    if ok and service ~= nil then
-        return runtime.cloneRef(service)
-    end
-    return nil
+    return security.getService(serviceName)
 end
 
 runtime.Players = safeGetService("Players") :: Players
@@ -91,116 +25,49 @@ runtime.GuiService = safeGetService("GuiService") :: GuiService
 runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
-runtime._secureMode = nil :: boolean?
-runtime._zeroAsset = nil :: boolean?
-local scopedSecure: boolean? = nil
-local scopedZeroAsset: boolean? = nil
-local secureRoots: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-local zeroAssetRoots: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-
-function runtime.setSecureMode(enabled: boolean?)
-    runtime._secureMode = if enabled == nil then nil else (enabled == true)
+function runtime.setSecureMode(enabled: (boolean | string)?)
+    security.setSecureMode(enabled)
 end
 
 function runtime.setZeroAsset(enabled: boolean?)
-    runtime._zeroAsset = if enabled == nil then nil else (enabled == true)
+    security.setZeroAsset(enabled)
 end
 
 function runtime.registerRootMode(root: Instance, secure: boolean, zeroAsset: boolean)
     if not root then return end
-    if secure then secureRoots[root] = true end
-    if zeroAsset or secure then zeroAssetRoots[root] = true end
+    local ctx = security.resolveContext({
+        SecureMode = secure,
+        ZeroAsset = zeroAsset or secure,
+    }, nil)
+    security.registerContext(root, ctx)
 end
 
-local function hasRootFlag(inst: Instance?, map: { [Instance]: boolean }): boolean
-    local cur = inst
-    local hops = 0
-    while cur and hops < 24 do
-        if map[cur] then return true end
-        cur = cur.Parent
-        hops += 1
-    end
-    return false
-end
-
-function runtime.isSecureMode(explicitFlag: boolean?, contextInst: Instance?): boolean
-    if typeof(explicitFlag) == "boolean" then
-        return explicitFlag
-    end
-    if scopedSecure ~= nil then
-        return scopedSecure
-    end
-    if contextInst and hasRootFlag(contextInst, secureRoots) then
-        return true
-    end
-    if runtime._secureMode ~= nil then
-        return runtime._secureMode
-    end
-    return readHostFlag("SecureMode") == true
+function runtime.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
+    return security.isSecureMode(explicitFlag, contextInst)
 end
 
 function runtime.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
-    if typeof(explicitFlag) == "boolean" then
-        return explicitFlag
-    end
-    if scopedZeroAsset ~= nil then
-        return scopedZeroAsset
-    end
-    if contextInst and hasRootFlag(contextInst, zeroAssetRoots) then
-        return true
-    end
-    if runtime._zeroAsset ~= nil then
-        return runtime._zeroAsset
-    end
-    if readHostFlag("ZeroAsset") == true or readHostFlag("ZeroAssetFootprint") == true then
-        return true
-    end
-    return runtime.isSecureMode(nil, contextInst)
+    return security.isZeroAsset(explicitFlag, contextInst)
 end
 
 function runtime.withMode<T>(secure: boolean, zeroAsset: boolean, fn: () -> T): T
-    local prevSec, prevZero = scopedSecure, scopedZeroAsset
-    scopedSecure = secure
-    scopedZeroAsset = zeroAsset or secure
-    local ok, res = pcall(fn)
-    scopedSecure = prevSec
-    scopedZeroAsset = prevZero
-    if not ok then
-        error(res, 0)
-    end
-    return res
+    local ctx = security.resolveContext({
+        SecureMode = secure,
+        ZeroAsset = zeroAsset or secure,
+    }, nil)
+    return security.withContext(ctx, fn)
 end
 
-local RAND_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-local randCounter = 0
-
 function runtime.randomName(length: number?): string
-    local len = math.clamp(length or 16, 8, 32)
-    randCounter += 1
-    local hs = runtime.HttpService
-    if hs and typeof((hs :: any).GenerateGUID) == "function" then
-        local ok, guid = pcall(function()
-            return hs:GenerateGUID(false)
-        end)
-        if ok and typeof(guid) == "string" and #guid >= len then
-            local clean = guid:gsub("-", "")
-            return clean:sub(1, len)
-        end
-    end
-    local seed = math.floor((os.clock() * 1000000) + randCounter * 7919)
-    local out = table.create(len)
-    for i = 1, len do
-        seed = (seed * 1103515245 + 12345) % 2147483648
-        local idx = (seed % #RAND_CHARS) + 1
-        out[i] = RAND_CHARS:sub(idx, idx)
-    end
-    return table.concat(out)
+    return security.randomName(length)
 end
 
 function runtime.protectGui(gui: Instance)
-    if cachedProtectGui and gui then
-        pcall(cachedProtectGui, gui)
-    end
+    security.protectGui(gui)
+end
+
+function runtime.getSecurityDiagnostics(ctx: any?): { [string]: any }
+    return security.getDiagnostics(ctx)
 end
 
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
@@ -229,6 +96,19 @@ function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
 
     if next(byProperty) == nil then
         activeTweens[inst] = nil
+    end
+end
+
+function runtime.cancelTweensRecursive(root: Instance?)
+    if not root then return end
+    runtime.cancelTweens(root)
+    local ok, descs = pcall(function() return root:GetDescendants() end)
+    if ok and typeof(descs) == "table" then
+        for _, d in ipairs(descs) do
+            if activeTweens[d] then
+                runtime.cancelTweens(d)
+            end
+        end
     end
 end
 
@@ -303,126 +183,22 @@ function runtime.getTextSize(text: string, textSize: number, font: any, frameSiz
     return Vector2.new(approxW, lines * math.max(14, textSize + 4))
 end
 
-local function getPlayerGui(): Instance?
-    local player = runtime.getLocalPlayer()
-    if not player then return nil end
-    local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
-    if not playerGui and typeof((player :: any).WaitForChild) == "function" then
-        local okWait, waited = pcall(function()
-            return player:WaitForChild("PlayerGui", 2)
-        end)
-        if okWait and waited then
-            playerGui = waited
-        end
-    end
-    return playerGui
+function runtime.getGuiParent(preferredParent: Instance?, secure: (boolean | string)?): Instance
+    return security.getGuiParent(preferredParent, secure)
 end
 
-local function resolveCoreGuiTarget(secure: boolean): Instance?
-    local cg = runtime.CoreGui
-    if not cg then return nil end
-    if secure then
-        local okRg, rg = pcall(function()
-            return cg:FindFirstChild("RobloxGui")
-        end)
-        if okRg and rg and typeof(rg) == "Instance" then
-            return rg
-        end
+-- Zero-probe secure GUI mounting delegated to security.lua
+function runtime.mountGui(gui: Instance, preferredParent: Instance?, secureOrCtx: any?): Instance
+    local ctx: any = nil
+    if typeof(secureOrCtx) == "table" and secureOrCtx._diag ~= nil then
+        ctx = secureOrCtx
+    elseif secureOrCtx ~= nil then
+        ctx = security.resolveContext({ SecureMode = secureOrCtx }, nil)
+    else
+        ctx = security.getContextFor(gui, nil) or security.resolveContext(nil, nil)
     end
-    return cg
-end
-
-function runtime.getGuiParent(preferredParent: Instance?, secure: boolean?): Instance
-    if preferredParent and typeof(preferredParent) == "Instance" then
-        return preferredParent
-    end
-
-    local isSecure = runtime.isSecureMode(secure)
-
-    if runtime.RunService and runtime.RunService:IsStudio() then
-        local playerGui = getPlayerGui()
-        if playerGui then
-            return playerGui
-        end
-        if runtime.CoreGui then
-            return runtime.CoreGui
-        end
-    end
-
-    if cachedGethui then
-        local ok, container = pcall(cachedGethui)
-        if ok and container and typeof(container) == "Instance" then
-            return container
-        end
-    end
-
-    local cgTarget = resolveCoreGuiTarget(isSecure)
-    if cgTarget then
-        return cgTarget
-    end
-
-    local playerGui = getPlayerGui()
-    if playerGui then
-        return playerGui
-    end
-
-    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
-end
-
--- Zero-probe secure GUI mounting: never spawns dummy CoreGui probe folders
-function runtime.mountGui(gui: Instance, preferredParent: Instance?, secure: boolean?): Instance
-    local isSecure = runtime.isSecureMode(secure)
-    if preferredParent and typeof(preferredParent) == "Instance" then
-        gui.Parent = preferredParent
-        return preferredParent
-    end
-
-    if runtime.RunService and runtime.RunService:IsStudio() then
-        local playerGui = getPlayerGui()
-        if playerGui then
-            gui.Parent = playerGui
-            return playerGui
-        end
-    end
-
-    if cachedGethui then
-        local ok, container = pcall(cachedGethui)
-        if ok and container and typeof(container) == "Instance" then
-            local parentOk = pcall(function()
-                gui.Parent = container
-            end)
-            if parentOk and gui.Parent == container then
-                return container
-            end
-        end
-    end
-
-    local cgTarget = resolveCoreGuiTarget(isSecure)
-    if cgTarget then
-        runtime.protectGui(gui)
-        local parentOk = pcall(function()
-            gui.Parent = cgTarget
-        end)
-        if parentOk and gui.Parent == cgTarget then
-            return cgTarget
-        end
-        if cgTarget ~= runtime.CoreGui and runtime.CoreGui then
-            local fallbackOk = pcall(function()
-                gui.Parent = runtime.CoreGui
-            end)
-            if fallbackOk and gui.Parent == runtime.CoreGui then
-                return runtime.CoreGui
-            end
-        end
-    end
-
-    local playerGui = getPlayerGui()
-    if playerGui then
-        gui.Parent = playerGui
-        return playerGui
-    end
-
-    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
+    local container = security.mountGui(gui, ctx, preferredParent)
+    return container
 end
 
 local function normalizeTweenProps(inst: Instance, props: { [string]: any }): { [string]: any }

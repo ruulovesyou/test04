@@ -5,6 +5,8 @@
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local security = require(utility.security)
+local lifecycle = require(utility.lifecycle)
 local icons = require(utility.icons)
 local style = require(utility.style)
 
@@ -30,8 +32,9 @@ export type NotificationStack = {
 }
 
 function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (() -> boolean)?): NotificationStack
+    local secCtx = security.getContextFor(parentGui, nil)
     local holder = instance.create("Frame", {
-        Name = "NotificationHolder",
+        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
         AnchorPoint = Vector2.new(1, 1),
         Position = UDim2.new(1, -20, 1, -20),
         Size = UDim2.fromOffset(320, 340),
@@ -50,6 +53,8 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
         _holder = holder,
         _themeBinder = themeBinder,
         _animatedFn = animatedFn,
+        _scope = lifecycle.new(secCtx),
+        _destroyed = false,
         _toasts = {} :: { Frame },
     }, notification)
 
@@ -57,7 +62,7 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 end
 
 function notification:Notify(props: NotifyInput)
-    if props == nil then return end
+    if self._destroyed or props == nil then return end
     local isTbl = typeof(props) == "table"
     local p: any = if isTbl then props else {}
     local rawMsg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
@@ -181,7 +186,7 @@ function notification:Notify(props: NotifyInput)
             runtime.tween(text, exitInfo, { TextTransparency = 1 }, true)
             if leadIcon then runtime.tween(leadIcon, exitInfo, { ImageTransparency = 1 }, true) end
             if closeIcon then runtime.tween(closeIcon, exitInfo, { ImageTransparency = 1 }, true) end
-            task.delay(0.15, function()
+            self._scope:delay(0.15, function()
                 if slot.Parent then slot:Destroy() end
             end)
         else
@@ -190,11 +195,21 @@ function notification:Notify(props: NotifyInput)
     end
 
     close.MouseButton1Click:Connect(dismiss)
-    task.delay(ttl, dismiss)
+    self._scope:delay(ttl, dismiss)
 end
 
 function notification:Destroy()
-    self._holder:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    if self._scope then
+        self._scope:clean()
+    end
+    if self._holder then
+        runtime.cancelTweensRecursive(self._holder)
+        if self._holder.Parent then
+            pcall(function() self._holder:Destroy() end)
+        end
+    end
     table.clear(self._toasts)
 end
 

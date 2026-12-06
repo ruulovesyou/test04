@@ -4,6 +4,7 @@
 
 local instance = require(script.instance)
 local signal = require(script.signal)
+local security = require(script.security)
 local runtime = require(script.runtime)
 local themeBinder = require(script.themeBinder)
 local registry = require(script.registry)
@@ -21,6 +22,7 @@ local componentRow = require(script.componentRow)
 return {
     Instance = instance,
     Signal = signal,
+    Security = security,
     Runtime = runtime,
     ThemeBinder = themeBinder,
     Registry = registry,

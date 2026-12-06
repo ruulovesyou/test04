@@ -161,7 +161,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local function setDisabledState(state: boolean)
         disabled = state
-        rowMeta.row:SetAttribute("SubUIDisabled", if state then true else nil)
+        instance.setDisabled(rowMeta.row, state)
         paintButton(true)
     end
 

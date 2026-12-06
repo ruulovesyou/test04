@@ -870,7 +870,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
             runtime.tween(createLbl, runtime.Presets.Hint, { TextColor3 = tb:get("text") }, anim)
 
-            task.delay(0.48, function()
+            win._scope:delay(0.48, function()
                 if hintToken ~= myHint or not createBtn.Parent then return end
                 runtime.tween(createBtn, runtime.Presets.Hint, {
                     BackgroundTransparency = 1,

@@ -2,6 +2,8 @@
 -- src/utility/lifecycle.lua
 -- Unified deterministic resource lifecycle scope (connections, callbacks, timers, instances)
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local lifecycle = {}
 lifecycle.__index = lifecycle
 
@@ -9,6 +11,8 @@ export type Scope = {
     add: (self: Scope, resource: any) -> any,
     connect: (self: Scope, signal: any, fn: (...any) -> ()) -> any,
     delay: (self: Scope, seconds: number, fn: () -> ()) -> () -> (),
+    spawn: (self: Scope, fn: () -> ()) -> () -> (),
+    setSecurityContext: (self: Scope, ctx: any) -> (),
     bindToInstance: (self: Scope, inst: Instance) -> (),
     isDestroyed: (self: Scope) -> boolean,
     clean: (self: Scope) -> (),
@@ -21,6 +25,10 @@ local function disposeResource(resource: any)
     local t = typeof(resource)
     if t == "function" then
         pcall(resource)
+    elseif t == "thread" then
+        if task and typeof((task :: any).cancel) == "function" then
+            pcall((task :: any).cancel, resource)
+        end
     elseif t == "RBXScriptConnection" then
         pcall(function()
             if resource.Connected then
@@ -46,13 +54,18 @@ local function disposeResource(resource: any)
     end
 end
 
-function lifecycle.new(): Scope
+function lifecycle.new(securityCtx: any?): Scope
     local self = setmetatable({
         _items = {} :: { any },
         _destroyed = false,
         _boundConn = nil :: any,
+        _securityCtx = securityCtx,
     }, lifecycle)
     return (self :: any) :: Scope
+end
+
+function lifecycle:setSecurityContext(ctx: any)
+    self._securityCtx = ctx
 end
 
 function lifecycle:isDestroyed(): boolean
@@ -105,13 +118,54 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
         end
     end
     self:add(cancel)
+    local boundFn = security.bindCallback(fn, self._securityCtx)
     handle = task.delay(seconds, function()
         if cancelled or self._destroyed then
             return
         end
         cancelled = true
         removeItem()
-        fn()
+        boundFn()
+    end)
+    return cancel
+end
+
+function lifecycle:spawn(fn: () -> ()): () -> ()
+    if self._destroyed then
+        return function() end
+    end
+    local cancelled = false
+    local handle: any = nil
+    local cancel: () -> ()
+    local function removeItem()
+        local idx = table.find(self._items, cancel)
+        if idx then
+            local n = #self._items
+            if idx ~= n then
+                self._items[idx] = self._items[n]
+            end
+            self._items[n] = nil
+        end
+    end
+    cancel = function()
+        if cancelled then return end
+        cancelled = true
+        removeItem()
+        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
+            pcall((task :: any).cancel, handle)
+        end
+    end
+    self:add(cancel)
+    local boundFn = security.bindCallback(fn, self._securityCtx)
+    handle = task.spawn(function()
+        if cancelled or self._destroyed then
+            return
+        end
+        boundFn()
+        if not cancelled then
+            cancelled = true
+            removeItem()
+        end
     end)
     return cancel
 end

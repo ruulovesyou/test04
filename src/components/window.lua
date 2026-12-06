@@ -5,6 +5,7 @@
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local security = require(utility.security)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
@@ -58,14 +59,22 @@ function window.new(framework: any, props: { [string]: any }?)
     local isCustomLogo = icons.isCustomAsset(logoInput)
     local explicitScale = props.Scale or props.scale
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
-    local explicitSecure = if typeof(props.SecureMode) == "boolean" then props.SecureMode elseif typeof(props.secureMode) == "boolean" then props.secureMode else nil
-    local explicitZero = if typeof(props.ZeroAsset) == "boolean" then props.ZeroAsset elseif typeof(props.zeroAsset) == "boolean" then props.zeroAsset else nil
-    local secureMode = runtime.isSecureMode(explicitSecure)
-    local zeroAssetMode = runtime.isZeroAsset(explicitZero) or secureMode
+    local preferredParent = props.Parent or props.parent
+    local securityCtx = security.resolveContext(props, framework)
+    local secureMode = securityCtx.enabled
+    local zeroAssetMode = securityCtx.zeroAsset
 
-    local initScope = lifecycle.new()
+    -- Preflight BEFORE touching any existing window or creating instances
+    local preOk, preErr = security.preflight(securityCtx, preferredParent)
+    if not preOk then
+        error("[SubUI Security] " .. tostring(preErr), 2)
+    end
+
+    local slotTx = security.prepareSlot(securityCtx)
+    local initScope = lifecycle.new(securityCtx)
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
+    return security.withContext(securityCtx, function()
     local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
     local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
     local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
@@ -78,20 +87,20 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
     screenGui = instance.create("ScreenGui", {
-        Name = if secureMode then runtime.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
+        Name = if securityCtx.randomizeNames then security.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
         ResetOnSpawn = false,
         DisplayOrder = displayOrder,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     }) :: ScreenGui
-    runtime.registerRootMode(screenGui :: ScreenGui, secureMode, zeroAssetMode)
-    runtime.mountGui(screenGui :: ScreenGui, props.Parent or props.parent, secureMode)
+    security.registerContext(screenGui :: ScreenGui, securityCtx)
+    security.mountGui(screenGui :: ScreenGui, securityCtx, preferredParent)
 
     local tb = initScope:add(themeBinder.new())
     local reg = initScope:add(registry.new())
     local layoutSignal = initScope:add(Signal.new())
 
     local main = instance.create("Frame", {
-        Name = if secureMode then runtime.randomName(12) else "WindowFrame",
+        Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
@@ -576,7 +585,7 @@ function window.new(framework: any, props: { [string]: any }?)
     if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
 
     local overlayRoot = instance.create("Frame", {
-        Name = "OverlayRoot",
+        Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         ZIndex = 60,
@@ -587,10 +596,10 @@ function window.new(framework: any, props: { [string]: any }?)
         Scale = startScale,
         Parent = overlayRoot,
     }) :: UIScale
-    uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
+    initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
         overlayScale.Scale = uiScale.Scale
         overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
-    end)
+    end))
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
     searchPop.Parent = overlayRoot
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
@@ -678,6 +687,10 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapsed = false,
         _touch = false,
         _animations = true,
+        _state = "initializing",
+        _detached = false,
+        _security = securityCtx,
+        _slotTx = slotTx,
         _secureMode = secureMode,
         _zeroAsset = zeroAssetMode,
         _navOrderCounter = 1,
@@ -807,7 +820,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
     favBtn.MouseEnter:Connect(function() favHovered = true; paintFav(true) end)
     favBtn.MouseLeave:Connect(function() favHovered = false; paintFav(true) end)
-    tb:onChange(function() paintFav(false) end)
+    initScope:add(tb:onChange(function() paintFav(false) end))
     favBtn.MouseButton1Click:Connect(function() self:_showFavorites() end)
 
     self._searchPortal = searchPortal.attach(self, initScope)
@@ -908,6 +921,34 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
     end
 
+    -- Attach dynamic ZeroAsset guard (Layers 2 & 3) and lifecycle-only respawn persistence
+    security.attachAssetGuard(screenGui :: ScreenGui, securityCtx, initScope)
+    security.attachRespawnPersistence(screenGui :: ScreenGui, securityCtx, initScope, {
+        isDestroyed = function()
+            return self._destroyed == true or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed"
+        end,
+        isDetached = function()
+            return self._detached == true
+        end,
+        onRecovered = function()
+            if not self._destroyed then
+                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+                if self._popover then self._popover:Reflow() end
+            end
+        end,
+        onDestroyedExternally = function()
+            self:Destroy()
+        end,
+    })
+
+    -- Final ZeroAsset audit before commit
+    if zeroAssetMode then
+        local auditRes = security.auditAssets(screenGui :: ScreenGui, securityCtx, true)
+        if not auditRes.clean and securityCtx.failClosed then
+            error("[SubUI Security] Strict ZeroAsset audit failed with " .. tostring(auditRes.count) .. " external asset(s)", 2)
+        end
+    end
+
     initScope:delay(0, function()
         if not self._destroyed then
             self:_finalizeTabSelection()
@@ -915,11 +956,28 @@ function window.new(framework: any, props: { [string]: any }?)
         end
     end)
 
+    -- Transactional commit: only now replace & dispose any prior window in this slot
+    self._state = "active"
+    security.commitSlot(slotTx, {
+        destroy = function()
+            self:Destroy()
+        end,
+        gui = screenGui,
+    })
+
     return self
+    end)
     end, debug.traceback)
 
     if not buildOk then
-        initScope:clean()
+        -- Atomic idempotent rollback: leave any prior window untouched and flush nothing to disk
+        security.recordFailure("init", securityCtx.profile, tostring(builtOrErr), securityCtx)
+        security.abortSlot(slotTx)
+        if screenGui then
+            runtime.cancelTweensRecursive(screenGui)
+        end
+        pcall(function() initScope:clean() end)
+        security.unregisterContext(screenGui)
         if screenGui then
             pcall(function() (screenGui :: any):Destroy() end)
         end
@@ -1041,7 +1099,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
-                        task.delay(style.Timing.Toggle + 0.02, function()
+                        self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
                         end)
                     else
@@ -1055,7 +1113,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     elseif anim then
                         row.ClipsDescendants = true
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
-                        task.delay(style.Timing.Toggle + 0.02, function()
+                        self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then
                                 row.Visible = false
                             end
@@ -1159,7 +1217,7 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
     local entry = entryOverride or self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     local tb = self._themeBinder
-    entry.row:SetAttribute("SubUIDisabled", disabled or nil)
+    instance.setDisabled(entry.row, disabled)
     if disabled then
         if not entry._disabledOverlay then
             local blocker = instance.create("TextButton", {
@@ -1751,30 +1809,98 @@ function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
+function window:GetSecurityDiagnostics(): { [string]: any }
+    return security.getDiagnostics(self._security)
+end
+
+function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
+    if not self._gui then
+        return { clean = true, count = 0, violations = {} }
+    end
+    return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
+end
+
+function window:Detach()
+    if self._destroyed or self._state == "disposing" or self._state == "disposed" then
+        return
+    end
+    self._detached = true
+    if self._gui then
+        pcall(function() self._gui.Parent = nil end)
+    end
+end
+
 function window:Destroy()
-    if self._destroyed then return end
+    if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
+        return
+    end
+    self._state = "disposing"
     self._destroyed = true
-    if self._configManager then self._configManager:Destroy() end
-    if self._scope then self._scope:clean() end
-    if self._cleanupDrag then self._cleanupDrag() end
-    if self._cleanupResize then self._cleanupResize() end
-    if self._toggleKeyConn then self._toggleKeyConn:Disconnect(); self._toggleKeyConn = nil end
-    if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
-    if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
+    self._detached = true
+
+    if self._configManager then
+        pcall(function() self._configManager:Destroy() end)
+        self._configManager = nil
+    end
+    if self._gui then
+        runtime.cancelTweensRecursive(self._gui)
+    end
+    if self._scope then
+        pcall(function() self._scope:clean() end)
+    end
+    if self._cleanupDrag then
+        pcall(self._cleanupDrag)
+        self._cleanupDrag = nil
+    end
+    if self._cleanupResize then
+        pcall(self._cleanupResize)
+        self._cleanupResize = nil
+    end
+    if self._toggleKeyConn then
+        pcall(function() self._toggleKeyConn:Disconnect() end)
+        self._toggleKeyConn = nil
+    end
+    if self._vpConn then
+        pcall(function() self._vpConn:Disconnect() end)
+        self._vpConn = nil
+    end
+    if self._camConn then
+        pcall(function() self._camConn:Disconnect() end)
+        self._camConn = nil
+    end
     for _, conn in ipairs(self._connections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self._connections)
-    if self._popover then self._popover:Destroy() end
-    if self._tooltip then self._tooltip:Destroy() end
-    if self._layoutSignal then self._layoutSignal:Destroy() end
-    if self._themeBinder then self._themeBinder:destroy() end
-    if self._registry then self._registry:destroy() end
-    if self._notification then self._notification:Destroy() end
+
+    if self._popover then pcall(function() self._popover:Destroy() end) end
+    if self._tooltip then pcall(function() self._tooltip:Destroy() end) end
+    if self._layoutSignal then pcall(function() self._layoutSignal:Destroy() end) end
+    if self._themeBinder then pcall(function() self._themeBinder:destroy() end) end
+    if self._registry then pcall(function() self._registry:destroy() end) end
+    if self._notification then pcall(function() self._notification:Destroy() end) end
     if self._framework and self._framework._unregisterWindow then
-        self._framework:_unregisterWindow(self)
+        pcall(function() self._framework:_unregisterWindow(self) end)
     end
-    if self._gui then pcall(function() self._gui:Destroy() end) end
+
+    security.releaseSlot(self._slotTx)
+    security.unregisterContext(self._gui)
+
+    if self._gui then
+        pcall(function() self._gui:Destroy() end)
+    end
+
+    -- Release internal reference tables to prevent retained cycles
+    if self._tabs then table.clear(self._tabs) end
+    if self._categories then table.clear(self._categories) end
+    if self._controlEntries then table.clear(self._controlEntries) end
+    if self._entriesByFlag then table.clear(self._entriesByFlag) end
+    if self._recentSearches then table.clear(self._recentSearches) end
+    if self._pins then table.clear(self._pins) end
+    if self._profiles then table.clear(self._profiles) end
+    if self._keybinds then table.clear(self._keybinds) end
+
+    self._state = "disposed"
 end
 
 return window

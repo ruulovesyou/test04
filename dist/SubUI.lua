@@ -200,7 +200,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local function setDisabledState(state: boolean)
         disabled = state
-        rowMeta.row:SetAttribute("SubUIDisabled", if state then true else nil)
+        instance.setDisabled(rowMeta.row, state)
         paintButton(true)
     end
 
@@ -5060,6 +5060,8 @@ __modules["src/components/notification"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local security = require(utility.security)
+local lifecycle = require(utility.lifecycle)
 local icons = require(utility.icons)
 local style = require(utility.style)
 
@@ -5085,8 +5087,9 @@ export type NotificationStack = {
 }
 
 function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (() -> boolean)?): NotificationStack
+    local secCtx = security.getContextFor(parentGui, nil)
     local holder = instance.create("Frame", {
-        Name = "NotificationHolder",
+        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
         AnchorPoint = Vector2.new(1, 1),
         Position = UDim2.new(1, -20, 1, -20),
         Size = UDim2.fromOffset(320, 340),
@@ -5105,6 +5108,8 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
         _holder = holder,
         _themeBinder = themeBinder,
         _animatedFn = animatedFn,
+        _scope = lifecycle.new(secCtx),
+        _destroyed = false,
         _toasts = {} :: { Frame },
     }, notification)
 
@@ -5112,7 +5117,7 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 end
 
 function notification:Notify(props: NotifyInput)
-    if props == nil then return end
+    if self._destroyed or props == nil then return end
     local isTbl = typeof(props) == "table"
     local p: any = if isTbl then props else {}
     local rawMsg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
@@ -5236,7 +5241,7 @@ function notification:Notify(props: NotifyInput)
             runtime.tween(text, exitInfo, { TextTransparency = 1 }, true)
             if leadIcon then runtime.tween(leadIcon, exitInfo, { ImageTransparency = 1 }, true) end
             if closeIcon then runtime.tween(closeIcon, exitInfo, { ImageTransparency = 1 }, true) end
-            task.delay(0.15, function()
+            self._scope:delay(0.15, function()
                 if slot.Parent then slot:Destroy() end
             end)
         else
@@ -5245,11 +5250,21 @@ function notification:Notify(props: NotifyInput)
     end
 
     close.MouseButton1Click:Connect(dismiss)
-    task.delay(ttl, dismiss)
+    self._scope:delay(ttl, dismiss)
 end
 
 function notification:Destroy()
-    self._holder:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    if self._scope then
+        self._scope:clean()
+    end
+    if self._holder then
+        runtime.cancelTweensRecursive(self._holder)
+        if self._holder.Parent then
+            pcall(function() self._holder:Destroy() end)
+        end
+    end
     table.clear(self._toasts)
 end
 
@@ -7494,15 +7509,28 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
     settingsModal.open(self, anchor, initialTab)
 end
 function popover:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
     if self._escConn then
-        self._escConn:Disconnect()
+        pcall(function() self._escConn:Disconnect() end)
         self._escConn = nil
     end
     for _, conn in ipairs(self._boundsConns) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self._boundsConns)
+    if self._menu then motionEngine.cancel(self._menu) end
+    if self._dialogCard then motionEngine.cancel(self._dialogCard) end
+    for _, entry in ipairs(self._stack) do
+        if entry.panel then motionEngine.cancel(entry.panel) end
+    end
+    for _, entry in ipairs(self._closing) do
+        if entry.panel then motionEngine.cancel(entry.panel) end
+    end
+    local prevAnim = self._window._animations
+    self._window._animations = false
     self:Close()
+    self._window._animations = prevAnim
 end
 
 return popover
@@ -9151,7 +9179,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
             runtime.tween(createLbl, runtime.Presets.Hint, { TextColor3 = tb:get("text") }, anim)
 
-            task.delay(0.48, function()
+            win._scope:delay(0.48, function()
                 if hintToken ~= myHint or not createBtn.Parent then return end
                 runtime.tween(createBtn, runtime.Presets.Hint, {
                     BackgroundTransparency = 1,
@@ -11072,6 +11100,8 @@ __modules["src/components/tooltip"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local security = require(utility.security)
+local lifecycle = require(utility.lifecycle)
 local positionEngine = require(utility.positionEngine)
 local motionEngine = require(utility.motionEngine)
 local cs = require(utility.componentStyle)
@@ -11098,8 +11128,9 @@ function tooltip.new(window: any)
     local bgCol, txtCol = resolveLightTooltipColors(tb)
     local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
 
+    local secCtx = window._security or security.getContextFor(root, nil)
     local frame = instance.create("Frame", {
-        Name = "SharedTooltip",
+        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "SharedTooltip",
         Size = UDim2.fromOffset(0, 24),
         AutomaticSize = Enum.AutomaticSize.None,
         ClipsDescendants = false,
@@ -11192,6 +11223,8 @@ function tooltip.new(window: any)
         _style = resolved,
         _bgTrans = bgTrans,
         _token = 0,
+        _destroyed = false,
+        _scope = lifecycle.new(secCtx),
         _activeTarget = nil :: GuiObject?,
         _globalConns = {} :: { RBXScriptConnection },
     }, tooltip)
@@ -11342,6 +11375,7 @@ function tooltip:Hide(animated: boolean?)
             (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
         )
     else
+        motionEngine.cancel(self._frame)
         runtime.cancelTweens(self._frame)
         runtime.cancelTweens(self._scale)
         self._frame.Visible = false
@@ -11365,8 +11399,8 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 self:Show(target, text, opts)
             end
         else
-            task.delay(waitSec, function()
-                if self._token == myToken and target.Parent then
+            self._scope:delay(waitSec, function()
+                if not self._destroyed and self._token == myToken and target.Parent then
                     self:Show(target, text, opts)
                 end
             end)
@@ -11389,8 +11423,8 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
         elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
             longPressToken += 1
             local myLP = longPressToken
-            task.delay(0.50, function()
-                if longPressToken == myLP and target.Parent then
+            self._scope:delay(0.50, function()
+                if not self._destroyed and longPressToken == myLP and target.Parent then
                     self:Show(target, text, opts)
                 end
             end)
@@ -11442,13 +11476,21 @@ function tooltip:AttachTruncated(labelObj: TextLabel)
 end
 
 function tooltip:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
     self:Hide(false)
+    if self._scope then
+        self._scope:clean()
+    end
     for _, c in ipairs(self._globalConns) do
         pcall(function() c:Disconnect() end)
     end
     table.clear(self._globalConns)
-    if self._frame and self._frame.Parent then
-        self._frame:Destroy()
+    if self._frame then
+        runtime.cancelTweensRecursive(self._frame)
+        if self._frame.Parent then
+            pcall(function() self._frame:Destroy() end)
+        end
     end
 end
 
@@ -11701,6 +11743,7 @@ __modules["src/components/window"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local security = require(utility.security)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
@@ -11754,14 +11797,22 @@ function window.new(framework: any, props: { [string]: any }?)
     local isCustomLogo = icons.isCustomAsset(logoInput)
     local explicitScale = props.Scale or props.scale
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
-    local explicitSecure = if typeof(props.SecureMode) == "boolean" then props.SecureMode elseif typeof(props.secureMode) == "boolean" then props.secureMode else nil
-    local explicitZero = if typeof(props.ZeroAsset) == "boolean" then props.ZeroAsset elseif typeof(props.zeroAsset) == "boolean" then props.zeroAsset else nil
-    local secureMode = runtime.isSecureMode(explicitSecure)
-    local zeroAssetMode = runtime.isZeroAsset(explicitZero) or secureMode
+    local preferredParent = props.Parent or props.parent
+    local securityCtx = security.resolveContext(props, framework)
+    local secureMode = securityCtx.enabled
+    local zeroAssetMode = securityCtx.zeroAsset
 
-    local initScope = lifecycle.new()
+    -- Preflight BEFORE touching any existing window or creating instances
+    local preOk, preErr = security.preflight(securityCtx, preferredParent)
+    if not preOk then
+        error("[SubUI Security] " .. tostring(preErr), 2)
+    end
+
+    local slotTx = security.prepareSlot(securityCtx)
+    local initScope = lifecycle.new(securityCtx)
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
+    return security.withContext(securityCtx, function()
     local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
     local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
     local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
@@ -11774,20 +11825,20 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
     screenGui = instance.create("ScreenGui", {
-        Name = if secureMode then runtime.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
+        Name = if securityCtx.randomizeNames then security.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
         ResetOnSpawn = false,
         DisplayOrder = displayOrder,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     }) :: ScreenGui
-    runtime.registerRootMode(screenGui :: ScreenGui, secureMode, zeroAssetMode)
-    runtime.mountGui(screenGui :: ScreenGui, props.Parent or props.parent, secureMode)
+    security.registerContext(screenGui :: ScreenGui, securityCtx)
+    security.mountGui(screenGui :: ScreenGui, securityCtx, preferredParent)
 
     local tb = initScope:add(themeBinder.new())
     local reg = initScope:add(registry.new())
     local layoutSignal = initScope:add(Signal.new())
 
     local main = instance.create("Frame", {
-        Name = if secureMode then runtime.randomName(12) else "WindowFrame",
+        Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
@@ -12272,7 +12323,7 @@ function window.new(framework: any, props: { [string]: any }?)
     if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
 
     local overlayRoot = instance.create("Frame", {
-        Name = "OverlayRoot",
+        Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         ZIndex = 60,
@@ -12283,10 +12334,10 @@ function window.new(framework: any, props: { [string]: any }?)
         Scale = startScale,
         Parent = overlayRoot,
     }) :: UIScale
-    uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
+    initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
         overlayScale.Scale = uiScale.Scale
         overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
-    end)
+    end))
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
     searchPop.Parent = overlayRoot
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
@@ -12374,6 +12425,10 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapsed = false,
         _touch = false,
         _animations = true,
+        _state = "initializing",
+        _detached = false,
+        _security = securityCtx,
+        _slotTx = slotTx,
         _secureMode = secureMode,
         _zeroAsset = zeroAssetMode,
         _navOrderCounter = 1,
@@ -12503,7 +12558,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
     favBtn.MouseEnter:Connect(function() favHovered = true; paintFav(true) end)
     favBtn.MouseLeave:Connect(function() favHovered = false; paintFav(true) end)
-    tb:onChange(function() paintFav(false) end)
+    initScope:add(tb:onChange(function() paintFav(false) end))
     favBtn.MouseButton1Click:Connect(function() self:_showFavorites() end)
 
     self._searchPortal = searchPortal.attach(self, initScope)
@@ -12604,6 +12659,34 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
     end
 
+    -- Attach dynamic ZeroAsset guard (Layers 2 & 3) and lifecycle-only respawn persistence
+    security.attachAssetGuard(screenGui :: ScreenGui, securityCtx, initScope)
+    security.attachRespawnPersistence(screenGui :: ScreenGui, securityCtx, initScope, {
+        isDestroyed = function()
+            return self._destroyed == true or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed"
+        end,
+        isDetached = function()
+            return self._detached == true
+        end,
+        onRecovered = function()
+            if not self._destroyed then
+                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+                if self._popover then self._popover:Reflow() end
+            end
+        end,
+        onDestroyedExternally = function()
+            self:Destroy()
+        end,
+    })
+
+    -- Final ZeroAsset audit before commit
+    if zeroAssetMode then
+        local auditRes = security.auditAssets(screenGui :: ScreenGui, securityCtx, true)
+        if not auditRes.clean and securityCtx.failClosed then
+            error("[SubUI Security] Strict ZeroAsset audit failed with " .. tostring(auditRes.count) .. " external asset(s)", 2)
+        end
+    end
+
     initScope:delay(0, function()
         if not self._destroyed then
             self:_finalizeTabSelection()
@@ -12611,11 +12694,28 @@ function window.new(framework: any, props: { [string]: any }?)
         end
     end)
 
+    -- Transactional commit: only now replace & dispose any prior window in this slot
+    self._state = "active"
+    security.commitSlot(slotTx, {
+        destroy = function()
+            self:Destroy()
+        end,
+        gui = screenGui,
+    })
+
     return self
+    end)
     end, debug.traceback)
 
     if not buildOk then
-        initScope:clean()
+        -- Atomic idempotent rollback: leave any prior window untouched and flush nothing to disk
+        security.recordFailure("init", securityCtx.profile, tostring(builtOrErr), securityCtx)
+        security.abortSlot(slotTx)
+        if screenGui then
+            runtime.cancelTweensRecursive(screenGui)
+        end
+        pcall(function() initScope:clean() end)
+        security.unregisterContext(screenGui)
         if screenGui then
             pcall(function() (screenGui :: any):Destroy() end)
         end
@@ -12737,7 +12837,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
-                        task.delay(style.Timing.Toggle + 0.02, function()
+                        self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
                         end)
                     else
@@ -12751,7 +12851,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     elseif anim then
                         row.ClipsDescendants = true
                         runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
-                        task.delay(style.Timing.Toggle + 0.02, function()
+                        self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then
                                 row.Visible = false
                             end
@@ -12855,7 +12955,7 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
     local entry = entryOverride or self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     local tb = self._themeBinder
-    entry.row:SetAttribute("SubUIDisabled", disabled or nil)
+    instance.setDisabled(entry.row, disabled)
     if disabled then
         if not entry._disabledOverlay then
             local blocker = instance.create("TextButton", {
@@ -13447,30 +13547,98 @@ function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
+function window:GetSecurityDiagnostics(): { [string]: any }
+    return security.getDiagnostics(self._security)
+end
+
+function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
+    if not self._gui then
+        return { clean = true, count = 0, violations = {} }
+    end
+    return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
+end
+
+function window:Detach()
+    if self._destroyed or self._state == "disposing" or self._state == "disposed" then
+        return
+    end
+    self._detached = true
+    if self._gui then
+        pcall(function() self._gui.Parent = nil end)
+    end
+end
+
 function window:Destroy()
-    if self._destroyed then return end
+    if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
+        return
+    end
+    self._state = "disposing"
     self._destroyed = true
-    if self._configManager then self._configManager:Destroy() end
-    if self._scope then self._scope:clean() end
-    if self._cleanupDrag then self._cleanupDrag() end
-    if self._cleanupResize then self._cleanupResize() end
-    if self._toggleKeyConn then self._toggleKeyConn:Disconnect(); self._toggleKeyConn = nil end
-    if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
-    if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
+    self._detached = true
+
+    if self._configManager then
+        pcall(function() self._configManager:Destroy() end)
+        self._configManager = nil
+    end
+    if self._gui then
+        runtime.cancelTweensRecursive(self._gui)
+    end
+    if self._scope then
+        pcall(function() self._scope:clean() end)
+    end
+    if self._cleanupDrag then
+        pcall(self._cleanupDrag)
+        self._cleanupDrag = nil
+    end
+    if self._cleanupResize then
+        pcall(self._cleanupResize)
+        self._cleanupResize = nil
+    end
+    if self._toggleKeyConn then
+        pcall(function() self._toggleKeyConn:Disconnect() end)
+        self._toggleKeyConn = nil
+    end
+    if self._vpConn then
+        pcall(function() self._vpConn:Disconnect() end)
+        self._vpConn = nil
+    end
+    if self._camConn then
+        pcall(function() self._camConn:Disconnect() end)
+        self._camConn = nil
+    end
     for _, conn in ipairs(self._connections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self._connections)
-    if self._popover then self._popover:Destroy() end
-    if self._tooltip then self._tooltip:Destroy() end
-    if self._layoutSignal then self._layoutSignal:Destroy() end
-    if self._themeBinder then self._themeBinder:destroy() end
-    if self._registry then self._registry:destroy() end
-    if self._notification then self._notification:Destroy() end
+
+    if self._popover then pcall(function() self._popover:Destroy() end) end
+    if self._tooltip then pcall(function() self._tooltip:Destroy() end) end
+    if self._layoutSignal then pcall(function() self._layoutSignal:Destroy() end) end
+    if self._themeBinder then pcall(function() self._themeBinder:destroy() end) end
+    if self._registry then pcall(function() self._registry:destroy() end) end
+    if self._notification then pcall(function() self._notification:Destroy() end) end
     if self._framework and self._framework._unregisterWindow then
-        self._framework:_unregisterWindow(self)
+        pcall(function() self._framework:_unregisterWindow(self) end)
     end
-    if self._gui then pcall(function() self._gui:Destroy() end) end
+
+    security.releaseSlot(self._slotTx)
+    security.unregisterContext(self._gui)
+
+    if self._gui then
+        pcall(function() self._gui:Destroy() end)
+    end
+
+    -- Release internal reference tables to prevent retained cycles
+    if self._tabs then table.clear(self._tabs) end
+    if self._categories then table.clear(self._categories) end
+    if self._controlEntries then table.clear(self._controlEntries) end
+    if self._entriesByFlag then table.clear(self._entriesByFlag) end
+    if self._recentSearches then table.clear(self._recentSearches) end
+    if self._pins then table.clear(self._pins) end
+    if self._profiles then table.clear(self._profiles) end
+    if self._keybinds then table.clear(self._keybinds) end
+
+    self._state = "disposed"
 end
 
 return window
@@ -13489,13 +13657,15 @@ local SubUI: any
 SubUI = {
     Version = "19.0",
     ZeroAssetFootprint = true,
-    SecureMode = nil :: boolean?,
+    SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
+    Security = utility.Security,
     Utility = utility,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
     Icons = utility.Icons,
+    _securityProfile = nil :: string?,
     Scale = {
         Window = nil, -- nil = automatic PC/Mobile responsive scale
         Auto = nil,
@@ -13533,34 +13703,47 @@ SubUI = {
     _storageAdapter = nil :: any,
 }
 
-function SubUI:SetSecureMode(enabled: boolean?)
+function SubUI:SetSecureMode(enabled: (boolean | string)?)
     self.SecureMode = enabled
-    utility.Runtime.setSecureMode(enabled)
+    utility.Security.setSecureMode(enabled)
 end
 
 function SubUI:IsSecureMode(): boolean
-    return utility.Runtime.isSecureMode(self.SecureMode)
+    return utility.Security.isSecureMode(self.SecureMode)
+end
+
+function SubUI:SetSecurityProfile(profile: string?)
+    self._securityProfile = profile
+    utility.Security.setProfile(profile)
+end
+
+function SubUI:GetSecurityProfile(): string
+    return utility.Security.getProfile()
 end
 
 function SubUI:SetZeroAsset(enabled: boolean?)
     self.ZeroAsset = enabled
-    utility.Runtime.setZeroAsset(enabled)
+    utility.Security.setZeroAsset(enabled)
 end
 
 function SubUI:IsZeroAsset(): boolean
-    return utility.Runtime.isZeroAsset(self.ZeroAsset)
+    return utility.Security.isZeroAsset(self.ZeroAsset)
+end
+
+function SubUI:ProbeSecurityCapabilities(forceRefresh: boolean?): { [string]: any }
+    return utility.Security.probeCapabilities(forceRefresh)
+end
+
+function SubUI:GetSecurityDiagnostics(win: any?): { [string]: any }
+    local targetWin = win or self._activeWindow
+    if targetWin and typeof(targetWin.GetSecurityDiagnostics) == "function" then
+        return targetWin:GetSecurityDiagnostics()
+    end
+    return utility.Security.getDiagnostics(nil)
 end
 
 function SubUI:CreateWindow(props: { [string]: any }?)
     local opts = props or {}
-    if opts.SecureMode == nil and opts.secureMode == nil and self.SecureMode ~= nil then
-        opts = table.clone(opts)
-        opts.SecureMode = self.SecureMode
-    end
-    if opts.ZeroAsset == nil and opts.zeroAsset == nil and self.ZeroAsset ~= nil then
-        opts = if opts == props then table.clone(opts) else opts
-        opts.ZeroAsset = self.ZeroAsset
-    end
     local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win
@@ -18797,9 +18980,26 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     end
     local isCustom = icons.isCustomAsset(icon)
     local parentInst = if props then props.Parent else nil
-    local forceAsset = props ~= nil and props.ForceAsset == true
-    local useZeroAsset = (not forceAsset) and runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst)
-    local isSecure = runtime.isSecureMode(nil, parentInst)
+    local sec = runtime.Security
+    local ctx = if sec then sec.getContextFor(parentInst, nil) else nil
+    local isStrict = (ctx ~= nil and ctx.profile == "Strict")
+    local requestedForce = (props ~= nil and props.ForceAsset == true)
+    local forceAsset = requestedForce and (not isStrict)
+    local useZeroAsset = (not forceAsset) and (if ctx then ctx.zeroAsset else runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst))
+    local isSecure = if ctx then ctx.enabled else runtime.isSecureMode(nil, parentInst)
+
+    if isStrict and requestedForce and ctx and ctx._diag then
+        ctx._diag.assetAudit.totalViolations += 1
+        ctx._diag.assetAudit.neutralizedCount += 1
+        local vList = ctx._diag.assetAudit.violations
+        if #vList >= 32 then table.remove(vList, 1) end
+        table.insert(vList, {
+            path = tostring(if props and props.Name then props.Name else "Icon"),
+            property = "ForceAsset",
+            asset = tostring(assetId),
+            stage = "strict_icon_block",
+        })
+    end
 
     if useZeroAsset and ((not isCustom) or isSecure) then
         local sizePx = 14
@@ -18864,6 +19064,7 @@ __modules["src/utility"] = function(script, require)
 
 local instance = require(script.instance)
 local signal = require(script.signal)
+local security = require(script.security)
 local runtime = require(script.runtime)
 local themeBinder = require(script.themeBinder)
 local registry = require(script.registry)
@@ -18881,6 +19082,7 @@ local componentRow = require(script.componentRow)
 return {
     Instance = instance,
     Signal = signal,
+    Security = security,
     Runtime = runtime,
     ThemeBinder = themeBinder,
     Registry = registry,
@@ -18921,7 +19123,58 @@ __modules["src/utility/instance"] = function(script, require)
 -- src/utility/instance.lua
 -- Helper functions for Roblox UI instances, styling, and sizing
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local instance = {}
+
+-- Weak-keyed state avoids attaching fingerprinted "SubUI*" attributes to Roblox Instances under SecureMode
+local blockedStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local disabledStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local blockedWatchers: { [Instance]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function onBlockedChanged(target: Instance, fn: () -> ()): () -> ()
+    local list = blockedWatchers[target]
+    if not list then
+        list = {}
+        blockedWatchers[target] = list
+    end
+    table.insert(list, fn)
+    return function()
+        local cur = blockedWatchers[target]
+        if not cur then return end
+        local idx = table.find(cur, fn)
+        if idx then table.remove(cur, idx) end
+        if #cur == 0 then blockedWatchers[target] = nil end
+    end
+end
+
+function instance.setDisabled(target: Instance?, disabled: boolean?)
+    if not target then return end
+    local state = (disabled == true)
+    disabledStates[target] = if state then true else nil
+    if not security.shouldIsolateAttributes(target) then
+        pcall(function()
+            target:SetAttribute("SubUIDisabled", if state then true else nil)
+        end)
+    end
+end
+
+function instance.setBlocked(target: Instance?, blocked: boolean?)
+    if not target then return end
+    local state = (blocked == true)
+    blockedStates[target] = if state then true else nil
+    if not security.shouldIsolateAttributes(target) then
+        pcall(function()
+            target:SetAttribute("SubUIBlocked", if state then true else nil)
+        end)
+    end
+    local list = blockedWatchers[target]
+    if list then
+        for _, fn in ipairs(table.clone(list)) do
+            pcall(fn)
+        end
+    end
+end
 
 -- Own external subscriptions with the UI that consumes them.
 function instance.own(owner: Instance, resource: any): any
@@ -18939,10 +19192,12 @@ function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()):
 end
 
 function instance.isInteractive(target: GuiObject): boolean
-    if target:GetAttribute("SubUIBlocked") then return false end
+    if blockedStates[target] or target:GetAttribute("SubUIBlocked") then return false end
     local current: Instance? = target
     while current do
-        if current:IsA("GuiObject") and (not current.Visible or current:GetAttribute("SubUIDisabled")) then return false end
+        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current] or current:GetAttribute("SubUIDisabled")) then
+            return false
+        end
         current = current.Parent
     end
     return target.Parent ~= nil
@@ -18969,9 +19224,10 @@ function instance.create(className: string, props: { [string]: any }?, children:
     local inst = Instance.new(className)
     if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
     local deferredParent: Instance? = nil
+    local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
 
-    if props then
-        for k, v in pairs(props) do
+    if effectiveProps then
+        for k, v in pairs(effectiveProps) do
             if k == "Parent" then
                 deferredParent = v
             else
@@ -19090,6 +19346,10 @@ function instance.attachHover(
         hovered = false
         paint(false)
     end)
+    instance.own(btn, onBlockedChanged(btn, function()
+        hovered = false
+        paint(false)
+    end))
 
     instance.own(btn, themeBinder:onChange(function()
         paint(false)
@@ -19140,6 +19400,10 @@ function instance.attachRowHover(
         hovered = false
         paint(false)
     end)
+    instance.own(row, onBlockedChanged(row, function()
+        hovered = false
+        paint(false)
+    end))
 
     instance.own(row, themeBinder:onChange(function()
         paint(false)
@@ -19207,6 +19471,8 @@ __modules["src/utility/lifecycle"] = function(script, require)
 -- src/utility/lifecycle.lua
 -- Unified deterministic resource lifecycle scope (connections, callbacks, timers, instances)
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local lifecycle = {}
 lifecycle.__index = lifecycle
 
@@ -19214,6 +19480,8 @@ export type Scope = {
     add: (self: Scope, resource: any) -> any,
     connect: (self: Scope, signal: any, fn: (...any) -> ()) -> any,
     delay: (self: Scope, seconds: number, fn: () -> ()) -> () -> (),
+    spawn: (self: Scope, fn: () -> ()) -> () -> (),
+    setSecurityContext: (self: Scope, ctx: any) -> (),
     bindToInstance: (self: Scope, inst: Instance) -> (),
     isDestroyed: (self: Scope) -> boolean,
     clean: (self: Scope) -> (),
@@ -19226,6 +19494,10 @@ local function disposeResource(resource: any)
     local t = typeof(resource)
     if t == "function" then
         pcall(resource)
+    elseif t == "thread" then
+        if task and typeof((task :: any).cancel) == "function" then
+            pcall((task :: any).cancel, resource)
+        end
     elseif t == "RBXScriptConnection" then
         pcall(function()
             if resource.Connected then
@@ -19251,13 +19523,18 @@ local function disposeResource(resource: any)
     end
 end
 
-function lifecycle.new(): Scope
+function lifecycle.new(securityCtx: any?): Scope
     local self = setmetatable({
         _items = {} :: { any },
         _destroyed = false,
         _boundConn = nil :: any,
+        _securityCtx = securityCtx,
     }, lifecycle)
     return (self :: any) :: Scope
+end
+
+function lifecycle:setSecurityContext(ctx: any)
+    self._securityCtx = ctx
 end
 
 function lifecycle:isDestroyed(): boolean
@@ -19310,13 +19587,54 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
         end
     end
     self:add(cancel)
+    local boundFn = security.bindCallback(fn, self._securityCtx)
     handle = task.delay(seconds, function()
         if cancelled or self._destroyed then
             return
         end
         cancelled = true
         removeItem()
-        fn()
+        boundFn()
+    end)
+    return cancel
+end
+
+function lifecycle:spawn(fn: () -> ()): () -> ()
+    if self._destroyed then
+        return function() end
+    end
+    local cancelled = false
+    local handle: any = nil
+    local cancel: () -> ()
+    local function removeItem()
+        local idx = table.find(self._items, cancel)
+        if idx then
+            local n = #self._items
+            if idx ~= n then
+                self._items[idx] = self._items[n]
+            end
+            self._items[n] = nil
+        end
+    end
+    cancel = function()
+        if cancelled then return end
+        cancelled = true
+        removeItem()
+        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
+            pcall((task :: any).cancel, handle)
+        end
+    end
+    self:add(cancel)
+    local boundFn = security.bindCallback(fn, self._securityCtx)
+    handle = task.spawn(function()
+        if cancelled or self._destroyed then
+            return
+        end
+        boundFn()
+        if not cancelled then
+            cancelled = true
+            removeItem()
+        end
     end)
     return cancel
 end
@@ -19429,6 +19747,43 @@ local function makeSineInfo(durationSec: number): TweenInfo
     return ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
 end
 
+local activeDelays: { [Instance]: { handle: any, destConn: RBXScriptConnection? } } = setmetatable({}, { __mode = "k" }) :: any
+
+function motionEngine.cancel(panel: Instance?)
+    if not panel then return end
+    local entry = activeDelays[panel]
+    if not entry then return end
+    activeDelays[panel] = nil
+    if entry.destConn then
+        pcall(function() entry.destConn:Disconnect() end)
+    end
+    if entry.handle ~= nil and task and typeof((task :: any).cancel) == "function" then
+        pcall((task :: any).cancel, entry.handle)
+    end
+end
+
+local function schedulePanelDelay(panel: Instance, delaySec: number, fn: () -> ())
+    motionEngine.cancel(panel)
+    local entry: { handle: any, destConn: RBXScriptConnection? } = { handle = nil, destConn = nil }
+    activeDelays[panel] = entry
+    if typeof((panel :: any).Destroying) ~= "nil" then
+        entry.destConn = (panel :: any).Destroying:Connect(function()
+            if activeDelays[panel] == entry then
+                motionEngine.cancel(panel)
+            end
+        end)
+    end
+    entry.handle = task.delay(delaySec, function()
+        if activeDelays[panel] == entry then
+            activeDelays[panel] = nil
+            if entry.destConn then
+                pcall(function() entry.destConn:Disconnect() end)
+            end
+        end
+        fn()
+    end)
+end
+
 function motionEngine.open(
     panel: GuiObject,
     scaleObj: UIScale?,
@@ -19472,7 +19827,7 @@ function motionEngine.open(
     end
 
     -- Guarded post-tween state lock
-    task.delay(durationSec + 0.02, function()
+    schedulePanelDelay(panel, durationSec + 0.02, function()
         if getToken() == expectedToken and panel.Parent then
             panel.Position = targetPos
             panel.BackgroundTransparency = targetBgTrans
@@ -19512,7 +19867,7 @@ function motionEngine.close(
         }, true)
     end
 
-    task.delay(durationSec + 0.01, function()
+    schedulePanelDelay(panel, durationSec + 0.01, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()
@@ -19557,7 +19912,7 @@ function motionEngine.openScaleFade(
     end
     runtime.tween(panel, info, { BackgroundTransparency = targetBgTrans }, true)
 
-    task.delay(dur + 0.02, function()
+    schedulePanelDelay(panel, dur + 0.02, function()
         if getToken() == expectedToken and panel.Parent then
             panel.BackgroundTransparency = targetBgTrans
             if scaleObj then scaleObj.Scale = 1 end
@@ -19596,7 +19951,7 @@ function motionEngine.closeScaleFade(
     runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
     tweenSubtreeOpacity(panel, false, info, true)
 
-    task.delay(dur + 0.02, function()
+    schedulePanelDelay(panel, dur + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()
@@ -20387,83 +20742,17 @@ __modules["src/utility/runtime"] = function(script, require)
 -- src/utility/runtime.lua
 -- Safe service wrappers, animation presets, 60fps frame throttling, RichText escaping, and GUI parent resolution
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local runtime = {}
-
-local function resolveHostFn(name: string): any
-    local ok, fn = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" then
-            if typeof(env[name]) == "function" then
-                return env[name]
-            end
-            if typeof(env["getgenv"]) == "function" then
-                local gOk, genv = pcall(env["getgenv"])
-                if gOk and typeof(genv) == "table" and typeof(genv[name]) == "function" then
-                    return genv[name]
-                end
-            end
-        end
-        return nil
-    end)
-    return if ok and typeof(fn) == "function" then fn else nil
-end
-
-local function readHostFlag(name: string): boolean?
-    local ok, val = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" then
-            if typeof(env["getgenv"]) == "function" then
-                local gOk, genv = pcall(env["getgenv"])
-                if gOk and typeof(genv) == "table" and typeof(genv[name]) == "boolean" then
-                    return genv[name]
-                end
-            end
-            if typeof(env[name]) == "boolean" then
-                return env[name]
-            end
-        end
-        if typeof(_G) == "table" and typeof((_G :: any)[name]) == "boolean" then
-            return (_G :: any)[name]
-        end
-        return nil
-    end)
-    return if ok and typeof(val) == "boolean" then val else nil
-end
-
-local cachedCloneRef: ((any) -> any)? = resolveHostFn("cloneref")
-local cachedGethui: (() -> any)? = resolveHostFn("gethui")
-local cachedProtectGui: ((Instance) -> ())? = (function(): ((Instance) -> ())?
-    local fn = resolveHostFn("protect_gui") or resolveHostFn("protectgui")
-    if fn then return fn end
-    local ok, synFn = pcall(function()
-        local env = getfenv() :: any
-        local synTbl = if typeof(env) == "table" then env["syn"] else nil
-        if typeof(synTbl) == "table" and typeof(synTbl["protect_gui"]) == "function" then
-            return synTbl["protect_gui"]
-        end
-        return nil
-    end)
-    return if ok and typeof(synFn) == "function" then synFn else nil
-end)()
+runtime.Security = security
 
 function runtime.cloneRef<T>(inst: T): T
-    if inst ~= nil and cachedCloneRef then
-        local ok, cloned = pcall(cachedCloneRef, inst)
-        if ok and cloned ~= nil then
-            return cloned
-        end
-    end
-    return inst
+    return security.cloneRef(inst)
 end
 
 local function safeGetService(serviceName: string): any
-    local ok, service = pcall(function()
-        return game:GetService(serviceName)
-    end)
-    if ok and service ~= nil then
-        return runtime.cloneRef(service)
-    end
-    return nil
+    return security.getService(serviceName)
 end
 
 runtime.Players = safeGetService("Players") :: Players
@@ -20476,116 +20765,49 @@ runtime.GuiService = safeGetService("GuiService") :: GuiService
 runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
-runtime._secureMode = nil :: boolean?
-runtime._zeroAsset = nil :: boolean?
-local scopedSecure: boolean? = nil
-local scopedZeroAsset: boolean? = nil
-local secureRoots: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-local zeroAssetRoots: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-
-function runtime.setSecureMode(enabled: boolean?)
-    runtime._secureMode = if enabled == nil then nil else (enabled == true)
+function runtime.setSecureMode(enabled: (boolean | string)?)
+    security.setSecureMode(enabled)
 end
 
 function runtime.setZeroAsset(enabled: boolean?)
-    runtime._zeroAsset = if enabled == nil then nil else (enabled == true)
+    security.setZeroAsset(enabled)
 end
 
 function runtime.registerRootMode(root: Instance, secure: boolean, zeroAsset: boolean)
     if not root then return end
-    if secure then secureRoots[root] = true end
-    if zeroAsset or secure then zeroAssetRoots[root] = true end
+    local ctx = security.resolveContext({
+        SecureMode = secure,
+        ZeroAsset = zeroAsset or secure,
+    }, nil)
+    security.registerContext(root, ctx)
 end
 
-local function hasRootFlag(inst: Instance?, map: { [Instance]: boolean }): boolean
-    local cur = inst
-    local hops = 0
-    while cur and hops < 24 do
-        if map[cur] then return true end
-        cur = cur.Parent
-        hops += 1
-    end
-    return false
-end
-
-function runtime.isSecureMode(explicitFlag: boolean?, contextInst: Instance?): boolean
-    if typeof(explicitFlag) == "boolean" then
-        return explicitFlag
-    end
-    if scopedSecure ~= nil then
-        return scopedSecure
-    end
-    if contextInst and hasRootFlag(contextInst, secureRoots) then
-        return true
-    end
-    if runtime._secureMode ~= nil then
-        return runtime._secureMode
-    end
-    return readHostFlag("SecureMode") == true
+function runtime.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
+    return security.isSecureMode(explicitFlag, contextInst)
 end
 
 function runtime.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
-    if typeof(explicitFlag) == "boolean" then
-        return explicitFlag
-    end
-    if scopedZeroAsset ~= nil then
-        return scopedZeroAsset
-    end
-    if contextInst and hasRootFlag(contextInst, zeroAssetRoots) then
-        return true
-    end
-    if runtime._zeroAsset ~= nil then
-        return runtime._zeroAsset
-    end
-    if readHostFlag("ZeroAsset") == true or readHostFlag("ZeroAssetFootprint") == true then
-        return true
-    end
-    return runtime.isSecureMode(nil, contextInst)
+    return security.isZeroAsset(explicitFlag, contextInst)
 end
 
 function runtime.withMode<T>(secure: boolean, zeroAsset: boolean, fn: () -> T): T
-    local prevSec, prevZero = scopedSecure, scopedZeroAsset
-    scopedSecure = secure
-    scopedZeroAsset = zeroAsset or secure
-    local ok, res = pcall(fn)
-    scopedSecure = prevSec
-    scopedZeroAsset = prevZero
-    if not ok then
-        error(res, 0)
-    end
-    return res
+    local ctx = security.resolveContext({
+        SecureMode = secure,
+        ZeroAsset = zeroAsset or secure,
+    }, nil)
+    return security.withContext(ctx, fn)
 end
 
-local RAND_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-local randCounter = 0
-
 function runtime.randomName(length: number?): string
-    local len = math.clamp(length or 16, 8, 32)
-    randCounter += 1
-    local hs = runtime.HttpService
-    if hs and typeof((hs :: any).GenerateGUID) == "function" then
-        local ok, guid = pcall(function()
-            return hs:GenerateGUID(false)
-        end)
-        if ok and typeof(guid) == "string" and #guid >= len then
-            local clean = guid:gsub("-", "")
-            return clean:sub(1, len)
-        end
-    end
-    local seed = math.floor((os.clock() * 1000000) + randCounter * 7919)
-    local out = table.create(len)
-    for i = 1, len do
-        seed = (seed * 1103515245 + 12345) % 2147483648
-        local idx = (seed % #RAND_CHARS) + 1
-        out[i] = RAND_CHARS:sub(idx, idx)
-    end
-    return table.concat(out)
+    return security.randomName(length)
 end
 
 function runtime.protectGui(gui: Instance)
-    if cachedProtectGui and gui then
-        pcall(cachedProtectGui, gui)
-    end
+    security.protectGui(gui)
+end
+
+function runtime.getSecurityDiagnostics(ctx: any?): { [string]: any }
+    return security.getDiagnostics(ctx)
 end
 
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
@@ -20614,6 +20836,19 @@ function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
 
     if next(byProperty) == nil then
         activeTweens[inst] = nil
+    end
+end
+
+function runtime.cancelTweensRecursive(root: Instance?)
+    if not root then return end
+    runtime.cancelTweens(root)
+    local ok, descs = pcall(function() return root:GetDescendants() end)
+    if ok and typeof(descs) == "table" then
+        for _, d in ipairs(descs) do
+            if activeTweens[d] then
+                runtime.cancelTweens(d)
+            end
+        end
     end
 end
 
@@ -20688,126 +20923,22 @@ function runtime.getTextSize(text: string, textSize: number, font: any, frameSiz
     return Vector2.new(approxW, lines * math.max(14, textSize + 4))
 end
 
-local function getPlayerGui(): Instance?
-    local player = runtime.getLocalPlayer()
-    if not player then return nil end
-    local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
-    if not playerGui and typeof((player :: any).WaitForChild) == "function" then
-        local okWait, waited = pcall(function()
-            return player:WaitForChild("PlayerGui", 2)
-        end)
-        if okWait and waited then
-            playerGui = waited
-        end
-    end
-    return playerGui
+function runtime.getGuiParent(preferredParent: Instance?, secure: (boolean | string)?): Instance
+    return security.getGuiParent(preferredParent, secure)
 end
 
-local function resolveCoreGuiTarget(secure: boolean): Instance?
-    local cg = runtime.CoreGui
-    if not cg then return nil end
-    if secure then
-        local okRg, rg = pcall(function()
-            return cg:FindFirstChild("RobloxGui")
-        end)
-        if okRg and rg and typeof(rg) == "Instance" then
-            return rg
-        end
+-- Zero-probe secure GUI mounting delegated to security.lua
+function runtime.mountGui(gui: Instance, preferredParent: Instance?, secureOrCtx: any?): Instance
+    local ctx: any = nil
+    if typeof(secureOrCtx) == "table" and secureOrCtx._diag ~= nil then
+        ctx = secureOrCtx
+    elseif secureOrCtx ~= nil then
+        ctx = security.resolveContext({ SecureMode = secureOrCtx }, nil)
+    else
+        ctx = security.getContextFor(gui, nil) or security.resolveContext(nil, nil)
     end
-    return cg
-end
-
-function runtime.getGuiParent(preferredParent: Instance?, secure: boolean?): Instance
-    if preferredParent and typeof(preferredParent) == "Instance" then
-        return preferredParent
-    end
-
-    local isSecure = runtime.isSecureMode(secure)
-
-    if runtime.RunService and runtime.RunService:IsStudio() then
-        local playerGui = getPlayerGui()
-        if playerGui then
-            return playerGui
-        end
-        if runtime.CoreGui then
-            return runtime.CoreGui
-        end
-    end
-
-    if cachedGethui then
-        local ok, container = pcall(cachedGethui)
-        if ok and container and typeof(container) == "Instance" then
-            return container
-        end
-    end
-
-    local cgTarget = resolveCoreGuiTarget(isSecure)
-    if cgTarget then
-        return cgTarget
-    end
-
-    local playerGui = getPlayerGui()
-    if playerGui then
-        return playerGui
-    end
-
-    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
-end
-
--- Zero-probe secure GUI mounting: never spawns dummy CoreGui probe folders
-function runtime.mountGui(gui: Instance, preferredParent: Instance?, secure: boolean?): Instance
-    local isSecure = runtime.isSecureMode(secure)
-    if preferredParent and typeof(preferredParent) == "Instance" then
-        gui.Parent = preferredParent
-        return preferredParent
-    end
-
-    if runtime.RunService and runtime.RunService:IsStudio() then
-        local playerGui = getPlayerGui()
-        if playerGui then
-            gui.Parent = playerGui
-            return playerGui
-        end
-    end
-
-    if cachedGethui then
-        local ok, container = pcall(cachedGethui)
-        if ok and container and typeof(container) == "Instance" then
-            local parentOk = pcall(function()
-                gui.Parent = container
-            end)
-            if parentOk and gui.Parent == container then
-                return container
-            end
-        end
-    end
-
-    local cgTarget = resolveCoreGuiTarget(isSecure)
-    if cgTarget then
-        runtime.protectGui(gui)
-        local parentOk = pcall(function()
-            gui.Parent = cgTarget
-        end)
-        if parentOk and gui.Parent == cgTarget then
-            return cgTarget
-        end
-        if cgTarget ~= runtime.CoreGui and runtime.CoreGui then
-            local fallbackOk = pcall(function()
-                gui.Parent = runtime.CoreGui
-            end)
-            if fallbackOk and gui.Parent == runtime.CoreGui then
-                return runtime.CoreGui
-            end
-        end
-    end
-
-    local playerGui = getPlayerGui()
-    if playerGui then
-        gui.Parent = playerGui
-        return playerGui
-    end
-
-    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
+    local container = security.mountGui(gui, ctx, preferredParent)
+    return container
 end
 
 local function normalizeTweenProps(inst: Instance, props: { [string]: any }): { [string]: any }
@@ -20908,6 +21039,1696 @@ function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
 end
 
 return runtime
+end
+
+__getNode("src/utility/security")
+__modules["src/utility/security"] = function(script, require)
+-- src/utility/security.lua
+-- SecureMode V2: behavioral capability negotiation, compatibility profiles (Strict/Balanced/Standard),
+-- zero-probe mount validation, fail-closed gating, 3-layer ZeroAsset enforcement, coroutine-local
+-- context inheritance, transactional window replacement, lifecycle-only respawn persistence, and
+-- bounded diagnostic telemetry.
+
+local security = {}
+
+security.VERSION = "2.0"
+
+local MAX_ATTEMPTS = 16
+local MAX_FALLBACKS = 16
+local MAX_FAILURES = 16
+local MAX_CONFLICTS = 16
+local MAX_VIOLATIONS = 32
+local MAX_RESPAWN_EVENTS = 16
+
+export type ProfileName = "Strict" | "Balanced" | "Standard"
+
+export type CapabilityEntry = {
+    available: boolean,
+    validated: boolean,
+    error: string?,
+}
+
+export type CapabilityReport = {
+    cloneref: CapabilityEntry,
+    gethui: CapabilityEntry,
+    protectGui: CapabilityEntry,
+    coreGui: CapabilityEntry,
+    robloxGui: CapabilityEntry,
+    playerGui: CapabilityEntry,
+    getgenv: CapabilityEntry,
+    httpGuid: CapabilityEntry,
+    taskCancel: CapabilityEntry,
+    isStudio: boolean,
+}
+
+export type SecurityContext = {
+    enabled: boolean,
+    profile: ProfileName,
+    zeroAsset: boolean,
+    failClosed: boolean,
+    allowPlayerGui: boolean,
+    randomizeNames: boolean,
+    isolateAttributes: boolean,
+    reexecutionPolicy: "replace" | "allow",
+    respawnPersist: boolean,
+    slotKey: string,
+    mountTier: string,
+    mountContainer: Instance?,
+    mountProtected: boolean,
+    preflightError: string?,
+    _diag: any,
+    _guardCleanup: (() -> ())?,
+}
+
+export type SlotTransaction = {
+    slotKey: string,
+    token: number,
+    policy: "replace" | "allow",
+    committed: boolean,
+    aborted: boolean,
+    ctx: SecurityContext,
+}
+
+-- Ring-buffer helper (bounded O(1) memory with monotonic total tracking)
+local function pushBounded(list: { any }, maxLen: number, entry: any)
+    local n = #list
+    if n >= maxLen then
+        table.remove(list, 1)
+    end
+    table.insert(list, entry)
+end
+
+local function pushUniqueBounded(list: { string }, maxLen: number, value: string): boolean
+    if table.find(list, value) ~= nil then
+        return false
+    end
+    pushBounded(list, maxLen, value)
+    return true
+end
+
+local function deepClone(v: any, depth: number?): any
+    local d = depth or 0
+    if d > 8 or typeof(v) ~= "table" then
+        return v
+    end
+    local out: { [any]: any } = {}
+    for k, val in pairs(v) do
+        out[k] = deepClone(val, d + 1)
+    end
+    return out
+end
+
+-- Safe host environment access (never hardcodes executor names)
+local function getHostTables(): (any, any)
+    local fenv: any = nil
+    local genv: any = nil
+    pcall(function()
+        fenv = getfenv()
+        if typeof(fenv) == "table" and typeof(fenv["getgenv"]) == "function" then
+            local ok, res = pcall(fenv["getgenv"])
+            if ok and typeof(res) == "table" then
+                genv = res
+            end
+        end
+    end)
+    return genv, fenv
+end
+
+local function resolveHostFn(name: string): any
+    local genv, fenv = getHostTables()
+    if typeof(genv) == "table" and typeof(genv[name]) == "function" then
+        return genv[name]
+    end
+    if typeof(fenv) == "table" and typeof(fenv[name]) == "function" then
+        return fenv[name]
+    end
+    if typeof(_G) == "table" and typeof((_G :: any)[name]) == "function" then
+        return (_G :: any)[name]
+    end
+    return nil
+end
+
+local function readHostRaw(name: string): (any, string?)
+    local genv, fenv = getHostTables()
+    if typeof(genv) == "table" and genv[name] ~= nil then
+        return genv[name], "getgenv"
+    end
+    if typeof(fenv) == "table" and fenv[name] ~= nil then
+        return fenv[name], "fenv"
+    end
+    if typeof(_G) == "table" and (_G :: any)[name] ~= nil then
+        return (_G :: any)[name], "_G"
+    end
+    return nil, nil
+end
+
+local function resolveProtectGuiFn(): any
+    local direct = resolveHostFn("protect_gui") or resolveHostFn("protectgui")
+    if direct then
+        return direct
+    end
+    -- Dynamic namespace probe without executor-name branching
+    local genv, fenv = getHostTables()
+    for _, tbl in ipairs({ genv, fenv }) do
+        if typeof(tbl) == "table" then
+            local ok, found = pcall(function()
+                local synNs = tbl["syn"]
+                if typeof(synNs) == "table" and typeof(synNs["protect_gui"]) == "function" then
+                    return synNs["protect_gui"]
+                end
+                return nil
+            end)
+            if ok and typeof(found) == "function" then
+                return found
+            end
+        end
+    end
+    return nil
+end
+
+-- Instance-like validation supporting both live Roblox Instances and test-harness mocks
+local function isInstanceLike(obj: any): boolean
+    if obj == nil then
+        return false
+    end
+    local t = typeof(obj)
+    if t == "Instance" then
+        return true
+    end
+    if t == "table" and obj.__isInstance == true then
+        return true
+    end
+    return false
+end
+
+local function isValidContainer(obj: any): (boolean, string?)
+    if not isInstanceLike(obj) then
+        return false, "not_instance"
+    end
+    -- Reject obviously wrong services/roots returned by broken hooks
+    local okCls, cls = pcall(function() return (obj :: any).ClassName end)
+    if okCls and (cls == "Workspace" or cls == "Players" or cls == "DataModel" or cls == "Lighting") then
+        return false, "invalid_container_class:" .. tostring(cls)
+    end
+    -- Verify container supports child queries without throwing (detects destroyed/broken proxies)
+    local okQuery = pcall(function()
+        return (obj :: any):GetChildren()
+    end)
+    if not okQuery then
+        return false, "container_unqueryable"
+    end
+    return true, nil
+end
+
+-- Cached capability state + validated host callables
+local cachedCaps: CapabilityReport? = nil
+local validatedCloneRef: ((any) -> any)? = nil
+local validatedGethui: (() -> any)? = nil
+local validatedProtectGui: ((Instance) -> ())? = nil
+local rawCoreGui: any = nil
+local rawPlayers: any = nil
+local rawRunService: any = nil
+local rawHttpService: any = nil
+
+local function safeRawService(name: string): any
+    local ok, svc = pcall(function()
+        return game:GetService(name)
+    end)
+    return if ok then svc else nil
+end
+
+function security.probeCapabilities(forceRefresh: boolean?): CapabilityReport
+    if cachedCaps and not forceRefresh then
+        return deepClone(cachedCaps)
+    end
+
+    validatedCloneRef = nil
+    validatedGethui = nil
+    validatedProtectGui = nil
+
+    -- 1. getgenv
+    local genv, _ = getHostTables()
+    local capGetgenv: CapabilityEntry = {
+        available = genv ~= nil,
+        validated = typeof(genv) == "table",
+        error = if genv == nil then "unavailable" else nil,
+    }
+
+    -- 2. cloneref (behavioral validation on game / DataModel)
+    local rawCloneRef = resolveHostFn("cloneref")
+    local capCloneRef: CapabilityEntry = { available = rawCloneRef ~= nil, validated = false, error = nil }
+    if rawCloneRef then
+        local ok, cloned = pcall(rawCloneRef, game)
+        if not ok then
+            capCloneRef.error = "throw:" .. tostring(cloned)
+        elseif cloned == nil then
+            capCloneRef.error = "returned_nil"
+        else
+            local okMethod, hasMethod = pcall(function()
+                return typeof((cloned :: any).GetService) == "function"
+            end)
+            if okMethod and hasMethod then
+                capCloneRef.validated = true
+                validatedCloneRef = rawCloneRef
+            else
+                capCloneRef.error = "invalid_proxy"
+            end
+        end
+    else
+        capCloneRef.error = "unavailable"
+    end
+
+    -- Helper using validated cloneref
+    local function wrapService(svc: any): any
+        if svc ~= nil and validatedCloneRef then
+            local ok, cloned = pcall(validatedCloneRef, svc)
+            if ok and cloned ~= nil then
+                return cloned
+            end
+        end
+        return svc
+    end
+
+    rawCoreGui = wrapService(safeRawService("CoreGui"))
+    rawPlayers = wrapService(safeRawService("Players"))
+    rawRunService = wrapService(safeRawService("RunService"))
+    rawHttpService = wrapService(safeRawService("HttpService"))
+
+    -- 3. gethui (behavioral validation — rejects nil, primitives, Workspace, unqueryable objects)
+    local rawGethui = resolveHostFn("gethui")
+    local capGethui: CapabilityEntry = { available = rawGethui ~= nil, validated = false, error = nil }
+    if rawGethui then
+        local ok, container = pcall(rawGethui)
+        if not ok then
+            capGethui.error = "throw:" .. tostring(container)
+        else
+            local valid, reason = isValidContainer(container)
+            if valid then
+                capGethui.validated = true
+                validatedGethui = rawGethui
+            else
+                capGethui.error = reason or "invalid_container"
+            end
+        end
+    else
+        capGethui.error = "unavailable"
+    end
+
+    -- 4. protectGui (callable availability — invoked safely on real ScreenGui during mount)
+    local rawProtect = resolveProtectGuiFn()
+    local capProtect: CapabilityEntry = {
+        available = rawProtect ~= nil,
+        validated = typeof(rawProtect) == "function",
+        error = if rawProtect == nil then "unavailable" else nil,
+    }
+    if capProtect.validated then
+        validatedProtectGui = rawProtect
+    end
+
+    -- 5. CoreGui & RobloxGui (zero-probe inspection — never spawns dummy Folder)
+    local capCoreGui: CapabilityEntry = { available = rawCoreGui ~= nil, validated = false, error = nil }
+    local capRobloxGui: CapabilityEntry = { available = false, validated = false, error = "unavailable" }
+    if rawCoreGui then
+        local okCg, cgReason = isValidContainer(rawCoreGui)
+        capCoreGui.validated = okCg
+        capCoreGui.error = cgReason
+        if okCg then
+            local okRg, rg = pcall(function()
+                return (rawCoreGui :: any):FindFirstChild("RobloxGui")
+            end)
+            if okRg and rg ~= nil then
+                capRobloxGui.available = true
+                local okRgValid, rgReason = isValidContainer(rg)
+                capRobloxGui.validated = okRgValid
+                capRobloxGui.error = rgReason
+            end
+        end
+    else
+        capCoreGui.error = "unavailable"
+    end
+
+    -- 6. PlayerGui
+    local capPlayerGui: CapabilityEntry = { available = false, validated = false, error = "unavailable" }
+    if rawPlayers then
+        local okPlr, lp = pcall(function() return (rawPlayers :: any).LocalPlayer end)
+        if okPlr and lp then
+            local okPg, pg = pcall(function()
+                return (lp :: any):FindFirstChildOfClass("PlayerGui") or (lp :: any):FindFirstChild("PlayerGui")
+            end)
+            if okPg and pg ~= nil then
+                capPlayerGui.available = true
+                local valid, reason = isValidContainer(pg)
+                capPlayerGui.validated = valid
+                capPlayerGui.error = reason
+            else
+                capPlayerGui.error = "playergui_not_ready"
+            end
+        else
+            capPlayerGui.error = "no_local_player"
+        end
+    end
+
+    -- 7. HttpService:GenerateGUID
+    local capHttpGuid: CapabilityEntry = { available = false, validated = false, error = "unavailable" }
+    if rawHttpService then
+        local okFn, hasFn = pcall(function()
+            return typeof((rawHttpService :: any).GenerateGUID) == "function"
+        end)
+        if okFn and hasFn then
+            capHttpGuid.available = true
+            local okRun, guid = pcall(function()
+                return (rawHttpService :: any):GenerateGUID(false)
+            end)
+            if okRun and typeof(guid) == "string" and #guid >= 8 then
+                capHttpGuid.validated = true
+                capHttpGuid.error = nil
+            else
+                capHttpGuid.error = "invalid_guid_return"
+            end
+        end
+    end
+
+    -- 8. task.cancel
+    local capTaskCancel: CapabilityEntry = { available = false, validated = false, error = "unavailable" }
+    if task ~= nil then
+        local okTc, hasTc = pcall(function() return typeof((task :: any).cancel) == "function" end)
+        if okTc and hasTc then
+            capTaskCancel.available = true
+            capTaskCancel.validated = true
+            capTaskCancel.error = nil
+        end
+    end
+
+    -- 9. Studio detection
+    local isStudio = false
+    if rawRunService then
+        local okSt, st = pcall(function() return (rawRunService :: any):IsStudio() == true end)
+        if okSt then
+            isStudio = st
+        end
+    end
+
+    cachedCaps = {
+        cloneref = capCloneRef,
+        gethui = capGethui,
+        protectGui = capProtect,
+        coreGui = capCoreGui,
+        robloxGui = capRobloxGui,
+        playerGui = capPlayerGui,
+        getgenv = capGetgenv,
+        httpGuid = capHttpGuid,
+        taskCancel = capTaskCancel,
+        isStudio = isStudio,
+    }
+
+    return deepClone(cachedCaps)
+end
+
+-- Initial probe once at module load (zero background polling)
+security.probeCapabilities(false)
+
+function security.cloneRef<T>(inst: T): T
+    if inst ~= nil and validatedCloneRef then
+        local ok, cloned = pcall(validatedCloneRef, inst)
+        if ok and cloned ~= nil then
+            return cloned
+        end
+    end
+    return inst
+end
+
+function security.getService(serviceName: string): any
+    local svc = safeRawService(serviceName)
+    if svc ~= nil then
+        return security.cloneRef(svc)
+    end
+    return nil
+end
+
+function security.protectGui(gui: Instance): (boolean, string?)
+    if not validatedProtectGui or not gui then
+        return false, if validatedProtectGui == nil then "unavailable" else "invalid_gui"
+    end
+    local ok, err = pcall(validatedProtectGui, gui)
+    if not ok then
+        if cachedCaps then
+            cachedCaps.protectGui.validated = false
+            cachedCaps.protectGui.error = "throw:" .. tostring(err)
+        end
+        return false, "throw:" .. tostring(err)
+    end
+    return true, nil
+end
+
+-- Unpredictable alphanumeric identifier generator (uses HttpService:GenerateGUID when validated, LCG fallback)
+local RAND_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+local randCounter = 0
+
+function security.randomName(length: number?): string
+    local len = math.clamp(length or 16, 8, 32)
+    randCounter += 1
+    if cachedCaps and cachedCaps.httpGuid.validated and rawHttpService then
+        local ok, guid = pcall(function()
+            return (rawHttpService :: any):GenerateGUID(false)
+        end)
+        if ok and typeof(guid) == "string" then
+            local clean = guid:gsub("-", "")
+            if #clean >= len then
+                -- Mix prefix with counter-derived letter so names never start predictably with hex digits
+                local prefixIdx = ((randCounter * 17 + math.floor(os.clock() * 1000)) % 52) + 1
+                local prefix = RAND_CHARS:sub(prefixIdx, prefixIdx)
+                return prefix .. clean:sub(1, len - 1)
+            end
+        end
+    end
+    local seed = math.floor((os.clock() * 1000000) + randCounter * 7919)
+    local out = table.create(len)
+    for i = 1, len do
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        local idx = (seed % #RAND_CHARS) + 1
+        out[i] = RAND_CHARS:sub(idx, idx)
+    end
+    return table.concat(out)
+end
+
+-- Deterministic lightweight hash for opaque slot keys (never exposes "SubUI" or window title)
+local function hashKey(raw: string): string
+    local h1 = 5381
+    local h2 = 2166136261
+    for i = 1, #raw do
+        local b = string.byte(raw, i)
+        h1 = ((h1 * 33) + b) % 4294967296
+        h2 = ((h2 * 16777619) + b) % 4294967296
+    end
+    return string.format("k_%08x%08x", h1, h2)
+end
+
+-- Global configuration state (library-level setters)
+local libSecureMode: (boolean | string)? = nil
+local libProfile: string? = nil
+local libZeroAsset: boolean? = nil
+
+-- Global bounded failure telemetry
+local globalFailures: { { timestamp: number, stage: string, profile: string, reason: string } } = {}
+local globalFailureTotal = 0
+
+function security.recordFailure(stage: string, profile: string, reason: string, ctx: SecurityContext?)
+    globalFailureTotal += 1
+    local entry = {
+        timestamp = os.clock(),
+        stage = stage,
+        profile = profile,
+        reason = reason,
+    }
+    pushBounded(globalFailures, MAX_FAILURES, entry)
+    if ctx and ctx._diag then
+        ctx._diag.totalFailures += 1
+        pushBounded(ctx._diag.failures, MAX_FAILURES, stage .. ":" .. reason)
+        ctx._diag.status = "failed"
+    end
+end
+
+local function normalizeProfile(raw: any): ProfileName?
+    if typeof(raw) ~= "string" then
+        return nil
+    end
+    local low = string.lower((raw:gsub("^%s+", ""):gsub("%s+$", "")))
+    if low == "strict" then
+        return "Strict"
+    elseif low == "balanced" then
+        return "Balanced"
+    elseif low == "standard" then
+        return "Standard"
+    end
+    return nil
+end
+
+function security.setSecureMode(val: (boolean | string)?)
+    if val == nil then
+        libSecureMode = nil
+        return
+    end
+    if typeof(val) == "boolean" then
+        libSecureMode = val
+    elseif typeof(val) == "string" then
+        libSecureMode = val
+    else
+        libSecureMode = nil
+    end
+end
+
+function security.setProfile(profile: string?)
+    if profile == nil then
+        libProfile = nil
+        return
+    end
+    libProfile = tostring(profile)
+end
+
+function security.getProfile(): ProfileName
+    local ctx = security.resolveContext(nil, nil)
+    return ctx.profile
+end
+
+function security.setZeroAsset(enabled: boolean?)
+    libZeroAsset = if enabled == nil then nil else (enabled == true)
+end
+
+-- Coroutine-local + ancestor weak-map context inheritance (zero cross-coroutine race)
+local rootContexts: { [Instance]: SecurityContext } = setmetatable({}, { __mode = "k" }) :: any
+local coroutineContexts: { [thread]: SecurityContext } = setmetatable({}, { __mode = "k" }) :: any
+
+function security.registerContext(root: Instance, ctx: SecurityContext)
+    if not root or not ctx then return end
+    rootContexts[root] = ctx
+end
+
+function security.unregisterContext(root: Instance?)
+    if not root then return end
+    rootContexts[root] = nil
+end
+
+function security.withContext<T>(ctx: SecurityContext, fn: () -> T): T
+    local co = coroutine.running()
+    local prev = if co then coroutineContexts[co] else nil
+    if co then
+        coroutineContexts[co] = ctx
+    end
+    local ok, res = pcall(fn)
+    if co then
+        coroutineContexts[co] = prev
+    end
+    if not ok then
+        error(res, 0)
+    end
+    return res
+end
+
+function security.bindCallback(fn: (...any) -> (), explicitCtx: SecurityContext?): (...any) -> ()
+    local captured = explicitCtx
+    if not captured then
+        local co = coroutine.running()
+        captured = if co then coroutineContexts[co] else nil
+    end
+    if not captured then
+        return fn
+    end
+    return function(...: any)
+        local co = coroutine.running()
+        local prev = if co then coroutineContexts[co] else nil
+        if co then
+            coroutineContexts[co] = captured
+        end
+        local ok, err = pcall(fn, ...)
+        if co then
+            coroutineContexts[co] = prev
+        end
+        if not ok then
+            error(err, 0)
+        end
+    end
+end
+
+function security.getCurrentContext(): SecurityContext?
+    local co = coroutine.running()
+    return if co then coroutineContexts[co] else nil
+end
+
+function security.getContextFor(inst: Instance?, explicitCtx: SecurityContext?): SecurityContext?
+    if explicitCtx then
+        return explicitCtx
+    end
+    -- Ancestor walk ALWAYS takes precedence over coroutine context so mutating Window B
+    -- inside a callback owned by Window A inherits Window B's context.
+    if inst then
+        local cur: Instance? = inst
+        local hops = 0
+        while cur and hops < 32 do
+            local found = rootContexts[cur]
+            if found then
+                return found
+            end
+            cur = cur.Parent
+            hops += 1
+        end
+    end
+    local co = coroutine.running()
+    if co and coroutineContexts[co] then
+        return coroutineContexts[co]
+    end
+    return nil
+end
+
+local function makeFreshDiagnostics(profile: ProfileName, enabled: boolean, zeroAsset: boolean, failClosed: boolean, caps: CapabilityReport, policy: "replace" | "allow", respawnPersist: boolean): any
+    return {
+        version = security.VERSION,
+        enabled = enabled,
+        profile = profile,
+        zeroAsset = zeroAsset,
+        failClosed = failClosed,
+        status = "ok",
+        compatibility = {
+            tier = "none",
+            universalFallbackReady = caps.playerGui.validated or caps.coreGui.validated or caps.gethui.validated,
+        },
+        capabilities = deepClone(caps),
+        mount = {
+            tier = "none",
+            protected = false,
+            validated = false,
+            totalAttempts = 0,
+            attempts = {} :: { { tier: string, ok: boolean, reason: string? } },
+        },
+        totalFallbacks = 0,
+        fallbacks = {} :: { string },
+        totalFailures = 0,
+        failures = {} :: { string },
+        totalConfigConflicts = 0,
+        configConflicts = {} :: { string },
+        assetAudit = {
+            zeroAssetActive = zeroAsset,
+            clean = true,
+            totalViolations = 0,
+            neutralizedCount = 0,
+            violations = {} :: { { path: string, property: string, asset: string, stage: string } },
+        },
+        reexecution = {
+            policy = policy,
+            replacedPrevious = false,
+        },
+        respawn = {
+            enabled = respawnPersist,
+            remountCount = 0,
+            events = {} :: { { timestamp: number, trigger: string, tier: string } },
+        },
+    }
+end
+
+-- Precedence chain (1 = Highest, 6 = Lowest):
+-- 1. Per-window explicit capability overrides (FailClosed, ZeroAsset, AllowPlayerGui, ReexecutionPolicy, RespawnPersist)
+-- 2. Per-window SecurityProfile / SecureMode
+-- 3. Library-level setters (SubUI:SetSecurityProfile / SetSecureMode / SetZeroAsset)
+-- 4. Host getgenv() globals (SecurityProfile, SecureMode, ZeroAsset / ZeroAssetFootprint, SubUIFailClosed)
+-- 5. _G fallback globals
+-- 6. Built-in default (Standard)
+function security.resolveContext(props: { [string]: any }?, framework: any?): SecurityContext
+    local p = props or {}
+    local caps = security.probeCapabilities(false)
+    local conflicts: { string } = {}
+    local fallbacks: { string } = {}
+    local preflightError: string? = nil
+
+    local function logConflict(code: string)
+        pushUniqueBounded(conflicts, MAX_CONFLICTS, code)
+    end
+
+    local function logFallback(code: string)
+        pushUniqueBounded(fallbacks, MAX_FALLBACKS, code)
+    end
+
+    -- Gather inputs across precedence tiers
+    local propProfileRaw = if p.SecurityProfile ~= nil then p.SecurityProfile else p.securityProfile
+    local propSecureRaw = if p.SecureMode ~= nil then p.SecureMode else p.secureMode
+    local propZeroRaw = if p.ZeroAsset ~= nil then p.ZeroAsset else p.zeroAsset
+    local propFailClosedRaw = if p.FailClosed ~= nil then p.FailClosed else p.failClosed
+    local propAllowPgRaw = if p.AllowPlayerGui ~= nil then p.AllowPlayerGui else p.allowPlayerGui
+    local propReexecRaw = if p.ReexecutionPolicy ~= nil then p.ReexecutionPolicy else p.reexecutionPolicy
+    local propSingleInst = if p.SingleInstance ~= nil then p.SingleInstance else p.singleInstance
+    local propRespawnRaw = if p.RespawnPersist ~= nil then p.RespawnPersist else p.respawnPersist
+
+    local fwProfileRaw = if framework and framework._securityProfile ~= nil then framework._securityProfile else libProfile
+    local fwSecureRaw = if framework and framework.SecureMode ~= nil then framework.SecureMode else libSecureMode
+    local fwZeroRaw = if framework and framework.ZeroAsset ~= nil then framework.ZeroAsset else libZeroAsset
+
+    local hostProfileRaw = readHostRaw("SecurityProfile")
+    local hostSecureRaw = readHostRaw("SecureMode")
+    local hostZeroRaw = readHostRaw("ZeroAsset")
+    if hostZeroRaw == nil then
+        hostZeroRaw = readHostRaw("ZeroAssetFootprint")
+    end
+    local hostFailClosedRaw = readHostRaw("SubUIFailClosed")
+
+    -- Validate raw SecureMode type if provided at any tier
+    local function inspectSecureRaw(val: any, sourceTag: string): (boolean?, ProfileName?, boolean)
+        if val == nil then return nil, nil, false end
+        if typeof(val) == "boolean" then
+            return val, nil, false
+        elseif typeof(val) == "string" then
+            local prof = normalizeProfile(val)
+            if prof then
+                return (prof ~= "Standard"), prof, false
+            end
+            logConflict("invalid_profile:" .. tostring(val))
+            return nil, nil, true
+        else
+            logConflict("invalid_securemode_type:" .. sourceTag .. ":" .. typeof(val))
+            return nil, nil, true
+        end
+    end
+
+    local function inspectProfileRaw(val: any): (ProfileName?, boolean)
+        if val == nil then return nil, false end
+        local prof = normalizeProfile(val)
+        if prof then
+            return prof, false
+        end
+        logConflict("invalid_profile:" .. tostring(val))
+        return nil, true
+    end
+
+    local resolvedProfile: ProfileName = "Standard"
+    local invalidProfileSeen = false
+    local strictRequested = false
+
+    -- Resolve from lowest to highest precedence (so higher tiers cleanly override)
+    -- Tier 4/5: Host globals
+    local hBool, hSecProf, hBadSec = inspectSecureRaw(hostSecureRaw, "host")
+    local hProf, hBadProf = inspectProfileRaw(hostProfileRaw)
+    if hBadSec or hBadProf then invalidProfileSeen = true end
+    if hSecProf then
+        resolvedProfile = hSecProf
+    elseif hBool == true then
+        resolvedProfile = "Balanced"
+    elseif hBool == false then
+        resolvedProfile = "Standard"
+    end
+    if hProf then
+        if hBool == false then
+            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
+            resolvedProfile = "Standard"
+        else
+            if hSecProf and hSecProf ~= hProf then
+                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
+            end
+            resolvedProfile = hProf
+        end
+    end
+
+    -- Tier 3: Library setters
+    local fBool, fSecProf, fBadSec = inspectSecureRaw(fwSecureRaw, "library")
+    local fProf, fBadProf = inspectProfileRaw(fwProfileRaw)
+    if fBadSec or fBadProf then invalidProfileSeen = true end
+    if fSecProf then
+        resolvedProfile = fSecProf
+    elseif fBool == true then
+        resolvedProfile = "Balanced"
+    elseif fBool == false then
+        resolvedProfile = "Standard"
+    end
+    if fProf then
+        if fBool == false then
+            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
+            resolvedProfile = "Standard"
+        else
+            if fSecProf and fSecProf ~= fProf then
+                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
+            end
+            resolvedProfile = fProf
+        end
+    end
+
+    -- Tier 2: Per-window props
+    local pBool, pSecProf, pBadSec = inspectSecureRaw(propSecureRaw, "props")
+    local pProf, pBadProf = inspectProfileRaw(propProfileRaw)
+    if pBadSec or pBadProf then invalidProfileSeen = true end
+    if pSecProf == "Strict" or pProf == "Strict" then
+        strictRequested = true
+    end
+    if pSecProf then
+        resolvedProfile = pSecProf
+    elseif pBool == true then
+        resolvedProfile = "Balanced"
+    elseif pBool == false then
+        resolvedProfile = "Standard"
+    end
+    if pProf then
+        if pBool == false then
+            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
+            resolvedProfile = "Standard"
+        else
+            if pSecProf and pSecProf ~= pProf then
+                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
+            end
+            resolvedProfile = pProf
+        end
+    end
+
+    -- Profile base defaults
+    local enabled = (resolvedProfile ~= "Standard")
+    local zeroAsset = enabled
+    local randomizeNames = enabled
+    local isolateAttributes = enabled
+    local failClosed = (resolvedProfile == "Strict")
+    local allowPlayerGui = (resolvedProfile ~= "Strict")
+    local reexecPolicy: "replace" | "allow" = if enabled then "replace" else "allow"
+    local respawnPersist = true
+
+    -- Tier 1 & inherited explicit overrides
+    if typeof(hostFailClosedRaw) == "boolean" then
+        failClosed = hostFailClosedRaw
+    end
+    if typeof(propFailClosedRaw) == "boolean" then
+        failClosed = propFailClosedRaw
+    end
+
+    -- Check invalid profile under FailClosed or Strict context
+    if invalidProfileSeen and (failClosed or strictRequested or resolvedProfile == "Strict") then
+        preflightError = "Invalid security profile specified under FailClosed/Strict mode"
+    end
+
+    -- ZeroAsset resolution (tier 4/5 -> tier 3 -> tier 1)
+    local explicitZero: boolean? = nil
+    if typeof(hostZeroRaw) == "boolean" then explicitZero = hostZeroRaw end
+    if typeof(fwZeroRaw) == "boolean" then explicitZero = fwZeroRaw end
+    if typeof(propZeroRaw) == "boolean" then explicitZero = propZeroRaw end
+
+    if explicitZero ~= nil then
+        if resolvedProfile == "Strict" and explicitZero == false then
+            if failClosed then
+                logConflict("conflict:Strict_requires_ZeroAsset")
+                preflightError = preflightError or "Configuration conflict: Strict profile requires ZeroAsset = true"
+            else
+                logConflict("conflict:Strict_enforces_ZeroAsset")
+                zeroAsset = true
+            end
+        else
+            zeroAsset = explicitZero
+        end
+    end
+
+    if typeof(propAllowPgRaw) == "boolean" then
+        if resolvedProfile == "Strict" and propAllowPgRaw == true then
+            logFallback("override:Strict_AllowPlayerGui")
+        end
+        allowPlayerGui = propAllowPgRaw
+    end
+
+    if typeof(propSingleInst) == "boolean" then
+        reexecPolicy = if propSingleInst then "replace" else "allow"
+    end
+    if typeof(propReexecRaw) == "string" then
+        local lowPol = string.lower(propReexecRaw)
+        if lowPol == "replace" then
+            reexecPolicy = "replace"
+        elseif lowPol == "allow" then
+            reexecPolicy = "allow"
+        else
+            logConflict("invalid_reexecution_policy:" .. propReexecRaw)
+        end
+    end
+    if p.AllowMultiple == true or p.allowMultiple == true then
+        reexecPolicy = "allow"
+    end
+
+    if typeof(propRespawnRaw) == "boolean" then
+        respawnPersist = propRespawnRaw
+    end
+
+    local rawSlotId = tostring(p.InstanceId or p.instanceId or p.SingletonKey or p.singletonKey or p.Title or p.title or p.Name or p.name or "default")
+    local slotKey = hashKey(rawSlotId)
+
+    local diag = makeFreshDiagnostics(resolvedProfile, enabled, zeroAsset, failClosed, caps, reexecPolicy, respawnPersist)
+    for _, c in ipairs(conflicts) do
+        diag.totalConfigConflicts += 1
+        pushBounded(diag.configConflicts, MAX_CONFLICTS, c)
+    end
+    for _, fb in ipairs(fallbacks) do
+        diag.totalFallbacks += 1
+        pushBounded(diag.fallbacks, MAX_FALLBACKS, fb)
+    end
+
+    return {
+        enabled = enabled,
+        profile = resolvedProfile,
+        zeroAsset = zeroAsset,
+        failClosed = failClosed,
+        allowPlayerGui = allowPlayerGui,
+        randomizeNames = randomizeNames,
+        isolateAttributes = isolateAttributes,
+        reexecutionPolicy = reexecPolicy,
+        respawnPersist = respawnPersist,
+        slotKey = slotKey,
+        mountTier = "none",
+        mountContainer = nil,
+        mountProtected = false,
+        preflightError = preflightError,
+        _diag = diag,
+        _guardCleanup = nil,
+    }
+end
+
+-- Simple boolean queries preserving existing runtime.lua API
+function security.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
+    if typeof(explicitFlag) == "boolean" then
+        return explicitFlag
+    elseif typeof(explicitFlag) == "string" then
+        local p = normalizeProfile(explicitFlag)
+        return p ~= nil and p ~= "Standard"
+    end
+    local ctx = security.getContextFor(contextInst, nil)
+    if ctx then
+        return ctx.enabled
+    end
+    if libSecureMode ~= nil then
+        if typeof(libSecureMode) == "boolean" then return libSecureMode end
+        local p = normalizeProfile(libSecureMode)
+        if p then return p ~= "Standard" end
+    end
+    if libProfile ~= nil then
+        local p = normalizeProfile(libProfile)
+        if p then return p ~= "Standard" end
+    end
+    local hSec = readHostRaw("SecureMode")
+    if typeof(hSec) == "boolean" then return hSec end
+    if typeof(hSec) == "string" then
+        local p = normalizeProfile(hSec)
+        if p then return p ~= "Standard" end
+    end
+    local hProf = readHostRaw("SecurityProfile")
+    if typeof(hProf) == "string" then
+        local p = normalizeProfile(hProf)
+        if p then return p ~= "Standard" end
+    end
+    return false
+end
+
+function security.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
+    if typeof(explicitFlag) == "boolean" then
+        return explicitFlag
+    end
+    local ctx = security.getContextFor(contextInst, nil)
+    if ctx then
+        return ctx.zeroAsset
+    end
+    if libZeroAsset ~= nil then
+        return libZeroAsset
+    end
+    local hZero = readHostRaw("ZeroAsset")
+    if typeof(hZero) == "boolean" then return hZero end
+    local hFoot = readHostRaw("ZeroAssetFootprint")
+    if typeof(hFoot) == "boolean" then return hFoot end
+    return security.isSecureMode(nil, contextInst)
+end
+
+function security.shouldIsolateAttributes(contextInst: Instance?): boolean
+    local ctx = security.getContextFor(contextInst, nil)
+    if ctx then
+        return ctx.isolateAttributes
+    end
+    return security.isSecureMode(nil, contextInst)
+end
+
+function security.isStrict(contextInst: Instance?): boolean
+    local ctx = security.getContextFor(contextInst, nil)
+    if ctx then
+        return ctx.profile == "Strict"
+    end
+    return false
+end
+
+-- Helper to resolve fresh PlayerGui safely
+local function getPlayerGui(): Instance?
+    local players = security.getService("Players")
+    if not players then return nil end
+    local okLp, lp = pcall(function() return (players :: any).LocalPlayer end)
+    if not okLp or not lp then return nil end
+    local okPg, pg = pcall(function()
+        return (lp :: any):FindFirstChildOfClass("PlayerGui") or (lp :: any):FindFirstChild("PlayerGui")
+    end)
+    if okPg and pg ~= nil then
+        return pg
+    end
+    local okWait, waited = pcall(function()
+        if typeof((lp :: any).WaitForChild) == "function" then
+            return (lp :: any):WaitForChild("PlayerGui", 2)
+        end
+        return nil
+    end)
+    if okWait and waited ~= nil then
+        return waited
+    end
+    return nil
+end
+
+-- Preflight validation BEFORE replacing any prior window (so Strict fail-closed never kills a healthy UI)
+function security.preflight(ctx: SecurityContext, preferredParent: Instance?): (boolean, string?)
+    if ctx.preflightError then
+        security.recordFailure("preflight", ctx.profile, ctx.preflightError, ctx)
+        return false, ctx.preflightError
+    end
+
+    if preferredParent ~= nil then
+        local okPref, reason = isValidContainer(preferredParent)
+        if not okPref then
+            local msg = "Invalid preferred GUI parent (" .. tostring(reason) .. ")"
+            security.recordFailure("preflight", ctx.profile, msg, ctx)
+            return false, msg
+        end
+        return true, nil
+    end
+
+    local caps = security.probeCapabilities(false)
+    ctx._diag.capabilities = deepClone(caps)
+
+    if ctx.failClosed and not ctx.allowPlayerGui then
+        -- Strict/fail-closed requires at least one isolated container (gethui or CoreGui)
+        local hasIsolated = caps.gethui.validated or caps.robloxGui.validated or caps.coreGui.validated
+        if not hasIsolated then
+            local msg = "Fail-closed abort: no isolated GUI container (gethui/CoreGui) available under " .. ctx.profile .. " profile"
+            security.recordFailure("preflight", ctx.profile, msg, ctx)
+            return false, msg
+        end
+    end
+
+    return true, nil
+end
+
+-- Zero-probe validated GUI mount (supports explicit, gethui, protected CoreGui/RobloxGui, and PlayerGui)
+function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent: Instance?): (Instance, string)
+    if not isInstanceLike(gui) then
+        error("[SubUI Security] Cannot mount invalid GUI instance.", 2)
+    end
+
+    local activeCtx = ctx or security.resolveContext(nil, nil)
+    local diag = activeCtx._diag
+    local caps = security.probeCapabilities(false)
+
+    local function recordAttempt(tier: string, ok: boolean, reason: string?)
+        diag.mount.totalAttempts += 1
+        pushBounded(diag.mount.attempts, MAX_ATTEMPTS, {
+            tier = tier,
+            ok = ok,
+            reason = reason,
+        })
+    end
+
+    local function recordFallback(code: string)
+        if pushUniqueBounded(diag.fallbacks, MAX_FALLBACKS, code) then
+            diag.totalFallbacks += 1
+        end
+    end
+
+    local function tryMount(tier: string, container: any, useProtect: boolean): boolean
+        local valid, vReason = isValidContainer(container)
+        if not valid then
+            recordAttempt(tier, false, vReason or "invalid_container")
+            return false
+        end
+        local protected = false
+        if useProtect then
+            local pOk, pErr = security.protectGui(gui)
+            protected = pOk
+            if not pOk and pErr and pErr ~= "unavailable" then
+                recordFallback("protect_gui_failed:" .. pErr)
+            end
+        end
+        local okParent, parentErr = pcall(function()
+            (gui :: any).Parent = container
+        end)
+        if not okParent then
+            recordAttempt(tier, false, "parent_throw:" .. tostring(parentErr))
+            return false
+        end
+        -- Post-mount verification: ensure host hook did not silently reject or strip Parent
+        local okVerify, actualParent = pcall(function()
+            return (gui :: any).Parent
+        end)
+        if not okVerify or actualParent ~= container then
+            recordAttempt(tier, false, "post_mount_mismatch")
+            return false
+        end
+
+        recordAttempt(tier, true, nil)
+        activeCtx.mountTier = tier
+        activeCtx.mountContainer = container
+        activeCtx.mountProtected = protected
+        diag.mount.tier = tier
+        diag.mount.protected = protected
+        diag.mount.validated = true
+        if tier == "gethui" then
+            diag.compatibility.tier = "isolated"
+        elseif tier == "coregui_robloxgui" or tier == "coregui" then
+            diag.compatibility.tier = if protected then "protected_coregui" else "coregui"
+            if activeCtx.enabled and not protected then
+                recordFallback("unprotected_coregui")
+            end
+        elseif tier == "explicit" then
+            diag.compatibility.tier = "explicit"
+        else
+            diag.compatibility.tier = "playergui"
+            if activeCtx.enabled then
+                recordFallback("degraded_to_playergui")
+                if diag.status == "ok" then
+                    diag.status = "degraded"
+                end
+            end
+        end
+        return true
+    end
+
+    -- 1. Explicit parent always wins if provided
+    if preferredParent ~= nil then
+        if tryMount("explicit", preferredParent, false) then
+            return preferredParent, "explicit"
+        end
+        local msg = "Explicit GUI parent rejected mount"
+        security.recordFailure("mount", activeCtx.profile, msg, activeCtx)
+        pcall(function() (gui :: any).Parent = nil end)
+        error("[SubUI Security] " .. msg, 2)
+    end
+
+    -- Build ordered candidate sequence by profile
+    local tryStudioFirst = (activeCtx.profile == "Standard") and caps.isStudio
+
+    if tryStudioFirst then
+        local pg = getPlayerGui()
+        if pg and tryMount("playergui", pg, false) then
+            return pg, "playergui"
+        end
+    end
+
+    -- gethui() (isolated hidden UI)
+    if validatedGethui then
+        local okHui, hui = pcall(validatedGethui)
+        if okHui and hui ~= nil then
+            if tryMount("gethui", hui, false) then
+                return hui, "gethui"
+            end
+        else
+            recordAttempt("gethui", false, "gethui_throw:" .. tostring(hui))
+            recordFallback("gethui_failed")
+        end
+    elseif caps.gethui.available and not caps.gethui.validated then
+        recordAttempt("gethui", false, caps.gethui.error or "invalid_gethui")
+        recordFallback("gethui_invalid")
+    end
+
+    -- CoreGui.RobloxGui (preferred CoreGui sub-container under Balanced/Strict)
+    local cg = security.getService("CoreGui")
+    if cg then
+        if activeCtx.enabled then
+            local okRg, rg = pcall(function() return (cg :: any):FindFirstChild("RobloxGui") end)
+            if okRg and rg ~= nil then
+                if tryMount("coregui_robloxgui", rg, true) then
+                    return rg, "coregui_robloxgui"
+                end
+            end
+        end
+        if tryMount("coregui", cg, activeCtx.enabled) then
+            return cg, "coregui"
+        end
+    else
+        recordAttempt("coregui", false, "unavailable")
+    end
+
+    -- PlayerGui fallback (disallowed under Strict unless AllowPlayerGui = true)
+    if activeCtx.allowPlayerGui and not tryStudioFirst then
+        local pg = getPlayerGui()
+        if pg and tryMount("playergui", pg, false) then
+            return pg, "playergui"
+        elseif not pg then
+            recordAttempt("playergui", false, "unavailable")
+        end
+    elseif not activeCtx.allowPlayerGui then
+        recordAttempt("playergui", false, "blocked_by_" .. activeCtx.profile)
+    end
+
+    -- Mount failed: ensure GUI is unparented and fail cleanly
+    pcall(function() (gui :: any).Parent = nil end)
+    local failReason = if activeCtx.failClosed
+        then ("Fail-closed mount abort: no permitted GUI container accepted mount under " .. activeCtx.profile)
+        else "No supported GUI container (gethui, CoreGui, or PlayerGui) accepted mount"
+    security.recordFailure("mount", activeCtx.profile, failReason, activeCtx)
+    error("[SubUI Security] " .. failReason, 2)
+end
+
+-- Legacy helper preserved for runtime.getGuiParent compatibility (never spawns probe Folders)
+function security.getGuiParent(preferredParent: Instance?, secure: (boolean | string)?): Instance
+    if preferredParent ~= nil and isInstanceLike(preferredParent) then
+        return preferredParent
+    end
+    local ctx = security.resolveContext(if secure ~= nil then { SecureMode = secure } else nil, nil)
+    local caps = security.probeCapabilities(false)
+    if ctx.profile == "Standard" and caps.isStudio then
+        local pg = getPlayerGui()
+        if pg then return pg end
+    end
+    if validatedGethui then
+        local ok, hui = pcall(validatedGethui)
+        if ok and isValidContainer(hui) then
+            return hui
+        end
+    end
+    local cg = security.getService("CoreGui")
+    if cg and isValidContainer(cg) then
+        if ctx.enabled then
+            local okRg, rg = pcall(function() return (cg :: any):FindFirstChild("RobloxGui") end)
+            if okRg and isValidContainer(rg) then
+                return rg
+            end
+        end
+        return cg
+    end
+    if ctx.allowPlayerGui then
+        local pg = getPlayerGui()
+        if pg then return pg end
+    end
+    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.", 2)
+end
+
+-- 3-Layer ZeroAsset Dependency Audit & Dynamic Mutation Guard
+local ASSET_CLASS_PROPS: { [string]: { string } } = {
+    ImageLabel = { "Image" },
+    ImageButton = { "Image", "HoverImage", "PressedImage" },
+    Sound = { "SoundId" },
+    Decal = { "Texture" },
+    Texture = { "Texture" },
+    MeshPart = { "MeshId", "TextureID" },
+    SpecialMesh = { "MeshId", "TextureId" },
+    ScrollingFrame = { "TopImage", "MidImage", "BottomImage" },
+}
+
+local MUTATION_WATCH_CLASSES: { [string]: { string } } = {
+    ImageLabel = { "Image" },
+    ImageButton = { "Image", "HoverImage", "PressedImage" },
+    Sound = { "SoundId" },
+    Decal = { "Texture" },
+    Texture = { "Texture" },
+    MeshPart = { "MeshId", "TextureID" },
+    SpecialMesh = { "MeshId", "TextureId" },
+}
+
+function security.isExternalAsset(val: any): boolean
+    if typeof(val) ~= "string" or val == "" then
+        return false
+    end
+    local low = string.lower(val)
+    if low:find("rbxassetid://", 1, true)
+        or low:find("rbxthumb://", 1, true)
+        or low:find("http://", 1, true)
+        or low:find("https://", 1, true)
+    then
+        return true
+    end
+    return false
+end
+
+local function recordAssetViolation(ctx: SecurityContext?, instName: string, prop: string, asset: string, stage: string, neutralized: boolean)
+    if not ctx or not ctx._diag then return end
+    local aa = ctx._diag.assetAudit
+    aa.totalViolations += 1
+    if neutralized then
+        aa.neutralizedCount += 1
+    else
+        aa.clean = false
+    end
+    pushBounded(aa.violations, MAX_VIOLATIONS, {
+        path = instName,
+        property = prop,
+        asset = asset,
+        stage = stage,
+    })
+end
+
+-- Layer 1: Pre-assignment interception inside instance.create (zero transient ContentProvider fetch)
+function security.sanitizeCreateProps(className: string, props: { [string]: any }?, parentInst: Instance?): { [string]: any }?
+    if not props then
+        return props
+    end
+    local propList = ASSET_CLASS_PROPS[className]
+    if not propList then
+        return props
+    end
+    local ctx = security.getContextFor(parentInst, nil)
+    if not ctx or not ctx.zeroAsset then
+        return props
+    end
+    local sanitized: { [string]: any }? = nil
+    for _, propName in ipairs(propList) do
+        local rawVal = props[propName]
+        if security.isExternalAsset(rawVal) then
+            if not sanitized then
+                sanitized = table.clone(props)
+            end
+            (sanitized :: any)[propName] = ""
+            recordAssetViolation(ctx, tostring(props.Name or className), propName, tostring(rawVal), "create", true)
+        end
+    end
+    return sanitized or props
+end
+
+-- Audit + optionally neutralize a single instance
+local function inspectInstanceAssets(inst: Instance, ctx: SecurityContext?, neutralize: boolean, stage: string, outList: { any }?)
+    local okCls, cls = pcall(function() return (inst :: any).ClassName end)
+    if not okCls or typeof(cls) ~= "string" then return end
+    local propList = ASSET_CLASS_PROPS[cls]
+    if not propList then return end
+
+    for _, propName in ipairs(propList) do
+        local okVal, val = pcall(function() return (inst :: any)[propName] end)
+        if okVal and security.isExternalAsset(val) then
+            local cleared = false
+            if neutralize then
+                local okSet = pcall(function() (inst :: any)[propName] = "" end)
+                cleared = okSet
+            end
+            local okName, nm = pcall(function() return (inst :: any).Name end)
+            local label = if okName then tostring(nm) else cls
+            recordAssetViolation(ctx, label, propName, tostring(val), stage, cleared)
+            if outList then
+                table.insert(outList, { path = label, property = propName, asset = tostring(val), neutralized = cleared })
+            end
+        end
+    end
+end
+
+function security.auditAssets(root: Instance, ctx: SecurityContext?, neutralize: boolean?): { clean: boolean, count: number, violations: { any } }
+    local violations: { any } = {}
+    local doNeutralize = neutralize == true
+    if isInstanceLike(root) then
+        inspectInstanceAssets(root, ctx, doNeutralize, "audit", violations)
+        local okDesc, descs = pcall(function() return (root :: any):GetDescendants() end)
+        if okDesc and typeof(descs) == "table" then
+            for _, d in ipairs(descs) do
+                inspectInstanceAssets(d, ctx, doNeutralize, "audit", violations)
+            end
+        end
+    end
+    local remaining = 0
+    for _, v in ipairs(violations) do
+        if not v.neutralized then
+            remaining += 1
+        end
+    end
+    if ctx and ctx._diag then
+        ctx._diag.assetAudit.clean = (remaining == 0)
+    end
+    return {
+        clean = (remaining == 0),
+        count = #violations,
+        violations = violations,
+    }
+end
+
+-- Layers 2 & 3: Dynamic DescendantAdded + targeted GetPropertyChangedSignal ONLY on asset-capable classes
+function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: any)
+    if not ctx.zeroAsset or not isInstanceLike(root) then
+        return
+    end
+
+    local watched: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+    local function watchInstance(inst: Instance)
+        if watched[inst] then return end
+        local okCls, cls = pcall(function() return (inst :: any).ClassName end)
+        if not okCls or typeof(cls) ~= "string" then return end
+
+        -- Layer 2: audit immediately on arrival
+        inspectInstanceAssets(inst, ctx, true, "descendant_added", nil)
+
+        -- Layer 3: attach mutation watchers ONLY on asset-capable classes (0 watchers on Frame/TextLabel/etc.)
+        local watchProps = MUTATION_WATCH_CLASSES[cls]
+        if not watchProps then return end
+        watched[inst] = true
+
+        local clearing = false
+        local conns: { any } = {}
+
+        for _, propName in ipairs(watchProps) do
+            local okSig, sig = pcall(function()
+                return (inst :: any):GetPropertyChangedSignal(propName)
+            end)
+            if okSig and sig and typeof((sig :: any).Connect) == "function" then
+                local c = (sig :: any):Connect(function()
+                    if clearing then return end
+                    local okVal, val = pcall(function() return (inst :: any)[propName] end)
+                    if okVal and security.isExternalAsset(val) then
+                        clearing = true
+                        local okClear = pcall(function() (inst :: any)[propName] = "" end)
+                        clearing = false
+                        local okName, nm = pcall(function() return (inst :: any).Name end)
+                        recordAssetViolation(ctx, if okName then tostring(nm) else cls, propName, tostring(val), "mutation", okClear)
+                    end
+                end)
+                table.insert(conns, c)
+                if scope and typeof(scope.add) == "function" then
+                    scope:add(c)
+                end
+            end
+        end
+
+        -- Clean per-instance watchers automatically when the child is destroyed
+        local okDest, destSig = pcall(function() return (inst :: any).Destroying end)
+        if okDest and destSig and typeof((destSig :: any).Connect) == "function" then
+            local dc
+            dc = (destSig :: any):Connect(function()
+                watched[inst] = nil
+                if dc then pcall(function() dc:Disconnect() end) end
+                for _, c in ipairs(conns) do
+                    pcall(function() c:Disconnect() end)
+                end
+                table.clear(conns)
+            end)
+            if scope and typeof(scope.add) == "function" then
+                scope:add(dc)
+            end
+        end
+    end
+
+    -- Scan any already-attached descendants
+    local okDesc, descs = pcall(function() return (root :: any):GetDescendants() end)
+    if okDesc and typeof(descs) == "table" then
+        for _, d in ipairs(descs) do
+            watchInstance(d)
+        end
+    end
+
+    local okAdd, addSig = pcall(function() return (root :: any).DescendantAdded end)
+    if okAdd and addSig and typeof((addSig :: any).Connect) == "function" then
+        local conn = (addSig :: any):Connect(watchInstance)
+        if scope and typeof(scope.add) == "function" then
+            scope:add(conn)
+        end
+    end
+end
+
+-- Transactional Two-Phase Re-execution Registry (opaque non-fingerprinted host key)
+local REGISTRY_KEY = "__s_reg_v2_9f4c"
+local localSlotRegistry: { [string]: { token: number, destroy: (() -> ())?, gui: Instance? } } = {}
+local txCounter = 0
+
+local function getSlotRegistry(): { [string]: any }
+    local genv, _ = getHostTables()
+    if typeof(genv) == "table" then
+        local ok, reg = pcall(function()
+            if typeof(genv[REGISTRY_KEY]) ~= "table" then
+                genv[REGISTRY_KEY] = {}
+            end
+            return genv[REGISTRY_KEY]
+        end)
+        if ok and typeof(reg) == "table" then
+            return reg
+        end
+    end
+    if typeof(_G) == "table" then
+        local ok, reg = pcall(function()
+            if typeof((_G :: any)[REGISTRY_KEY]) ~= "table" then
+                (_G :: any)[REGISTRY_KEY] = {}
+            end
+            return (_G :: any)[REGISTRY_KEY]
+        end)
+        if ok and typeof(reg) == "table" then
+            return reg
+        end
+    end
+    return localSlotRegistry
+end
+
+function security.prepareSlot(ctx: SecurityContext): SlotTransaction
+    txCounter += 1
+    return {
+        slotKey = ctx.slotKey,
+        token = txCounter,
+        policy = ctx.reexecutionPolicy,
+        committed = false,
+        aborted = false,
+        ctx = ctx,
+    }
+end
+
+-- Commits the new window into the slot FIRST, then cleanly disposes any prior window
+function security.commitSlot(tx: SlotTransaction, handle: { destroy: () -> (), gui: Instance? })
+    if tx.committed or tx.aborted then
+        return
+    end
+    tx.committed = true
+    if tx.policy ~= "replace" then
+        return
+    end
+
+    local reg = getSlotRegistry()
+    local previous = reg[tx.slotKey]
+    reg[tx.slotKey] = {
+        token = tx.token,
+        destroy = handle.destroy,
+        gui = handle.gui,
+    }
+
+    if previous and previous.token ~= tx.token then
+        tx.ctx._diag.reexecution.replacedPrevious = true
+        if typeof(previous.destroy) == "function" then
+            pcall(previous.destroy)
+        end
+        if previous.gui and isInstanceLike(previous.gui) then
+            pcall(function()
+                if (previous.gui :: any).Parent ~= nil then
+                    (previous.gui :: any):Destroy()
+                end
+            end)
+        end
+    end
+end
+
+function security.abortSlot(tx: SlotTransaction)
+    if tx.aborted or tx.committed then
+        return
+    end
+    tx.aborted = true
+    -- Intentionally leaves any previous window in the slot untouched.
+end
+
+function security.releaseSlot(tx: SlotTransaction?)
+    if not tx or tx.policy ~= "replace" then
+        return
+    end
+    local reg = getSlotRegistry()
+    local current = reg[tx.slotKey]
+    if current and current.token == tx.token then
+        reg[tx.slotKey] = nil
+    end
+end
+
+-- Lifecycle-Only Respawn Persistence (NEVER remounts on arbitrary AncestryChanged)
+function security.attachRespawnPersistence(
+    screenGui: Instance,
+    ctx: SecurityContext,
+    scope: any,
+    hooks: {
+        isDestroyed: () -> boolean,
+        isDetached: () -> boolean,
+        onRecovered: (() -> ())?,
+        onDestroyedExternally: (() -> ())?,
+    }
+)
+    pcall(function() (screenGui :: any).ResetOnSpawn = false end)
+    if not ctx.respawnPersist then
+        return
+    end
+
+    local players = security.getService("Players")
+    if not players then return end
+    local okLp, localPlayer = pcall(function() return (players :: any).LocalPlayer end)
+    if not okLp or not localPlayer then return end
+
+    local remountInProgress = false
+
+    local function attemptLifecycleRecovery(trigger: string, targetOverride: Instance?)
+        if remountInProgress or hooks.isDestroyed() or hooks.isDetached() then
+            return
+        end
+        -- Check whether screenGui is genuinely unparented or stranded in a replaced PlayerGui
+        local okParent, curParent = pcall(function() return (screenGui :: any).Parent end)
+        if not okParent then return end
+
+        local needsRemount = (curParent == nil)
+        if not needsRemount and targetOverride ~= nil and ctx.mountTier == "playergui" and curParent ~= targetOverride then
+            needsRemount = true
+        end
+        if not needsRemount then
+            return
+        end
+
+        -- Verify GUI is not permanently destroyed/Parent-locked before attempting remount
+        remountInProgress = true
+        local remountOk, remountResult = pcall(function()
+            if targetOverride ~= nil and ctx.mountTier == "playergui" then
+                (screenGui :: any).Parent = targetOverride
+                return (screenGui :: any).Parent == targetOverride
+            end
+            local _, tier = security.mountGui(screenGui, ctx, nil)
+            return tier ~= nil
+        end)
+        remountInProgress = false
+
+        if remountOk and remountResult then
+            ctx._diag.respawn.remountCount += 1
+            pushBounded(ctx._diag.respawn.events, MAX_RESPAWN_EVENTS, {
+                timestamp = os.clock(),
+                trigger = trigger,
+                tier = ctx.mountTier,
+            })
+            if hooks.onRecovered then
+                pcall(hooks.onRecovered)
+            end
+        elseif not remountOk and tostring(remountResult):lower():find("locked", 1, true) then
+            -- ScreenGui was permanently destroyed externally; transition cleanly to Destroy
+            if hooks.onDestroyedExternally then
+                pcall(hooks.onDestroyedExternally)
+            end
+        end
+    end
+
+    -- 1. CharacterAdded (primary Roblox respawn lifecycle event)
+    local okCharSig, charAdded = pcall(function() return (localPlayer :: any).CharacterAdded end)
+    if okCharSig and charAdded and typeof((charAdded :: any).Connect) == "function" then
+        local conn = (charAdded :: any):Connect(function()
+            attemptLifecycleRecovery("CharacterAdded", nil)
+        end)
+        if scope and typeof(scope.add) == "function" then
+            scope:add(conn)
+        end
+    end
+
+    -- 2. PlayerGui replacement on LocalPlayer.ChildAdded (only relevant if mounted on playergui tier)
+    local okChildSig, childAdded = pcall(function() return (localPlayer :: any).ChildAdded end)
+    if okChildSig and childAdded and typeof((childAdded :: any).Connect) == "function" then
+        local conn = (childAdded :: any):Connect(function(child: Instance)
+            if ctx.mountTier ~= "playergui" then return end
+            local okIsPg, isPg = pcall(function()
+                return (child :: any):IsA("PlayerGui") or (child :: any).Name == "PlayerGui"
+            end)
+            if okIsPg and isPg then
+                attemptLifecycleRecovery("PlayerGuiReplaced", child)
+            end
+        end)
+        if scope and typeof(scope.add) == "function" then
+            scope:add(conn)
+        end
+    end
+end
+
+-- Deep-cloned read-only diagnostics snapshots
+function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
+    if ctx and ctx._diag then
+        return deepClone(ctx._diag)
+    end
+    local caps = security.probeCapabilities(false)
+    local resolved = security.resolveContext(nil, nil)
+    local snap = deepClone(resolved._diag)
+    snap.capabilities = deepClone(caps)
+    snap.recentFailures = deepClone(globalFailures)
+    snap.totalGlobalFailures = globalFailureTotal
+    return snap
+end
+
+function security.getGlobalFailures(): { total: number, recent: { any } }
+    return {
+        total = globalFailureTotal,
+        recent = deepClone(globalFailures),
+    }
+end
+
+return security
 end
 
 __getNode("src/utility/signal")

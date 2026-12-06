@@ -70,6 +70,43 @@ local function makeSineInfo(durationSec: number): TweenInfo
     return ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
 end
 
+local activeDelays: { [Instance]: { handle: any, destConn: RBXScriptConnection? } } = setmetatable({}, { __mode = "k" }) :: any
+
+function motionEngine.cancel(panel: Instance?)
+    if not panel then return end
+    local entry = activeDelays[panel]
+    if not entry then return end
+    activeDelays[panel] = nil
+    if entry.destConn then
+        pcall(function() entry.destConn:Disconnect() end)
+    end
+    if entry.handle ~= nil and task and typeof((task :: any).cancel) == "function" then
+        pcall((task :: any).cancel, entry.handle)
+    end
+end
+
+local function schedulePanelDelay(panel: Instance, delaySec: number, fn: () -> ())
+    motionEngine.cancel(panel)
+    local entry: { handle: any, destConn: RBXScriptConnection? } = { handle = nil, destConn = nil }
+    activeDelays[panel] = entry
+    if typeof((panel :: any).Destroying) ~= "nil" then
+        entry.destConn = (panel :: any).Destroying:Connect(function()
+            if activeDelays[panel] == entry then
+                motionEngine.cancel(panel)
+            end
+        end)
+    end
+    entry.handle = task.delay(delaySec, function()
+        if activeDelays[panel] == entry then
+            activeDelays[panel] = nil
+            if entry.destConn then
+                pcall(function() entry.destConn:Disconnect() end)
+            end
+        end
+        fn()
+    end)
+end
+
 function motionEngine.open(
     panel: GuiObject,
     scaleObj: UIScale?,
@@ -113,7 +150,7 @@ function motionEngine.open(
     end
 
     -- Guarded post-tween state lock
-    task.delay(durationSec + 0.02, function()
+    schedulePanelDelay(panel, durationSec + 0.02, function()
         if getToken() == expectedToken and panel.Parent then
             panel.Position = targetPos
             panel.BackgroundTransparency = targetBgTrans
@@ -153,7 +190,7 @@ function motionEngine.close(
         }, true)
     end
 
-    task.delay(durationSec + 0.01, function()
+    schedulePanelDelay(panel, durationSec + 0.01, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()
@@ -198,7 +235,7 @@ function motionEngine.openScaleFade(
     end
     runtime.tween(panel, info, { BackgroundTransparency = targetBgTrans }, true)
 
-    task.delay(dur + 0.02, function()
+    schedulePanelDelay(panel, dur + 0.02, function()
         if getToken() == expectedToken and panel.Parent then
             panel.BackgroundTransparency = targetBgTrans
             if scaleObj then scaleObj.Scale = 1 end
@@ -237,7 +274,7 @@ function motionEngine.closeScaleFade(
     runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
     tweenSubtreeOpacity(panel, false, info, true)
 
-    task.delay(dur + 0.02, function()
+    schedulePanelDelay(panel, dur + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()

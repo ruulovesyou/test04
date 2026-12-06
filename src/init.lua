@@ -10,13 +10,15 @@ local SubUI: any
 SubUI = {
     Version = "19.0",
     ZeroAssetFootprint = true,
-    SecureMode = nil :: boolean?,
+    SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
+    Security = utility.Security,
     Utility = utility,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
     Icons = utility.Icons,
+    _securityProfile = nil :: string?,
     Scale = {
         Window = nil, -- nil = automatic PC/Mobile responsive scale
         Auto = nil,
@@ -54,34 +56,47 @@ SubUI = {
     _storageAdapter = nil :: any,
 }
 
-function SubUI:SetSecureMode(enabled: boolean?)
+function SubUI:SetSecureMode(enabled: (boolean | string)?)
     self.SecureMode = enabled
-    utility.Runtime.setSecureMode(enabled)
+    utility.Security.setSecureMode(enabled)
 end
 
 function SubUI:IsSecureMode(): boolean
-    return utility.Runtime.isSecureMode(self.SecureMode)
+    return utility.Security.isSecureMode(self.SecureMode)
+end
+
+function SubUI:SetSecurityProfile(profile: string?)
+    self._securityProfile = profile
+    utility.Security.setProfile(profile)
+end
+
+function SubUI:GetSecurityProfile(): string
+    return utility.Security.getProfile()
 end
 
 function SubUI:SetZeroAsset(enabled: boolean?)
     self.ZeroAsset = enabled
-    utility.Runtime.setZeroAsset(enabled)
+    utility.Security.setZeroAsset(enabled)
 end
 
 function SubUI:IsZeroAsset(): boolean
-    return utility.Runtime.isZeroAsset(self.ZeroAsset)
+    return utility.Security.isZeroAsset(self.ZeroAsset)
+end
+
+function SubUI:ProbeSecurityCapabilities(forceRefresh: boolean?): { [string]: any }
+    return utility.Security.probeCapabilities(forceRefresh)
+end
+
+function SubUI:GetSecurityDiagnostics(win: any?): { [string]: any }
+    local targetWin = win or self._activeWindow
+    if targetWin and typeof(targetWin.GetSecurityDiagnostics) == "function" then
+        return targetWin:GetSecurityDiagnostics()
+    end
+    return utility.Security.getDiagnostics(nil)
 end
 
 function SubUI:CreateWindow(props: { [string]: any }?)
     local opts = props or {}
-    if opts.SecureMode == nil and opts.secureMode == nil and self.SecureMode ~= nil then
-        opts = table.clone(opts)
-        opts.SecureMode = self.SecureMode
-    end
-    if opts.ZeroAsset == nil and opts.zeroAsset == nil and self.ZeroAsset ~= nil then
-        opts = if opts == props then table.clone(opts) else opts
-        opts.ZeroAsset = self.ZeroAsset
-    end
     local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win

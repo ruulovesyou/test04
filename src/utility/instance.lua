@@ -2,7 +2,58 @@
 -- src/utility/instance.lua
 -- Helper functions for Roblox UI instances, styling, and sizing
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local instance = {}
+
+-- Weak-keyed state avoids attaching fingerprinted "SubUI*" attributes to Roblox Instances under SecureMode
+local blockedStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local disabledStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local blockedWatchers: { [Instance]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function onBlockedChanged(target: Instance, fn: () -> ()): () -> ()
+    local list = blockedWatchers[target]
+    if not list then
+        list = {}
+        blockedWatchers[target] = list
+    end
+    table.insert(list, fn)
+    return function()
+        local cur = blockedWatchers[target]
+        if not cur then return end
+        local idx = table.find(cur, fn)
+        if idx then table.remove(cur, idx) end
+        if #cur == 0 then blockedWatchers[target] = nil end
+    end
+end
+
+function instance.setDisabled(target: Instance?, disabled: boolean?)
+    if not target then return end
+    local state = (disabled == true)
+    disabledStates[target] = if state then true else nil
+    if not security.shouldIsolateAttributes(target) then
+        pcall(function()
+            target:SetAttribute("SubUIDisabled", if state then true else nil)
+        end)
+    end
+end
+
+function instance.setBlocked(target: Instance?, blocked: boolean?)
+    if not target then return end
+    local state = (blocked == true)
+    blockedStates[target] = if state then true else nil
+    if not security.shouldIsolateAttributes(target) then
+        pcall(function()
+            target:SetAttribute("SubUIBlocked", if state then true else nil)
+        end)
+    end
+    local list = blockedWatchers[target]
+    if list then
+        for _, fn in ipairs(table.clone(list)) do
+            pcall(fn)
+        end
+    end
+end
 
 -- Own external subscriptions with the UI that consumes them.
 function instance.own(owner: Instance, resource: any): any
@@ -20,10 +71,12 @@ function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()):
 end
 
 function instance.isInteractive(target: GuiObject): boolean
-    if target:GetAttribute("SubUIBlocked") then return false end
+    if blockedStates[target] or target:GetAttribute("SubUIBlocked") then return false end
     local current: Instance? = target
     while current do
-        if current:IsA("GuiObject") and (not current.Visible or current:GetAttribute("SubUIDisabled")) then return false end
+        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current] or current:GetAttribute("SubUIDisabled")) then
+            return false
+        end
         current = current.Parent
     end
     return target.Parent ~= nil
@@ -50,9 +103,10 @@ function instance.create(className: string, props: { [string]: any }?, children:
     local inst = Instance.new(className)
     if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
     local deferredParent: Instance? = nil
+    local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
 
-    if props then
-        for k, v in pairs(props) do
+    if effectiveProps then
+        for k, v in pairs(effectiveProps) do
             if k == "Parent" then
                 deferredParent = v
             else
@@ -171,6 +225,10 @@ function instance.attachHover(
         hovered = false
         paint(false)
     end)
+    instance.own(btn, onBlockedChanged(btn, function()
+        hovered = false
+        paint(false)
+    end))
 
     instance.own(btn, themeBinder:onChange(function()
         paint(false)
@@ -221,6 +279,10 @@ function instance.attachRowHover(
         hovered = false
         paint(false)
     end)
+    instance.own(row, onBlockedChanged(row, function()
+        hovered = false
+        paint(false)
+    end))
 
     instance.own(row, themeBinder:onChange(function()
         paint(false)

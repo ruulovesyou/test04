@@ -1923,15 +1923,28 @@ function popover:OpenSettings(anchor: GuiObject, initialTab: string?)
     settingsModal.open(self, anchor, initialTab)
 end
 function popover:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
     if self._escConn then
-        self._escConn:Disconnect()
+        pcall(function() self._escConn:Disconnect() end)
         self._escConn = nil
     end
     for _, conn in ipairs(self._boundsConns) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self._boundsConns)
+    if self._menu then motionEngine.cancel(self._menu) end
+    if self._dialogCard then motionEngine.cancel(self._dialogCard) end
+    for _, entry in ipairs(self._stack) do
+        if entry.panel then motionEngine.cancel(entry.panel) end
+    end
+    for _, entry in ipairs(self._closing) do
+        if entry.panel then motionEngine.cancel(entry.panel) end
+    end
+    local prevAnim = self._window._animations
+    self._window._animations = false
     self:Close()
+    self._window._animations = prevAnim
 end
 
 return popover

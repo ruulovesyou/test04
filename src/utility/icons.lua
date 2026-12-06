@@ -2045,9 +2045,26 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     end
     local isCustom = icons.isCustomAsset(icon)
     local parentInst = if props then props.Parent else nil
-    local forceAsset = props ~= nil and props.ForceAsset == true
-    local useZeroAsset = (not forceAsset) and runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst)
-    local isSecure = runtime.isSecureMode(nil, parentInst)
+    local sec = runtime.Security
+    local ctx = if sec then sec.getContextFor(parentInst, nil) else nil
+    local isStrict = (ctx ~= nil and ctx.profile == "Strict")
+    local requestedForce = (props ~= nil and props.ForceAsset == true)
+    local forceAsset = requestedForce and (not isStrict)
+    local useZeroAsset = (not forceAsset) and (if ctx then ctx.zeroAsset else runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst))
+    local isSecure = if ctx then ctx.enabled else runtime.isSecureMode(nil, parentInst)
+
+    if isStrict and requestedForce and ctx and ctx._diag then
+        ctx._diag.assetAudit.totalViolations += 1
+        ctx._diag.assetAudit.neutralizedCount += 1
+        local vList = ctx._diag.assetAudit.violations
+        if #vList >= 32 then table.remove(vList, 1) end
+        table.insert(vList, {
+            path = tostring(if props and props.Name then props.Name else "Icon"),
+            property = "ForceAsset",
+            asset = tostring(assetId),
+            stage = "strict_icon_block",
+        })
+    end
 
     if useZeroAsset and ((not isCustom) or isSecure) then
         local sizePx = 14
