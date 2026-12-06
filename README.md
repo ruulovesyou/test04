@@ -1,29 +1,34 @@
-# SubUI (FrameworkV19 Modular)
+# SubUI V19 (FrameworkV19 Modular)
 
-Modular Roblox UI library structured like Rayfield Gen2, with 1,835 verified Lucide icons, 6 themes (`Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, `Porcelain`), and a single-file bundler for GitHub `loadstring` distribution.
+Modular, code-built Roblox Luau UI library with a borderless monochrome design, 1,835 Lucide icons (plus pure-code Zero-Asset mode), 6 themes (`Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, `Porcelain`), persistent configs, 30–60 FPS adaptive animations, and SecureMode V2.
+
+- **Complete Documentation:** [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)
+- **Full Showcase:** [example.lua](example.lua)
 
 ## Quick Start (GitHub Raw)
 
 ```lua
-local source = game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua")
-local chunk, compileError = loadstring(source, "@SubUI")
-assert(chunk, compileError)
-local SubUI = chunk()
+getgenv().SecureMode = true -- Optional: Zero-Asset, randomized names, isolated mount, silent logs
+local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
 
-local Window = SubUI:CreateWindow({
-    Title = "UI Framework V19",
-    Size = UDim2.fromOffset(920, 590),
-    ToggleKey = Enum.KeyCode.RightShift,
+local window = SubUI:CreateWindow({
+    name = "UI Framework V19",
+    size = UDim2.fromOffset(920, 590),
+    toggleKey = Enum.KeyCode.RightShift,
 })
 
-local Tab = Window:CreateTab("Configuration", "sliders")
-local Group = Tab:CreateGroup("Configuration")
+local tab = window:CreateTab({ name = "Configuration", icon = "sliders" })
 
-Group:AddToggle("autofarm", "Autofarm", false, function(val)
-    print("Autofarm:", val)
-end)
+tab:CreateToggle({
+    name = "Autofarm",
+    flag = "autofarm",
+    default = false,
+    callback = function(val)
+        -- handle value
+    end,
+})
 
-SubUI:Notify("UI Framework V19 loaded successfully.")
+window:Notify({ title = "SubUI V19", content = "Loaded successfully." })
 ```
 
 See [example.lua](example.lua) for a full showcase.
