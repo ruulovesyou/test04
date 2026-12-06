@@ -249,6 +249,24 @@ local GroupStatus = TabStatus:CreateGroup("System", "activity")
 GroupStatus:AddStatus("ui_state", "Framework state", "Live", true)
 GroupStatus:AddParagraph("about", "UI Framework V19", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
 
+-- Gen2 Ergonomics Showcase (direct tab:Create*, Stat, stepped Progress, Console, Divider)
+local TabGen2 = Window:CreateTab({ name = "Gen2 API", icon = "terminal" })
+local genStat = TabGen2:CreateStat({ name = "Active FPS", value = 60, unit = " FPS", icon = "activity" })
+local genSteps = TabGen2:CreateProgress({ name = "Pipeline Stage", steps = 4, value = 3, icon = "layers" })
+TabGen2:CreateDivider({ rule = true })
+local genConsole = TabGen2:CreateConsole({ name = "Runtime Console", height = 110, follow = true, timestamps = true, maxLines = 100 })
+genConsole:Info("SubUI V19 Gen2 API initialized")
+genConsole:Success("Zero-Asset & SecureMode V2 ready")
+TabGen2:CreateButton({
+    name = "Log Test Event",
+    buttonText = "Append",
+    callback = function()
+        genStat:Set(math.round(SubUI.Utility.Runtime.getFPS()))
+        genSteps:Set(4)
+        genConsole:Info("Button triggered via direct tab:CreateButton")
+    end,
+})
+
 SubUI.Notifier.new({
     Title = "SubUI V19",
     Content = "Obsidian Glass loaded. Press RightShift to toggle, Ctrl+K to search.",

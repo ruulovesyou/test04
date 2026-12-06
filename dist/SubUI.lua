@@ -231,7 +231,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             task.spawn(function()
                 local ok, err = xpcall(callback, debug.traceback)
                 if not ok then
-                    warn("[SubUI Button Error]: " .. tostring(err))
+                    runtime.warn("[SubUI Button Error]: " .. tostring(err), rowMeta.row)
                 end
                 if btn.Parent then
                     setLoadingState(false)
@@ -239,7 +239,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             end)
         else
             local ok, err = pcall(callback)
-            if not ok then warn("[SubUI Button Error]: " .. tostring(err)) end
+            if not ok then runtime.warn("[SubUI Button Error]: " .. tostring(err), rowMeta.row) end
         end
     end
 
@@ -1662,6 +1662,321 @@ end
 return componentSettings
 end
 
+__getNode("src/components/console")
+__modules["src/components/console"] = function(script, require)
+-- src/components/console.lua
+-- SubUI V19 Console / Code Viewer (monochrome borderless scrolling block, timestamps, log levels, maxLines ring buffer, Copy/Clear/Follow)
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+
+local console = {}
+console.__index = console
+
+local function resolveClipboard(): ((string) -> ())?
+    local ok, fn = pcall(function()
+        local env = getfenv() :: any
+        if typeof(env) == "table" and typeof(env["setclipboard"]) == "function" then
+            return env["setclipboard"]
+        end
+        return nil
+    end)
+    return if ok and typeof(fn) == "function" then fn else nil
+end
+
+local function formatTimestamp(): string
+    local sec = math.floor(os.clock())
+    local mins = math.floor(sec / 60) % 60
+    local hrs = math.floor(sec / 3600) % 24
+    return string.format("%02d:%02d:%02d", hrs, mins, sec % 60)
+end
+
+local LEVEL_PREFIX: { [string]: string } = {
+    info = "[INFO]",
+    log = "[LOG]",
+    warn = "[WARN]",
+    error = "[ERR]",
+    success = "[OK]",
+}
+
+function console.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Console")
+    local titleText = props.Title or props.title or props.Name or props.name
+    local descText = props.Description or props.description
+    local hasTitle = typeof(titleText) == "string" and titleText ~= ""
+    local hasDesc = typeof(descText) == "string" and descText ~= ""
+
+    local panelHeight = math.max(48, tonumber(props.Height or props.height) or 120)
+    local follow = props.Follow == true or props.follow == true
+    local timestamps = props.Timestamps == true or props.timestamps == true
+    local maxLines = math.max(10, math.floor(tonumber(props.MaxLines or props.maxLines) or 200))
+    local initialText = tostring(props.Text or props.text or props.Code or props.code or "")
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.padding(row, 4, 8, 6, 8)
+    instance.list(row, { Padding = UDim.new(0, 4) })
+
+    if hasTitle then
+        local hdr = instance.create("Frame", {
+            Name = "Header",
+            Size = UDim2.new(1, 0, 0, 18),
+            BackgroundTransparency = 1,
+            LayoutOrder = 1,
+            Parent = row,
+        })
+        local titleLbl = instance.create("TextLabel", {
+            Name = "Title",
+            Text = titleText,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.ComponentName,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -26, 1, 0),
+            Parent = hdr,
+        })
+        tb:bind(titleLbl, "TextColor3", "text")
+
+        local copyBtn = instance.create("TextButton", {
+            Name = "CopyBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(20, 18),
+            Position = UDim2.new(1, -20, 0, 0),
+            Parent = hdr,
+        }) :: TextButton
+        instance.corner(copyBtn, 4)
+        local copyIcon = icons.create("copy", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(11, 11),
+            ImageColor3 = tb:get("muted"),
+            Parent = copyBtn,
+        })
+        if copyIcon then tb:bind(copyIcon, "ImageColor3", "muted") end
+        instance.attachHover(copyBtn, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
+        copyBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            local fn = resolveClipboard()
+            if fn then
+                pcall(fn, table.concat((row :: any)._lines or {}, "\n"))
+            end
+        end)
+    end
+
+    local panel = instance.create("Frame", {
+        Name = "ConsolePanel",
+        Size = UDim2.new(1, 0, 0, panelHeight),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        LayoutOrder = 2,
+        Parent = row,
+    }) :: Frame
+    instance.corner(panel, style.Radii.Control)
+    instance.padding(panel, 8, 10, 8, 10)
+    tb:bind(panel, "BackgroundColor3", "input")
+
+    local scroller = instance.create("ScrollingFrame", {
+        Name = "ConsoleScroll",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 0,
+        ScrollBarImageTransparency = 1,
+        TopImage = "",
+        MidImage = "",
+        BottomImage = "",
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Parent = panel,
+    }) :: ScrollingFrame
+
+    local bodyLbl = instance.create("TextLabel", {
+        Name = "Body",
+        Text = "",
+        RichText = true,
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        LineHeight = 1.35,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = true,
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(1, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Parent = scroller,
+    }) :: TextLabel
+    tb:bind(bodyLbl, "TextColor3", "text")
+
+    if hasDesc then
+        local descLbl = instance.create("TextLabel", {
+            Name = "Description",
+            Text = descText,
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            Parent = row,
+        })
+        tb:bind(descLbl, "TextColor3", "muted")
+    end
+
+    local lines: { { raw: string, level: string } } = {}
+    local rawLines: { string } = {}
+    (row :: any)._lines = rawLines
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _panel = panel,
+        _scroller = scroller,
+        _body = bodyLbl,
+        _lines = lines,
+        _rawLines = rawLines,
+        _follow = follow,
+        _timestamps = timestamps,
+        _maxLines = maxLines,
+        _props = props,
+    }, console)
+
+    local function colorHexForLevel(level: string): string
+        local col = if level == "error" or level == "warn"
+            then tb:get("text")
+            elseif level == "success" then tb:get("accent")
+            else tb:get("muted")
+        return string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
+    end
+
+    local function render()
+        local formatted = table.create(#lines)
+        for i, entry in ipairs(lines) do
+            local escaped = runtime.escapeRichText(entry.raw)
+            if entry.level ~= "plain" and LEVEL_PREFIX[entry.level] then
+                local hex = colorHexForLevel(entry.level)
+                formatted[i] = string.format('<font color="%s">%s</font> %s', hex, LEVEL_PREFIX[entry.level], escaped)
+            else
+                formatted[i] = escaped
+            end
+        end
+        bodyLbl.Text = table.concat(formatted, "\n")
+        if self._follow then
+            pcall(function()
+                scroller.CanvasPosition = Vector2.new(0, 1000000)
+            end)
+        end
+    end
+
+    local function pushLine(lineStr: string, level: string)
+        local textOut = if self._timestamps then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
+        if #lines >= self._maxLines then
+            table.remove(lines, 1)
+            table.remove(rawLines, 1)
+        end
+        table.insert(lines, { raw = textOut, level = level })
+        table.insert(rawLines, textOut)
+    end
+
+    function self:Set(text: string)
+        table.clear(lines)
+        table.clear(rawLines)
+        local str = tostring(text or "")
+        if str ~= "" then
+            for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
+                if #lines >= self._maxLines then
+                    table.remove(lines, 1)
+                    table.remove(rawLines, 1)
+                end
+                table.insert(lines, { raw = seg, level = "plain" })
+                table.insert(rawLines, seg)
+            end
+        end
+        render()
+    end
+
+    function self:Append(text: string, level: string?)
+        local lvl = string.lower(tostring(level or "plain"))
+        local str = tostring(text or "")
+        for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
+            pushLine(seg, lvl)
+        end
+        render()
+    end
+
+    function self:Log(text: string) self:Append(text, "log") end
+    function self:Info(text: string) self:Append(text, "info") end
+    function self:Warn(text: string) self:Append(text, "warn") end
+    function self:Error(text: string) self:Append(text, "error") end
+    function self:Success(text: string) self:Append(text, "success") end
+
+    function self:Clear()
+        table.clear(lines)
+        table.clear(rawLines)
+        bodyLbl.Text = ""
+    end
+
+    function self:Get(): string
+        return table.concat(rawLines, "\n")
+    end
+
+    function self:Copy(): boolean
+        local fn = resolveClipboard()
+        if fn then
+            local ok = pcall(fn, self:Get())
+            return ok
+        end
+        return false
+    end
+
+    function self:SetHeight(px: number)
+        local h = math.max(48, math.round(tonumber(px) or 120))
+        panel.Size = UDim2.new(1, 0, 0, h)
+    end
+
+    function self:SetMaxLines(limit: number)
+        self._maxLines = math.max(10, math.floor(tonumber(limit) or 200))
+        while #lines > self._maxLines do
+            table.remove(lines, 1)
+            table.remove(rawLines, 1)
+        end
+        render()
+    end
+
+    instance.own(row, tb:onChange(render))
+    if initialText ~= "" then
+        self:Set(initialText)
+    end
+
+    return self
+end
+
+return console
+end
+
 __getNode("src/components/display")
 __modules["src/components/display"] = function(script, require)
 -- src/components/display.lua
@@ -1682,9 +1997,19 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     local tb = window._themeBinder
     local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
-    local min = props.Min or props.min or 0
-    local max = props.Max or props.max or 100
-    local defaultVal = props.Default or props.default or min
+    local steps = math.floor(tonumber(props.Steps or props.steps) or 0)
+    local rangeTbl = props.Range or props.range
+    local min = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[1]) then tonumber(rangeTbl[1]) :: number else (tonumber(props.Min or props.min) or 0)
+    local max = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[2]) then tonumber(rangeTbl[2]) :: number
+        elseif tonumber(props.Max or props.max) then tonumber(props.Max or props.max) :: number
+        elseif steps >= 2 then steps
+        else 100
+    if min > max then min, max = max, min end
+    local defaultVal = if props.Value ~= nil then props.Value elseif props.value ~= nil then props.value elseif props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
+    local showReadout = (props.ShowReadout ~= false and props.showReadout ~= false)
+    local customText: string? = props.Text or props.text
+    local formatter: ((number, number, number) -> string)? = props.Format or props.format
+    local indeterminate = props.Indeterminate == true or props.indeterminate == true
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
@@ -1742,8 +2067,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         TextSize = window:_fontSize(-2),
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
-        Position = UDim2.new(1, -50, 0, 0),
-        Size = UDim2.fromOffset(50, 18),
+        Position = UDim2.new(1, -64, 0, 0),
+        Size = UDim2.fromOffset(64, 18),
+        Visible = showReadout,
         Parent = row,
     })
     tb:bind(pctLabel, "TextColor3", "muted")
@@ -1754,6 +2080,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.new(1, 0, 0, 5),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
+        ClipsDescendants = true,
         Parent = row,
     })
     instance.corner(rail, 3)
@@ -1764,10 +2091,32 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.fromScale(0, 1),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
+        Visible = (steps < 2),
         Parent = rail,
     })
     instance.corner(fill, 3)
     tb:bind(fill, "BackgroundColor3", "accent")
+
+    local stepBars: { Frame } = {}
+    if steps >= 2 then
+        rail.BackgroundTransparency = 1
+        instance.list(rail, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 3),
+        })
+        for i = 1, steps do
+            local seg = instance.create("Frame", {
+                Name = "Step_" .. i,
+                Size = UDim2.new(1 / steps, -3, 1, 0),
+                BackgroundColor3 = tb:get("rail"),
+                BorderSizePixel = 0,
+                LayoutOrder = i,
+                Parent = rail,
+            }) :: Frame
+            instance.corner(seg, 3)
+            stepBars[i] = seg
+        end
+    end
 
     local self = setmetatable({
         _window = window,
@@ -1775,31 +2124,95 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         _row = row,
         _min = min,
         _max = max,
+        _steps = steps,
         _val = defaultVal,
         _fill = fill,
         _pctLabel = pctLabel,
+        _customText = customText,
+        _formatter = formatter,
+        _indeterminate = indeterminate,
         _props = props,
+        value = defaultVal,
+        progress = 0,
     }, display)
 
+    local function formatReadout(val: number, pct: number): string
+        if self._customText ~= nil then
+            return tostring(self._customText)
+        elseif typeof(self._formatter) == "function" then
+            local ok, res = pcall(self._formatter, val, self._min, self._max)
+            if ok and res ~= nil then return tostring(res) end
+        elseif self._steps >= 2 then
+            return tostring(math.round(val)) .. "/" .. tostring(self._steps)
+        end
+        return tostring(math.round(pct * 100)) .. "%"
+    end
+
+    local function renderProgress(val: number, animated: boolean?)
+        local clamped = math.clamp(tonumber(val) or self._min, self._min, self._max)
+        self._val = clamped
+        self.value = clamped
+        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
+        self.progress = pct
+        pctLabel.Text = formatReadout(clamped, pct)
+
+        local anim = if animated ~= nil then (animated and window._animations) else window._animations
+        if self._steps >= 2 then
+            local activeCount = math.round(pct * self._steps)
+            for i, seg in ipairs(stepBars) do
+                local col = if i <= activeCount then tb:get("accent") else tb:get("rail")
+                runtime.tween(seg, runtime.Presets.Fast, { BackgroundColor3 = col }, anim)
+            end
+        elseif self._indeterminate then
+            fill.Visible = true
+            fill.Position = UDim2.fromScale(0.15, 0)
+            fill.Size = UDim2.fromScale(0.35, 1)
+        else
+            fill.Visible = true
+            fill.Position = UDim2.fromScale(0, 0)
+            runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, anim)
+        end
+    end
+
     function self:Set(val: number)
+        self._indeterminate = false
         local clamped = registry:set(self._flag, val)
         self._val = clamped
+        self.value = clamped
     end
 
     function self:Get(): number
         return registry:get(self._flag)
     end
 
+    function self:SetRange(newMin: number, newMax: number)
+        if newMin > newMax then newMin, newMax = newMax, newMin end
+        self._min = newMin
+        self._max = newMax
+        local cur = math.clamp(tonumber(registry:get(self._flag)) or newMin, newMin, newMax)
+        registry:set(self._flag, cur)
+        renderProgress(cur, false)
+    end
+
+    function self:SetText(txt: string?)
+        self._customText = txt
+        renderProgress(self._val, false)
+    end
+
+    function self:SetIndeterminate(state: boolean)
+        self._indeterminate = (state == true)
+        renderProgress(self._val, true)
+    end
+
     instance.own(row, registry:on(flag, function(val)
-        local clamped = math.clamp(tonumber(val) or self._min, self._min, self._max)
-        self._val = clamped
-        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
-        pctLabel.Text = tostring(math.round(pct * 100)) .. "%"
-        runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, window._animations)
+        renderProgress(val, true)
+    end))
+    instance.own(row, tb:onChange(function()
+        renderProgress(self._val, false)
     end))
 
-    self:Set(defaultVal)
-instance.own(row, window._layoutSignal:Connect(function()
+    renderProgress(defaultVal, false)
+    instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight))
     end))
 
@@ -1938,6 +2351,150 @@ instance.own(row, window._layoutSignal:Connect(function()
 
     self:Set(tostring(defaultText))
     return self
+end
+
+function display.newStat(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Stat")
+    local titleText = props.Title or props.title or props.Name or props.name or "Stat"
+    local initialVal = if props.Value ~= nil then props.Value elseif props.value ~= nil then props.value elseif props.Default ~= nil then props.Default else 0
+    local unitText = tostring(props.Unit or props.unit or "")
+    local formatter: ((any) -> string)? = props.Format or props.format
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0.5, -7),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 22 else 0
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = titleText,
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(-1),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 110), 1, 0),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local valLabel = instance.create("TextLabel", {
+        Name = "StatValue",
+        Text = "",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(-1),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -108, 0, 0),
+        Size = UDim2.new(0, 108, 1, 0),
+        Parent = row,
+    })
+    tb:bind(valLabel, "TextColor3", "text")
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _val = initialVal,
+        _props = props,
+        value = initialVal,
+    }, display)
+
+    local function formatStat(v: any, delta: string?): string
+        local base: string
+        if typeof(formatter) == "function" then
+            local ok, res = pcall(formatter, v)
+            base = if ok and res ~= nil then tostring(res) else tostring(v)
+        elseif typeof(v) == "number" then
+            base = tostring(v) .. unitText
+        else
+            base = tostring(v) .. unitText
+        end
+        if typeof(delta) == "string" and delta ~= "" then
+            return base .. " (" .. delta .. ")"
+        end
+        return base
+    end
+
+    function self:Set(v: any, delta: string?)
+        self._val = v
+        self.value = v
+        valLabel.Text = formatStat(v, delta)
+    end
+
+    function self:Get(): any
+        return self._val
+    end
+
+    self:Set(initialVal, props.Delta or props.delta)
+    instance.own(row, window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
+    end))
+
+    return self
+end
+
+function display.newDivider(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local height = math.max(4, math.round(tonumber(props.Height or props.height) or 10))
+    local showRule = props.Rule == true or props.rule == true
+
+    local row = instance.create("Frame", {
+        Name = "Divider_Row",
+        Size = UDim2.new(1, 0, 0, height),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    if showRule then
+        local rule = instance.create("Frame", {
+            Name = "Rule",
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 8, 0.5, 0),
+            Size = UDim2.new(1, -16, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = 0.65,
+            BorderSizePixel = 0,
+            Parent = row,
+        })
+        tb:bind(rule, "BackgroundColor3", "border")
+    end
+
+    return {
+        _window = window,
+        _row = row,
+        _props = props,
+    }
 end
 
 return display
@@ -3479,6 +4036,7 @@ local dropdown = require(script.Parent.dropdown)
 local colorpicker = require(script.Parent.colorpicker)
 local keybind = require(script.Parent.keybind)
 local paragraph = require(script.Parent.paragraph)
+local console = require(script.Parent.console)
 
 local group = {}
 group.__index = group
@@ -3601,10 +4159,84 @@ function group:SetFolded(folded: boolean)
     end
 end
 
+local function syncGroupOrder(grp: any)
+    for idx, item in ipairs(grp._elements) do
+        if item and item._row then
+            item._row.LayoutOrder = idx
+        end
+    end
+end
+
 function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
     table.insert(self._elements, elem)
     if elem and elem._row then
+        elem._row.LayoutOrder = #self._elements
         self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
+    end
+    if typeof(elem) == "table" then
+        local grp = self
+        if elem.MoveTo == nil then
+            function elem:MoveTo(targetIndex: number)
+                local cur = table.find(grp._elements, elem)
+                if not cur then return end
+                local clamped = math.clamp(math.floor(targetIndex), 1, #grp._elements)
+                if cur == clamped then return end
+                table.remove(grp._elements, cur)
+                table.insert(grp._elements, clamped, elem)
+                syncGroupOrder(grp)
+            end
+        end
+        if elem.MoveToTop == nil then
+            function elem:MoveToTop() elem:MoveTo(1) end
+        end
+        if elem.MoveToBottom == nil then
+            function elem:MoveToBottom() elem:MoveTo(#grp._elements) end
+        end
+        if elem.MoveUp == nil then
+            function elem:MoveUp()
+                local cur = table.find(grp._elements, elem)
+                if cur and cur > 1 then elem:MoveTo(cur - 1) end
+            end
+        end
+        if elem.MoveDown == nil then
+            function elem:MoveDown()
+                local cur = table.find(grp._elements, elem)
+                if cur and cur < #grp._elements then elem:MoveTo(cur + 1) end
+            end
+        end
+        if elem.Locked == nil then
+            elem.Locked = false
+        end
+        if elem.Lock == nil then
+            function elem:Lock(reason: string?)
+                elem.Locked = true
+                if typeof(reason) == "string" and elem._descLabel then
+                    if elem._savedDescText == nil then
+                        elem._savedDescText = elem._descLabel.Text
+                    end
+                    elem._descLabel.Text = reason
+                end
+                if flag and grp._window and grp._window.SetControlDisabled then
+                    grp._window:SetControlDisabled(flag, true)
+                elseif elem._row then
+                    instance.setDisabled(elem._row, true)
+                end
+            end
+        end
+        if elem.Unlock == nil then
+            function elem:Unlock()
+                elem.Locked = false
+                if elem._descLabel and elem._savedDescText ~= nil then
+                    elem._descLabel.Text = elem._savedDescText
+                    elem._savedDescText = nil
+                end
+                if flag and grp._window and grp._window.SetControlDisabled then
+                    grp._window:SetControlDisabled(flag, false)
+                elseif elem._row then
+                    instance.setDisabled(elem._row, false)
+                end
+            end
+        end
     end
     return elem
 end
@@ -3701,7 +4333,22 @@ function group:CreateKeybind(props: { [string]: any }?)
 end
 function group:CreateParagraph(props: { [string]: any }?)
     local p = props or {}
-    return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title, "paragraph", p)
+    return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "paragraph", p)
+end
+function group:CreateText(props: { [string]: any }?)
+    return self:CreateParagraph(props)
+end
+function group:CreateStat(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
+end
+function group:CreateConsole(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(console.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "console", p)
+end
+function group:CreateDivider(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
 end
 function group:CreateMulti(props: { [string]: any }?)
     local p = table.clone(props or {})
@@ -5881,7 +6528,7 @@ function popover.new(window: any)
         self:_closeDialog()
         if fn then
             local ok, err = pcall(fn)
-            if not ok then warn("[SubUI Confirm Error]: " .. tostring(err)) end
+            if not ok then runtime.warn("[SubUI Confirm Error]: " .. tostring(err), self._root) end
         end
     end)
     dialogMask.MouseButton1Click:Connect(function()
@@ -6503,7 +7150,7 @@ function popover:Open(
 
     local buildOk, buildErr = pcall(buildFn, popBody)
     if not buildOk then
-        warn("[SubUI Popover Build Error]: " .. tostring(buildErr))
+        runtime.warn("[SubUI Popover Build Error]: " .. tostring(buildErr), self._root)
         self:_closeInvalidEntry(entry)
         return
     end
@@ -6632,7 +7279,7 @@ function popover:OpenContextMenu(
         end
         local function runAction()
             local ok, err = pcall(item.onClick)
-            if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
+            if not ok then runtime.warn("[SubUI ContextMenu Error]: " .. tostring(err), self._root) end
         end
         if item.confirm then
             local cTbl = if typeof(item.confirm) == "table" then item.confirm else {}
@@ -7178,7 +7825,7 @@ function popover:CreateModal(options: { [string]: any })
         if typeof(options.OnConfirm) == "function" then
             local okCall, res = pcall(options.OnConfirm, val)
             if not okCall then
-                warn("[SubUI Modal Error]: " .. tostring(res))
+                runtime.warn("[SubUI Modal Error]: " .. tostring(res), self._root)
                 return
             end
             if res == false then
@@ -10707,7 +11354,7 @@ function tab:Reflow()
     end
 end
 
-function tab:Select()
+function tab:Select(noAnimation: boolean?)
     local win = self._window
     if win._popover then win._popover:Close() end
     win:_setFavoritesActive(false)
@@ -10716,13 +11363,13 @@ function tab:Select()
     for _, t in ipairs(win._tabs) do
         t._selected = (t == self)
         t._page.Visible = (t == self)
-        t._applyNavVisual(true)
+        t._applyNavVisual(not noAnimation)
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
     if win._onTabSelected then win:_onTabSelected(self) end
 
-    if win._animations then
+    if win._animations and not noAnimation then
         self._columns.Position = UDim2.fromOffset(0, 6)
         runtime.tween(self._columns, runtime.Presets.Spring, {
             Position = UDim2.fromOffset(0, 0),
@@ -10732,72 +11379,109 @@ function tab:Select()
     end
 end
 
+function tab:Deselect(noAnimation: boolean?)
+    self._selected = false
+    self._page.Visible = false
+    if self._applyNavVisual then
+        self._applyNavVisual(not noAnimation)
+    end
+end
+
+function tab:Remove()
+    local win = self._window
+    if self._navBtn then
+        pcall(function() self._navBtn:Destroy() end)
+    end
+    if self._page then
+        pcall(function() self._page:Destroy() end)
+    end
+    local idx = table.find(win._tabs, self)
+    if idx then
+        table.remove(win._tabs, idx)
+    end
+    if self._selected and win._tabs[1] then
+        win._tabs[1]:Select(true)
+    end
+end
+
 function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
+    self._activeSection = grp
     self:Reflow()
     return grp
 end
 
+function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateGroup(propsOrTitle, optionalIcon)
+end
+
+function tab:_ensureTargetGroup()
+    if self._activeSection then
+        return self._activeSection
+    end
+    if self._groups[1] then
+        return self._groups[1]
+    end
+    return self:CreateGroup({ Title = self._name })
+end
+
 function tab:CreateButton(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateButton(props)
+    return self:_ensureTargetGroup():CreateButton(props)
 end
 function tab:CreateToggle(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateToggle(props)
+    return self:_ensureTargetGroup():CreateToggle(props)
 end
 function tab:CreateSlider(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateSlider(props)
+    return self:_ensureTargetGroup():CreateSlider(props)
 end
 function tab:CreateDropdown(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateDropdown(props)
+    return self:_ensureTargetGroup():CreateDropdown(props)
 end
 function tab:CreateColorPicker(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateColorPicker(props)
+    return self:_ensureTargetGroup():CreateColorPicker(props)
 end
 function tab:CreateKeybind(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateKeybind(props)
+    return self:_ensureTargetGroup():CreateKeybind(props)
 end
 function tab:CreateCheckbox(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateCheckbox(props)
+    return self:_ensureTargetGroup():CreateCheckbox(props)
 end
 function tab:CreateSegmented(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateSegmented(props)
+    return self:_ensureTargetGroup():CreateSegmented(props)
 end
 function tab:CreateNested(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateNested(props)
+    return self:_ensureTargetGroup():CreateNested(props)
 end
 function tab:CreateInput(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateInput(props)
+    return self:_ensureTargetGroup():CreateInput(props)
 end
 function tab:CreateProgress(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateProgress(props)
+    return self:_ensureTargetGroup():CreateProgress(props)
 end
 function tab:CreateStatus(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateStatus(props)
+    return self:_ensureTargetGroup():CreateStatus(props)
+end
+function tab:CreateStat(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateStat(props)
+end
+function tab:CreateConsole(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateConsole(props)
 end
 function tab:CreateParagraph(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateParagraph(props)
+    return self:_ensureTargetGroup():CreateParagraph(props)
+end
+function tab:CreateText(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateText(props)
+end
+function tab:CreateDivider(props: { [string]: any }?)
+    return self:_ensureTargetGroup():CreateDivider(props)
 end
 function tab:CreateMulti(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateMulti(props)
+    return self:_ensureTargetGroup():CreateMulti(props)
 end
 function tab:CreateDual(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateDual(props)
+    return self:_ensureTargetGroup():CreateDual(props)
 end
 
 return tab
@@ -12433,6 +13117,15 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapsed = false,
         _touch = false,
         _animations = true,
+        Unloaded = false,
+        Flags = setmetatable({}, {
+            __index = function(_, key: string)
+                return reg:get(key)
+            end,
+            __newindex = function(_, key: string, val: any)
+                reg:set(key, val)
+            end,
+        }),
         _state = "initializing",
         _detached = false,
         _security = securityCtx,
@@ -12541,7 +13234,49 @@ function window.new(framework: any, props: { [string]: any }?)
 
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
-    reopen.MouseButton1Click:Connect(function() self:SetVisible(true) end)
+
+    -- Draggable ReopenPill with tap-vs-drag threshold (dragging moves pill without reopening)
+    local pillMoved = false
+    do
+        local pillDragStart = Vector2.zero
+        local pillStartPos = reopen.Position
+        local pillDragging = false
+        local pillUis = runtime.UserInputService
+        reopen.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                pillDragging = true
+                pillMoved = false
+                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+                pillStartPos = reopen.Position
+            end
+        end)
+        if pillUis then
+            self:_trackConnection(pillUis.InputChanged:Connect(function(inp)
+                if not pillDragging then return end
+                if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+                    local delta = Vector2.new(inp.Position.X, inp.Position.Y) - pillDragStart
+                    if delta.Magnitude >= 6 then
+                        pillMoved = true
+                        reopen.Position = UDim2.new(
+                            pillStartPos.X.Scale, pillStartPos.X.Offset + math.round(delta.X),
+                            pillStartPos.Y.Scale, pillStartPos.Y.Offset + math.round(delta.Y)
+                        )
+                    end
+                end
+            end))
+            self:_trackConnection(pillUis.InputEnded:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    pillDragging = false
+                end
+            end))
+        end
+    end
+    reopen.MouseButton1Click:Connect(function()
+        if not pillMoved then
+            self:SetVisible(true)
+        end
+        pillMoved = false
+    end)
 
     local favHovered = false
     local function paintFav(animated: boolean)
@@ -13546,10 +14281,38 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     return t
 end
 
+function window:Navigate(tabOrName: any): boolean
+    for _, t in ipairs(self._tabs) do
+        if t == tabOrName or t._name == tabOrName or t._id == tabOrName then
+            t:Select()
+            return true
+        end
+    end
+    return false
+end
+
+function window:ChangeTheme(themeNameOrTable: any)
+    self:SetTheme(themeNameOrTable)
+end
+
+function window:ToggleHide()
+    self:SetVisible(not self._mainFrame.Visible)
+end
+
+function window:Unload()
+    self:Destroy()
+end
+
+function window:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateCategory(propsOrTitle, optionalIcon)
+end
+
 function window:Notify(props: any) self._notification:Notify(props) end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:GetFlag(flag: string): any return self._registry:get(flag) end
+function window:SetFlag(flag: string, value: any): any return self._registry:set(flag, value) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
@@ -13582,6 +14345,7 @@ function window:Destroy()
     end
     self._state = "disposing"
     self._destroyed = true
+    self.Unloaded = true
     self._detached = true
 
     if self._configManager then
@@ -13702,6 +14466,7 @@ SubUI = {
         Keybind = require(script.components.keybind),
         Button = require(script.components.button),
         Paragraph = require(script.components.paragraph),
+        Console = require(script.components.console),
         Popover = require(script.components.popover),
         Tooltip = require(script.components.tooltip),
         Notification = require(script.components.notification),
@@ -20855,6 +21620,22 @@ end
 
 function runtime.getSecurityDiagnostics(ctx: any?): { [string]: any }
     return security.getDiagnostics(ctx)
+end
+
+-- Routine internal warnings are suppressed under SecureMode (Balanced/Strict) to avoid LogService fingerprinting,
+-- while critical initialization/fail-closed errors remain intact.
+function runtime.warn(msg: string, contextInst: Instance?)
+    if security.isSecureMode(nil, contextInst) then
+        return
+    end
+    warn(msg)
+end
+
+function runtime.log(msg: string, contextInst: Instance?)
+    if security.isSecureMode(nil, contextInst) then
+        return
+    end
+    print(msg)
 end
 
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.

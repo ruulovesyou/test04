@@ -47,6 +47,7 @@ SubUI = {
         Keybind = require(script.components.keybind),
         Button = require(script.components.button),
         Paragraph = require(script.components.paragraph),
+        Console = require(script.components.console),
         Popover = require(script.components.popover),
         Tooltip = require(script.components.tooltip),
         Notification = require(script.components.notification),

@@ -291,7 +291,7 @@ function popover.new(window: any)
         self:_closeDialog()
         if fn then
             local ok, err = pcall(fn)
-            if not ok then warn("[SubUI Confirm Error]: " .. tostring(err)) end
+            if not ok then runtime.warn("[SubUI Confirm Error]: " .. tostring(err), self._root) end
         end
     end)
     dialogMask.MouseButton1Click:Connect(function()
@@ -913,7 +913,7 @@ function popover:Open(
 
     local buildOk, buildErr = pcall(buildFn, popBody)
     if not buildOk then
-        warn("[SubUI Popover Build Error]: " .. tostring(buildErr))
+        runtime.warn("[SubUI Popover Build Error]: " .. tostring(buildErr), self._root)
         self:_closeInvalidEntry(entry)
         return
     end
@@ -1042,7 +1042,7 @@ function popover:OpenContextMenu(
         end
         local function runAction()
             local ok, err = pcall(item.onClick)
-            if not ok then warn("[SubUI ContextMenu Error]: " .. tostring(err)) end
+            if not ok then runtime.warn("[SubUI ContextMenu Error]: " .. tostring(err), self._root) end
         end
         if item.confirm then
             local cTbl = if typeof(item.confirm) == "table" then item.confirm else {}
@@ -1588,7 +1588,7 @@ function popover:CreateModal(options: { [string]: any })
         if typeof(options.OnConfirm) == "function" then
             local okCall, res = pcall(options.OnConfirm, val)
             if not okCall then
-                warn("[SubUI Modal Error]: " .. tostring(res))
+                runtime.warn("[SubUI Modal Error]: " .. tostring(res), self._root)
                 return
             end
             if res == false then

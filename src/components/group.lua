@@ -20,6 +20,7 @@ local dropdown = require(script.Parent.dropdown)
 local colorpicker = require(script.Parent.colorpicker)
 local keybind = require(script.Parent.keybind)
 local paragraph = require(script.Parent.paragraph)
+local console = require(script.Parent.console)
 
 local group = {}
 group.__index = group
@@ -142,10 +143,84 @@ function group:SetFolded(folded: boolean)
     end
 end
 
+local function syncGroupOrder(grp: any)
+    for idx, item in ipairs(grp._elements) do
+        if item and item._row then
+            item._row.LayoutOrder = idx
+        end
+    end
+end
+
 function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
     table.insert(self._elements, elem)
     if elem and elem._row then
+        elem._row.LayoutOrder = #self._elements
         self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
+    end
+    if typeof(elem) == "table" then
+        local grp = self
+        if elem.MoveTo == nil then
+            function elem:MoveTo(targetIndex: number)
+                local cur = table.find(grp._elements, elem)
+                if not cur then return end
+                local clamped = math.clamp(math.floor(targetIndex), 1, #grp._elements)
+                if cur == clamped then return end
+                table.remove(grp._elements, cur)
+                table.insert(grp._elements, clamped, elem)
+                syncGroupOrder(grp)
+            end
+        end
+        if elem.MoveToTop == nil then
+            function elem:MoveToTop() elem:MoveTo(1) end
+        end
+        if elem.MoveToBottom == nil then
+            function elem:MoveToBottom() elem:MoveTo(#grp._elements) end
+        end
+        if elem.MoveUp == nil then
+            function elem:MoveUp()
+                local cur = table.find(grp._elements, elem)
+                if cur and cur > 1 then elem:MoveTo(cur - 1) end
+            end
+        end
+        if elem.MoveDown == nil then
+            function elem:MoveDown()
+                local cur = table.find(grp._elements, elem)
+                if cur and cur < #grp._elements then elem:MoveTo(cur + 1) end
+            end
+        end
+        if elem.Locked == nil then
+            elem.Locked = false
+        end
+        if elem.Lock == nil then
+            function elem:Lock(reason: string?)
+                elem.Locked = true
+                if typeof(reason) == "string" and elem._descLabel then
+                    if elem._savedDescText == nil then
+                        elem._savedDescText = elem._descLabel.Text
+                    end
+                    elem._descLabel.Text = reason
+                end
+                if flag and grp._window and grp._window.SetControlDisabled then
+                    grp._window:SetControlDisabled(flag, true)
+                elseif elem._row then
+                    instance.setDisabled(elem._row, true)
+                end
+            end
+        end
+        if elem.Unlock == nil then
+            function elem:Unlock()
+                elem.Locked = false
+                if elem._descLabel and elem._savedDescText ~= nil then
+                    elem._descLabel.Text = elem._savedDescText
+                    elem._savedDescText = nil
+                end
+                if flag and grp._window and grp._window.SetControlDisabled then
+                    grp._window:SetControlDisabled(flag, false)
+                elseif elem._row then
+                    instance.setDisabled(elem._row, false)
+                end
+            end
+        end
     end
     return elem
 end
@@ -242,7 +317,22 @@ function group:CreateKeybind(props: { [string]: any }?)
 end
 function group:CreateParagraph(props: { [string]: any }?)
     local p = props or {}
-    return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title, "paragraph", p)
+    return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "paragraph", p)
+end
+function group:CreateText(props: { [string]: any }?)
+    return self:CreateParagraph(props)
+end
+function group:CreateStat(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
+end
+function group:CreateConsole(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(console.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "console", p)
+end
+function group:CreateDivider(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
 end
 function group:CreateMulti(props: { [string]: any }?)
     local p = table.clone(props or {})

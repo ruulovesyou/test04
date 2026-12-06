@@ -342,7 +342,7 @@ function tab:Reflow()
     end
 end
 
-function tab:Select()
+function tab:Select(noAnimation: boolean?)
     local win = self._window
     if win._popover then win._popover:Close() end
     win:_setFavoritesActive(false)
@@ -351,13 +351,13 @@ function tab:Select()
     for _, t in ipairs(win._tabs) do
         t._selected = (t == self)
         t._page.Visible = (t == self)
-        t._applyNavVisual(true)
+        t._applyNavVisual(not noAnimation)
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
     if win._onTabSelected then win:_onTabSelected(self) end
 
-    if win._animations then
+    if win._animations and not noAnimation then
         self._columns.Position = UDim2.fromOffset(0, 6)
         runtime.tween(self._columns, runtime.Presets.Spring, {
             Position = UDim2.fromOffset(0, 0),
@@ -367,72 +367,109 @@ function tab:Select()
     end
 end
 
+function tab:Deselect(noAnimation: boolean?)
+    self._selected = false
+    self._page.Visible = false
+    if self._applyNavVisual then
+        self._applyNavVisual(not noAnimation)
+    end
+end
+
+function tab:Remove()
+    local win = self._window
+    if self._navBtn then
+        pcall(function() self._navBtn:Destroy() end)
+    end
+    if self._page then
+        pcall(function() self._page:Destroy() end)
+    end
+    local idx = table.find(win._tabs, self)
+    if idx then
+        table.remove(win._tabs, idx)
+    end
+    if self._selected and win._tabs[1] then
+        win._tabs[1]:Select(true)
+    end
+end
+
 function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
+    self._activeSection = grp
     self:Reflow()
     return grp
 end
 
+function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateGroup(propsOrTitle, optionalIcon)
+end
+
+function tab:_ensureTargetGroup()
+    if self._activeSection then
+        return self._activeSection
+    end
+    if self._groups[1] then
+        return self._groups[1]
+    end
+    return self:CreateGroup({ Title = self._name })
+end
+
 function tab:CreateButton(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateButton(props)
+    return self:_ensureTargetGroup():CreateButton(props)
 end
 function tab:CreateToggle(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateToggle(props)
+    return self:_ensureTargetGroup():CreateToggle(props)
 end
 function tab:CreateSlider(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateSlider(props)
+    return self:_ensureTargetGroup():CreateSlider(props)
 end
 function tab:CreateDropdown(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateDropdown(props)
+    return self:_ensureTargetGroup():CreateDropdown(props)
 end
 function tab:CreateColorPicker(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateColorPicker(props)
+    return self:_ensureTargetGroup():CreateColorPicker(props)
 end
 function tab:CreateKeybind(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateKeybind(props)
+    return self:_ensureTargetGroup():CreateKeybind(props)
 end
 function tab:CreateCheckbox(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateCheckbox(props)
+    return self:_ensureTargetGroup():CreateCheckbox(props)
 end
 function tab:CreateSegmented(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateSegmented(props)
+    return self:_ensureTargetGroup():CreateSegmented(props)
 end
 function tab:CreateNested(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateNested(props)
+    return self:_ensureTargetGroup():CreateNested(props)
 end
 function tab:CreateInput(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateInput(props)
+    return self:_ensureTargetGroup():CreateInput(props)
 end
 function tab:CreateProgress(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateProgress(props)
+    return self:_ensureTargetGroup():CreateProgress(props)
 end
 function tab:CreateStatus(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateStatus(props)
+    return self:_ensureTargetGroup():CreateStatus(props)
+end
+function tab:CreateStat(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateStat(props)
+end
+function tab:CreateConsole(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateConsole(props)
 end
 function tab:CreateParagraph(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateParagraph(props)
+    return self:_ensureTargetGroup():CreateParagraph(props)
+end
+function tab:CreateText(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateText(props)
+end
+function tab:CreateDivider(props: { [string]: any }?)
+    return self:_ensureTargetGroup():CreateDivider(props)
 end
 function tab:CreateMulti(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateMulti(props)
+    return self:_ensureTargetGroup():CreateMulti(props)
 end
 function tab:CreateDual(props: { [string]: any })
-    local defaultGroup = self._groups[1] or self:CreateGroup({ Title = self._name })
-    return defaultGroup:CreateDual(props)
+    return self:_ensureTargetGroup():CreateDual(props)
 end
 
 return tab

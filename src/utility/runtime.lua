@@ -70,6 +70,22 @@ function runtime.getSecurityDiagnostics(ctx: any?): { [string]: any }
     return security.getDiagnostics(ctx)
 end
 
+-- Routine internal warnings are suppressed under SecureMode (Balanced/Strict) to avoid LogService fingerprinting,
+-- while critical initialization/fail-closed errors remain intact.
+function runtime.warn(msg: string, contextInst: Instance?)
+    if security.isSecureMode(nil, contextInst) then
+        return
+    end
+    warn(msg)
+end
+
+function runtime.log(msg: string, contextInst: Instance?)
+    if security.isSecureMode(nil, contextInst) then
+        return
+    end
+    print(msg)
+end
+
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
 local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
 

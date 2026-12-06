@@ -192,7 +192,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             task.spawn(function()
                 local ok, err = xpcall(callback, debug.traceback)
                 if not ok then
-                    warn("[SubUI Button Error]: " .. tostring(err))
+                    runtime.warn("[SubUI Button Error]: " .. tostring(err), rowMeta.row)
                 end
                 if btn.Parent then
                     setLoadingState(false)
@@ -200,7 +200,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             end)
         else
             local ok, err = pcall(callback)
-            if not ok then warn("[SubUI Button Error]: " .. tostring(err)) end
+            if not ok then runtime.warn("[SubUI Button Error]: " .. tostring(err), rowMeta.row) end
         end
     end
 

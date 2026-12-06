@@ -687,6 +687,15 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapsed = false,
         _touch = false,
         _animations = true,
+        Unloaded = false,
+        Flags = setmetatable({}, {
+            __index = function(_, key: string)
+                return reg:get(key)
+            end,
+            __newindex = function(_, key: string, val: any)
+                reg:set(key, val)
+            end,
+        }),
         _state = "initializing",
         _detached = false,
         _security = securityCtx,
@@ -795,7 +804,49 @@ function window.new(framework: any, props: { [string]: any }?)
 
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
-    reopen.MouseButton1Click:Connect(function() self:SetVisible(true) end)
+
+    -- Draggable ReopenPill with tap-vs-drag threshold (dragging moves pill without reopening)
+    local pillMoved = false
+    do
+        local pillDragStart = Vector2.zero
+        local pillStartPos = reopen.Position
+        local pillDragging = false
+        local pillUis = runtime.UserInputService
+        reopen.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                pillDragging = true
+                pillMoved = false
+                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+                pillStartPos = reopen.Position
+            end
+        end)
+        if pillUis then
+            self:_trackConnection(pillUis.InputChanged:Connect(function(inp)
+                if not pillDragging then return end
+                if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+                    local delta = Vector2.new(inp.Position.X, inp.Position.Y) - pillDragStart
+                    if delta.Magnitude >= 6 then
+                        pillMoved = true
+                        reopen.Position = UDim2.new(
+                            pillStartPos.X.Scale, pillStartPos.X.Offset + math.round(delta.X),
+                            pillStartPos.Y.Scale, pillStartPos.Y.Offset + math.round(delta.Y)
+                        )
+                    end
+                end
+            end))
+            self:_trackConnection(pillUis.InputEnded:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    pillDragging = false
+                end
+            end))
+        end
+    end
+    reopen.MouseButton1Click:Connect(function()
+        if not pillMoved then
+            self:SetVisible(true)
+        end
+        pillMoved = false
+    end)
 
     local favHovered = false
     local function paintFav(animated: boolean)
@@ -1800,10 +1851,38 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     return t
 end
 
+function window:Navigate(tabOrName: any): boolean
+    for _, t in ipairs(self._tabs) do
+        if t == tabOrName or t._name == tabOrName or t._id == tabOrName then
+            t:Select()
+            return true
+        end
+    end
+    return false
+end
+
+function window:ChangeTheme(themeNameOrTable: any)
+    self:SetTheme(themeNameOrTable)
+end
+
+function window:ToggleHide()
+    self:SetVisible(not self._mainFrame.Visible)
+end
+
+function window:Unload()
+    self:Destroy()
+end
+
+function window:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateCategory(propsOrTitle, optionalIcon)
+end
+
 function window:Notify(props: any) self._notification:Notify(props) end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:GetFlag(flag: string): any return self._registry:get(flag) end
+function window:SetFlag(flag: string, value: any): any return self._registry:set(flag, value) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
@@ -1836,6 +1915,7 @@ function window:Destroy()
     end
     self._state = "disposing"
     self._destroyed = true
+    self.Unloaded = true
     self._detached = true
 
     if self._configManager then

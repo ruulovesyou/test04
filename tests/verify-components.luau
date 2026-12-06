@@ -604,4 +604,83 @@ assertEq(math.abs(rt.getAnimationTimeScale() - 0.65) < 1e-4, true, "30 FPS scale
 assertEq(math.abs(rt.adaptDuration(0.24) - 0.156) < 1e-4, true, "30 FPS scales 0.24s -> 0.156s")
 rt.setFPS(60)
 
-print("ALL 13 COMPONENT, ZERO-ASSET & SECURE MODE SUITES PASSED!")
+-- 14. Gen2 Ergonomics: direct tab:Create*, Console, Stat, Divider, Progress steps/indeterminate, Lock/Unlock, MoveTo, Flags & Unload
+print("[14/14] Testing Gen2 Ergonomics & New Elements...")
+local genWin = SubUI:CreateWindow({ name = "Gen2 Window", SecureMode = true })
+local genTab1 = genWin:CreateTab({ name = "Home", icon = "house" })
+local genTab2 = genWin:CreateTab({ name = "Logs", icon = "terminal" })
+
+-- Lazy automatic section grouping via direct tab:Create*
+local gBtn = genTab1:CreateButton({ name = "SayHello", callback = function() end })
+local gTog = genTab1:CreateToggle({ name = "AutoSprint", flag = "auto_sprint", default = false })
+local gStat = genTab1:CreateStat({ name = "FPS", value = 60, unit = " FPS" })
+local gDiv = genTab1:CreateDivider({ rule = true })
+local gText = genTab1:CreateText({ name = "Note", text = "Gen2 text block" })
+local gProg = genTab1:CreateProgress({ name = "Setup", steps = 5, value = 2 })
+assertEq(gProg._pctLabel.Text, "2/5", "Stepped progress reads 2/5")
+gProg:SetIndeterminate(true)
+assertEq(gProg._indeterminate, true, "Progress indeterminate mode enabled")
+gProg:Set(4)
+assertEq(gProg._indeterminate, false, "First Set ends indeterminate sweep")
+assertEq(gProg._pctLabel.Text, "4/5", "Progress updated to 4/5")
+
+-- Stat update
+gStat:Set(58, "-2")
+assertEq(gStat:Get(), 58, "Stat value updated")
+
+-- Console with timestamps, log levels, and maxLines ring buffer
+local gCon = genTab2:CreateConsole({ name = "LiveLog", height = 100, follow = true, timestamps = true, maxLines = 12 })
+for i = 1, 15 do
+    gCon:Info("Line " .. i)
+end
+gCon:Warn("Low memory")
+gCon:Error("Timeout")
+gCon:Success("Recovered")
+local conLines = 0
+for _ in (gCon:Get() .. "\n"):gmatch("([^\n]*)\n") do conLines += 1 end
+assertEq(conLines, 12, "Console enforces configurable maxLines=12 ring limit")
+assertEq(gCon:Get():find("Recovered") ~= nil, true, "Console retains newest entries")
+assertEq(gCon:Get():find("Line 1\n"), nil, "Console evicts oldest entries past maxLines")
+gCon:Clear()
+assertEq(gCon:Get(), "", "Console Clear empties buffer")
+
+-- Element reordering preserves layout order, Flags, and identity
+gText:MoveToTop()
+assertEq(gText._row.LayoutOrder, 1, "MoveToTop places element at LayoutOrder 1")
+gText:MoveDown()
+assertEq(gText._row.LayoutOrder, 2, "MoveDown advances element to LayoutOrder 2")
+
+-- Lock / Unlock + programmatic Set still works
+gTog:Lock("Requires key")
+assertEq(gTog.Locked, true, "Toggle Locked = true")
+assertEq(SubUI.Utility.Instance.isInteractive(gTog._row), false, "Locked toggle blocks user input")
+gTog:Set(true)
+assertEq(genWin.Flags["auto_sprint"], true, "window.Flags reads updated flag while locked")
+genWin.Flags["auto_sprint"] = false
+assertEq(gTog:Get(), false, "window.Flags writes back to element")
+gTog:Unlock()
+assertEq(gTog.Locked, false, "Toggle unlocked")
+
+-- Window Gen2 navigation, theme, hide toggle, and Unload
+assertEq(genWin:Navigate("Logs"), true, "Navigate selects tab by name")
+assertEq(genTab2._selected, true, "Target tab selected")
+genWin:ChangeTheme("Obsidian")
+assertEq(genWin._themeName, "Obsidian", "ChangeTheme switches theme")
+genWin:ToggleHide()
+assertEq(genWin._mainFrame.Visible, false, "ToggleHide hides window")
+genWin:ToggleHide()
+assertEq(genWin._mainFrame.Visible, true, "ToggleHide reveals window")
+
+-- Silent SecureMode logging check (routine internal warn suppressed under SecureMode)
+local warnCount = 0
+local origWarn = warn
+warn = function(...) warnCount += 1 end
+SubUI.Utility.Runtime.warn("[SubUI Test]: should be suppressed", genWin._gui)
+warn = origWarn
+assertEq(warnCount, 0, "Routine internal warnings suppressed under SecureMode")
+
+genWin:Unload()
+assertEq(genWin.Unloaded, true, "Unload marks window.Unloaded = true")
+assertEq(genWin._state, "disposed", "Unload disposes window cleanly")
+
+print("ALL 14 COMPONENT, ZERO-ASSET, SECURE MODE & GEN2 ERGONOMICS SUITES PASSED!")

@@ -17,9 +17,19 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     local tb = window._themeBinder
     local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
-    local min = props.Min or props.min or 0
-    local max = props.Max or props.max or 100
-    local defaultVal = props.Default or props.default or min
+    local steps = math.floor(tonumber(props.Steps or props.steps) or 0)
+    local rangeTbl = props.Range or props.range
+    local min = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[1]) then tonumber(rangeTbl[1]) :: number else (tonumber(props.Min or props.min) or 0)
+    local max = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[2]) then tonumber(rangeTbl[2]) :: number
+        elseif tonumber(props.Max or props.max) then tonumber(props.Max or props.max) :: number
+        elseif steps >= 2 then steps
+        else 100
+    if min > max then min, max = max, min end
+    local defaultVal = if props.Value ~= nil then props.Value elseif props.value ~= nil then props.value elseif props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
+    local showReadout = (props.ShowReadout ~= false and props.showReadout ~= false)
+    local customText: string? = props.Text or props.text
+    local formatter: ((number, number, number) -> string)? = props.Format or props.format
+    local indeterminate = props.Indeterminate == true or props.indeterminate == true
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
@@ -77,8 +87,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         TextSize = window:_fontSize(-2),
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
-        Position = UDim2.new(1, -50, 0, 0),
-        Size = UDim2.fromOffset(50, 18),
+        Position = UDim2.new(1, -64, 0, 0),
+        Size = UDim2.fromOffset(64, 18),
+        Visible = showReadout,
         Parent = row,
     })
     tb:bind(pctLabel, "TextColor3", "muted")
@@ -89,6 +100,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.new(1, 0, 0, 5),
         BackgroundColor3 = tb:get("rail"),
         BorderSizePixel = 0,
+        ClipsDescendants = true,
         Parent = row,
     })
     instance.corner(rail, 3)
@@ -99,10 +111,32 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.fromScale(0, 1),
         BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
+        Visible = (steps < 2),
         Parent = rail,
     })
     instance.corner(fill, 3)
     tb:bind(fill, "BackgroundColor3", "accent")
+
+    local stepBars: { Frame } = {}
+    if steps >= 2 then
+        rail.BackgroundTransparency = 1
+        instance.list(rail, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 3),
+        })
+        for i = 1, steps do
+            local seg = instance.create("Frame", {
+                Name = "Step_" .. i,
+                Size = UDim2.new(1 / steps, -3, 1, 0),
+                BackgroundColor3 = tb:get("rail"),
+                BorderSizePixel = 0,
+                LayoutOrder = i,
+                Parent = rail,
+            }) :: Frame
+            instance.corner(seg, 3)
+            stepBars[i] = seg
+        end
+    end
 
     local self = setmetatable({
         _window = window,
@@ -110,31 +144,95 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         _row = row,
         _min = min,
         _max = max,
+        _steps = steps,
         _val = defaultVal,
         _fill = fill,
         _pctLabel = pctLabel,
+        _customText = customText,
+        _formatter = formatter,
+        _indeterminate = indeterminate,
         _props = props,
+        value = defaultVal,
+        progress = 0,
     }, display)
 
+    local function formatReadout(val: number, pct: number): string
+        if self._customText ~= nil then
+            return tostring(self._customText)
+        elseif typeof(self._formatter) == "function" then
+            local ok, res = pcall(self._formatter, val, self._min, self._max)
+            if ok and res ~= nil then return tostring(res) end
+        elseif self._steps >= 2 then
+            return tostring(math.round(val)) .. "/" .. tostring(self._steps)
+        end
+        return tostring(math.round(pct * 100)) .. "%"
+    end
+
+    local function renderProgress(val: number, animated: boolean?)
+        local clamped = math.clamp(tonumber(val) or self._min, self._min, self._max)
+        self._val = clamped
+        self.value = clamped
+        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
+        self.progress = pct
+        pctLabel.Text = formatReadout(clamped, pct)
+
+        local anim = if animated ~= nil then (animated and window._animations) else window._animations
+        if self._steps >= 2 then
+            local activeCount = math.round(pct * self._steps)
+            for i, seg in ipairs(stepBars) do
+                local col = if i <= activeCount then tb:get("accent") else tb:get("rail")
+                runtime.tween(seg, runtime.Presets.Fast, { BackgroundColor3 = col }, anim)
+            end
+        elseif self._indeterminate then
+            fill.Visible = true
+            fill.Position = UDim2.fromScale(0.15, 0)
+            fill.Size = UDim2.fromScale(0.35, 1)
+        else
+            fill.Visible = true
+            fill.Position = UDim2.fromScale(0, 0)
+            runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, anim)
+        end
+    end
+
     function self:Set(val: number)
+        self._indeterminate = false
         local clamped = registry:set(self._flag, val)
         self._val = clamped
+        self.value = clamped
     end
 
     function self:Get(): number
         return registry:get(self._flag)
     end
 
+    function self:SetRange(newMin: number, newMax: number)
+        if newMin > newMax then newMin, newMax = newMax, newMin end
+        self._min = newMin
+        self._max = newMax
+        local cur = math.clamp(tonumber(registry:get(self._flag)) or newMin, newMin, newMax)
+        registry:set(self._flag, cur)
+        renderProgress(cur, false)
+    end
+
+    function self:SetText(txt: string?)
+        self._customText = txt
+        renderProgress(self._val, false)
+    end
+
+    function self:SetIndeterminate(state: boolean)
+        self._indeterminate = (state == true)
+        renderProgress(self._val, true)
+    end
+
     instance.own(row, registry:on(flag, function(val)
-        local clamped = math.clamp(tonumber(val) or self._min, self._min, self._max)
-        self._val = clamped
-        local pct = math.clamp((clamped - self._min) / math.max(1e-6, self._max - self._min), 0, 1)
-        pctLabel.Text = tostring(math.round(pct * 100)) .. "%"
-        runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, window._animations)
+        renderProgress(val, true)
+    end))
+    instance.own(row, tb:onChange(function()
+        renderProgress(self._val, false)
     end))
 
-    self:Set(defaultVal)
-instance.own(row, window._layoutSignal:Connect(function()
+    renderProgress(defaultVal, false)
+    instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight))
     end))
 
@@ -273,6 +371,150 @@ instance.own(row, window._layoutSignal:Connect(function()
 
     self:Set(tostring(defaultText))
     return self
+end
+
+function display.newStat(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Stat")
+    local titleText = props.Title or props.title or props.Name or props.name or "Stat"
+    local initialVal = if props.Value ~= nil then props.Value elseif props.value ~= nil then props.value elseif props.Default ~= nil then props.Default else 0
+    local unitText = tostring(props.Unit or props.unit or "")
+    local formatter: ((any) -> string)? = props.Format or props.format
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    local row = instance.create("Frame", {
+        Name = flag .. "_Row",
+        Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight)),
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, style.Radii.Control)
+    instance.padding(row, 4, 8, 4, 8)
+    instance.attachRowHover(row, tb, runtime, function() return window._animations end)
+
+    local leadIcon = icons.create(iconInput, {
+        Name = "RowIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0.5, -7),
+        Parent = row,
+    })
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", "muted")
+    end
+    local textLeft = if leadIcon then 22 else 0
+
+    local label = instance.create("TextLabel", {
+        Name = "Label",
+        Text = titleText,
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = window:_fontSize(-1),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0),
+        Size = UDim2.new(1, -(textLeft + 110), 1, 0),
+        Parent = row,
+    })
+    tb:bind(label, "TextColor3", "text")
+
+    local valLabel = instance.create("TextLabel", {
+        Name = "StatValue",
+        Text = "",
+        TextColor3 = tb:get("text"),
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(-1),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -108, 0, 0),
+        Size = UDim2.new(0, 108, 1, 0),
+        Parent = row,
+    })
+    tb:bind(valLabel, "TextColor3", "text")
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _row = row,
+        _val = initialVal,
+        _props = props,
+        value = initialVal,
+    }, display)
+
+    local function formatStat(v: any, delta: string?): string
+        local base: string
+        if typeof(formatter) == "function" then
+            local ok, res = pcall(formatter, v)
+            base = if ok and res ~= nil then tostring(res) else tostring(v)
+        elseif typeof(v) == "number" then
+            base = tostring(v) .. unitText
+        else
+            base = tostring(v) .. unitText
+        end
+        if typeof(delta) == "string" and delta ~= "" then
+            return base .. " (" .. delta .. ")"
+        end
+        return base
+    end
+
+    function self:Set(v: any, delta: string?)
+        self._val = v
+        self.value = v
+        valLabel.Text = formatStat(v, delta)
+    end
+
+    function self:Get(): any
+        return self._val
+    end
+
+    self:Set(initialVal, props.Delta or props.delta)
+    instance.own(row, window._layoutSignal:Connect(function()
+        row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
+    end))
+
+    return self
+end
+
+function display.newDivider(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local height = math.max(4, math.round(tonumber(props.Height or props.height) or 10))
+    local showRule = props.Rule == true or props.rule == true
+
+    local row = instance.create("Frame", {
+        Name = "Divider_Row",
+        Size = UDim2.new(1, 0, 0, height),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    if showRule then
+        local rule = instance.create("Frame", {
+            Name = "Rule",
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 8, 0.5, 0),
+            Size = UDim2.new(1, -16, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = 0.65,
+            BorderSizePixel = 0,
+            Parent = row,
+        })
+        tb:bind(rule, "BackgroundColor3", "border")
+    end
+
+    return {
+        _window = window,
+        _row = row,
+        _props = props,
+    }
 end
 
 return display
