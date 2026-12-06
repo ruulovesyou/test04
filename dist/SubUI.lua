@@ -1487,7 +1487,11 @@ function componentSettings.open(
             Size = UDim2.new(1, 0, 0, scrollH),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 2,
+            ScrollBarThickness = 0,
+            ScrollBarImageTransparency = 1,
+            TopImage = "",
+            MidImage = "",
+            BottomImage = "",
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             LayoutOrder = 2,
@@ -2006,8 +2010,8 @@ end
 local function computeMenuWidth(window: any, anchor: GuiObject, resolved: { [string]: any }): number
     local scale = math.max(0.5, window._scale or 1)
     local fieldW = if anchor.AbsoluteSize.X > 0 then (anchor.AbsoluteSize.X / scale) else 146
-    local mult = if resolved.menuWidth == "match" then 1.0 elseif resolved.menuWidth == "wide" then 1.35 else 1.2
-    return math.max(168, math.round(fieldW * mult))
+    local mult = if resolved.menuWidth == "match" then 1.0 elseif resolved.menuWidth == "wide" then 1.48 else 1.32
+    return math.max(192, math.round(fieldW * mult))
 end
 
 local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean): TextBox
@@ -6446,6 +6450,9 @@ function popover:Open(
             BorderSizePixel = 0,
             ScrollBarThickness = if hideScrollbar then 0 else 2,
             ScrollBarImageTransparency = if hideScrollbar then 1 else 0,
+            TopImage = if hideScrollbar then "" else "rbxasset://textures/ui/Scroll/scroll-top.png",
+            MidImage = if hideScrollbar then "" else "rbxasset://textures/ui/Scroll/scroll-middle.png",
+            BottomImage = if hideScrollbar then "" else "rbxasset://textures/ui/Scroll/scroll-bottom.png",
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ZIndex = baseZ + 1,

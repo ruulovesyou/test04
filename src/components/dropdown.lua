@@ -64,8 +64,8 @@ end
 local function computeMenuWidth(window: any, anchor: GuiObject, resolved: { [string]: any }): number
     local scale = math.max(0.5, window._scale or 1)
     local fieldW = if anchor.AbsoluteSize.X > 0 then (anchor.AbsoluteSize.X / scale) else 146
-    local mult = if resolved.menuWidth == "match" then 1.0 elseif resolved.menuWidth == "wide" then 1.35 else 1.2
-    return math.max(168, math.round(fieldW * mult))
+    local mult = if resolved.menuWidth == "match" then 1.0 elseif resolved.menuWidth == "wide" then 1.48 else 1.32
+    return math.max(192, math.round(fieldW * mult))
 end
 
 local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean): TextBox
