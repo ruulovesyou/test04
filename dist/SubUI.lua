@@ -14499,11 +14499,19 @@ function componentRow.create(
     local extraHeaderOrder = 1
     local savedInlineSize: UDim2? = nil
     local savedInlineAuto: Enum.AutomaticSize? = nil
+    local lastAvailW = -1
+    local lastRightW = -1
 
     local function recalcLayout()
         if not row.Parent then return end
         local scale = math.max(0.5, window._scale or 1)
         local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        if availW == lastAvailW and rightW == lastRightW then
+            return
+        end
+        lastAvailW = availW
+        lastRightW = rightW
 
         if not forceStacked then
             local shouldStack = availW < style.Layout.ResponsiveBreakpoint
@@ -14542,17 +14550,17 @@ function componentRow.create(
             end
         end
 
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        if rightW == 0 then
+        local effRightW = rightW
+        if effRightW == 0 then
             if hasSettings then
-                rightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
+                effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
             end
             if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
-                rightW += controlSlot.Size.X.Offset
+                effRightW += controlSlot.Size.X.Offset
             end
         end
-        local gapW = if rightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - favColumnW - rightW - gapW))
+        local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
+        local nameW = math.max(0, math.floor(availW - favColumnW - effRightW - gapW))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
     end
 
@@ -15168,8 +15176,17 @@ local function mergeInto(dest: { [string]: any }, src: { [string]: any }?)
     end
 end
 
+local styleVersion = 0
+local baseStyleCache: { [string]: { [string]: any } } = {}
+
+local function invalidateStyleCache()
+    styleVersion += 1
+    table.clear(baseStyleCache)
+end
+
 function componentStyle.setGlobal(tokens: { [string]: any }?)
     globalOverrides = if typeof(tokens) == "table" then cloneTable(tokens) else {}
+    invalidateStyleCache()
 end
 
 function componentStyle.getGlobal(): { [string]: any }
@@ -15188,6 +15205,7 @@ function componentStyle.setComponent(componentName: string, overrides: { [string
     else
         componentOverrides[key] = nil
     end
+    invalidateStyleCache()
 end
 
 function componentStyle.getComponent(componentName: string): { [string]: any }
@@ -15217,6 +15235,7 @@ function componentStyle.resetCustomizations()
     globalOverrides = {}
     componentOverrides = {}
     namedStyles = {}
+    invalidateStyleCache()
 end
 
 function componentStyle.isNone(val: any): boolean
@@ -15226,16 +15245,30 @@ end
 -- Precedence: Theme -> Global style tokens -> Component default style -> Named custom style -> Per-element overrides
 function componentStyle.resolve(window: any?, componentName: string, props: { [string]: any }?): { [string]: any }
     local key = string.lower(tostring(componentName or ""))
-    local resolved: { [string]: any } = cloneTable(globalDefaults)
-    mergeInto(resolved, globalOverrides)
-    if window and typeof(window._globalStyle) == "table" then
-        mergeInto(resolved, window._globalStyle)
-    end
+    local hasWinOverrides = window ~= nil and (typeof(window._globalStyle) == "table" or (typeof(window._componentStyles) == "table" and typeof(window._componentStyles[key]) == "table"))
+    local resolved: { [string]: any }
 
-    mergeInto(resolved, componentDefaults[key])
-    mergeInto(resolved, componentOverrides[key])
-    if window and typeof(window._componentStyles) == "table" and typeof(window._componentStyles[key]) == "table" then
-        mergeInto(resolved, window._componentStyles[key])
+    if not hasWinOverrides then
+        local cached = baseStyleCache[key]
+        if not cached then
+            cached = cloneTable(globalDefaults)
+            mergeInto(cached, globalOverrides)
+            mergeInto(cached, componentDefaults[key])
+            mergeInto(cached, componentOverrides[key])
+            baseStyleCache[key] = cached
+        end
+        resolved = table.clone(cached)
+    else
+        resolved = cloneTable(globalDefaults)
+        mergeInto(resolved, globalOverrides)
+        if window and typeof(window._globalStyle) == "table" then
+            mergeInto(resolved, window._globalStyle)
+        end
+        mergeInto(resolved, componentDefaults[key])
+        mergeInto(resolved, componentOverrides[key])
+        if window and typeof(window._componentStyles) == "table" and typeof(window._componentStyles[key]) == "table" then
+            mergeInto(resolved, window._componentStyles[key])
+        end
     end
 
     if typeof(props) == "table" then
@@ -18877,10 +18910,16 @@ local glyphs: { [string]: string } = {
     ["circle"] = "\u{25CB}",
 }
 
+local normalizedCache: { [string]: string } = {}
 local function normalizeName(name: string): string
+    local cached = normalizedCache[name]
+    if cached then
+        return cached
+    end
     local cleaned = name:gsub("^lucide%-", "")
     cleaned = cleaned:gsub("(%l)(%u)", "%1-%2"):gsub("(%u+)(%u%l)", "%1-%2")
     cleaned = cleaned:gsub("[_%s]+", "-"):lower()
+    normalizedCache[name] = cleaned
     return cleaned
 end
 
@@ -20820,6 +20859,10 @@ end
 
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
 local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
+
+function runtime.hasActiveTweens(inst: Instance?): boolean
+    return inst ~= nil and activeTweens[inst] ~= nil
+end
 
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
     if not inst then return end
@@ -23300,9 +23343,14 @@ function themeBinder:onChange(fn: (palette: { [string]: any }) -> ()): () -> ()
         pcall(fn, self._currentPalette)
     end
     return function()
-        local idx = table.find(self._callbacks, fn)
+        local cbs = self._callbacks
+        local idx = table.find(cbs, fn)
         if idx then
-            table.remove(self._callbacks, idx)
+            local n = #cbs
+            if idx ~= n then
+                cbs[idx] = cbs[n]
+            end
+            cbs[n] = nil
         end
     end
 end
@@ -23318,15 +23366,31 @@ function themeBinder:palette(): { [string]: any }?
     return self._currentPalette
 end
 
-local function isEffectivelyVisible(inst: Instance): boolean
+local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: boolean }): boolean
+    local cached = visCache[inst]
+    if cached ~= nil then
+        return cached
+    end
     local cur: Instance? = inst
+    local chain: { Instance } = {}
+    local visible = true
     while cur do
+        local c = visCache[cur]
+        if c ~= nil then
+            visible = c
+            break
+        end
+        table.insert(chain, cur)
         if cur:IsA("GuiObject") and not (cur :: GuiObject).Visible then
-            return false
+            visible = false
+            break
         end
         cur = cur.Parent
     end
-    return true
+    for _, node in ipairs(chain) do
+        visCache[node] = visible
+    end
+    return visible
 end
 
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
@@ -23335,16 +23399,19 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     local n = #bindings
     local i = 1
     local tweenInfo = runtime.Presets.Spring
+    local visCache: { [Instance]: boolean }? = if animated then {} else nil
 
     while i <= n do
         local b = bindings[i]
         if b.instance and b.instance.Parent ~= nil then
             local color = palette[b.token]
             if color then
-                if animated and isEffectivelyVisible(b.instance) then
+                if animated and visCache and isEffectivelyVisible(b.instance, visCache) then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else
-                    runtime.cancelTweens(b.instance, { [b.property] = true });
+                    if runtime.hasActiveTweens(b.instance) then
+                        runtime.cancelTweens(b.instance, { [b.property] = true })
+                    end
                     (b.instance :: any)[b.property] = color
                 end
             end

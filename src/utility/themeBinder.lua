@@ -79,9 +79,14 @@ function themeBinder:onChange(fn: (palette: { [string]: any }) -> ()): () -> ()
         pcall(fn, self._currentPalette)
     end
     return function()
-        local idx = table.find(self._callbacks, fn)
+        local cbs = self._callbacks
+        local idx = table.find(cbs, fn)
         if idx then
-            table.remove(self._callbacks, idx)
+            local n = #cbs
+            if idx ~= n then
+                cbs[idx] = cbs[n]
+            end
+            cbs[n] = nil
         end
     end
 end
@@ -97,15 +102,31 @@ function themeBinder:palette(): { [string]: any }?
     return self._currentPalette
 end
 
-local function isEffectivelyVisible(inst: Instance): boolean
+local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: boolean }): boolean
+    local cached = visCache[inst]
+    if cached ~= nil then
+        return cached
+    end
     local cur: Instance? = inst
+    local chain: { Instance } = {}
+    local visible = true
     while cur do
+        local c = visCache[cur]
+        if c ~= nil then
+            visible = c
+            break
+        end
+        table.insert(chain, cur)
         if cur:IsA("GuiObject") and not (cur :: GuiObject).Visible then
-            return false
+            visible = false
+            break
         end
         cur = cur.Parent
     end
-    return true
+    for _, node in ipairs(chain) do
+        visCache[node] = visible
+    end
+    return visible
 end
 
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
@@ -114,16 +135,19 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     local n = #bindings
     local i = 1
     local tweenInfo = runtime.Presets.Spring
+    local visCache: { [Instance]: boolean }? = if animated then {} else nil
 
     while i <= n do
         local b = bindings[i]
         if b.instance and b.instance.Parent ~= nil then
             local color = palette[b.token]
             if color then
-                if animated and isEffectivelyVisible(b.instance) then
+                if animated and visCache and isEffectivelyVisible(b.instance, visCache) then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else
-                    runtime.cancelTweens(b.instance, { [b.property] = true });
+                    if runtime.hasActiveTweens(b.instance) then
+                        runtime.cancelTweens(b.instance, { [b.property] = true })
+                    end
                     (b.instance :: any)[b.property] = color
                 end
             end

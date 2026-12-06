@@ -1934,10 +1934,16 @@ local glyphs: { [string]: string } = {
     ["circle"] = "\u{25CB}",
 }
 
+local normalizedCache: { [string]: string } = {}
 local function normalizeName(name: string): string
+    local cached = normalizedCache[name]
+    if cached then
+        return cached
+    end
     local cleaned = name:gsub("^lucide%-", "")
     cleaned = cleaned:gsub("(%l)(%u)", "%1-%2"):gsub("(%u+)(%u%l)", "%1-%2")
     cleaned = cleaned:gsub("[_%s]+", "-"):lower()
+    normalizedCache[name] = cleaned
     return cleaned
 end
 

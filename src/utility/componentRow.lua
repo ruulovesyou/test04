@@ -345,11 +345,19 @@ function componentRow.create(
     local extraHeaderOrder = 1
     local savedInlineSize: UDim2? = nil
     local savedInlineAuto: Enum.AutomaticSize? = nil
+    local lastAvailW = -1
+    local lastRightW = -1
 
     local function recalcLayout()
         if not row.Parent then return end
         local scale = math.max(0.5, window._scale or 1)
         local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        if availW == lastAvailW and rightW == lastRightW then
+            return
+        end
+        lastAvailW = availW
+        lastRightW = rightW
 
         if not forceStacked then
             local shouldStack = availW < style.Layout.ResponsiveBreakpoint
@@ -388,17 +396,17 @@ function componentRow.create(
             end
         end
 
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        if rightW == 0 then
+        local effRightW = rightW
+        if effRightW == 0 then
             if hasSettings then
-                rightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
+                effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
             end
             if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
-                rightW += controlSlot.Size.X.Offset
+                effRightW += controlSlot.Size.X.Offset
             end
         end
-        local gapW = if rightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - favColumnW - rightW - gapW))
+        local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
+        local nameW = math.max(0, math.floor(availW - favColumnW - effRightW - gapW))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
     end
 

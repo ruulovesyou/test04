@@ -509,8 +509,17 @@ local function mergeInto(dest: { [string]: any }, src: { [string]: any }?)
     end
 end
 
+local styleVersion = 0
+local baseStyleCache: { [string]: { [string]: any } } = {}
+
+local function invalidateStyleCache()
+    styleVersion += 1
+    table.clear(baseStyleCache)
+end
+
 function componentStyle.setGlobal(tokens: { [string]: any }?)
     globalOverrides = if typeof(tokens) == "table" then cloneTable(tokens) else {}
+    invalidateStyleCache()
 end
 
 function componentStyle.getGlobal(): { [string]: any }
@@ -529,6 +538,7 @@ function componentStyle.setComponent(componentName: string, overrides: { [string
     else
         componentOverrides[key] = nil
     end
+    invalidateStyleCache()
 end
 
 function componentStyle.getComponent(componentName: string): { [string]: any }
@@ -558,6 +568,7 @@ function componentStyle.resetCustomizations()
     globalOverrides = {}
     componentOverrides = {}
     namedStyles = {}
+    invalidateStyleCache()
 end
 
 function componentStyle.isNone(val: any): boolean
@@ -567,16 +578,30 @@ end
 -- Precedence: Theme -> Global style tokens -> Component default style -> Named custom style -> Per-element overrides
 function componentStyle.resolve(window: any?, componentName: string, props: { [string]: any }?): { [string]: any }
     local key = string.lower(tostring(componentName or ""))
-    local resolved: { [string]: any } = cloneTable(globalDefaults)
-    mergeInto(resolved, globalOverrides)
-    if window and typeof(window._globalStyle) == "table" then
-        mergeInto(resolved, window._globalStyle)
-    end
+    local hasWinOverrides = window ~= nil and (typeof(window._globalStyle) == "table" or (typeof(window._componentStyles) == "table" and typeof(window._componentStyles[key]) == "table"))
+    local resolved: { [string]: any }
 
-    mergeInto(resolved, componentDefaults[key])
-    mergeInto(resolved, componentOverrides[key])
-    if window and typeof(window._componentStyles) == "table" and typeof(window._componentStyles[key]) == "table" then
-        mergeInto(resolved, window._componentStyles[key])
+    if not hasWinOverrides then
+        local cached = baseStyleCache[key]
+        if not cached then
+            cached = cloneTable(globalDefaults)
+            mergeInto(cached, globalOverrides)
+            mergeInto(cached, componentDefaults[key])
+            mergeInto(cached, componentOverrides[key])
+            baseStyleCache[key] = cached
+        end
+        resolved = table.clone(cached)
+    else
+        resolved = cloneTable(globalDefaults)
+        mergeInto(resolved, globalOverrides)
+        if window and typeof(window._globalStyle) == "table" then
+            mergeInto(resolved, window._globalStyle)
+        end
+        mergeInto(resolved, componentDefaults[key])
+        mergeInto(resolved, componentOverrides[key])
+        if window and typeof(window._componentStyles) == "table" and typeof(window._componentStyles[key]) == "table" then
+            mergeInto(resolved, window._componentStyles[key])
+        end
     end
 
     if typeof(props) == "table" then

@@ -73,6 +73,10 @@ end
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
 local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
 
+function runtime.hasActiveTweens(inst: Instance?): boolean
+    return inst ~= nil and activeTweens[inst] ~= nil
+end
+
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
     if not inst then return end
     local byProperty = activeTweens[inst]
