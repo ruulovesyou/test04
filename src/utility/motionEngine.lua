@@ -150,7 +150,7 @@ function motionEngine.open(
     end
 
     -- Guarded post-tween state lock
-    schedulePanelDelay(panel, durationSec + 0.02, function()
+    schedulePanelDelay(panel, runtime.adaptDuration(durationSec) + 0.02, function()
         if getToken() == expectedToken and panel.Parent then
             panel.Position = targetPos
             panel.BackgroundTransparency = targetBgTrans
@@ -190,7 +190,7 @@ function motionEngine.close(
         }, true)
     end
 
-    schedulePanelDelay(panel, durationSec + 0.01, function()
+    schedulePanelDelay(panel, runtime.adaptDuration(durationSec) + 0.01, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()
@@ -235,7 +235,7 @@ function motionEngine.openScaleFade(
     end
     runtime.tween(panel, info, { BackgroundTransparency = targetBgTrans }, true)
 
-    schedulePanelDelay(panel, dur + 0.02, function()
+    schedulePanelDelay(panel, runtime.adaptDuration(dur) + 0.02, function()
         if getToken() == expectedToken and panel.Parent then
             panel.BackgroundTransparency = targetBgTrans
             if scaleObj then scaleObj.Scale = 1 end
@@ -274,7 +274,7 @@ function motionEngine.closeScaleFade(
     runtime.tween(panel, info, { BackgroundTransparency = 1 }, true)
     tweenSubtreeOpacity(panel, false, info, true)
 
-    schedulePanelDelay(panel, dur + 0.02, function()
+    schedulePanelDelay(panel, runtime.adaptDuration(dur) + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
             onDone()

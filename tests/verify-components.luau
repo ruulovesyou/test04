@@ -592,4 +592,16 @@ assertEq(secClr:Get() ~= nil, true, "Secure colorpicker value valid")
 
 secWin:Destroy()
 
+-- Adaptive 30-60 FPS animation scaling check
+local rt = SubUI.Utility.Runtime
+rt.setFPS(60)
+assertEq(rt.getAnimationTimeScale(), 1, "60 FPS uses 1.0x animation scale")
+assertEq(rt.adaptDuration(0.24), 0.24, "60 FPS keeps 0.24s duration")
+rt.setFPS(45)
+assertEq(math.abs(rt.getAnimationTimeScale() - 0.825) < 1e-4, true, "45 FPS interpolates to 0.825x")
+rt.setFPS(30)
+assertEq(math.abs(rt.getAnimationTimeScale() - 0.65) < 1e-4, true, "30 FPS scales to 0.65x")
+assertEq(math.abs(rt.adaptDuration(0.24) - 0.156) < 1e-4, true, "30 FPS scales 0.24s -> 0.156s")
+rt.setFPS(60)
+
 print("ALL 13 COMPONENT, ZERO-ASSET & SECURE MODE SUITES PASSED!")

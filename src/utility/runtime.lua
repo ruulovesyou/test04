@@ -116,6 +116,71 @@ function runtime.cancelTweensRecursive(root: Instance?)
     end
 end
 
+local adaptiveFpsEnabled = true
+local smoothedFps = 60
+
+do
+    local rs = runtime.RunService
+    local sig = if rs then ((rs :: any).RenderStepped or (rs :: any).Heartbeat) else nil
+    if sig and typeof((sig :: any).Connect) == "function" then
+        pcall(function()
+            (sig :: any):Connect(function(dt: number)
+                if typeof(dt) == "number" and dt > 0.001 and dt < 0.25 then
+                    local instFps = math.clamp(1 / dt, 20, 120)
+                    smoothedFps = smoothedFps * 0.9 + instFps * 0.1
+                end
+            end)
+        end)
+    end
+end
+
+function runtime.setAdaptiveFPS(enabled: boolean)
+    adaptiveFpsEnabled = (enabled == true)
+end
+
+function runtime.getFPS(): number
+    return smoothedFps
+end
+
+function runtime.setFPS(fps: number)
+    smoothedFps = math.clamp(fps, 20, 120)
+end
+
+function runtime.getAnimationTimeScale(): number
+    if not adaptiveFpsEnabled or smoothedFps >= 58 then
+        return 1
+    end
+    local t = math.clamp((smoothedFps - 30) / 30, 0, 1)
+    return 0.65 + (0.35 * t)
+end
+
+function runtime.adaptDuration(duration: number): number
+    if duration <= 0 then
+        return 0
+    end
+    local scale = runtime.getAnimationTimeScale()
+    if scale >= 0.999 then
+        return duration
+    end
+    return math.max(0.05, duration * scale)
+end
+
+function runtime.adaptTweenInfo(info: TweenInfo): TweenInfo
+    local scale = runtime.getAnimationTimeScale()
+    if scale >= 0.999 or not info then
+        return info
+    end
+    local baseTime = (info :: any).Time
+    if typeof(baseTime) ~= "number" or baseTime <= 0 then
+        return info
+    end
+    local adapted = math.max(0.05, baseTime * scale)
+    if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
+        return TweenInfo.new(adapted, info.EasingStyle, info.EasingDirection)
+    end
+    return ({ Time = adapted, EasingStyle = (info :: any).EasingStyle, EasingDirection = (info :: any).EasingDirection } :: any) :: TweenInfo
+end
+
 local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
         local resolvedStyle = (Enum.EasingStyle :: any)[styleName]
@@ -241,8 +306,9 @@ function runtime.tween(
         return nil
     end
 
+    local effectiveInfo = runtime.adaptTweenInfo(info)
     local okCreate, tw = pcall(function()
-        return runtime.TweenService:Create(inst, info, targetProps)
+        return runtime.TweenService:Create(inst, effectiveInfo, targetProps)
     end)
     if not okCreate or not tw then
         for k, v in pairs(targetProps) do
