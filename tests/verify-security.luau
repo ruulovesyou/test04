@@ -628,12 +628,18 @@ local okStrictStudio = pcall(function()
 end)
 assertEq(okStrictStudio, false, "Strict fails closed in PlayerGui-only Studio")
 
--- Standard multi-window behavior preserved
+-- Default re-execution replaces previous window even in Standard mode; AllowMultiple=true permits simultaneous windows
 resetHost()
-local wMulti1 = SubUI:CreateWindow({ Name = "SharedTitle" })
-local wMulti2 = SubUI:CreateWindow({ Name = "SharedTitle" })
-assertEq(wMulti1._destroyed, false, "Standard mode allows simultaneous windows (1 alive)")
-assertEq(wMulti2._destroyed, false, "Standard mode allows simultaneous windows (2 alive)")
+local wStdFirst = SubUI:CreateWindow({ Name = "FirstHub" })
+local wStdSecond = SubUI:CreateWindow({ Name = "SecondHub" })
+assertEq(wStdFirst._destroyed, true, "Re-executing UI deletes previous loaded UI by default")
+assertEq(wStdSecond._destroyed, false, "Newly executed UI stays active")
+wStdSecond:Destroy()
+
+local wMulti1 = SubUI:CreateWindow({ Name = "SharedTitle", AllowMultiple = true })
+local wMulti2 = SubUI:CreateWindow({ Name = "SharedTitle", AllowMultiple = true })
+assertEq(wMulti1._destroyed, false, "AllowMultiple=true allows simultaneous windows (1 alive)")
+assertEq(wMulti2._destroyed, false, "AllowMultiple=true allows simultaneous windows (2 alive)")
 wMulti1:Destroy()
 wMulti2:Destroy()
 
@@ -710,7 +716,7 @@ assertEq(observedInStd, "Standard", "Concurrent Standard coroutine retained its 
 
 -- Cross-window callback mutation: Window A (Strict) callback adds control to Window B (Standard)
 local winStrict = SubUI:CreateWindow({ Name = "WinStrict", SecureMode = "Strict", AllowMultiple = true })
-local winStd = SubUI:CreateWindow({ Name = "WinStd", SecureMode = false })
+local winStd = SubUI:CreateWindow({ Name = "WinStd", SecureMode = false, AllowMultiple = true })
 local tabStd = winStd:CreateTab("StdTab")
 local grpStd = tabStd:CreateGroup("StdGrp")
 

@@ -836,7 +836,7 @@ function security.resolveContext(props: { [string]: any }?, framework: any?): Se
     local isolateAttributes = enabled
     local failClosed = (resolvedProfile == "Strict")
     local allowPlayerGui = (resolvedProfile ~= "Strict")
-    local reexecPolicy: "replace" | "allow" = if enabled then "replace" else "allow"
+    local reexecPolicy: "replace" | "allow" = "replace"
     local respawnPersist = true
 
     -- Tier 1 & inherited explicit overrides
@@ -900,7 +900,7 @@ function security.resolveContext(props: { [string]: any }?, framework: any?): Se
         respawnPersist = propRespawnRaw
     end
 
-    local rawSlotId = tostring(p.InstanceId or p.instanceId or p.SingletonKey or p.singletonKey or p.Title or p.title or p.Name or p.name or "default")
+    local rawSlotId = tostring(p.InstanceId or p.instanceId or p.SingletonKey or p.singletonKey or "subui_primary")
     local slotKey = hashKey(rawSlotId)
 
     local diag = makeFreshDiagnostics(resolvedProfile, enabled, zeroAsset, failClosed, caps, reexecPolicy, respawnPersist)
