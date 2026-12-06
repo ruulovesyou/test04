@@ -859,6 +859,7 @@ function popover:Open(
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = if hideScrollbar then 0 else 2,
+            ScrollBarImageTransparency = if hideScrollbar then 1 else 0,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ZIndex = baseZ + 1,

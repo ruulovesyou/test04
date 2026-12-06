@@ -355,19 +355,25 @@ local ddSingle = grp:AddDropdown("dd_one", "Target", "", { "Alpha", "Beta", "Gam
 assertEq(ddSingle._valueLabel.Text, "Select option", "Empty single dropdown displays 'Select option'")
 ddSingle._trigger.__events.MouseButton1Click:Fire()
 assertEq(win._popover._pop ~= nil, true, "Single dropdown opens floating overlay")
-assertEq(win._popover._popBody:FindFirstChild("SearchWrap") ~= nil, true, "Search auto-enabled for > 6 options")
-assertEq(win._popover._popBody.ScrollBarThickness, 0, "Dropdown scrollbar hidden")
+assertEq(win._popover._popBody:FindFirstChild("SearchWrap") ~= nil, true, "Search auto-enabled for 4+ options")
+assertEq(win._popover._popBody.ScrollBarThickness, 0, "Dropdown scrollbar thickness = 0")
+assertEq(win._popover._popBody.ScrollBarImageTransparency, 1, "Dropdown scrollbar image totally invisible")
 win._popover:Close()
 ddSingle:Set("Gamma")
 ddSingle:Refresh({ "Gamma", "Omega" })
 assertEq(ddSingle:Get(), "Gamma", "Dropdown Refresh preserves still-valid selection")
+
+local ddFour = grp:AddDropdown("dd_four", "FourOpts", "A", { "A", "B", "C", "D" })
+ddFour._trigger.__events.MouseButton1Click:Fire()
+assertEq(win._popover._popBody:FindFirstChild("SearchWrap") ~= nil, true, "Search auto-enabled at exactly 4 options")
+win._popover:Close()
 
 local ddMulti = grp:AddMulti("dd_many", "Filters", { "One", "Two" }, { "One", "Two", "Three" })
 assertEq(ddMulti._valueLabel.Text, "One, Two", "Multi-select closed display shows comma-separated names")
 ddMulti._trigger.__events.MouseButton1Click:Fire()
 assertEq(win._popover._popBody:FindFirstChild("BulkActions") ~= nil, true, "Multi-select shows Select All / Clear All")
 assertEq(win._popover._popBody:FindFirstChild("Footer"), nil, "Multi-select has no menu footer")
-assertEq(win._popover._popBody:FindFirstChild("SearchWrap"), nil, "Search hidden for <= 6 options")
+assertEq(win._popover._popBody:FindFirstChild("SearchWrap"), nil, "Search hidden for < 4 options")
 win._popover:Close()
 
 -- 5. Button

@@ -134,7 +134,7 @@ function dropdown.openSingleMenu(
     local showSearch = if resolved.search == "always"
         then true
         elseif resolved.search == "none" or resolved.search == false then false
-        else (#options > 6)
+        else (#options >= 4)
 
     local rowH = if resolved.rowHeight == "standard" then 34 else 30
     local maxVisible = if typeof(resolved.menuHeight) == "number" then resolved.menuHeight elseif resolved.menuHeight == "five" then 5 else 5
@@ -609,7 +609,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         local showSearch = if resolved.search == "always"
             then true
             elseif resolved.search == "none" or resolved.search == false then false
-            else (#self._options > 6)
+            else (#self._options >= 4)
         local showBulk = (resolved.bulk ~= "none" and resolved.bulk ~= false)
         local rowH = if resolved.rowHeight == "standard" then 34 else 30
         local maxVisible = if typeof(resolved.menuHeight) == "number" then resolved.menuHeight else 5
