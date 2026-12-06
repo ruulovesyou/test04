@@ -98,7 +98,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
 
         runtime.tween(box, tweenInfo, { BackgroundColor3 = if val then onBg else offBg }, anim)
         if checkIcon then
-            checkIcon.ImageColor3 = markCol
+            icons.setColor(checkIcon, markCol)
             runtime.tween(checkIcon, tweenInfo, { ImageTransparency = if val then 0 else 1 }, anim)
         end
     end

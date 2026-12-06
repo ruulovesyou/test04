@@ -513,4 +513,77 @@ win:Destroy()
 assertEq(#win._themeBinder._bindings, 0, "All theme bindings cleaned on destroy")
 assertEq(#win._themeBinder._callbacks, 0, "All theme callbacks cleaned on destroy")
 
-print("ALL 12 COMPONENT UPGRADE SUITES PASSED!")
+-- 13. Secure Mode, Zero-Asset Footprint & UI Layout Regressions
+print("[13/13] Testing Secure Mode, Zero-Asset Footprint, and layout regressions...")
+assertEq(SubUI.ZeroAssetFootprint, true, "ZeroAssetFootprint flag exported")
+assertEq(typeof(SubUI.SetSecureMode), "function", "SetSecureMode exported")
+assertEq(typeof(SubUI.SetZeroAsset), "function", "SetZeroAsset exported")
+
+local secWin = SubUI:CreateWindow({
+    Name = "Stealth Window",
+    Size = UDim2.fromOffset(720, 480),
+    SecureMode = true,
+})
+assertEq(secWin._secureMode, true, "SecureMode active on window")
+assertEq(secWin._zeroAsset, true, "ZeroAsset auto-enabled under SecureMode")
+assertEq(secWin._gui.Name:find("SubUI", 1, true), nil, "SecureMode ScreenGui Name avoids SubUI fingerprint")
+assertEq(secWin._mainFrame.Name:find("WindowFrame", 1, true), nil, "SecureMode WindowFrame Name randomized")
+assertEq(secWin._mainFrame.Size.X.Offset, 720, "Custom window width applied")
+assertEq(secWin._mainFrame.Size.Y.Offset, 480, "Custom window height applied")
+
+local secTab = secWin:CreateTab("Stealth", "shield")
+local secGrp = secTab:CreateGroup("Controls", "settings")
+local secTog = secGrp:CreateToggle({ Flag = "sec_tog", Title = "Stealth Toggle", Default = true, Description = "Desc", Style = { description = "expandable" }, Settings = { { type = "slider", flag = "sec_s", title = "Rate", min = 1, max = 10, default = 5 } } })
+local secChk = secGrp:CreateCheckbox({ Flag = "sec_chk", Title = "Stealth Check", Default = true })
+local secBtn = secGrp:CreateButton({ Flag = "sec_btn", Title = "Stealth Action", ButtonText = "Go" })
+local secInp = secGrp:CreateInput({ Flag = "sec_inp", Title = "Secret", Sensitive = true, Style = { width = "wide" } })
+local secDrp = secGrp:CreateDropdown({ Flag = "sec_drp", Title = "Mode", Options = { "A", "B" }, Default = "A" })
+local secKey = secGrp:CreateKeybind({ Flag = "sec_key", Title = "Hotkey", Default = "F" })
+local secClr = secGrp:CreateColorPicker({ Flag = "sec_clr", Title = "Tint", Default = Color3.fromRGB(120, 180, 240) })
+
+-- Verify ZERO rbxassetid / rbxthumb asset references exist anywhere in the SecureMode UI tree
+local function collectExternalAssets(inst, out)
+    if inst.ClassName == "ImageLabel" or inst.ClassName == "ImageButton" then
+        local img = tostring(inst.Image or "")
+        if img:find("rbxassetid://", 1, true) or img:find("rbxthumb://", 1, true) then
+            table.insert(out, inst.Name .. ":" .. img)
+        end
+    end
+    for _, ch in ipairs(inst:GetChildren()) do
+        collectExternalAssets(ch, out)
+    end
+end
+local leakedAssets = {}
+collectExternalAssets(secWin._gui, leakedAssets)
+assertEq(#leakedAssets, 0, "Zero-Asset SecureMode must emit 0 external rbxassetid/rbxthumb images")
+
+-- Verify sidebar collapse, password toggle, expandable desc, and all 6 themes run cleanly on pure-code glyph icons
+secWin:SetCollapsed(true)
+secWin:SetCollapsed(false)
+for _, themeName in ipairs({ "Original", "Obsidian", "Graphite", "Midnight", "Titanium", "Porcelain" }) do
+    secWin:SetTheme(themeName)
+end
+
+-- Verify unstacking restores fixed-width controlSlot size (Toggle/Checkbox/ColorPicker regression)
+local origSlotW = secTog._rowMeta.controlSlot.Size.X.Offset
+local origSlotH = secTog._rowMeta.controlSlot.Size.Y.Offset
+secTog._rowMeta.topRow.AbsoluteSize = Vector2.new(220, 24)
+secTog._rowMeta.recalcLayout()
+assertEq(secTog._rowMeta.isStacked(), true, "Narrow row stacks controlSlot")
+secTog._rowMeta.topRow.AbsoluteSize = Vector2.new(360, 24)
+secTog._rowMeta.recalcLayout()
+assertEq(secTog._rowMeta.isStacked(), false, "Wide row unstacks controlSlot")
+assertEq(secTog._rowMeta.controlSlot.Size.X.Offset, origSlotW, "Unstacking restores Toggle controlSlot width")
+assertEq(secTog._rowMeta.controlSlot.Size.Y.Offset, origSlotH, "Unstacking restores Toggle controlSlot height")
+
+-- Verify taller inline controls expand topRow instead of overflowing 24px
+assertEq(secBtn._rowMeta.topRow.Size.Y.Offset >= 30, true, "Button topRow accommodates 30px action button")
+assertEq(secInp._rowMeta.topRow.Size.Y.Offset >= 30, true, "Input topRow accommodates 30px input box")
+assertEq(secKey._rowMeta.topRow.Size.Y.Offset >= 28, true, "Keybind topRow accommodates 28px cluster")
+assertEq(secDrp._rowMeta.topRow.Size.Y.Offset >= 26, true, "Dropdown topRow accommodates 26px trigger")
+assertEq(secChk:Get(), true, "Secure checkbox value valid")
+assertEq(secClr:Get() ~= nil, true, "Secure colorpicker value valid")
+
+secWin:Destroy()
+
+print("ALL 13 COMPONENT, ZERO-ASSET & SECURE MODE SUITES PASSED!")

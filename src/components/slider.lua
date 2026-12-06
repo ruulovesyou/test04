@@ -196,14 +196,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
     -- Hover-revealed Reset button in header
     local resetBtn: TextButton? = nil
-    local resetIcon: ImageLabel? = nil
+    local resetIcon: GuiObject? = nil
     if not cs.isNone(resolved.reset) and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function()
             if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
             registry:reset(flag)
         end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
+        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
     end
 
     -- Hover-revealed Min/Max Limits

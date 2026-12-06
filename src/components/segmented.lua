@@ -46,6 +46,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = 26,
         controlMinWidth = math.min(segW, 72),
         controlMaxWidth = 140,
     })

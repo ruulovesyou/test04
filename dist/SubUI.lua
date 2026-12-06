@@ -68,16 +68,17 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
+    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
         hoverSurface = false,
+        controlHeight = btnH,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
     })
 
-    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
     local actionText = props.ButtonText or props.buttonText or "Run"
     local btn = instance.create("TextButton", {
         Name = "ActionButton",
@@ -401,7 +402,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
 
         runtime.tween(box, tweenInfo, { BackgroundColor3 = if val then onBg else offBg }, anim)
         if checkIcon then
-            checkIcon.ImageColor3 = markCol
+            icons.setColor(checkIcon, markCol)
             runtime.tween(checkIcon, tweenInfo, { ImageTransparency = if val then 0 else 1 }, anim)
         end
     end
@@ -535,11 +536,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local headHost = rowMeta.topRow
 
     local resetBtn: TextButton? = nil
-    local resetIcon: ImageLabel? = nil
+    local resetIcon: GuiObject? = nil
     if showReset and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
+        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -612,7 +613,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Visible = false,
-            LayoutOrder = 2,
+            LayoutOrder = 3,
             Parent = row,
         }) :: Frame
         descLabel = instance.create("TextLabel", {
@@ -2336,6 +2337,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
         hoverSurface = false,
+        controlHeight = 26,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
     })
 
@@ -3914,13 +3916,25 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
+    local fieldScaleW = if isMultiline
+        then 1.0
+        elseif typeof(resolved.width) == "number" then math.clamp(resolved.width, 0.25, 1.0)
+        elseif resolved.width == "full" then 1.0
+        elseif resolved.width == "wide" then 0.55
+        else nil
+    local fieldH = if isMultiline
+        then (if resolved.multilineHeight == "tall" then 96 else 64)
+        elseif resolved.height == "compact" then 26
+        else 30
+
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         stacked = isMultiline,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+        controlHeight = if isMultiline then nil else fieldH,
+        controlWidthScale = fieldScaleW,
     })
 
     if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
@@ -3938,7 +3952,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local placeholderLabel: TextLabel? = nil
     local clearBtn: TextButton? = nil
     local pwToggleBtn: TextButton? = nil
-    local pwToggleIcon: ImageLabel? = nil
+    local pwToggleIcon: GuiObject? = nil
     local errorRow: Frame? = nil
     local errorTextLbl: TextLabel? = nil
 
@@ -3946,17 +3960,6 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
         return math.clamp(stepped, min, max)
     end
-
-    local fieldScaleW = if isMultiline
-        then 1.0
-        elseif typeof(resolved.width) == "number" then math.clamp(resolved.width, 0.25, 1.0)
-        elseif resolved.width == "full" then 1.0
-        elseif resolved.width == "wide" then 0.55
-        else 0.35
-    local fieldH = if isMultiline
-        then (if resolved.multilineHeight == "tall" then 96 else 64)
-        elseif resolved.height == "compact" then 26
-        else 30
 
     local showPasswordToggle = isSensitive and (resolved.passwordToggle ~= "none" and resolved.passwordToggle ~= false)
     local showClear = (not isNumeric) and (not cs.isNone(resolved.clear))
@@ -4332,8 +4335,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             passwordHidden = not passwordHidden
             if pwToggleIcon then
-                local nextImg = icons.get(if passwordHidden then "eye" else "eye-off")
-                if nextImg then pwToggleIcon.Image = nextImg end
+                icons.setIcon(pwToggleIcon, if passwordHidden then "eye" else "eye-off")
             end
             setDisplayText(rawBuffer)
         end)
@@ -4565,18 +4567,19 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
+    local ctrlH = if resolved.height == "compact" then 26 else 28
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = ctrlH,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
         controlMinWidth = 104,
         controlMaxWidth = 148,
     })
     local row = rowMeta.row
     local headHost = rowMeta.topRow
-    local ctrlH = if resolved.height == "compact" then 26 else 28
 
     -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
     local cluster = instance.create("Frame", {
@@ -4693,7 +4696,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Visible = false,
-            LayoutOrder = 2,
+            LayoutOrder = 3,
             Parent = row,
         }) :: Frame
         descLabel = instance.create("TextLabel", {
@@ -5891,10 +5894,10 @@ end
 local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     if not anchor or not anchor.Parent then return end
     local icon = anchor:FindFirstChild("Icon")
-    if icon and icon:IsA("ImageLabel") and anchor.Size.X.Offset <= 36 then
+    if icon and (icon:IsA("ImageLabel") or icon:IsA("TextLabel")) and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
         anchor.BackgroundTransparency = if active then 0.1 else 1
-        icon.ImageColor3 = if active then tb:get("text") else tb:get("muted")
+        icons.setColor(icon, if active then tb:get("text") else tb:get("muted"))
     end
 end
 
@@ -7672,7 +7675,7 @@ function searchPortal.attach(win: any, initScope: any)
                 slot.accentBar.BackgroundTransparency = 1
                 slot.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
                 if slot.icon then
-                    slot.icon.ImageColor3 = if isSel then tb:get("accent") else tb:get("muted")
+                    icons.setColor(slot.icon, if isSel then tb:get("accent") else tb:get("muted"))
                 end
             end
         end
@@ -7906,9 +7909,8 @@ function searchPortal.attach(win: any, initScope: any)
                 local pathText = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 slot.badge.Text = emphasizeMatch(pathText, q)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
-                local asset = icons.get(iconName)
-                if slot.icon and asset then
-                    slot.icon.Image = asset
+                if slot.icon then
+                    icons.setIcon(slot.icon, iconName)
                 end
                 slot.btn.Visible = true
             else
@@ -8032,6 +8034,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = 26,
         controlMinWidth = math.min(segW, 72),
         controlMaxWidth = 140,
     })
@@ -8289,7 +8292,7 @@ local themes = require(script.Parent.Parent.themes)
 local settingsModal = {}
 
 local function lerpColor(a: any, b: any, t: number): any
-    if typeof(a) == "table" and typeof(a.Lerp) == "function" then
+    if (typeof(a) == "Color3" or typeof(a) == "table") and typeof(a.Lerp) == "function" then
         return a:Lerp(b, t)
     elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
         if typeof(Color3) == "table" and (Color3 :: any).new then
@@ -8428,7 +8431,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         -- TAB 1: THEMES
         local themesPage = tabPages["Themes"]
-        local themeRows: { [string]: { row: TextButton, label: TextLabel, check: ImageLabel? } } = {}
+        local themeRows: { [string]: { row: TextButton, label: TextLabel, check: GuiObject? } } = {}
 
         local function updateThemeSelectionVisual()
             for tName, item in pairs(themeRows) do
@@ -8438,7 +8441,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 item.row.BackgroundTransparency = if isSel then 0.2 else 1
                 if item.check then
                     item.check.Visible = isSel
-                    item.check.ImageColor3 = tb:get("accent")
+                    icons.setColor(item.check, tb:get("accent"))
                 end
             end
         end
@@ -9904,14 +9907,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
     -- Hover-revealed Reset button in header
     local resetBtn: TextButton? = nil
-    local resetIcon: ImageLabel? = nil
+    local resetIcon: GuiObject? = nil
     if not cs.isNone(resolved.reset) and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function()
             if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
             registry:reset(flag)
         end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
+        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
     end
 
     -- Hover-revealed Min/Max Limits
@@ -10873,7 +10876,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     -- Expandable description beneath topRow
     local expandBtn: TextButton? = nil
-    local expandIcon: ImageLabel? = nil
+    local expandIcon: GuiObject? = nil
     local descClip: Frame? = nil
     local descLabel: TextLabel? = nil
     local descExpanded = not expandableDesc
@@ -10930,8 +10933,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 local myToken = descToken
                 local anim = window._animations
                 if expandIcon then
-                    local nextImg = icons.get(if descExpanded then "minus" else "plus")
-                    if nextImg then expandIcon.Image = nextImg end
+                    icons.setIcon(expandIcon, if descExpanded then "minus" else "plus")
                 end
                 if not descClip or not descLabel then return end
                 runtime.cancelTweens(descClip, { Size = true })
@@ -10955,7 +10957,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 end
             end
             expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = expandBtn:FindFirstChild("Icon") :: ImageLabel?
+            expandIcon = expandBtn:FindFirstChild("Icon") :: GuiObject?
         end
     end
 
@@ -11752,12 +11754,17 @@ function window.new(framework: any, props: { [string]: any }?)
     local isCustomLogo = icons.isCustomAsset(logoInput)
     local explicitScale = props.Scale or props.scale
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
+    local explicitSecure = if typeof(props.SecureMode) == "boolean" then props.SecureMode elseif typeof(props.secureMode) == "boolean" then props.secureMode else nil
+    local explicitZero = if typeof(props.ZeroAsset) == "boolean" then props.ZeroAsset elseif typeof(props.zeroAsset) == "boolean" then props.zeroAsset else nil
+    local secureMode = runtime.isSecureMode(explicitSecure)
+    local zeroAssetMode = runtime.isZeroAsset(explicitZero) or secureMode
 
     local initScope = lifecycle.new()
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
-    local baseW = math.max(380, if typeof(initialSize) == "table" and initialSize.X then initialSize.X.Offset else 980)
-    local baseH = math.max(280, if typeof(initialSize) == "table" and initialSize.Y then initialSize.Y.Offset else 640)
+    local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
+    local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
+    local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
     local autoScale = typeof(explicitScale) ~= "number"
     local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
 
@@ -11765,22 +11772,22 @@ function window.new(framework: any, props: { [string]: any }?)
     local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
     local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
-    local guiParent = runtime.getGuiParent(props.Parent or props.parent)
     local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
     screenGui = instance.create("ScreenGui", {
-        Name = "SubUI_" .. winTitle:gsub("%s+", ""),
+        Name = if secureMode then runtime.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
         ResetOnSpawn = false,
         DisplayOrder = displayOrder,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        Parent = guiParent,
     }) :: ScreenGui
+    runtime.registerRootMode(screenGui :: ScreenGui, secureMode, zeroAssetMode)
+    runtime.mountGui(screenGui :: ScreenGui, props.Parent or props.parent, secureMode)
 
     local tb = initScope:add(themeBinder.new())
     local reg = initScope:add(registry.new())
     local layoutSignal = initScope:add(Signal.new())
 
     local main = instance.create("Frame", {
-        Name = "WindowFrame",
+        Name = if secureMode then runtime.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
@@ -12208,7 +12215,7 @@ function window.new(framework: any, props: { [string]: any }?)
     tb:bind(gripV, "BackgroundColor3", "muted")
 
     local reopen = instance.create("TextButton", {
-        Name = "ReopenPill",
+        Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
         AutoButtonColor = false,
         AnchorPoint = Vector2.new(0.5, 0),
@@ -12367,6 +12374,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapsed = false,
         _touch = false,
         _animations = true,
+        _secureMode = secureMode,
+        _zeroAsset = zeroAssetMode,
         _navOrderCounter = 1,
     }, window)
 
@@ -13308,8 +13317,7 @@ function window:SetCollapsed(collapsed: boolean)
     end
 
     if self._collapseIcon then
-        local ic = icons.get(if collapsed then "chevrons-right" else "chevrons-left")
-        if ic then self._collapseIcon.Image = ic end
+        icons.setIcon(self._collapseIcon, if collapsed then "chevrons-right" else "chevrons-left")
     end
 
     for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
@@ -13480,6 +13488,9 @@ local window = require(script.components.window)
 local SubUI: any
 SubUI = {
     Version = "19.0",
+    ZeroAssetFootprint = true,
+    SecureMode = nil :: boolean?,
+    ZeroAsset = nil :: boolean?,
     Utility = utility,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
@@ -13522,8 +13533,35 @@ SubUI = {
     _storageAdapter = nil :: any,
 }
 
+function SubUI:SetSecureMode(enabled: boolean?)
+    self.SecureMode = enabled
+    utility.Runtime.setSecureMode(enabled)
+end
+
+function SubUI:IsSecureMode(): boolean
+    return utility.Runtime.isSecureMode(self.SecureMode)
+end
+
+function SubUI:SetZeroAsset(enabled: boolean?)
+    self.ZeroAsset = enabled
+    utility.Runtime.setZeroAsset(enabled)
+end
+
+function SubUI:IsZeroAsset(): boolean
+    return utility.Runtime.isZeroAsset(self.ZeroAsset)
+end
+
 function SubUI:CreateWindow(props: { [string]: any }?)
-    local win = window.new(self, props or {})
+    local opts = props or {}
+    if opts.SecureMode == nil and opts.secureMode == nil and self.SecureMode ~= nil then
+        opts = table.clone(opts)
+        opts.SecureMode = self.SecureMode
+    end
+    if opts.ZeroAsset == nil and opts.zeroAsset == nil and self.ZeroAsset ~= nil then
+        opts = if opts == props then table.clone(opts) else opts
+        opts.ZeroAsset = self.ZeroAsset
+    end
+    local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win
     return win
@@ -13943,6 +13981,7 @@ export type RowOptions = {
     hasSettings: boolean?,
     hideAccessories: boolean?,
     minHeight: number?,
+    controlHeight: number?,
     hoverSurface: boolean?,
     controlWidthScale: number?,
     controlMinWidth: number?,
@@ -14038,10 +14077,11 @@ function componentRow.create(
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
     local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
-    local minH = o.minHeight or style.Layout.RowHeight
     local padH = style.Layout.RowPadH
     local padV = style.Layout.RowPadV
-    local innerMinH = math.max(24, minH - padV * 2)
+    local ctrlH = o.controlHeight or 0
+    local minH = math.max(o.minHeight or style.Layout.RowHeight, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local innerMinH = math.max(24, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -14082,7 +14122,7 @@ function componentRow.create(
 
     -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
     local favBtn: TextButton? = nil
-    local favStarOutline: ImageLabel? = nil
+    local favStarOutline: GuiObject? = nil
     local favStarFilled: TextLabel? = nil
     local isFavorited = false
     local repaintFav: ((boolean) -> ())? = nil
@@ -14120,10 +14160,12 @@ function componentRow.create(
             Font = Enum.Font.GothamBold,
             TextSize = 13,
             TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(favIconPx, favIconPx),
+            Size = UDim2.fromOffset(14, 14),
             Visible = false,
             ZIndex = 6,
             Parent = favBtn,
@@ -14136,7 +14178,7 @@ function componentRow.create(
                 return if isFavorited then tb:get("text") else tb:get("muted")
             end,
             function(col)
-                if favStarOutline then favStarOutline.ImageColor3 = col end
+                if favStarOutline then icons.setColor(favStarOutline, col) end
                 if favStarFilled then favStarFilled.TextColor3 = col end
             end,
             function() return isFavorited end,
@@ -14190,7 +14232,7 @@ function componentRow.create(
     })
 
     local gearBtn: TextButton? = nil
-    local gearIcon: ImageLabel? = nil
+    local gearIcon: GuiObject? = nil
     local settingsActive = false
     local repaintGear: ((boolean) -> ())? = nil
 
@@ -14225,7 +14267,7 @@ function componentRow.create(
                 return if settingsActive then tb:get("text") else tb:get("muted")
             end,
             function(col)
-                if gearIcon then gearIcon.ImageColor3 = col end
+                if gearIcon then icons.setColor(gearIcon, col) end
             end,
             function() return settingsActive end,
             function() return window._animations end
@@ -14264,6 +14306,8 @@ function componentRow.create(
 
     local currentlyStacked = forceStacked
     local extraHeaderOrder = 1
+    local savedInlineSize: UDim2? = nil
+    local savedInlineAuto: Enum.AutomaticSize? = nil
 
     local function recalcLayout()
         if not row.Parent then return end
@@ -14275,15 +14319,24 @@ function componentRow.create(
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then
+                    if not adaptiveField then
+                        savedInlineSize = controlSlot.Size
+                        savedInlineAuto = controlSlot.AutomaticSize
+                    end
                     bottomRow.Visible = true
                     controlSlot.Parent = bottomRow
-                    controlSlot.Size = UDim2.new(1, 0, 0, 0)
+                    controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
                     controlSlot.AutomaticSize = Enum.AutomaticSize.Y
                     if controlGapFrame then controlGapFrame.Visible = false end
                 else
                     bottomRow.Visible = false
                     controlSlot.Parent = rightCluster
-                    controlSlot.AutomaticSize = Enum.AutomaticSize.X
+                    if adaptiveField then
+                        controlSlot.AutomaticSize = Enum.AutomaticSize.None
+                    else
+                        controlSlot.AutomaticSize = savedInlineAuto or Enum.AutomaticSize.X
+                        controlSlot.Size = savedInlineSize or UDim2.fromOffset(0, innerMinH)
+                    end
                     if controlGapFrame then controlGapFrame.Visible = true end
                 end
             end
@@ -14293,12 +14346,22 @@ function componentRow.create(
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
             elseif currentlyStacked and adaptiveField then
+                controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
             end
         end
 
         local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local nameW = math.max(48, math.floor(availW - favColumnW - rightW - style.Layout.NameToControlGap))
+        if rightW == 0 then
+            if hasSettings then
+                rightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
+            end
+            if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
+                rightW += controlSlot.Size.X.Offset
+            end
+        end
+        local gapW = if rightW > 0 then style.Layout.NameToControlGap else 0
+        local nameW = math.max(0, math.floor(availW - favColumnW - rightW - gapW))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
     end
 
@@ -16692,6 +16755,7 @@ __modules["src/utility/icons"] = function(script, require)
 -- Complete Lucide Icons Roblox catalog (lucide.dev / Footagesus + Fluent legacy aliases)
 
 local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 
 local assets: { [string]: string } = {
     ["a-arrow-down"] = "rbxassetid://92867583610071",
@@ -18543,6 +18607,85 @@ local aliases: { [string]: string } = {
     ["grid"] = "layout-grid",
 }
 
+-- Pure-code Zero-Asset glyph table (zero rbxassetid:// requests when ZeroAsset or SecureMode is active)
+local glyphs: { [string]: string } = {
+    ["star"] = "\u{2606}",
+    ["settings"] = "\u{2699}",
+    ["cog"] = "\u{2699}",
+    ["chevron-down"] = "\u{25BE}",
+    ["chevron-up"] = "\u{25B4}",
+    ["chevron-right"] = "\u{25B8}",
+    ["chevron-left"] = "\u{25C2}",
+    ["chevrons-left"] = "\u{00AB}",
+    ["chevrons-right"] = "\u{00BB}",
+    ["search"] = "\u{2315}",
+    ["x"] = "\u{2715}",
+    ["minus"] = "\u{2212}",
+    ["plus"] = "+",
+    ["check"] = "\u{2713}",
+    ["check-circle"] = "\u{2713}",
+    ["layout-grid"] = "\u{229E}",
+    ["user"] = "\u{25CF}",
+    ["users"] = "\u{25CF}",
+    ["rotate-ccw"] = "\u{21BA}",
+    ["rotate-cw"] = "\u{21BB}",
+    ["refresh-cw"] = "\u{21BB}",
+    ["eye"] = "\u{25C9}",
+    ["eye-off"] = "\u{25CE}",
+    ["info"] = "i",
+    ["alert-circle"] = "!",
+    ["alert-triangle"] = "\u{25B3}",
+    ["sliders-horizontal"] = "\u{2261}",
+    ["zap"] = "\u{26A1}",
+    ["palette"] = "\u{25D0}",
+    ["maximize-2"] = "\u{2922}",
+    ["minimize-2"] = "\u{2212}",
+    ["ellipsis"] = "\u{2022}\u{2022}\u{2022}",
+    ["more-horizontal"] = "\u{2022}\u{2022}\u{2022}",
+    ["trash"] = "\u{232B}",
+    ["trash-2"] = "\u{232B}",
+    ["copy"] = "\u{2750}",
+    ["download"] = "\u{2193}",
+    ["upload"] = "\u{2191}",
+    ["folder"] = "\u{25A4}",
+    ["sparkles"] = "\u{2726}",
+    ["bell"] = "\u{25C8}",
+    ["toggle-right"] = "\u{25CF}",
+    ["toggle-left"] = "\u{25CB}",
+    ["list"] = "\u{2261}",
+    ["type"] = "T",
+    ["keyboard"] = "\u{2328}",
+    ["mouse-pointer"] = "\u{25B7}",
+    ["file-text"] = "\u{2261}",
+    ["house"] = "\u{2302}",
+    ["wrench"] = "\u{2692}",
+    ["shield"] = "\u{25C6}",
+    ["lock"] = "\u{25A3}",
+    ["unlock"] = "\u{25A1}",
+    ["pencil"] = "\u{270E}",
+    ["sun"] = "\u{2600}",
+    ["moon"] = "\u{263E}",
+    ["arrow-up"] = "\u{2191}",
+    ["arrow-down"] = "\u{2193}",
+    ["arrow-left"] = "\u{2190}",
+    ["arrow-right"] = "\u{2192}",
+    ["panel-left-close"] = "\u{00AB}",
+    ["panel-left-open"] = "\u{00BB}",
+    ["code"] = "<>",
+    ["terminal"] = ">_",
+    ["compass"] = "\u{25CE}",
+    ["layers"] = "\u{2261}",
+    ["box"] = "\u{25A1}",
+    ["globe"] = "\u{25CE}",
+    ["heart"] = "\u{2661}",
+    ["bookmark"] = "\u{25C7}",
+    ["pin"] = "\u{25C6}",
+    ["play"] = "\u{25B6}",
+    ["pause"] = "||",
+    ["square"] = "\u{25A0}",
+    ["circle"] = "\u{25CB}",
+}
+
 local function normalizeName(name: string): string
     local cleaned = name:gsub("^lucide%-", "")
     cleaned = cleaned:gsub("(%l)(%u)", "%1-%2"):gsub("(%u+)(%u%l)", "%1-%2")
@@ -18552,6 +18695,7 @@ end
 
 local icons = {}
 icons.assets = assets
+icons.glyphs = glyphs
 
 function icons.isCustomAsset(icon: (string | number)?): boolean
     if typeof(icon) == "number" then
@@ -18561,6 +18705,28 @@ function icons.isCustomAsset(icon: (string | number)?): boolean
         return icon:match("^rbxassetid://") ~= nil or icon:match("^rbxthumb://") ~= nil or icon:match("^%d+$") ~= nil
     end
     return false
+end
+
+function icons.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
+    return runtime.isZeroAsset(explicitFlag, contextInst)
+end
+
+function icons.setZeroAsset(enabled: boolean?)
+    runtime.setZeroAsset(enabled)
+end
+
+function icons.getGlyph(icon: (string | number)?): string
+    if typeof(icon) == "string" and icon ~= "" and not icons.isCustomAsset(icon) then
+        local key = normalizeName(icon)
+        if glyphs[key] then
+            return glyphs[key]
+        end
+        local aliased = aliases[key]
+        if aliased and glyphs[aliased] then
+            return glyphs[aliased]
+        end
+    end
+    return "\u{2022}"
 end
 
 function icons.get(icon: (string | number)?): string?
@@ -18603,12 +18769,73 @@ function icons.list(): { string }
     return keys
 end
 
-function icons.create(icon: (string | number)?, props: { [string]: any }?): ImageLabel?
+function icons.setColor(inst: Instance?, color: Color3)
+    if not inst then return end
+    if inst:IsA("TextLabel") then
+        (inst :: TextLabel).TextColor3 = color
+    elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+        (inst :: any).ImageColor3 = color
+    end
+end
+
+function icons.setIcon(inst: Instance?, icon: (string | number)?)
+    if not inst or icon == nil then return end
+    if inst:IsA("TextLabel") then
+        (inst :: TextLabel).Text = icons.getGlyph(icon)
+    elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+        local asset = icons.get(icon)
+        if asset then
+            (inst :: any).Image = asset
+        end
+    end
+end
+
+function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     local assetId = icons.get(icon)
     if not assetId then
         return nil
     end
     local isCustom = icons.isCustomAsset(icon)
+    local parentInst = if props then props.Parent else nil
+    local forceAsset = props ~= nil and props.ForceAsset == true
+    local useZeroAsset = (not forceAsset) and runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst)
+    local isSecure = runtime.isSecureMode(nil, parentInst)
+
+    if useZeroAsset and ((not isCustom) or isSecure) then
+        local sizePx = 14
+        if props and props.Size and (typeof(props.Size) == "UDim2" or typeof(props.Size) == "table") then
+            local s = props.Size :: any
+            if s.X and typeof(s.X.Offset) == "number" and s.X.Offset > 0 then
+                sizePx = s.X.Offset
+            end
+        end
+        local config: { [string]: any } = {
+            Name = "Icon",
+            Text = icons.getGlyph(icon),
+            Font = Enum.Font.GothamMedium,
+            TextSize = math.clamp(math.round(sizePx * 0.92), 10, 22),
+            TextColor3 = Color3.fromRGB(221, 221, 221),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(18, 18),
+        }
+        if props then
+            for k, v in pairs(props) do
+                if k == "ImageColor3" then
+                    if not isCustom then
+                        config.TextColor3 = v
+                    end
+                elseif k == "ImageTransparency" then
+                    config.TextTransparency = v
+                elseif k ~= "ScaleType" and k ~= "Image" and k ~= "ZeroAsset" and k ~= "ForceAsset" then
+                    config[k] = v
+                end
+            end
+        end
+        return instance.create("TextLabel", config)
+    end
+
     local config: { [string]: any } = {
         Name = "Icon",
         Image = assetId,
@@ -18619,7 +18846,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): Imag
     }
     if props then
         for k, v in pairs(props) do
-            if not (isCustom and k == "ImageColor3") then
+            if k ~= "ZeroAsset" and k ~= "ForceAsset" and not (isCustom and k == "ImageColor3") then
                 config[k] = v
             end
         end
@@ -20162,11 +20389,81 @@ __modules["src/utility/runtime"] = function(script, require)
 
 local runtime = {}
 
+local function resolveHostFn(name: string): any
+    local ok, fn = pcall(function()
+        local env = getfenv() :: any
+        if typeof(env) == "table" then
+            if typeof(env[name]) == "function" then
+                return env[name]
+            end
+            if typeof(env["getgenv"]) == "function" then
+                local gOk, genv = pcall(env["getgenv"])
+                if gOk and typeof(genv) == "table" and typeof(genv[name]) == "function" then
+                    return genv[name]
+                end
+            end
+        end
+        return nil
+    end)
+    return if ok and typeof(fn) == "function" then fn else nil
+end
+
+local function readHostFlag(name: string): boolean?
+    local ok, val = pcall(function()
+        local env = getfenv() :: any
+        if typeof(env) == "table" then
+            if typeof(env["getgenv"]) == "function" then
+                local gOk, genv = pcall(env["getgenv"])
+                if gOk and typeof(genv) == "table" and typeof(genv[name]) == "boolean" then
+                    return genv[name]
+                end
+            end
+            if typeof(env[name]) == "boolean" then
+                return env[name]
+            end
+        end
+        if typeof(_G) == "table" and typeof((_G :: any)[name]) == "boolean" then
+            return (_G :: any)[name]
+        end
+        return nil
+    end)
+    return if ok and typeof(val) == "boolean" then val else nil
+end
+
+local cachedCloneRef: ((any) -> any)? = resolveHostFn("cloneref")
+local cachedGethui: (() -> any)? = resolveHostFn("gethui")
+local cachedProtectGui: ((Instance) -> ())? = (function(): ((Instance) -> ())?
+    local fn = resolveHostFn("protect_gui") or resolveHostFn("protectgui")
+    if fn then return fn end
+    local ok, synFn = pcall(function()
+        local env = getfenv() :: any
+        local synTbl = if typeof(env) == "table" then env["syn"] else nil
+        if typeof(synTbl) == "table" and typeof(synTbl["protect_gui"]) == "function" then
+            return synTbl["protect_gui"]
+        end
+        return nil
+    end)
+    return if ok and typeof(synFn) == "function" then synFn else nil
+end)()
+
+function runtime.cloneRef<T>(inst: T): T
+    if inst ~= nil and cachedCloneRef then
+        local ok, cloned = pcall(cachedCloneRef, inst)
+        if ok and cloned ~= nil then
+            return cloned
+        end
+    end
+    return inst
+end
+
 local function safeGetService(serviceName: string): any
     local ok, service = pcall(function()
         return game:GetService(serviceName)
     end)
-    return if ok then service else nil
+    if ok and service ~= nil then
+        return runtime.cloneRef(service)
+    end
+    return nil
 end
 
 runtime.Players = safeGetService("Players") :: Players
@@ -20179,22 +20476,117 @@ runtime.GuiService = safeGetService("GuiService") :: GuiService
 runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
--- Resolve optional host global once outside hot paths so Luau VM optimizations stay intact elsewhere.
-local cachedGethui: (() -> any)? = nil
-do
-    local ok, fn = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" and typeof(env["gethui"]) == "function" then
-            return env["gethui"]
-        end
-        return nil
-    end)
-    if ok and typeof(fn) == "function" then
-        cachedGethui = fn
-    end
+runtime._secureMode = nil :: boolean?
+runtime._zeroAsset = nil :: boolean?
+local scopedSecure: boolean? = nil
+local scopedZeroAsset: boolean? = nil
+local secureRoots: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local zeroAssetRoots: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+function runtime.setSecureMode(enabled: boolean?)
+    runtime._secureMode = if enabled == nil then nil else (enabled == true)
 end
 
-local coreGuiWritable: boolean? = nil
+function runtime.setZeroAsset(enabled: boolean?)
+    runtime._zeroAsset = if enabled == nil then nil else (enabled == true)
+end
+
+function runtime.registerRootMode(root: Instance, secure: boolean, zeroAsset: boolean)
+    if not root then return end
+    if secure then secureRoots[root] = true end
+    if zeroAsset or secure then zeroAssetRoots[root] = true end
+end
+
+local function hasRootFlag(inst: Instance?, map: { [Instance]: boolean }): boolean
+    local cur = inst
+    local hops = 0
+    while cur and hops < 24 do
+        if map[cur] then return true end
+        cur = cur.Parent
+        hops += 1
+    end
+    return false
+end
+
+function runtime.isSecureMode(explicitFlag: boolean?, contextInst: Instance?): boolean
+    if typeof(explicitFlag) == "boolean" then
+        return explicitFlag
+    end
+    if scopedSecure ~= nil then
+        return scopedSecure
+    end
+    if contextInst and hasRootFlag(contextInst, secureRoots) then
+        return true
+    end
+    if runtime._secureMode ~= nil then
+        return runtime._secureMode
+    end
+    return readHostFlag("SecureMode") == true
+end
+
+function runtime.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
+    if typeof(explicitFlag) == "boolean" then
+        return explicitFlag
+    end
+    if scopedZeroAsset ~= nil then
+        return scopedZeroAsset
+    end
+    if contextInst and hasRootFlag(contextInst, zeroAssetRoots) then
+        return true
+    end
+    if runtime._zeroAsset ~= nil then
+        return runtime._zeroAsset
+    end
+    if readHostFlag("ZeroAsset") == true or readHostFlag("ZeroAssetFootprint") == true then
+        return true
+    end
+    return runtime.isSecureMode(nil, contextInst)
+end
+
+function runtime.withMode<T>(secure: boolean, zeroAsset: boolean, fn: () -> T): T
+    local prevSec, prevZero = scopedSecure, scopedZeroAsset
+    scopedSecure = secure
+    scopedZeroAsset = zeroAsset or secure
+    local ok, res = pcall(fn)
+    scopedSecure = prevSec
+    scopedZeroAsset = prevZero
+    if not ok then
+        error(res, 0)
+    end
+    return res
+end
+
+local RAND_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+local randCounter = 0
+
+function runtime.randomName(length: number?): string
+    local len = math.clamp(length or 16, 8, 32)
+    randCounter += 1
+    local hs = runtime.HttpService
+    if hs and typeof((hs :: any).GenerateGUID) == "function" then
+        local ok, guid = pcall(function()
+            return hs:GenerateGUID(false)
+        end)
+        if ok and typeof(guid) == "string" and #guid >= len then
+            local clean = guid:gsub("-", "")
+            return clean:sub(1, len)
+        end
+    end
+    local seed = math.floor((os.clock() * 1000000) + randCounter * 7919)
+    local out = table.create(len)
+    for i = 1, len do
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        local idx = (seed % #RAND_CHARS) + 1
+        out[i] = RAND_CHARS:sub(idx, idx)
+    end
+    return table.concat(out)
+end
+
+function runtime.protectGui(gui: Instance)
+    if cachedProtectGui and gui then
+        pcall(cachedProtectGui, gui)
+    end
+end
 
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
 local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
@@ -20296,37 +20688,48 @@ function runtime.getTextSize(text: string, textSize: number, font: any, frameSiz
     return Vector2.new(approxW, lines * math.max(14, textSize + 4))
 end
 
-local function canWriteCoreGui(): boolean
-    if coreGuiWritable ~= nil then
-        return coreGuiWritable
+local function getPlayerGui(): Instance?
+    local player = runtime.getLocalPlayer()
+    if not player then return nil end
+    local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
+    if not playerGui and typeof((player :: any).WaitForChild) == "function" then
+        local okWait, waited = pcall(function()
+            return player:WaitForChild("PlayerGui", 2)
+        end)
+        if okWait and waited then
+            playerGui = waited
+        end
     end
-    if not runtime.CoreGui then
-        coreGuiWritable = false
-        return false
-    end
-    local testOk = pcall(function()
-        local folder = Instance.new("Folder")
-        folder.Parent = runtime.CoreGui
-        folder:Destroy()
-    end)
-    coreGuiWritable = testOk
-    return testOk
+    return playerGui
 end
 
-function runtime.getGuiParent(preferredParent: Instance?): Instance
+local function resolveCoreGuiTarget(secure: boolean): Instance?
+    local cg = runtime.CoreGui
+    if not cg then return nil end
+    if secure then
+        local okRg, rg = pcall(function()
+            return cg:FindFirstChild("RobloxGui")
+        end)
+        if okRg and rg and typeof(rg) == "Instance" then
+            return rg
+        end
+    end
+    return cg
+end
+
+function runtime.getGuiParent(preferredParent: Instance?, secure: boolean?): Instance
     if preferredParent and typeof(preferredParent) == "Instance" then
         return preferredParent
     end
 
+    local isSecure = runtime.isSecureMode(secure)
+
     if runtime.RunService and runtime.RunService:IsStudio() then
-        local player = runtime.getLocalPlayer()
-        if player then
-            local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
-            if playerGui then
-                return playerGui
-            end
+        local playerGui = getPlayerGui()
+        if playerGui then
+            return playerGui
         end
-        if canWriteCoreGui() then
+        if runtime.CoreGui then
             return runtime.CoreGui
         end
     end
@@ -20338,27 +20741,93 @@ function runtime.getGuiParent(preferredParent: Instance?): Instance
         end
     end
 
-    if canWriteCoreGui() then
-        return runtime.CoreGui
+    local cgTarget = resolveCoreGuiTarget(isSecure)
+    if cgTarget then
+        return cgTarget
     end
 
-    local player = runtime.getLocalPlayer()
-    if player then
-        local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:FindFirstChild("PlayerGui")
-        if not playerGui and typeof((player :: any).WaitForChild) == "function" then
-            local okWait, waited = pcall(function()
-                return player:WaitForChild("PlayerGui", 2)
-            end)
-            if okWait and waited then
-                playerGui = waited
-            end
-        end
+    local playerGui = getPlayerGui()
+    if playerGui then
+        return playerGui
+    end
+
+    error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
+end
+
+-- Zero-probe secure GUI mounting: never spawns dummy CoreGui probe folders
+function runtime.mountGui(gui: Instance, preferredParent: Instance?, secure: boolean?): Instance
+    local isSecure = runtime.isSecureMode(secure)
+    if preferredParent and typeof(preferredParent) == "Instance" then
+        gui.Parent = preferredParent
+        return preferredParent
+    end
+
+    if runtime.RunService and runtime.RunService:IsStudio() then
+        local playerGui = getPlayerGui()
         if playerGui then
+            gui.Parent = playerGui
             return playerGui
         end
     end
 
+    if cachedGethui then
+        local ok, container = pcall(cachedGethui)
+        if ok and container and typeof(container) == "Instance" then
+            local parentOk = pcall(function()
+                gui.Parent = container
+            end)
+            if parentOk and gui.Parent == container then
+                return container
+            end
+        end
+    end
+
+    local cgTarget = resolveCoreGuiTarget(isSecure)
+    if cgTarget then
+        runtime.protectGui(gui)
+        local parentOk = pcall(function()
+            gui.Parent = cgTarget
+        end)
+        if parentOk and gui.Parent == cgTarget then
+            return cgTarget
+        end
+        if cgTarget ~= runtime.CoreGui and runtime.CoreGui then
+            local fallbackOk = pcall(function()
+                gui.Parent = runtime.CoreGui
+            end)
+            if fallbackOk and gui.Parent == runtime.CoreGui then
+                return runtime.CoreGui
+            end
+        end
+    end
+
+    local playerGui = getPlayerGui()
+    if playerGui then
+        gui.Parent = playerGui
+        return playerGui
+    end
+
     error("[SubUI] No supported GUI container (PlayerGui, CoreGui, or gethui) is available in this runtime environment.")
+end
+
+local function normalizeTweenProps(inst: Instance, props: { [string]: any }): { [string]: any }
+    if not inst:IsA("TextLabel") then
+        return props
+    end
+    if props.ImageColor3 == nil and props.ImageTransparency == nil then
+        return props
+    end
+    local mapped: { [string]: any } = {}
+    for k, v in pairs(props) do
+        if k == "ImageColor3" then
+            mapped.TextColor3 = v
+        elseif k == "ImageTransparency" then
+            mapped.TextTransparency = v
+        else
+            mapped[k] = v
+        end
+    end
+    return mapped
 end
 
 function runtime.tween(
@@ -20368,19 +20837,20 @@ function runtime.tween(
     animated: boolean?
 ): Tween?
     if not inst then return nil end
-    runtime.cancelTweens(inst, props)
+    local targetProps = normalizeTweenProps(inst, props)
+    runtime.cancelTweens(inst, targetProps)
     if animated == false or not runtime.TweenService then
-        for k, v in pairs(props) do
+        for k, v in pairs(targetProps) do
             pcall(function() (inst :: any)[k] = v end)
         end
         return nil
     end
 
     local okCreate, tw = pcall(function()
-        return runtime.TweenService:Create(inst, info, props)
+        return runtime.TweenService:Create(inst, info, targetProps)
     end)
     if not okCreate or not tw then
-        for k, v in pairs(props) do
+        for k, v in pairs(targetProps) do
             pcall(function() (inst :: any)[k] = v end)
         end
         return nil
@@ -20388,13 +20858,13 @@ function runtime.tween(
 
     local byProperty = activeTweens[inst] or {}
     activeTweens[inst] = byProperty
-    for property in pairs(props) do
+    for property in pairs(targetProps) do
         byProperty[property] = tw
     end
     tw.Completed:Connect(function()
         local current = activeTweens[inst]
         if not current then return end
-        for property in pairs(props) do
+        for property in pairs(targetProps) do
             if current[property] == tw then
                 current[property] = nil
             end
@@ -20956,11 +21426,19 @@ function themeBinder.new(): ThemeBinder
 end
 
 function themeBinder:bind(inst: Instance, property: string, token: string)
+    local resolvedProp = property
+    if inst:IsA("TextLabel") then
+        if resolvedProp == "ImageColor3" then
+            resolvedProp = "TextColor3"
+        elseif resolvedProp == "ImageTransparency" then
+            resolvedProp = "TextTransparency"
+        end
+    end
     local bindings = self._bindings
     local idx = #bindings + 1
     local binding: Binding = {
         instance = inst,
-        property = property,
+        property = resolvedProp,
         token = token,
         _idx = idx,
     }
@@ -20983,7 +21461,7 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
         end
     end)
     if self._currentPalette and self._currentPalette[token] then
-        (inst :: any)[property] = self._currentPalette[token]
+        (inst :: any)[resolvedProp] = self._currentPalette[token]
     end
 end
 

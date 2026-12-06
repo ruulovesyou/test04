@@ -106,7 +106,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     -- Expandable description beneath topRow
     local expandBtn: TextButton? = nil
-    local expandIcon: ImageLabel? = nil
+    local expandIcon: GuiObject? = nil
     local descClip: Frame? = nil
     local descLabel: TextLabel? = nil
     local descExpanded = not expandableDesc
@@ -163,8 +163,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 local myToken = descToken
                 local anim = window._animations
                 if expandIcon then
-                    local nextImg = icons.get(if descExpanded then "minus" else "plus")
-                    if nextImg then expandIcon.Image = nextImg end
+                    icons.setIcon(expandIcon, if descExpanded then "minus" else "plus")
                 end
                 if not descClip or not descLabel then return end
                 runtime.cancelTweens(descClip, { Size = true })
@@ -188,7 +187,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 end
             end
             expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = expandBtn:FindFirstChild("Icon") :: ImageLabel?
+            expandIcon = expandBtn:FindFirstChild("Icon") :: GuiObject?
         end
     end
 

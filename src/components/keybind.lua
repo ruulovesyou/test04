@@ -148,18 +148,19 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
+    local ctrlH = if resolved.height == "compact" then 26 else 28
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = ctrlH,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
         controlMinWidth = 104,
         controlMaxWidth = 148,
     })
     local row = rowMeta.row
     local headHost = rowMeta.topRow
-    local ctrlH = if resolved.height == "compact" then 26 else 28
 
     -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
     local cluster = instance.create("Frame", {
@@ -276,7 +277,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Visible = false,
-            LayoutOrder = 2,
+            LayoutOrder = 3,
             Parent = row,
         }) :: Frame
         descLabel = instance.create("TextLabel", {

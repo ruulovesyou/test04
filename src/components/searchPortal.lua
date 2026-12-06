@@ -164,7 +164,7 @@ function searchPortal.attach(win: any, initScope: any)
                 slot.accentBar.BackgroundTransparency = 1
                 slot.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
                 if slot.icon then
-                    slot.icon.ImageColor3 = if isSel then tb:get("accent") else tb:get("muted")
+                    icons.setColor(slot.icon, if isSel then tb:get("accent") else tb:get("muted"))
                 end
             end
         end
@@ -398,9 +398,8 @@ function searchPortal.attach(win: any, initScope: any)
                 local pathText = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 slot.badge.Text = emphasizeMatch(pathText, q)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
-                local asset = icons.get(iconName)
-                if slot.icon and asset then
-                    slot.icon.Image = asset
+                if slot.icon then
+                    icons.setIcon(slot.icon, iconName)
                 end
                 slot.btn.Visible = true
             else

@@ -58,12 +58,17 @@ function window.new(framework: any, props: { [string]: any }?)
     local isCustomLogo = icons.isCustomAsset(logoInput)
     local explicitScale = props.Scale or props.scale
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
+    local explicitSecure = if typeof(props.SecureMode) == "boolean" then props.SecureMode elseif typeof(props.secureMode) == "boolean" then props.secureMode else nil
+    local explicitZero = if typeof(props.ZeroAsset) == "boolean" then props.ZeroAsset elseif typeof(props.zeroAsset) == "boolean" then props.zeroAsset else nil
+    local secureMode = runtime.isSecureMode(explicitSecure)
+    local zeroAssetMode = runtime.isZeroAsset(explicitZero) or secureMode
 
     local initScope = lifecycle.new()
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
-    local baseW = math.max(380, if typeof(initialSize) == "table" and initialSize.X then initialSize.X.Offset else 980)
-    local baseH = math.max(280, if typeof(initialSize) == "table" and initialSize.Y then initialSize.Y.Offset else 640)
+    local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
+    local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
+    local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
     local autoScale = typeof(explicitScale) ~= "number"
     local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
 
@@ -71,22 +76,22 @@ function window.new(framework: any, props: { [string]: any }?)
     local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
     local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
-    local guiParent = runtime.getGuiParent(props.Parent or props.parent)
     local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
     screenGui = instance.create("ScreenGui", {
-        Name = "SubUI_" .. winTitle:gsub("%s+", ""),
+        Name = if secureMode then runtime.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
         ResetOnSpawn = false,
         DisplayOrder = displayOrder,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        Parent = guiParent,
     }) :: ScreenGui
+    runtime.registerRootMode(screenGui :: ScreenGui, secureMode, zeroAssetMode)
+    runtime.mountGui(screenGui :: ScreenGui, props.Parent or props.parent, secureMode)
 
     local tb = initScope:add(themeBinder.new())
     local reg = initScope:add(registry.new())
     local layoutSignal = initScope:add(Signal.new())
 
     local main = instance.create("Frame", {
-        Name = "WindowFrame",
+        Name = if secureMode then runtime.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
@@ -514,7 +519,7 @@ function window.new(framework: any, props: { [string]: any }?)
     tb:bind(gripV, "BackgroundColor3", "muted")
 
     local reopen = instance.create("TextButton", {
-        Name = "ReopenPill",
+        Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
         AutoButtonColor = false,
         AnchorPoint = Vector2.new(0.5, 0),
@@ -673,6 +678,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapsed = false,
         _touch = false,
         _animations = true,
+        _secureMode = secureMode,
+        _zeroAsset = zeroAssetMode,
         _navOrderCounter = 1,
     }, window)
 
@@ -1614,8 +1621,7 @@ function window:SetCollapsed(collapsed: boolean)
     end
 
     if self._collapseIcon then
-        local ic = icons.get(if collapsed then "chevrons-right" else "chevrons-left")
-        if ic then self._collapseIcon.Image = ic end
+        icons.setIcon(self._collapseIcon, if collapsed then "chevrons-right" else "chevrons-left")
     end
 
     for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end

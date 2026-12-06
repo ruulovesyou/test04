@@ -29,16 +29,17 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
+    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
         hoverSurface = false,
+        controlHeight = btnH,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
     })
 
-    local btnH = if resolved.height == "compact" then 26 elseif resolved.height == "large" then 34 else 30
     local actionText = props.ButtonText or props.buttonText or "Run"
     local btn = instance.create("TextButton", {
         Name = "ActionButton",

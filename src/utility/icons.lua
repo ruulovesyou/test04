@@ -3,6 +3,7 @@
 -- Complete Lucide Icons Roblox catalog (lucide.dev / Footagesus + Fluent legacy aliases)
 
 local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 
 local assets: { [string]: string } = {
     ["a-arrow-down"] = "rbxassetid://92867583610071",
@@ -1854,6 +1855,85 @@ local aliases: { [string]: string } = {
     ["grid"] = "layout-grid",
 }
 
+-- Pure-code Zero-Asset glyph table (zero rbxassetid:// requests when ZeroAsset or SecureMode is active)
+local glyphs: { [string]: string } = {
+    ["star"] = "\u{2606}",
+    ["settings"] = "\u{2699}",
+    ["cog"] = "\u{2699}",
+    ["chevron-down"] = "\u{25BE}",
+    ["chevron-up"] = "\u{25B4}",
+    ["chevron-right"] = "\u{25B8}",
+    ["chevron-left"] = "\u{25C2}",
+    ["chevrons-left"] = "\u{00AB}",
+    ["chevrons-right"] = "\u{00BB}",
+    ["search"] = "\u{2315}",
+    ["x"] = "\u{2715}",
+    ["minus"] = "\u{2212}",
+    ["plus"] = "+",
+    ["check"] = "\u{2713}",
+    ["check-circle"] = "\u{2713}",
+    ["layout-grid"] = "\u{229E}",
+    ["user"] = "\u{25CF}",
+    ["users"] = "\u{25CF}",
+    ["rotate-ccw"] = "\u{21BA}",
+    ["rotate-cw"] = "\u{21BB}",
+    ["refresh-cw"] = "\u{21BB}",
+    ["eye"] = "\u{25C9}",
+    ["eye-off"] = "\u{25CE}",
+    ["info"] = "i",
+    ["alert-circle"] = "!",
+    ["alert-triangle"] = "\u{25B3}",
+    ["sliders-horizontal"] = "\u{2261}",
+    ["zap"] = "\u{26A1}",
+    ["palette"] = "\u{25D0}",
+    ["maximize-2"] = "\u{2922}",
+    ["minimize-2"] = "\u{2212}",
+    ["ellipsis"] = "\u{2022}\u{2022}\u{2022}",
+    ["more-horizontal"] = "\u{2022}\u{2022}\u{2022}",
+    ["trash"] = "\u{232B}",
+    ["trash-2"] = "\u{232B}",
+    ["copy"] = "\u{2750}",
+    ["download"] = "\u{2193}",
+    ["upload"] = "\u{2191}",
+    ["folder"] = "\u{25A4}",
+    ["sparkles"] = "\u{2726}",
+    ["bell"] = "\u{25C8}",
+    ["toggle-right"] = "\u{25CF}",
+    ["toggle-left"] = "\u{25CB}",
+    ["list"] = "\u{2261}",
+    ["type"] = "T",
+    ["keyboard"] = "\u{2328}",
+    ["mouse-pointer"] = "\u{25B7}",
+    ["file-text"] = "\u{2261}",
+    ["house"] = "\u{2302}",
+    ["wrench"] = "\u{2692}",
+    ["shield"] = "\u{25C6}",
+    ["lock"] = "\u{25A3}",
+    ["unlock"] = "\u{25A1}",
+    ["pencil"] = "\u{270E}",
+    ["sun"] = "\u{2600}",
+    ["moon"] = "\u{263E}",
+    ["arrow-up"] = "\u{2191}",
+    ["arrow-down"] = "\u{2193}",
+    ["arrow-left"] = "\u{2190}",
+    ["arrow-right"] = "\u{2192}",
+    ["panel-left-close"] = "\u{00AB}",
+    ["panel-left-open"] = "\u{00BB}",
+    ["code"] = "<>",
+    ["terminal"] = ">_",
+    ["compass"] = "\u{25CE}",
+    ["layers"] = "\u{2261}",
+    ["box"] = "\u{25A1}",
+    ["globe"] = "\u{25CE}",
+    ["heart"] = "\u{2661}",
+    ["bookmark"] = "\u{25C7}",
+    ["pin"] = "\u{25C6}",
+    ["play"] = "\u{25B6}",
+    ["pause"] = "||",
+    ["square"] = "\u{25A0}",
+    ["circle"] = "\u{25CB}",
+}
+
 local function normalizeName(name: string): string
     local cleaned = name:gsub("^lucide%-", "")
     cleaned = cleaned:gsub("(%l)(%u)", "%1-%2"):gsub("(%u+)(%u%l)", "%1-%2")
@@ -1863,6 +1943,7 @@ end
 
 local icons = {}
 icons.assets = assets
+icons.glyphs = glyphs
 
 function icons.isCustomAsset(icon: (string | number)?): boolean
     if typeof(icon) == "number" then
@@ -1872,6 +1953,28 @@ function icons.isCustomAsset(icon: (string | number)?): boolean
         return icon:match("^rbxassetid://") ~= nil or icon:match("^rbxthumb://") ~= nil or icon:match("^%d+$") ~= nil
     end
     return false
+end
+
+function icons.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
+    return runtime.isZeroAsset(explicitFlag, contextInst)
+end
+
+function icons.setZeroAsset(enabled: boolean?)
+    runtime.setZeroAsset(enabled)
+end
+
+function icons.getGlyph(icon: (string | number)?): string
+    if typeof(icon) == "string" and icon ~= "" and not icons.isCustomAsset(icon) then
+        local key = normalizeName(icon)
+        if glyphs[key] then
+            return glyphs[key]
+        end
+        local aliased = aliases[key]
+        if aliased and glyphs[aliased] then
+            return glyphs[aliased]
+        end
+    end
+    return "\u{2022}"
 end
 
 function icons.get(icon: (string | number)?): string?
@@ -1914,12 +2017,73 @@ function icons.list(): { string }
     return keys
 end
 
-function icons.create(icon: (string | number)?, props: { [string]: any }?): ImageLabel?
+function icons.setColor(inst: Instance?, color: Color3)
+    if not inst then return end
+    if inst:IsA("TextLabel") then
+        (inst :: TextLabel).TextColor3 = color
+    elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+        (inst :: any).ImageColor3 = color
+    end
+end
+
+function icons.setIcon(inst: Instance?, icon: (string | number)?)
+    if not inst or icon == nil then return end
+    if inst:IsA("TextLabel") then
+        (inst :: TextLabel).Text = icons.getGlyph(icon)
+    elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+        local asset = icons.get(icon)
+        if asset then
+            (inst :: any).Image = asset
+        end
+    end
+end
+
+function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     local assetId = icons.get(icon)
     if not assetId then
         return nil
     end
     local isCustom = icons.isCustomAsset(icon)
+    local parentInst = if props then props.Parent else nil
+    local forceAsset = props ~= nil and props.ForceAsset == true
+    local useZeroAsset = (not forceAsset) and runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst)
+    local isSecure = runtime.isSecureMode(nil, parentInst)
+
+    if useZeroAsset and ((not isCustom) or isSecure) then
+        local sizePx = 14
+        if props and props.Size and (typeof(props.Size) == "UDim2" or typeof(props.Size) == "table") then
+            local s = props.Size :: any
+            if s.X and typeof(s.X.Offset) == "number" and s.X.Offset > 0 then
+                sizePx = s.X.Offset
+            end
+        end
+        local config: { [string]: any } = {
+            Name = "Icon",
+            Text = icons.getGlyph(icon),
+            Font = Enum.Font.GothamMedium,
+            TextSize = math.clamp(math.round(sizePx * 0.92), 10, 22),
+            TextColor3 = Color3.fromRGB(221, 221, 221),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(18, 18),
+        }
+        if props then
+            for k, v in pairs(props) do
+                if k == "ImageColor3" then
+                    if not isCustom then
+                        config.TextColor3 = v
+                    end
+                elseif k == "ImageTransparency" then
+                    config.TextTransparency = v
+                elseif k ~= "ScaleType" and k ~= "Image" and k ~= "ZeroAsset" and k ~= "ForceAsset" then
+                    config[k] = v
+                end
+            end
+        end
+        return instance.create("TextLabel", config)
+    end
+
     local config: { [string]: any } = {
         Name = "Icon",
         Image = assetId,
@@ -1930,7 +2094,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): Imag
     }
     if props then
         for k, v in pairs(props) do
-            if not (isCustom and k == "ImageColor3") then
+            if k ~= "ZeroAsset" and k ~= "ForceAsset" and not (isCustom and k == "ImageColor3") then
                 config[k] = v
             end
         end

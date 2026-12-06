@@ -9,6 +9,9 @@ local window = require(script.components.window)
 local SubUI: any
 SubUI = {
     Version = "19.0",
+    ZeroAssetFootprint = true,
+    SecureMode = nil :: boolean?,
+    ZeroAsset = nil :: boolean?,
     Utility = utility,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
@@ -51,8 +54,35 @@ SubUI = {
     _storageAdapter = nil :: any,
 }
 
+function SubUI:SetSecureMode(enabled: boolean?)
+    self.SecureMode = enabled
+    utility.Runtime.setSecureMode(enabled)
+end
+
+function SubUI:IsSecureMode(): boolean
+    return utility.Runtime.isSecureMode(self.SecureMode)
+end
+
+function SubUI:SetZeroAsset(enabled: boolean?)
+    self.ZeroAsset = enabled
+    utility.Runtime.setZeroAsset(enabled)
+end
+
+function SubUI:IsZeroAsset(): boolean
+    return utility.Runtime.isZeroAsset(self.ZeroAsset)
+end
+
 function SubUI:CreateWindow(props: { [string]: any }?)
-    local win = window.new(self, props or {})
+    local opts = props or {}
+    if opts.SecureMode == nil and opts.secureMode == nil and self.SecureMode ~= nil then
+        opts = table.clone(opts)
+        opts.SecureMode = self.SecureMode
+    end
+    if opts.ZeroAsset == nil and opts.zeroAsset == nil and self.ZeroAsset ~= nil then
+        opts = if opts == props then table.clone(opts) else opts
+        opts.ZeroAsset = self.ZeroAsset
+    end
+    local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win
     return win

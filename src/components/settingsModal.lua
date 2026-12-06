@@ -11,7 +11,7 @@ local themes = require(script.Parent.Parent.themes)
 local settingsModal = {}
 
 local function lerpColor(a: any, b: any, t: number): any
-    if typeof(a) == "table" and typeof(a.Lerp) == "function" then
+    if (typeof(a) == "Color3" or typeof(a) == "table") and typeof(a.Lerp) == "function" then
         return a:Lerp(b, t)
     elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
         if typeof(Color3) == "table" and (Color3 :: any).new then
@@ -150,7 +150,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         -- TAB 1: THEMES
         local themesPage = tabPages["Themes"]
-        local themeRows: { [string]: { row: TextButton, label: TextLabel, check: ImageLabel? } } = {}
+        local themeRows: { [string]: { row: TextButton, label: TextLabel, check: GuiObject? } } = {}
 
         local function updateThemeSelectionVisual()
             for tName, item in pairs(themeRows) do
@@ -160,7 +160,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 item.row.BackgroundTransparency = if isSel then 0.2 else 1
                 if item.check then
                     item.check.Visible = isSel
-                    item.check.ImageColor3 = tb:get("accent")
+                    icons.setColor(item.check, tb:get("accent"))
                 end
             end
         end

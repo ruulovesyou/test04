@@ -18,6 +18,7 @@ export type RowOptions = {
     hasSettings: boolean?,
     hideAccessories: boolean?,
     minHeight: number?,
+    controlHeight: number?,
     hoverSurface: boolean?,
     controlWidthScale: number?,
     controlMinWidth: number?,
@@ -113,10 +114,11 @@ function componentRow.create(
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
     local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
-    local minH = o.minHeight or style.Layout.RowHeight
     local padH = style.Layout.RowPadH
     local padV = style.Layout.RowPadV
-    local innerMinH = math.max(24, minH - padV * 2)
+    local ctrlH = o.controlHeight or 0
+    local minH = math.max(o.minHeight or style.Layout.RowHeight, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local innerMinH = math.max(24, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -157,7 +159,7 @@ function componentRow.create(
 
     -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
     local favBtn: TextButton? = nil
-    local favStarOutline: ImageLabel? = nil
+    local favStarOutline: GuiObject? = nil
     local favStarFilled: TextLabel? = nil
     local isFavorited = false
     local repaintFav: ((boolean) -> ())? = nil
@@ -195,10 +197,12 @@ function componentRow.create(
             Font = Enum.Font.GothamBold,
             TextSize = 13,
             TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(favIconPx, favIconPx),
+            Size = UDim2.fromOffset(14, 14),
             Visible = false,
             ZIndex = 6,
             Parent = favBtn,
@@ -211,7 +215,7 @@ function componentRow.create(
                 return if isFavorited then tb:get("text") else tb:get("muted")
             end,
             function(col)
-                if favStarOutline then favStarOutline.ImageColor3 = col end
+                if favStarOutline then icons.setColor(favStarOutline, col) end
                 if favStarFilled then favStarFilled.TextColor3 = col end
             end,
             function() return isFavorited end,
@@ -265,7 +269,7 @@ function componentRow.create(
     })
 
     local gearBtn: TextButton? = nil
-    local gearIcon: ImageLabel? = nil
+    local gearIcon: GuiObject? = nil
     local settingsActive = false
     local repaintGear: ((boolean) -> ())? = nil
 
@@ -300,7 +304,7 @@ function componentRow.create(
                 return if settingsActive then tb:get("text") else tb:get("muted")
             end,
             function(col)
-                if gearIcon then gearIcon.ImageColor3 = col end
+                if gearIcon then icons.setColor(gearIcon, col) end
             end,
             function() return settingsActive end,
             function() return window._animations end
@@ -339,6 +343,8 @@ function componentRow.create(
 
     local currentlyStacked = forceStacked
     local extraHeaderOrder = 1
+    local savedInlineSize: UDim2? = nil
+    local savedInlineAuto: Enum.AutomaticSize? = nil
 
     local function recalcLayout()
         if not row.Parent then return end
@@ -350,15 +356,24 @@ function componentRow.create(
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then
+                    if not adaptiveField then
+                        savedInlineSize = controlSlot.Size
+                        savedInlineAuto = controlSlot.AutomaticSize
+                    end
                     bottomRow.Visible = true
                     controlSlot.Parent = bottomRow
-                    controlSlot.Size = UDim2.new(1, 0, 0, 0)
+                    controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
                     controlSlot.AutomaticSize = Enum.AutomaticSize.Y
                     if controlGapFrame then controlGapFrame.Visible = false end
                 else
                     bottomRow.Visible = false
                     controlSlot.Parent = rightCluster
-                    controlSlot.AutomaticSize = Enum.AutomaticSize.X
+                    if adaptiveField then
+                        controlSlot.AutomaticSize = Enum.AutomaticSize.None
+                    else
+                        controlSlot.AutomaticSize = savedInlineAuto or Enum.AutomaticSize.X
+                        controlSlot.Size = savedInlineSize or UDim2.fromOffset(0, innerMinH)
+                    end
                     if controlGapFrame then controlGapFrame.Visible = true end
                 end
             end
@@ -368,12 +383,22 @@ function componentRow.create(
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
             elseif currentlyStacked and adaptiveField then
+                controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
             end
         end
 
         local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local nameW = math.max(48, math.floor(availW - favColumnW - rightW - style.Layout.NameToControlGap))
+        if rightW == 0 then
+            if hasSettings then
+                rightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
+            end
+            if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
+                rightW += controlSlot.Size.X.Offset
+            end
+        end
+        local gapW = if rightW > 0 then style.Layout.NameToControlGap else 0
+        local nameW = math.max(0, math.floor(availW - favColumnW - rightW - gapW))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
     end
 

@@ -75,13 +75,25 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
+    local fieldScaleW = if isMultiline
+        then 1.0
+        elseif typeof(resolved.width) == "number" then math.clamp(resolved.width, 0.25, 1.0)
+        elseif resolved.width == "full" then 1.0
+        elseif resolved.width == "wide" then 0.55
+        else nil
+    local fieldH = if isMultiline
+        then (if resolved.multilineHeight == "tall" then 96 else 64)
+        elseif resolved.height == "compact" then 26
+        else 30
+
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         stacked = isMultiline,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+        controlHeight = if isMultiline then nil else fieldH,
+        controlWidthScale = fieldScaleW,
     })
 
     if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
@@ -99,7 +111,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local placeholderLabel: TextLabel? = nil
     local clearBtn: TextButton? = nil
     local pwToggleBtn: TextButton? = nil
-    local pwToggleIcon: ImageLabel? = nil
+    local pwToggleIcon: GuiObject? = nil
     local errorRow: Frame? = nil
     local errorTextLbl: TextLabel? = nil
 
@@ -107,17 +119,6 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
         return math.clamp(stepped, min, max)
     end
-
-    local fieldScaleW = if isMultiline
-        then 1.0
-        elseif typeof(resolved.width) == "number" then math.clamp(resolved.width, 0.25, 1.0)
-        elseif resolved.width == "full" then 1.0
-        elseif resolved.width == "wide" then 0.55
-        else 0.35
-    local fieldH = if isMultiline
-        then (if resolved.multilineHeight == "tall" then 96 else 64)
-        elseif resolved.height == "compact" then 26
-        else 30
 
     local showPasswordToggle = isSensitive and (resolved.passwordToggle ~= "none" and resolved.passwordToggle ~= false)
     local showClear = (not isNumeric) and (not cs.isNone(resolved.clear))
@@ -493,8 +494,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             passwordHidden = not passwordHidden
             if pwToggleIcon then
-                local nextImg = icons.get(if passwordHidden then "eye" else "eye-off")
-                if nextImg then pwToggleIcon.Image = nextImg end
+                icons.setIcon(pwToggleIcon, if passwordHidden then "eye" else "eye-off")
             end
             setDisplayText(rawBuffer)
         end)

@@ -34,11 +34,19 @@ function themeBinder.new(): ThemeBinder
 end
 
 function themeBinder:bind(inst: Instance, property: string, token: string)
+    local resolvedProp = property
+    if inst:IsA("TextLabel") then
+        if resolvedProp == "ImageColor3" then
+            resolvedProp = "TextColor3"
+        elseif resolvedProp == "ImageTransparency" then
+            resolvedProp = "TextTransparency"
+        end
+    end
     local bindings = self._bindings
     local idx = #bindings + 1
     local binding: Binding = {
         instance = inst,
-        property = property,
+        property = resolvedProp,
         token = token,
         _idx = idx,
     }
@@ -61,7 +69,7 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
         end
     end)
     if self._currentPalette and self._currentPalette[token] then
-        (inst :: any)[property] = self._currentPalette[token]
+        (inst :: any)[resolvedProp] = self._currentPalette[token]
     end
 end
 

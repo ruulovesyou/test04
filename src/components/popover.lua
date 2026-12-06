@@ -323,10 +323,10 @@ end
 local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     if not anchor or not anchor.Parent then return end
     local icon = anchor:FindFirstChild("Icon")
-    if icon and icon:IsA("ImageLabel") and anchor.Size.X.Offset <= 36 then
+    if icon and (icon:IsA("ImageLabel") or icon:IsA("TextLabel")) and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
         anchor.BackgroundTransparency = if active then 0.1 else 1
-        icon.ImageColor3 = if active then tb:get("text") else tb:get("muted")
+        icons.setColor(icon, if active then tb:get("text") else tb:get("muted"))
     end
 end
 

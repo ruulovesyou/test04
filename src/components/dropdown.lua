@@ -395,6 +395,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
         hoverSurface = false,
+        controlHeight = 26,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
     })
 

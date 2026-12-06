@@ -100,11 +100,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local headHost = rowMeta.topRow
 
     local resetBtn: TextButton? = nil
-    local resetIcon: ImageLabel? = nil
+    local resetIcon: GuiObject? = nil
     if showReset and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: ImageLabel?
+        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -177,7 +177,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Visible = false,
-            LayoutOrder = 2,
+            LayoutOrder = 3,
             Parent = row,
         }) :: Frame
         descLabel = instance.create("TextLabel", {
