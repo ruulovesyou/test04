@@ -18,9 +18,17 @@ function integrityEngine.verifyReleaseMetadata(meta: any): (boolean, string?)
         trustEngine.recordViolation("integrity", "invalid_metadata_type", typeof(meta))
         return false, "invalid_metadata_type"
     end
-    if typeof(meta.version) ~= "string" or not meta.version:match("^%d+%.%d+") then
+    if typeof(meta.version) ~= "string" or not meta.version:match("^[vV]?%d+%.%d+[%.%d]*$") then
         trustEngine.recordViolation("integrity", "invalid_release_version", tostring(meta.version))
         return false, "invalid_release_version"
+    end
+    if meta.title ~= nil and (typeof(meta.title) ~= "string" or #meta.title > 160) then
+        trustEngine.recordViolation("integrity", "invalid_release_title", typeof(meta.title))
+        return false, "invalid_release_title"
+    end
+    if meta.releaseDate ~= nil and (typeof(meta.releaseDate) ~= "string" or #meta.releaseDate > 64) then
+        trustEngine.recordViolation("integrity", "invalid_release_date", typeof(meta.releaseDate))
+        return false, "invalid_release_date"
     end
     return true, nil
 end

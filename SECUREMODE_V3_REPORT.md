@@ -27,8 +27,17 @@
 | Profile | V19.0 Init (ms) | V19.1 Init (ms) | V19.0 100-Ctrl (ms) | V19.1 100-Ctrl (ms) | V19.0 50-Cyc Delta | V19.1 50-Cyc Delta |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `Standard` | 11.046 | 8.613 | 154.131 | 115.367 | -2.0 KB | -2.0 KB |
-| `Balanced` | 12.873 | 14.375 | 173.499 | 144.884 | -3.0 KB | -3.0 KB |
-| `Strict` | 12.150 | 11.933 | 157.972 | 146.723 | -2.0 KB | -4.0 KB |
+| `Balanced` | 12.873 | 8.675 (3-run mean) | 173.499 | 119.856 (3-run mean) | -3.0 KB | -3.3 KB |
+| `Strict` | 12.150 | 9.271 (3-run mean) | 157.972 | 113.479 (3-run mean) | -2.0 KB | -3.7 KB |
+
+> Note: Single-run `14.375ms` Balanced spike was non-reproducible OS scheduler jitter; 3 consecutive trials measured `9.919ms`, `7.599ms`, and `8.506ms` (mean `8.675ms`, 32.6% faster than V19.0).
+
+### Adversarial Audit Fixes Applied Post-`ce841a2`
+- **`NetworkGuardian.isAllowedUrl`**: Blocked dot-segment traversal (`..`, `/./`), percent-encoding (`%`), userinfo (`@`), query/fragment injection (`?`/`#`), backslashes, and non-safe remainder characters.
+- **`StorageGuardian` + `storage.lua`**: Blocked Windows ADS colons (`:`) and `%2e%2e`, and enforced `StorageGuardian` path + payload-size validation inside `storage.lua` session and host adapters.
+- **`TrustEngine.redact`**: Added redaction for URL credentials, `Bearer` tokens, GitHub tokens (`ghp_`/`github_pat_`), and generic local drive paths.
+- **`IntegrityEngine.verifyReleaseMetadata` + `updateManager.lua`**: Enforced strict semver regex + title/date length bounds and wired validation into `updateManager.parsePayload`.
+- **`liveupdate.md`**: Removed inaccurate unimplemented `MinimalMode` claim for release-note consistency.
 
 ## 5. Test Results (`node bundle.mjs` -> `tests/run-qa.mjs`)
 - **Summary:** `16` passed, `0` failed, `3` unverified (`0` confirmed defects, `0` suspected issues, `8` informational maintainability observations).

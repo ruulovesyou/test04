@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-08T11:16:19.635Z
+- **Generated At (UTC):** 2026-12-08T14:43:03.452Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 16 passed | 0 failed | 3 unverified (total 19)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 2161.46ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=18.0KB, plateau=0.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 3033.28ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=18.0KB, plateau=1.0KB, leaks=0 |
 | Live Roblox Client GPU Pixel-Diff Visual Regression | `visual_regression` | **UNVERIFIED** | Headless Luau runtime cannot rasterize pixels or capture GPU framebuffers; only palette tokens, contrast ratios, and layout invariants were verified. |
 | Third-Party Executor Hook Parity (Live Runtime) | `security_runtime` | **UNVERIFIED** | Headless tests validate capability negotiation with mocks; live executor-specific gethui/protect_gui/cloneref behavior requires in-client execution. |
 | Hardware DPI & Native TopBar GuiInset Scaling | `layout_validation` | **UNVERIFIED** | Multi-viewport bounds were verified with mocked Camera.ViewportSize and GuiService:GetGuiInset(); physical high-DPI displays require live client testing. |
@@ -33,11 +33,11 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 8.613 | 13.734 | 115.367 | 43.394 | 18.719 | -2 |
-| Balanced | 14.375 | 19.274 | 144.884 | 48.391 | 21.063 | -3 |
-| Strict | 11.933 | 18.183 | 146.723 | 50.562 | 20.984 | -4 |
+| Standard | 8.896 | 18.852 | 135.344 | 49.931 | 19.481 | -2 |
+| Balanced | 9.407 | 14.606 | 147.932 | 48.575 | 21.941 | -2 |
+| Strict | 11.252 | 30.241 | 161.027 | 49.954 | 22.521 | -3 |
 
-- **60-Cycle + 200-Control Stress:** 2161.45 ms | **Heap Delta:** 18 KB
+- **60-Cycle + 200-Control Stress:** 3033.27 ms | **Heap Delta:** 18 KB
 
 ## Confirmed Defects
 

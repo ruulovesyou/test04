@@ -18,12 +18,12 @@ function storageGuardian.validateRelativePath(pathStr: any): (boolean, string?)
         trustEngine.recordViolation("storage", "empty_path", "")
         return false, "empty_path"
     end
-    if pathStr:find("..", 1, true) then
+    if pathStr:find("..", 1, true) or string.lower(pathStr):find("%2e%2e", 1, true) then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "path_traversal", pathStr)
         return false, "path_traversal"
     end
-    if pathStr:match("^[/\\]") or pathStr:match("^%a:[/\\]") or pathStr:find("[%c]") then
+    if pathStr:match("^[/\\]") or pathStr:find(":", 1, true) or pathStr:find("[%c]") then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "unsafe_absolute_or_control_path", pathStr)
         return false, "unsafe_path"

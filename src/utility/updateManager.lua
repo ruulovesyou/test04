@@ -9,6 +9,7 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local signal = if script and script.Parent then require(script.Parent.signal) else require("./signal")
 local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
 local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
+local integrityEngine = if script and script.Parent then require(script.Parent.integrityEngine) else require("./integrityEngine")
 
 local updateManager = {}
 
@@ -256,6 +257,15 @@ function updateManager.parsePayload(rawText: any): (boolean, {
 
     if not versionStr or not parseVersionTuple(versionStr) then
         return false, nil, "missing_or_invalid_version"
+    end
+
+    local okMeta, metaErr = integrityEngine.verifyReleaseMetadata({
+        version = versionStr,
+        title = titleStr,
+        releaseDate = dateStr,
+    })
+    if not okMeta then
+        return false, nil, metaErr
     end
 
     local bodyText = trim(table.concat(bodyLines, "\n"))

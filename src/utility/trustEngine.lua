@@ -12,8 +12,13 @@ local _totalViolations = 0
 
 function trustEngine.redact(text: any): string
     local s = tostring(text or "")
-    -- Redact Windows/Unix absolute user paths and query strings
+    -- Redact URL credentials, auth/GitHub tokens, local absolute paths, and query strings
+    s = s:gsub("://[^/%s@]+@", "://<REDACTED>@")
+    s = s:gsub("[Bb]earer%s+[%w%._%-]+", "Bearer <REDACTED>")
+    s = s:gsub("gh[pousr]_[A-Za-z0-9_]+", "<REDACTED_TOKEN>")
+    s = s:gsub("github_pat_[A-Za-z0-9_]+", "<REDACTED_TOKEN>")
     s = s:gsub("[A-Za-z]:\\Users\\[^\\/:*?\"<>|\r\n]+", "<USER_PATH>")
+    s = s:gsub("[A-Za-z]:\\[^%s\"'\r\n]+", "<LOCAL_PATH>")
     s = s:gsub("/Users/[^/%s]+", "<USER_PATH>")
     s = s:gsub("/home/[^/%s]+", "<USER_PATH>")
     s = s:gsub("(%?[^%s]+)", "?<REDACTED>")

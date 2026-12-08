@@ -2,6 +2,8 @@
 -- src/utility/storage.lua
 -- Explicit capability-aware StorageAdapter (Injected -> Sandboxed Host Filesystem -> Session Memory)
 
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
+
 local storage = {}
 
 export type StorageAdapter = {
@@ -85,6 +87,10 @@ function storage.createSessionAdapter(): StorageAdapter
         return sessionStore[path] ~= nil
     end
     function adapter:read(path: string): (boolean, string?, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, nil, pErr
+        end
         local data = sessionStore[path]
         if data == nil then
             return false, nil, "not_found"
@@ -92,8 +98,13 @@ function storage.createSessionAdapter(): StorageAdapter
         return true, data, nil
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        if typeof(content) ~= "string" then
-            return false, "invalid_payload"
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, pErr
+        end
+        local okSize, sErr = storageGuardian.validatePayloadSize(content)
+        if not okSize then
+            return false, sErr
         end
         sessionStore[path] = content
         return true, nil
@@ -137,6 +148,10 @@ function storage.createHostAdapter(): StorageAdapter?
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, nil, pErr
+        end
         if fsCaps.isfile then
             local okIs, exists = pcall(fsCaps.isfile, path)
             if not okIs or not exists then
@@ -147,9 +162,21 @@ function storage.createHostAdapter(): StorageAdapter?
         if not ok or typeof(raw) ~= "string" then
             return false, nil, tostring(raw or "read_failed")
         end
+        local okSize, sErr = storageGuardian.validatePayloadSize(raw)
+        if not okSize then
+            return false, nil, sErr
+        end
         return true, raw, nil
     end
     function adapter:write(path: string, content: string): (boolean, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, pErr
+        end
+        local okSize, sErr = storageGuardian.validatePayloadSize(content)
+        if not okSize then
+            return false, sErr
+        end
         local folder = path:match("^([^/]+)/[^/]+$")
         if folder then
             self:ensureFolder(folder)

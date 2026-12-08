@@ -20419,9 +20419,17 @@ function integrityEngine.verifyReleaseMetadata(meta: any): (boolean, string?)
         trustEngine.recordViolation("integrity", "invalid_metadata_type", typeof(meta))
         return false, "invalid_metadata_type"
     end
-    if typeof(meta.version) ~= "string" or not meta.version:match("^%d+%.%d+") then
+    if typeof(meta.version) ~= "string" or not meta.version:match("^[vV]?%d+%.%d+[%.%d]*$") then
         trustEngine.recordViolation("integrity", "invalid_release_version", tostring(meta.version))
         return false, "invalid_release_version"
+    end
+    if meta.title ~= nil and (typeof(meta.title) ~= "string" or #meta.title > 160) then
+        trustEngine.recordViolation("integrity", "invalid_release_title", typeof(meta.title))
+        return false, "invalid_release_title"
+    end
+    if meta.releaseDate ~= nil and (typeof(meta.releaseDate) ~= "string" or #meta.releaseDate > 64) then
+        trustEngine.recordViolation("integrity", "invalid_release_date", typeof(meta.releaseDate))
+        return false, "invalid_release_date"
     end
     return true, nil
 end
@@ -20976,8 +20984,20 @@ function networkGuardian.isAllowedUrl(url: any): (boolean, string?)
     if url:find("[%s%c]") then
         return false, "invalid_url_chars"
     end
+    -- Block URL userinfo (@), query/fragment injection (?/#), backslashes, and percent-encoding tricks
+    if url:find("@", 1, true) or url:find("?", 1, true) or url:find("#", 1, true) or url:find("\\", 1, true) or url:find("%", 1, true) then
+        return false, "unsafe_url_syntax"
+    end
+    -- Block dot-segment traversal (.. or /./)
+    if url:find("..", 1, true) or url:find("/./", 1, true) then
+        return false, "url_path_traversal"
+    end
     for _, prefix in ipairs(networkGuardian.ALLOWED_PREFIXES) do
         if url:sub(1, #prefix) == prefix then
+            local remainder = url:sub(#prefix + 1)
+            if remainder == "" or remainder:find("//", 1, true) or not remainder:match("^[A-Za-z0-9_./%-]+$") then
+                return false, "invalid_url_path"
+            end
             return true, nil
         end
     end
@@ -24104,6 +24124,8 @@ __modules["src/utility/storage"] = function(script, require)
 -- src/utility/storage.lua
 -- Explicit capability-aware StorageAdapter (Injected -> Sandboxed Host Filesystem -> Session Memory)
 
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
+
 local storage = {}
 
 export type StorageAdapter = {
@@ -24187,6 +24209,10 @@ function storage.createSessionAdapter(): StorageAdapter
         return sessionStore[path] ~= nil
     end
     function adapter:read(path: string): (boolean, string?, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, nil, pErr
+        end
         local data = sessionStore[path]
         if data == nil then
             return false, nil, "not_found"
@@ -24194,8 +24220,13 @@ function storage.createSessionAdapter(): StorageAdapter
         return true, data, nil
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        if typeof(content) ~= "string" then
-            return false, "invalid_payload"
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, pErr
+        end
+        local okSize, sErr = storageGuardian.validatePayloadSize(content)
+        if not okSize then
+            return false, sErr
         end
         sessionStore[path] = content
         return true, nil
@@ -24239,6 +24270,10 @@ function storage.createHostAdapter(): StorageAdapter?
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, nil, pErr
+        end
         if fsCaps.isfile then
             local okIs, exists = pcall(fsCaps.isfile, path)
             if not okIs or not exists then
@@ -24249,9 +24284,21 @@ function storage.createHostAdapter(): StorageAdapter?
         if not ok or typeof(raw) ~= "string" then
             return false, nil, tostring(raw or "read_failed")
         end
+        local okSize, sErr = storageGuardian.validatePayloadSize(raw)
+        if not okSize then
+            return false, nil, sErr
+        end
         return true, raw, nil
     end
     function adapter:write(path: string, content: string): (boolean, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, pErr
+        end
+        local okSize, sErr = storageGuardian.validatePayloadSize(content)
+        if not okSize then
+            return false, sErr
+        end
         local folder = path:match("^([^/]+)/[^/]+$")
         if folder then
             self:ensureFolder(folder)
@@ -24392,12 +24439,12 @@ function storageGuardian.validateRelativePath(pathStr: any): (boolean, string?)
         trustEngine.recordViolation("storage", "empty_path", "")
         return false, "empty_path"
     end
-    if pathStr:find("..", 1, true) then
+    if pathStr:find("..", 1, true) or string.lower(pathStr):find("%2e%2e", 1, true) then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "path_traversal", pathStr)
         return false, "path_traversal"
     end
-    if pathStr:match("^[/\\]") or pathStr:match("^%a:[/\\]") or pathStr:find("[%c]") then
+    if pathStr:match("^[/\\]") or pathStr:find(":", 1, true) or pathStr:find("[%c]") then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "unsafe_absolute_or_control_path", pathStr)
         return false, "unsafe_path"
@@ -24763,8 +24810,13 @@ local _totalViolations = 0
 
 function trustEngine.redact(text: any): string
     local s = tostring(text or "")
-    -- Redact Windows/Unix absolute user paths and query strings
+    -- Redact URL credentials, auth/GitHub tokens, local absolute paths, and query strings
+    s = s:gsub("://[^/%s@]+@", "://<REDACTED>@")
+    s = s:gsub("[Bb]earer%s+[%w%._%-]+", "Bearer <REDACTED>")
+    s = s:gsub("gh[pousr]_[A-Za-z0-9_]+", "<REDACTED_TOKEN>")
+    s = s:gsub("github_pat_[A-Za-z0-9_]+", "<REDACTED_TOKEN>")
     s = s:gsub("[A-Za-z]:\\Users\\[^\\/:*?\"<>|\r\n]+", "<USER_PATH>")
+    s = s:gsub("[A-Za-z]:\\[^%s\"'\r\n]+", "<LOCAL_PATH>")
     s = s:gsub("/Users/[^/%s]+", "<USER_PATH>")
     s = s:gsub("/home/[^/%s]+", "<USER_PATH>")
     s = s:gsub("(%?[^%s]+)", "?<REDACTED>")
@@ -24820,6 +24872,7 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local signal = if script and script.Parent then require(script.Parent.signal) else require("./signal")
 local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
 local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
+local integrityEngine = if script and script.Parent then require(script.Parent.integrityEngine) else require("./integrityEngine")
 
 local updateManager = {}
 
@@ -25067,6 +25120,15 @@ function updateManager.parsePayload(rawText: any): (boolean, {
 
     if not versionStr or not parseVersionTuple(versionStr) then
         return false, nil, "missing_or_invalid_version"
+    end
+
+    local okMeta, metaErr = integrityEngine.verifyReleaseMetadata({
+        version = versionStr,
+        title = titleStr,
+        releaseDate = dateStr,
+    })
+    if not okMeta then
+        return false, nil, metaErr
     end
 
     local bodyText = trim(table.concat(bodyLines, "\n"))

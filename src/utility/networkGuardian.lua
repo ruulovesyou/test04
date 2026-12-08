@@ -23,8 +23,20 @@ function networkGuardian.isAllowedUrl(url: any): (boolean, string?)
     if url:find("[%s%c]") then
         return false, "invalid_url_chars"
     end
+    -- Block URL userinfo (@), query/fragment injection (?/#), backslashes, and percent-encoding tricks
+    if url:find("@", 1, true) or url:find("?", 1, true) or url:find("#", 1, true) or url:find("\\", 1, true) or url:find("%", 1, true) then
+        return false, "unsafe_url_syntax"
+    end
+    -- Block dot-segment traversal (.. or /./)
+    if url:find("..", 1, true) or url:find("/./", 1, true) then
+        return false, "url_path_traversal"
+    end
     for _, prefix in ipairs(networkGuardian.ALLOWED_PREFIXES) do
         if url:sub(1, #prefix) == prefix then
+            local remainder = url:sub(#prefix + 1)
+            if remainder == "" or remainder:find("//", 1, true) or not remainder:match("^[A-Za-z0-9_./%-]+$") then
+                return false, "invalid_url_path"
+            end
             return true, nil
         end
     end
