@@ -363,6 +363,10 @@ assertEq(um.compareVersions("19.10", "19.2"), 1, "19.10 > 19.2")
 assertEq(um.compareVersions("v20.0", "19.9"), 1, "v20.0 > 19.9")
 assertEq(um.compareVersions("18.9", "19.0"), -1, "18.9 < 19.0")
 assertEq(um.compareVersions("invalid", "19.0"), nil, "invalid returns nil")
+assertEq(um.compareVersions("19.1.", "19.0"), nil, "trailing dot version rejected")
+assertEq(um.compareVersions("19..2", "19.0"), nil, "double dot version rejected")
+assertEq(um.compareVersions("19.1-evil", "19.0"), nil, "trailing suffix version rejected")
+assertEq(um.compareVersions("19.1.2.3.4", "19.0"), nil, "5-segment version rejected")
 
 -- [2/6] Successful fetch, Markdown parsing, RichText XSS escaping & Up to date
 print("[2/6] Testing live fetch, Markdown parsing & XSS escaping...")
@@ -396,6 +400,18 @@ um.setFetcher(function() return "<!DOCTYPE html><html>404</html>" end)
 um.checkUpdates({ force = true })
 assertEq(um.getState().status, "Showing cached updates", "HTML 404 falls back to cached updates")
 assertEq(um.getState().fromCache, true, "fromCache == true")
+
+-- Tampered cache metadata (oversized title) rejected on init
+vfsFiles["SubUI/liveupdate_cache.json"] = JSON.encode({
+    version = "19.9",
+    title = string.rep("X", 200),
+    rawMarkdown = "- Tampered",
+})
+um._resetForTest("19.0")
+um.setFetcher(function() error("network down") end)
+um.init("19.0")
+assertEq(um.getState().status, "Unable to connect", "Tampered cache metadata rejected")
+table.clear(vfsFiles)
 
 -- Fresh instance with no cache -> Unable to connect
 table.clear(vfsFiles)

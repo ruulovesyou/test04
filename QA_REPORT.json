@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T14:43:03.452Z",
+  "generatedAt": "2026-12-08T14:56:09.131Z",
   "project": "SubUI V19",
   "environment": {
     "node": "v22.23.5",
@@ -22,112 +22,112 @@
       "category": "static_analysis",
       "status": "passed",
       "details": "Scanned 55 files, confirmed defects=0",
-      "durationMs": 37
+      "durationMs": 38
     },
     {
       "name": "Core Unit Suite (verify.luau)",
       "category": "unit_testing",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 160
+      "durationMs": 200
     },
     {
       "name": "Overlay & Theme Contract (verify-overlay-contract.ps1)",
       "category": "layout_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 873
+      "durationMs": 1002
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 2062
+      "durationMs": 2122
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 360
+      "durationMs": 343
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 597
+      "durationMs": 678
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "passed",
       "details": "All 6 live update groups passed",
-      "durationMs": 202
+      "durationMs": 208
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
       "status": "passed",
       "details": "All 5 Zero-Trust groups passed",
-      "durationMs": 155
+      "durationMs": 152
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 17802
+      "durationMs": 17554
     },
     {
       "name": "Theme Token & Contrast Regression (6 themes)",
       "category": "visual_regression",
       "status": "passed",
       "details": "Checked 6 themes x 21 tokens + WCAG contrast",
-      "durationMs": 508
+      "durationMs": 413
     },
     {
       "name": "Public Legacy & Gen2 API Compatibility",
       "category": "api_compatibility",
       "status": "passed",
       "details": "Checked root, window, and Gen2 tab APIs",
-      "durationMs": 508
+      "durationMs": 413
     },
     {
       "name": "Component Interaction Matrix (13 component groups x 3 profiles x 6 themes)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 508
+      "durationMs": 413
     },
     {
       "name": "Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings)",
       "category": "input_fuzzing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 508
+      "durationMs": 413
     },
     {
       "name": "Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160)",
       "category": "layout_validation",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 508
+      "durationMs": 413
     },
     {
       "name": "Stress Testing (60 cycles + 3x200 controls)",
       "category": "stress_testing",
       "status": "passed",
-      "details": "Completed in 3033.28ms",
-      "durationMs": 508
+      "details": "Completed in 2443.22ms",
+      "durationMs": 413
     },
     {
       "name": "Memory & Connection Leak Detection",
       "category": "memory_leak_detection",
       "status": "passed",
-      "details": "Heap delta=18.0KB, plateau=1.0KB, leaks=0",
-      "durationMs": 508
+      "details": "Heap delta=18.0KB, plateau=0.0KB, leaks=0",
+      "durationMs": 413
     },
     {
       "name": "Live Roblox Client GPU Pixel-Diff Visual Regression",
@@ -153,41 +153,41 @@
   ],
   "benchmarks": {
     "Standard": {
-      "initMs": 8.896,
-      "initP95Ms": 18.852,
-      "ctrl100Ms": 135.344,
-      "ctrl100P95Ms": 185.409,
-      "themes6Ms": 49.931,
-      "dyn100Ms": 5.553,
-      "destroyMs": 19.481,
-      "destroyP95Ms": 29.142,
+      "initMs": 7.531,
+      "initP95Ms": 11.528,
+      "ctrl100Ms": 116.38,
+      "ctrl100P95Ms": 137.633,
+      "themes6Ms": 42.06,
+      "dyn100Ms": 5.137,
+      "destroyMs": 16.959,
+      "destroyP95Ms": 20.378,
       "memDelta50CycKB": -2
     },
     "Balanced": {
-      "initMs": 9.407,
-      "initP95Ms": 14.606,
-      "ctrl100Ms": 147.932,
-      "ctrl100P95Ms": 175.984,
-      "themes6Ms": 48.575,
-      "dyn100Ms": 5.611,
-      "destroyMs": 21.941,
-      "destroyP95Ms": 30.035,
-      "memDelta50CycKB": -2
-    },
-    "Strict": {
-      "initMs": 11.252,
-      "initP95Ms": 30.241,
-      "ctrl100Ms": 161.027,
-      "ctrl100P95Ms": 252.214,
-      "themes6Ms": 49.954,
-      "dyn100Ms": 5.64,
-      "destroyMs": 22.521,
-      "destroyP95Ms": 34.965,
+      "initMs": 11.453,
+      "initP95Ms": 19.656,
+      "ctrl100Ms": 184.193,
+      "ctrl100P95Ms": 266.225,
+      "themes6Ms": 62.186,
+      "dyn100Ms": 6.622,
+      "destroyMs": 22.588,
+      "destroyP95Ms": 36.404,
       "memDelta50CycKB": -3
     },
+    "Strict": {
+      "initMs": 11.254,
+      "initP95Ms": 19.062,
+      "ctrl100Ms": 162.07,
+      "ctrl100P95Ms": 228.872,
+      "themes6Ms": 51.67,
+      "dyn100Ms": 6.792,
+      "destroyMs": 21.574,
+      "destroyP95Ms": 29.623,
+      "memDelta50CycKB": -4
+    },
     "qaStress": {
-      "dense3CyclePlateauDeltaKB": 1,
-      "stress60CyclesAnd200CtrlMs": 3033.27,
+      "dense3CyclePlateauDeltaKB": 0,
+      "stress60CyclesAnd200CtrlMs": 2443.22,
       "stressHeapDeltaKB": 18
     }
   },

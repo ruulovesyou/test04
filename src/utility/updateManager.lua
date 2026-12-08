@@ -96,21 +96,21 @@ local function formatTimestamp(unixSec: number?): string
     return tostring(ts)
 end
 
--- Parse numeric major.minor.patch tuple (strips leading 'v' and pre-release suffixes)
+-- Parse strict numeric version tuple (optional leading 'v'/'V', 2..4 dot-separated segments, max 32 chars)
 local function parseVersionTuple(ver: any): { number }?
-    if typeof(ver) ~= "string" and typeof(ver) ~= "number" then
+    if typeof(ver) ~= "string" then
         return nil
     end
-    local str = trim(tostring(ver)):gsub("^[vV]", "")
-    local core = str:match("^(%d+[%d%.]*)")
-    if not core or core == "" then
+    local str = trim(ver)
+    if not integrityEngine.isValidVersion(str) then
         return nil
     end
+    local core = str:gsub("^[vV]", "")
     local parts: { number } = {}
     for seg in core:gmatch("%d+") do
         table.insert(parts, tonumber(seg) or 0)
     end
-    if #parts == 0 then
+    if #parts < 2 or #parts > 4 then
         return nil
     end
     return parts
@@ -331,7 +331,11 @@ local function loadCache(): boolean
     if not okDec or typeof(decoded) ~= "table" then
         return false
     end
-    if typeof(decoded.version) ~= "string" or not parseVersionTuple(decoded.version) then
+    if not integrityEngine.verifyReleaseMetadata({
+        version = decoded.version,
+        title = decoded.title,
+        releaseDate = decoded.releaseDate,
+    }) then
         return false
     end
     local rawMd = if typeof(decoded.rawMarkdown) == "string" then decoded.rawMarkdown else ""

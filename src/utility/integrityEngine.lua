@@ -11,14 +11,25 @@ integrityEngine.CLIENT_LIMITATIONS = {
     "Client-side Luau cannot cryptographically attest its own host executor or memory.",
     "Standard/PlayerGui fallback remains visible to game LocalScripts when isolated containers are unavailable.",
     "Engine-local rbxasset:// textures (e.g. default ScrollBar) are permitted by ZeroAsset.",
+    "Opaque string-only HTTP APIs (game:HttpGet / HttpService:GetAsync) do not expose redirect chains; redirect validation applies only to structured HTTP responses.",
 }
+
+function integrityEngine.isValidVersion(ver: any): boolean
+    if typeof(ver) ~= "string" or #ver == 0 or #ver > 32 then
+        return false
+    end
+    local stripped = ver:gsub("^[vV]", "")
+    return stripped:match("^%d+%.%d+$") ~= nil
+        or stripped:match("^%d+%.%d+%.%d+$") ~= nil
+        or stripped:match("^%d+%.%d+%.%d+%.%d+$") ~= nil
+end
 
 function integrityEngine.verifyReleaseMetadata(meta: any): (boolean, string?)
     if typeof(meta) ~= "table" then
         trustEngine.recordViolation("integrity", "invalid_metadata_type", typeof(meta))
         return false, "invalid_metadata_type"
     end
-    if typeof(meta.version) ~= "string" or not meta.version:match("^[vV]?%d+%.%d+[%.%d]*$") then
+    if not integrityEngine.isValidVersion(meta.version) then
         trustEngine.recordViolation("integrity", "invalid_release_version", tostring(meta.version))
         return false, "invalid_release_version"
     end

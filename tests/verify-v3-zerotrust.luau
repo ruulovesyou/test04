@@ -107,6 +107,72 @@ local okN3, body3 = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test
 assertEq(okN3, true, "Allows valid allowlisted response")
 assertTrue(body3 ~= nil, "Returns valid body")
 
+-- HTTP redirect & trailing-dot URL negative tests
+local okTrailDot, rTrailDot = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/.", function() return true, "Version: 19.1\n\n- Evil" end, 0)
+assertEq(okTrailDot, false, "Blocks trailing /. URL")
+assertEq(rTrailDot, "url_path_traversal", "Trailing /. reason is url_path_traversal")
+
+local okRedirOff, rRedirOff = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, { StatusCode = 302, Headers = { Location = "https://evil.example.com/payload" } }
+end, 0)
+assertEq(okRedirOff, false, "Blocks 302 redirect to off-allowlist host")
+assertEq(rRedirOff, "redirect_url_not_allowlisted", "Reason is redirect_url_not_allowlisted")
+
+local okRedirHttp, rRedirHttp = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, { StatusCode = 301, Headers = { Location = "http://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md" } }
+end, 0)
+assertEq(okRedirHttp, false, "Blocks HTTPS->HTTP downgrade redirect")
+assertEq(rRedirHttp, "redirect_url_not_allowlisted", "Downgrade reason is redirect_url_not_allowlisted")
+
+local okRedirRel = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, { StatusCode = 307, Headers = { location = "//evil.example.com/x" } }
+end, 0)
+assertEq(okRedirRel, false, "Blocks scheme-relative redirect")
+
+local okRedirMissing, rRedirMissing = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, { StatusCode = 302, Headers = {} }
+end, 0)
+assertEq(okRedirMissing, false, "Blocks 302 with missing Location")
+assertEq(rRedirMissing, "missing_redirect_location", "Reason is missing_redirect_location")
+
+local hops = 0
+local okRedirLoop, rRedirLoop = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    hops += 1
+    return true, { StatusCode = 302, Headers = { Location = "https://raw.githubusercontent.com/ruulovesyou/test04/main/hop" .. tostring(hops) } }
+end, 0)
+assertEq(okRedirLoop, false, "Blocks redirect chain exceeding MAX_REDIRECTS")
+assertEq(rRedirLoop, "too_many_redirects", "Reason is too_many_redirects")
+
+local okFinalUrl, rFinalUrl = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, { StatusCode = 200, Url = "https://evil.example.com/final", Body = "Version: 19.1\n\n- Evil" }
+end, 0)
+assertEq(okFinalUrl, false, "Blocks 200 response with off-allowlist finalUrl")
+assertEq(rFinalUrl, "redirect_url_not_allowlisted", "FinalUrl reason is redirect_url_not_allowlisted")
+
+local okHttp403, rHttp403 = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, { StatusCode = 403, Body = "Forbidden" }
+end, 0)
+assertEq(okHttp403, false, "Blocks non-2xx HTTP status")
+assertEq(rHttp403, "http_status_403", "Reason is http_status_403")
+
+local okUnverified, rUnverified = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function()
+    return true, "Version: 19.1\n\n- Opaque"
+end, 0, { requireRedirectVerification = true })
+assertEq(okUnverified, false, "Rejects opaque string transport when redirect verification required")
+assertEq(rUnverified, "unverified_redirect_transport", "Reason is unverified_redirect_transport")
+
+local redirStep = 0
+local okRedirPass, redirBody = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function(u)
+    redirStep += 1
+    if redirStep == 1 then
+        return true, { StatusCode = 302, Headers = { Location = "https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate_v2.md" } }
+    end
+    assertEq(u, "https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate_v2.md", "Followed allowlisted Location")
+    return true, { StatusCode = 200, Url = u, Body = "Version: 19.1\n\n- Validated" }
+end, 0, { requireRedirectVerification = true })
+assertEq(okRedirPass, true, "Allows valid 1-hop allowlisted redirect")
+assertTrue(redirBody ~= nil and redirBody:find("Validated", 1, true) ~= nil, "Returns redirected valid body")
+
 print("[4/5] Testing TrustEngine redaction & IntegrityEngine metadata...")
 local te = SubUI.Utility.TrustEngine
 local red = te.redact("Error at C:\\Users\\Alice\\secret\\file.lua?token=abc Bearer eyJ123.abc ghp_secret12345 https://u:p@host/x D:\\priv\\a.lua")
@@ -121,6 +187,9 @@ local okM1 = ie.verifyReleaseMetadata({ version = "19.1", title = "Valid" })
 assertEq(okM1, true, "Valid metadata passes")
 local okM2 = ie.verifyReleaseMetadata({ version = "19.1; rm -rf /" })
 assertEq(okM2, false, "Trailing injection in version rejected")
+for _, badVer in ipairs({ "19.1.", "19.1..2", "19.1...", "19.1.2.3.4", "19", "19.1-evil", string.rep("1.", 20) .. "1" }) do
+    assertEq(ie.verifyReleaseMetadata({ version = badVer }), false, "Malformed version rejected: " .. badVer)
+end
 local okM3 = ie.verifyReleaseMetadata({ version = "19.1", title = string.rep("A", 200) })
 assertEq(okM3, false, "Oversized title rejected")
 

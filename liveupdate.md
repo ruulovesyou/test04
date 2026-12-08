@@ -7,5 +7,5 @@ Title: SubUI V19.1 — SecureMode V3.0 (Zero Trust)
 - **Live Updates:** Fetches `liveupdate.md` as display-only Markdown through `NetworkGuardian` allowlist and size validation.
 
 ## Release Notes
-- **Zero-Trust Guardians:** Centralized URL allowlisting (with traversal/syntax rejection), path-traversal and ADS blocking wired into storage, config schema validation, and token/path diagnostic redaction.
+- **Zero-Trust Guardians:** Centralized URL allowlisting (with traversal/syntax rejection and structured HTTP redirect validation), strict version/cache metadata verification, path-traversal and ADS blocking wired into storage, config schema validation, and token/path diagnostic redaction.
 - **Compatibility & QA:** Preserved all V19.0 APIs, 6 themes, and 3 security profiles with full adversarial and regression coverage.

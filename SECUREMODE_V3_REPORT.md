@@ -39,12 +39,16 @@
 - **`IntegrityEngine.verifyReleaseMetadata` + `updateManager.lua`**: Enforced strict semver regex + title/date length bounds and wired validation into `updateManager.parsePayload`.
 - **`liveupdate.md`**: Removed inaccurate unimplemented `MinimalMode` claim for release-note consistency.
 
+### Final Version Parsing & HTTP Redirect Verification Fixes (Post-`8696778`)
+- **`IntegrityEngine.isValidVersion` + `updateManager.lua`**: Replaced loose character-class matching with strict 2–4 dot-separated digit segment validation (`<= 32` chars, optional leading `v`/`V`), rejecting trailing/double dots (`19.1.`, `19..2`) and trailing suffixes (`19.1-evil`); enforced `verifyReleaseMetadata` on cached payloads in `loadCache()`.
+- **`NetworkGuardian.validateRedirect` + `fetch`**: Rejected trailing `/.` URLs, added `MAX_REDIRECTS = 3` and structured HTTP redirect validation (`3xx` `Location` allowlist/downgrade/missing-location checks, `finalUrl` allowlist verification, non-2xx rejection), and added `requireRedirectVerification` option to safely reject opaque string-only transports (`unverified_redirect_transport`) when strict redirect attestation is requested.
+
 ## 5. Test Results (`node bundle.mjs` -> `tests/run-qa.mjs`)
 - **Summary:** `16` passed, `0` failed, `3` unverified (`0` confirmed defects, `0` suspected issues, `8` informational maintainability observations).
 - **Suites Passed:** Static Analysis (`51` modules), Core Unit (`verify.luau` 5/5), Overlay Contract (`verify-overlay-contract.ps1`), SecureMode V2 (`run-security.mjs` 11/11), SecureMode V3 Zero-Trust (`verify-v3-zerotrust.luau` 5/5), Live Updates (`verify-updates.luau` 6/6), Components & Gen2 (`run-components.mjs` 14/14), Persistence (`run-persistence.mjs` 10/10), Performance (`run-bench.mjs`), Theme Token & Contrast (6 themes x 21 tokens), API Compatibility, Interaction Matrix, Input Fuzzing, Layout & Multi-Viewport, Stress (`60` cycles + `3x200` controls), Memory & Leak Detection (`0` leaks, `18.0 KB` delta, `0.0 KB` plateau).
 
 ## 6. Known Limitations & Unverified Functionality
-- **Known Limitations:** Client-side Luau cannot cryptographically attest its own host executor or memory; `Standard`/`PlayerGui` fallback remains visible to game `LocalScript`s; engine-local `rbxasset://` textures are permitted by `ZeroAsset`.
+- **Known Limitations:** Client-side Luau cannot cryptographically attest its own host executor or memory; `Standard`/`PlayerGui` fallback remains visible to game `LocalScript`s; engine-local `rbxasset://` textures are permitted by `ZeroAsset`; opaque string-only HTTP APIs (`game:HttpGet`, `HttpService:GetAsync`) do not expose intermediate redirect chains to Luau (redirect validation enforces on structured HTTP responses, or rejects opaque transports when `requireRedirectVerification = true`).
 - **Unverified (Marked `UNVERIFIED` in `QA_REPORT.md`):**
   1. Live Roblox Client GPU Pixel-Diff Visual Regression.
   2. Third-Party Executor Hook Parity (Live Runtime).
