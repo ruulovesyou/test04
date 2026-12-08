@@ -185,6 +185,7 @@ function componentSettings.open(
                 Placeholder = item.placeholder or item.Placeholder,
                 HideAccessories = true,
                 HoverSurface = false,
+                Inline = true,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",

@@ -1526,6 +1526,7 @@ function componentSettings.open(
                 Placeholder = item.placeholder or item.Placeholder,
                 HideAccessories = true,
                 HoverSurface = false,
+                Inline = true,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",
@@ -9534,6 +9535,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
             Size = UDim2.new(1, -104, 1, 0),
             Position = UDim2.fromOffset(2, 0),
@@ -9564,23 +9566,17 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            Size = UDim2.fromOffset(72, 24),
+            Size = UDim2.fromOffset(68, 24),
             LayoutOrder = 1,
             ZIndex = 65,
             Parent = toolbarRight,
         }) :: TextButton
         instance.corner(createBtn, 6)
-        instance.padding(createBtn, 0, 7, 0, 7)
-        instance.list(createBtn, {
-            FillDirection = Enum.FillDirection.Horizontal,
-            HorizontalAlignment = Enum.HorizontalAlignment.Center,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 5),
-        })
         local createIcon = icons.create("plus", {
             Name = "Icon",
-            Size = UDim2.fromOffset(14, 14),
-            LayoutOrder = 1,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 8, 0.5, 0),
+            Size = UDim2.fromOffset(12, 12),
             ZIndex = 66,
             Parent = createBtn,
         })
@@ -9594,9 +9590,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
-            AutomaticSize = Enum.AutomaticSize.X,
-            Size = UDim2.fromOffset(0, 24),
-            LayoutOrder = 2,
+            Position = UDim2.fromOffset(24, 0),
+            Size = UDim2.new(1, -28, 1, 0),
             ZIndex = 66,
             Parent = createBtn,
         }) :: TextLabel
@@ -9643,7 +9638,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(14, 14),
+            Size = UDim2.fromOffset(13, 13),
             ZIndex = 66,
             Parent = refreshBtn,
         })
@@ -15357,9 +15352,10 @@ function componentRow.create(
     local hasSettings = (not hideAcc) and (o.hasSettings == true)
     local showFav = not hideAcc
     local forceStacked = o.stacked == true
+    local disableStack = (o.stacked == false or p.DisableStack == true or p.Inline == true)
     local adaptiveField = o.adaptiveField ~= false
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
-    local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
+    local fieldMinW = if disableStack then math.min(o.controlMinWidth or style.Layout.FieldMinWidth, 96) else (o.controlMinWidth or style.Layout.FieldMinWidth)
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
     local padH = style.Layout.RowPadH
     local padV = style.Layout.RowPadV
@@ -15616,7 +15612,7 @@ function componentRow.create(
         lastRightW = rightW
 
         if not forceStacked then
-            local shouldStack = availW < style.Layout.ResponsiveBreakpoint
+            local shouldStack = (not disableStack) and (availW < style.Layout.ResponsiveBreakpoint)
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then

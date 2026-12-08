@@ -110,9 +110,10 @@ function componentRow.create(
     local hasSettings = (not hideAcc) and (o.hasSettings == true)
     local showFav = not hideAcc
     local forceStacked = o.stacked == true
+    local disableStack = (o.stacked == false or p.DisableStack == true or p.Inline == true)
     local adaptiveField = o.adaptiveField ~= false
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
-    local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
+    local fieldMinW = if disableStack then math.min(o.controlMinWidth or style.Layout.FieldMinWidth, 96) else (o.controlMinWidth or style.Layout.FieldMinWidth)
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
     local padH = style.Layout.RowPadH
     local padV = style.Layout.RowPadV
@@ -369,7 +370,7 @@ function componentRow.create(
         lastRightW = rightW
 
         if not forceStacked then
-            local shouldStack = availW < style.Layout.ResponsiveBreakpoint
+            local shouldStack = (not disableStack) and (availW < style.Layout.ResponsiveBreakpoint)
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then

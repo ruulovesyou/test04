@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-08T18:29:53.908Z
+- **Generated At (UTC):** 2026-12-08T18:45:05.225Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 16 passed | 0 failed | 3 unverified (total 19)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1544.11ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=19.0KB, plateau=0.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 2205.00ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=82.0KB, plateau=1.0KB, leaks=0 |
 | Live Roblox Client GPU Pixel-Diff Visual Regression | `visual_regression` | **UNVERIFIED** | Headless Luau runtime cannot rasterize pixels or capture GPU framebuffers; only palette tokens, contrast ratios, and layout invariants were verified. |
 | Third-Party Executor Hook Parity (Live Runtime) | `security_runtime` | **UNVERIFIED** | Headless tests validate capability negotiation with mocks; live executor-specific gethui/protect_gui/cloneref behavior requires in-client execution. |
 | Hardware DPI & Native TopBar GuiInset Scaling | `layout_validation` | **UNVERIFIED** | Multi-viewport bounds were verified with mocked Camera.ViewportSize and GuiService:GetGuiInset(); physical high-DPI displays require live client testing. |
@@ -33,11 +33,11 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 6.363 | 10.776 | 88.862 | 32.598 | 14.751 | -3 |
-| Balanced | 10.237 | 19.686 | 120.463 | 37.076 | 17.158 | -4 |
-| Strict | 9.368 | 14.321 | 112.518 | 36.439 | 15.052 | -4 |
+| Standard | 8.782 | 14.377 | 134.406 | 40.984 | 19.69 | -3 |
+| Balanced | 9.431 | 15.224 | 147.862 | 42.717 | 18.861 | -3 |
+| Strict | 11.853 | 16.779 | 147.031 | 45.533 | 20.134 | -3 |
 
-- **60-Cycle + 200-Control Stress:** 1544.1 ms | **Heap Delta:** 19 KB
+- **60-Cycle + 200-Control Stress:** 2205 ms | **Heap Delta:** 82 KB
 
 ## Confirmed Defects
 
@@ -79,14 +79,14 @@ _None detected._
 - **Evidence:** `src/components/popover.lua has 1973 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-004 [INFO] Large module (1481 lines exceeds 800-line maintainability guideline)
+### QA-004 [INFO] Large module (1475 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `settingsModal` — `src/components/settingsModal.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/settingsModal.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1481 lines
-- **Evidence:** `src/components/settingsModal.lua has 1481 lines`
+- **Actual:** 1475 lines
+- **Evidence:** `src/components/settingsModal.lua has 1475 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-005 [INFO] Large module (2145 lines exceeds 800-line maintainability guideline)
