@@ -3,6 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const rootDir = process.cwd();
 const srcDir = path.join(rootDir, "src");
@@ -83,3 +84,16 @@ lines.push("");
 
 fs.writeFileSync(outFile, lines.join("\n"), "utf8");
 console.log(`Bundled ${modules.length} modules -> ${path.relative(rootDir, outFile)}`);
+
+const skipQa = process.argv.includes("--no-qa") || process.env.SUBUI_SKIP_QA === "1";
+const qaRunner = path.join(rootDir, "tests", "run-qa.mjs");
+if (!skipQa && fs.existsSync(qaRunner)) {
+  const qaRes = spawnSync(process.execPath, [qaRunner], { cwd: rootDir, stdio: "inherit" });
+  if (qaRes.error) {
+    console.error(`[bundle] Failed to launch QA runner: ${qaRes.error.message}`);
+    process.exit(1);
+  }
+  if ((qaRes.status ?? 1) !== 0) {
+    process.exit(qaRes.status ?? 1);
+  }
+}

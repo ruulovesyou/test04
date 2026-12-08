@@ -1,0 +1,513 @@
+--!strict
+-- src/utility/updateManager.lua
+-- Asynchronous, executor-agnostic GitHub live update fetcher, Markdown display parser,
+-- offline cache, version comparator, and reactive state notifier.
+-- Strictly treats downloaded Markdown as display data (never executable code).
+
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local signal = if script and script.Parent then require(script.Parent.signal) else require("./signal")
+local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
+local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
+
+local updateManager = {}
+
+updateManager.DEFAULT_URL = "https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md"
+updateManager.CACHE_PATH = "SubUI/liveupdate_cache.json"
+updateManager.MAX_PAYLOAD_BYTES = 65536
+updateManager.DEFAULT_TIMEOUT_SEC = 8
+
+export type UpdateStatus =
+    "Checking for updates..."
+    | "Up to date"
+    | "New update available"
+    | "Unable to connect"
+    | "Showing cached updates"
+
+export type MarkdownBlock = {
+    kind: "heading" | "bullet" | "paragraph",
+    level: number?,
+    richText: string,
+    rawText: string,
+}
+
+export type UpdateState = {
+    status: UpdateStatus,
+    localVersion: string,
+    remoteVersion: string?,
+    title: string?,
+    releaseDate: string?,
+    rawMarkdown: string?,
+    blocks: { MarkdownBlock },
+    lastRefreshedAt: string?,
+    lastRefreshedUnix: number?,
+    fromCache: boolean,
+    checking: boolean,
+    error: string?,
+}
+
+local _stateChanged = signal.new()
+local _inFlight = false
+local _requestToken = 0
+local _initialized = false
+local _customFetcher: ((string) -> string)? = nil
+local _customUrl: string? = nil
+
+local _state: UpdateState = {
+    status = "Checking for updates...",
+    localVersion = "19.0",
+    remoteVersion = nil,
+    title = nil,
+    releaseDate = nil,
+    rawMarkdown = nil,
+    blocks = {},
+    lastRefreshedAt = nil,
+    lastRefreshedUnix = nil,
+    fromCache = false,
+    checking = false,
+    error = nil,
+}
+
+local function deepClone(v: any, depth: number?): any
+    local d = depth or 0
+    if d > 8 or typeof(v) ~= "table" then
+        return v
+    end
+    local out: { [any]: any } = {}
+    for k, val in pairs(v) do
+        out[k] = deepClone(val, d + 1)
+    end
+    return out
+end
+
+local function trim(s: string): string
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function formatTimestamp(unixSec: number?): string
+    local ts = unixSec or os.time()
+    local ok, formatted = pcall(function()
+        return os.date("%Y-%m-%d %H:%M", ts)
+    end)
+    if ok and typeof(formatted) == "string" then
+        return formatted
+    end
+    return tostring(ts)
+end
+
+-- Parse numeric major.minor.patch tuple (strips leading 'v' and pre-release suffixes)
+local function parseVersionTuple(ver: any): { number }?
+    if typeof(ver) ~= "string" and typeof(ver) ~= "number" then
+        return nil
+    end
+    local str = trim(tostring(ver)):gsub("^[vV]", "")
+    local core = str:match("^(%d+[%d%.]*)")
+    if not core or core == "" then
+        return nil
+    end
+    local parts: { number } = {}
+    for seg in core:gmatch("%d+") do
+        table.insert(parts, tonumber(seg) or 0)
+    end
+    if #parts == 0 then
+        return nil
+    end
+    return parts
+end
+
+-- Returns 1 if a > b, -1 if a < b, 0 if equal (nil if unparseable)
+function updateManager.compareVersions(a: any, b: any): number?
+    local pa = parseVersionTuple(a)
+    local pb = parseVersionTuple(b)
+    if not pa or not pb then
+        return nil
+    end
+    local len = math.max(#pa, #pb)
+    for i = 1, len do
+        local va = pa[i] or 0
+        local vb = pb[i] or 0
+        if va > vb then
+            return 1
+        elseif va < vb then
+            return -1
+        end
+    end
+    return 0
+end
+
+-- Escape raw text first, then convert **bold** spans to RichText <b>...</b>
+local function formatInlineMarkdown(raw: string): string
+    local escaped = runtime.escapeRichText(raw)
+    local rich = escaped:gsub("%*%*(.-)%*%*", function(inner: string)
+        if inner == "" then
+            return "****"
+        end
+        return "<b>" .. inner .. "</b>"
+    end)
+    return rich
+end
+
+-- Parse Markdown into display-only blocks (headings, bullets, bold, paragraphs)
+function updateManager.parseMarkdown(rawBody: string): { MarkdownBlock }
+    local blocks: { MarkdownBlock } = {}
+    local paraLines: { string } = {}
+
+    local function flushPara()
+        if #paraLines == 0 then
+            return
+        end
+        local joined = trim(table.concat(paraLines, " "))
+        table.clear(paraLines)
+        if joined ~= "" then
+            table.insert(blocks, {
+                kind = "paragraph",
+                richText = formatInlineMarkdown(joined),
+                rawText = joined,
+            })
+        end
+    end
+
+    for line in (rawBody .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        local t = trim(line)
+        if t == "" then
+            flushPara()
+        else
+            local hashes, hText = t:match("^(#+)%s+(.+)$")
+            if hashes and hText then
+                flushPara()
+                table.insert(blocks, {
+                    kind = "heading",
+                    level = math.clamp(#hashes, 1, 3),
+                    richText = "<b>" .. runtime.escapeRichText(trim(hText)) .. "</b>",
+                    rawText = trim(hText),
+                })
+            else
+                local bText = t:match("^[-*]%s+(.+)$") or t:match("^•%s+(.+)$")
+                if bText then
+                    flushPara()
+                    local cleanBullet = trim(bText)
+                    table.insert(blocks, {
+                        kind = "bullet",
+                        richText = "• " .. formatInlineMarkdown(cleanBullet),
+                        rawText = cleanBullet,
+                    })
+                else
+                    table.insert(paraLines, t)
+                end
+            end
+        end
+    end
+    flushPara()
+    return blocks
+end
+
+-- Validate and parse liveupdate.md payload
+function updateManager.parsePayload(rawText: any): (boolean, {
+    version: string,
+    releaseDate: string?,
+    title: string?,
+    blocks: { MarkdownBlock },
+    rawMarkdown: string,
+}?, string?)
+    if typeof(rawText) ~= "string" then
+        return false, nil, "non_string_payload"
+    end
+    if #rawText == 0 then
+        return false, nil, "empty_payload"
+    end
+    if #rawText > updateManager.MAX_PAYLOAD_BYTES then
+        return false, nil, "payload_too_large"
+    end
+    local lowerHead = string.lower(rawText:sub(1, 128))
+    if lowerHead:find("<!doctype html", 1, true) or lowerHead:find("<html", 1, true) then
+        return false, nil, "html_error_page"
+    end
+
+    local versionStr: string? = nil
+    local dateStr: string? = nil
+    local titleStr: string? = nil
+    local bodyLines: { string } = {}
+    local inHeader = true
+
+    for line in (rawText .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        local t = trim(line)
+        if inHeader then
+            local k, v = t:match("^([%w_%-]+)%s*:%s*(.+)$")
+            if k and v then
+                local lk = string.lower(k)
+                if lk == "version" then
+                    versionStr = trim(v)
+                elseif lk == "date" or lk == "releasedate" or lk == "release_date" then
+                    dateStr = trim(v)
+                elseif lk == "title" then
+                    titleStr = trim(v)
+                else
+                    inHeader = false
+                    table.insert(bodyLines, line)
+                end
+            elseif t ~= "" then
+                inHeader = false
+                table.insert(bodyLines, line)
+            end
+        else
+            table.insert(bodyLines, line)
+        end
+    end
+
+    if not versionStr or not parseVersionTuple(versionStr) then
+        return false, nil, "missing_or_invalid_version"
+    end
+
+    local bodyText = trim(table.concat(bodyLines, "\n"))
+    local blocks = updateManager.parseMarkdown(bodyText)
+    if #blocks == 0 then
+        return false, nil, "empty_release_notes"
+    end
+
+    return true, {
+        version = versionStr,
+        releaseDate = dateStr,
+        title = titleStr,
+        blocks = blocks,
+        rawMarkdown = bodyText,
+    }, nil
+end
+
+local function emitChanged()
+    _stateChanged:Fire(updateManager.getState())
+end
+
+local function saveCache(parsed: any, refreshedUnix: number, refreshedAt: string)
+    local http = security.getService("HttpService")
+    if not http or typeof((http :: any).JSONEncode) ~= "function" then
+        return
+    end
+    local okEnc, jsonStr = pcall(function()
+        return (http :: any):JSONEncode({
+            version = parsed.version,
+            releaseDate = parsed.releaseDate,
+            title = parsed.title,
+            rawMarkdown = parsed.rawMarkdown,
+            lastRefreshedUnix = refreshedUnix,
+            lastRefreshedAt = refreshedAt,
+        })
+    end)
+    if not okEnc or typeof(jsonStr) ~= "string" then
+        return
+    end
+    local adapter = storage.resolve(nil)
+    if adapter then
+        pcall(function() adapter:ensureFolder("SubUI") end)
+        pcall(function() adapter:write(updateManager.CACHE_PATH, jsonStr) end)
+    end
+end
+
+local function loadCache(): boolean
+    local http = security.getService("HttpService")
+    if not http or typeof((http :: any).JSONDecode) ~= "function" then
+        return false
+    end
+    local adapter = storage.resolve(nil)
+    if not adapter or not adapter:exists(updateManager.CACHE_PATH) then
+        return false
+    end
+    local okRead, content = adapter:read(updateManager.CACHE_PATH)
+    if not okRead or typeof(content) ~= "string" or content == "" then
+        return false
+    end
+    local okDec, decoded = pcall(function()
+        return (http :: any):JSONDecode(content)
+    end)
+    if not okDec or typeof(decoded) ~= "table" then
+        return false
+    end
+    if typeof(decoded.version) ~= "string" or not parseVersionTuple(decoded.version) then
+        return false
+    end
+    local rawMd = if typeof(decoded.rawMarkdown) == "string" then decoded.rawMarkdown else ""
+    local blocks = updateManager.parseMarkdown(rawMd)
+    if #blocks == 0 then
+        return false
+    end
+
+    _state.remoteVersion = decoded.version
+    _state.title = if typeof(decoded.title) == "string" then decoded.title else nil
+    _state.releaseDate = if typeof(decoded.releaseDate) == "string" then decoded.releaseDate else nil
+    _state.rawMarkdown = rawMd
+    _state.blocks = blocks
+    _state.lastRefreshedUnix = if typeof(decoded.lastRefreshedUnix) == "number" then decoded.lastRefreshedUnix else nil
+    _state.lastRefreshedAt = if typeof(decoded.lastRefreshedAt) == "string" then decoded.lastRefreshedAt else nil
+    _state.fromCache = true
+    _state.status = "Showing cached updates"
+    return true
+end
+
+local function defaultHttpFetch(url: string): (boolean, string?)
+    if _customFetcher then
+        local ok, res = pcall(_customFetcher, url)
+        return ok, if ok then res else tostring(res)
+    end
+    if game and typeof((game :: any).HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return (game :: any):HttpGet(url)
+        end)
+        if ok and typeof(res) == "string" then
+            return true, res
+        end
+    end
+    local http = security.getService("HttpService")
+    if http and typeof((http :: any).GetAsync) == "function" then
+        local ok, res = pcall(function()
+            return (http :: any):GetAsync(url)
+        end)
+        if ok and typeof(res) == "string" then
+            return true, res
+        end
+        return false, tostring(res)
+    end
+    return false, "http_unavailable"
+end
+
+function updateManager.setFetcher(fn: ((string) -> string)?)
+    _customFetcher = fn
+end
+
+function updateManager.setUrl(url: string?)
+    _customUrl = url
+end
+
+function updateManager.getState(): UpdateState
+    return deepClone(_state)
+end
+
+function updateManager.onChanged(fn: (state: UpdateState) -> ()): any
+    return _stateChanged:Connect(fn)
+end
+
+function updateManager.checkUpdates(opts: { force: boolean?, timeoutSec: number?, url: string? }?): boolean
+    if _inFlight then
+        return false
+    end
+    local o = opts or {}
+    local targetUrl = o.url or _customUrl or updateManager.DEFAULT_URL
+    local timeoutSec = o.timeoutSec or updateManager.DEFAULT_TIMEOUT_SEC
+
+    _inFlight = true
+    _requestToken += 1
+    local myToken = _requestToken
+
+    _state.checking = true
+    _state.status = "Checking for updates..."
+    _state.error = nil
+    emitChanged()
+
+    local completed = false
+
+    local function finishFailure(errReason: string)
+        if completed or myToken ~= _requestToken then
+            return
+        end
+        completed = true
+        _inFlight = false
+        _state.checking = false
+        _state.error = errReason
+        if _state.remoteVersion ~= nil and #_state.blocks > 0 then
+            _state.fromCache = true
+            _state.status = "Showing cached updates"
+        else
+            _state.fromCache = false
+            _state.status = "Unable to connect"
+        end
+        emitChanged()
+    end
+
+    local timeoutHandle = task.delay(timeoutSec, function()
+        finishFailure("timeout")
+    end)
+
+    task.spawn(function()
+        local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1)
+        if completed or myToken ~= _requestToken then
+            return
+        end
+        pcall(function()
+            if task and typeof((task :: any).cancel) == "function" then
+                (task :: any).cancel(timeoutHandle)
+            end
+        end)
+
+        if not okFetch then
+            finishFailure(tostring(bodyOrErr or "fetch_failed"))
+            return
+        end
+
+        local okParse, parsed, parseErr = updateManager.parsePayload(bodyOrErr)
+        if not okParse or not parsed then
+            finishFailure(tostring(parseErr or "invalid_payload"))
+            return
+        end
+
+        completed = true
+        _inFlight = false
+        _state.checking = false
+        _state.error = nil
+        _state.fromCache = false
+        _state.remoteVersion = parsed.version
+        _state.title = parsed.title
+        _state.releaseDate = parsed.releaseDate
+        _state.rawMarkdown = parsed.rawMarkdown
+        _state.blocks = parsed.blocks
+
+        local nowUnix = os.time()
+        local nowStr = formatTimestamp(nowUnix)
+        _state.lastRefreshedUnix = nowUnix
+        _state.lastRefreshedAt = nowStr
+
+        local cmp = updateManager.compareVersions(parsed.version, _state.localVersion)
+        if cmp == 1 then
+            _state.status = "New update available"
+        else
+            _state.status = "Up to date"
+        end
+
+        saveCache(parsed, nowUnix, nowStr)
+        emitChanged()
+    end)
+
+    return true
+end
+
+function updateManager.init(localVersion: string?)
+    if localVersion and localVersion ~= "" then
+        _state.localVersion = tostring(localVersion)
+    end
+    if _initialized then
+        return
+    end
+    _initialized = true
+    loadCache()
+    updateManager.checkUpdates({ force = false })
+end
+
+-- Reset internal state for deterministic unit tests
+function updateManager._resetForTest(localVersion: string?)
+    _inFlight = false
+    _requestToken += 1
+    _initialized = false
+    _state = {
+        status = "Checking for updates...",
+        localVersion = localVersion or "19.0",
+        remoteVersion = nil,
+        title = nil,
+        releaseDate = nil,
+        rawMarkdown = nil,
+        blocks = {},
+        lastRefreshedAt = nil,
+        lastRefreshedUnix = nil,
+        fromCache = false,
+        checking = false,
+        error = nil,
+    }
+end
+
+return updateManager

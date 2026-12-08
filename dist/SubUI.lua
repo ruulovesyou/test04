@@ -12198,6 +12198,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
+local updateManager = require(utility.updateManager)
 
 local updatesModal = {}
 
@@ -12206,13 +12207,13 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local tb = win._themeBinder
     local fw = win._framework
 
-    popMgr:Open("Updates", anchor, "update", 370, 294, function(body)
+    popMgr:Open("Updates", anchor, "update", 370, 304, function(body)
         if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
         local verCard = instance.create("Frame", {
             Name = "VersionBlock",
-            Size = UDim2.new(1, 0, 0, 56),
+            Size = UDim2.new(1, 0, 0, 62),
             BackgroundColor3 = tb:get("filledSection"),
             BorderSizePixel = 0,
             LayoutOrder = 1,
@@ -12224,42 +12225,62 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(verCard, "BackgroundColor3", "filledSection")
 
         local verTitle = instance.create("TextLabel", {
+            Name = "VersionTitle",
             Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
             TextSize = 13,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.new(0.55, 0, 0, 18),
+            Size = UDim2.new(0.50, 0, 0, 18),
             ZIndex = 64,
             Parent = verCard,
         })
         tb:bind(verTitle, "TextColor3", "text")
 
         local verMeta = instance.create("TextLabel", {
-            Text = "Obsidian Glass  •  V19",
+            Name = "VersionMeta",
+            Text = "Obsidian Glass  •  V19.1",
             Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 19),
-            Size = UDim2.new(0.65, 0, 0, 14),
+            Position = UDim2.fromOffset(0, 20),
+            Size = UDim2.new(1, 0, 0, 14),
             ZIndex = 64,
             Parent = verCard,
         })
         tb:bind(verMeta, "TextColor3", "muted")
 
+        local lastRefreshLabel = instance.create("TextLabel", {
+            Name = "LastRefreshLabel",
+            Text = "Last updated: Never",
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 35),
+            Size = UDim2.new(1, 0, 0, 12),
+            ZIndex = 64,
+            Parent = verCard,
+        }) :: TextLabel
+        tb:bind(lastRefreshLabel, "TextColor3", "muted")
+
         local statusText = instance.create("TextLabel", {
             Name = "UpdateStatus",
-            Text = if popMgr._updateState == "Up to date" then "Up to date" elseif popMgr._updateState == "Update available" then "Update available" else "Status unknown",
+            Text = "Checking for updates...",
             Font = Enum.Font.GothamMedium,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Position = UDim2.new(0.55, 0, 0, 2),
-            Size = UDim2.new(0.45, 0, 0, 16),
+            Position = UDim2.new(0.45, 0, 0, 2),
+            Size = UDim2.new(0.55, 0, 0, 16),
             ZIndex = 64,
             Parent = verCard,
         }) :: TextLabel
@@ -12268,7 +12289,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         -- Filled Surface 2: Scrollable Release Notes block (#252525)
         local notesCard = instance.create("Frame", {
             Name = "ReleaseNotesBlock",
-            Size = UDim2.new(1, 0, 0, 134),
+            Size = UDim2.new(1, 0, 0, 138),
             BackgroundColor3 = tb:get("filledSection"),
             BorderSizePixel = 0,
             LayoutOrder = 2,
@@ -12280,6 +12301,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(notesCard, "BackgroundColor3", "filledSection")
 
         local notesHdr = instance.create("TextLabel", {
+            Name = "ReleaseNotesHeader",
             Text = "Release notes",
             Font = Enum.Font.GothamBold,
             TextSize = 12,
@@ -12293,6 +12315,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(notesHdr, "TextColor3", "text")
 
         local notesScroll = instance.create("ScrollingFrame", {
+            Name = "ReleaseNotesScroll",
             Position = UDim2.fromOffset(0, 22),
             Size = UDim2.new(1, 0, 1, -22),
             BackgroundTransparency = 1,
@@ -12302,26 +12325,69 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ZIndex = 64,
             Parent = notesCard,
-        })
+        }) :: ScrollingFrame
         tb:bind(notesScroll, "ScrollBarImageColor3", "muted")
+        instance.list(notesScroll, { Padding = UDim.new(0, 4) })
 
-        local defaultNotes = "• SecureMode V2: Standard/Balanced/Strict profiles, 3-layer ZeroAsset (incl. FontFace & VideoFrame), cloneref service isolation, and transactional re-execution cleanup\n• Gen2 API & Elements: Console, Stat, Divider, Progress steps, Lock/MoveTo, and lazy section grouping\n• Performance & UI: 30-60 FPS adaptive motion, invisible scrollbars, wider dropdowns, and full lifecycle disposal"
-        local notesBody = instance.create("TextLabel", {
-            Text = if fw and typeof(fw.ReleaseNotes) == "string" and fw.ReleaseNotes ~= "" then fw.ReleaseNotes else defaultNotes,
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            LineHeight = 1.35,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -4, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            ZIndex = 65,
-            Parent = notesScroll,
-        }) :: TextLabel
-        tb:bind(notesBody, "TextColor3", "muted")
+        local renderedLabels: { TextLabel } = {}
+
+        local function clearRenderedNotes()
+            for _, lbl in ipairs(renderedLabels) do
+                pcall(function() lbl:Destroy() end)
+            end
+            table.clear(renderedLabels)
+        end
+
+        local function renderMarkdownBlocks(blocks: { any }, fallbackMsg: string?)
+            clearRenderedNotes()
+            if not blocks or #blocks == 0 then
+                local emptyLbl = instance.create("TextLabel", {
+                    Name = "NotesFallback",
+                    Text = fallbackMsg or "Loading release notes...",
+                    Font = Enum.Font.Gotham,
+                    TextSize = 11,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top,
+                    TextWrapped = true,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, -6, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    LayoutOrder = 1,
+                    ZIndex = 65,
+                    Parent = notesScroll,
+                }) :: TextLabel
+                tb:bind(emptyLbl, "TextColor3", "muted")
+                table.insert(renderedLabels, emptyLbl)
+                return
+            end
+
+            for idx, blk in ipairs(blocks) do
+                local isHeading = (blk.kind == "heading")
+                local token = if isHeading then "text" else "muted"
+                local fontSize = if isHeading then (if blk.level == 1 then 12 else 11) else 11
+                local lbl = instance.create("TextLabel", {
+                    Name = "NoteBlock_" .. tostring(idx),
+                    Text = blk.richText or blk.rawText or "",
+                    RichText = true,
+                    Font = if isHeading then Enum.Font.GothamBold else Enum.Font.Gotham,
+                    TextSize = fontSize,
+                    LineHeight = 1.25,
+                    TextColor3 = tb:get(token),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top,
+                    TextWrapped = true,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, -6, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    LayoutOrder = idx,
+                    ZIndex = 65,
+                    Parent = notesScroll,
+                }) :: TextLabel
+                tb:bind(lbl, "TextColor3", token)
+                table.insert(renderedLabels, lbl)
+            end
+        end
 
         -- Footer
         local foot = instance.create("Frame", {
@@ -12333,7 +12399,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Parent = body,
         })
 
-        local checking = false
         local checkBtn = instance.create("TextButton", {
             Name = "CheckUpdatesBtn",
             Text = "Check updates",
@@ -12351,50 +12416,77 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(checkBtn, "TextColor3", "text")
         instance.attachHover(checkBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
 
-        checkBtn.MouseButton1Click:Connect(function()
-            if checking then return end
-            checking = true
-            checkBtn.Active = false
-            checkBtn.Text = "Checking..."
-            statusText.Text = "Checking..."
-            popMgr._updateState = "Checking"
+        local function applyState(st: any)
+            if not body.Parent then
+                return
+            end
+            statusText.Text = tostring(st.status or "Checking for updates...")
+            popMgr._updateState = statusText.Text
 
-            task.spawn(function()
-                local checkFn = if fw and typeof(fw.CheckUpdates) == "function" then fw.CheckUpdates else nil
-                if checkFn then
-                    local ok, res = pcall(checkFn, versionStr)
-                    if not body.Parent then return end
-                    checking = false
-                    checkBtn.Active = true
+            if st.checking then
+                checkBtn.Active = false
+                checkBtn.Text = "Checking..."
+            else
+                checkBtn.Active = true
+                checkBtn.Text = "Check updates"
+            end
+
+            local metaParts: { string } = {}
+            if st.title and st.title ~= "" then
+                table.insert(metaParts, st.title)
+            else
+                table.insert(metaParts, "Obsidian Glass • V19.1")
+            end
+            if st.remoteVersion and st.remoteVersion ~= "" then
+                table.insert(metaParts, "Latest v" .. st.remoteVersion)
+            end
+            if st.releaseDate and st.releaseDate ~= "" then
+                table.insert(metaParts, st.releaseDate)
+            end
+            verMeta.Text = table.concat(metaParts, "  •  ")
+
+            if st.lastRefreshedAt and st.lastRefreshedAt ~= "" then
+                lastRefreshLabel.Text = "Last updated: " .. st.lastRefreshedAt .. (if st.fromCache then " (cached)" else "")
+            else
+                lastRefreshLabel.Text = "Last updated: Never"
+            end
+
+            local fallbackMsg = if st.status == "Unable to connect"
+                then "Unable to connect to GitHub. Click Check updates to retry."
+                elseif st.checking then "Checking for updates..."
+                else "No release notes available."
+            renderMarkdownBlocks(st.blocks, fallbackMsg)
+        end
+
+        applyState(updateManager.getState())
+
+        local stateConn = updateManager.onChanged(function(st)
+            applyState(st)
+        end)
+
+        local destConn
+        destConn = body.Destroying:Connect(function()
+            if stateConn then pcall(function() stateConn:Disconnect() end) end
+            if destConn then pcall(function() destConn:Disconnect() end) end
+            clearRenderedNotes()
+        end)
+
+        checkBtn.MouseButton1Click:Connect(function()
+            if fw and typeof(fw.CheckUpdates) == "function" then
+                updateManager.setFetcher(function(_url)
+                    local ok, res = pcall(fw.CheckUpdates, versionStr)
                     if ok and typeof(res) == "table" then
-                        local latest = tostring(res.latest or res.version or versionStr)
-                        if latest == versionStr then
-                            popMgr._updateState = "Up to date"
-                            statusText.Text = "Up to date"
-                            checkBtn.Text = "Check updates"
-                        else
-                            popMgr._updateState = "Update available"
-                            statusText.Text = "v" .. latest .. " available"
-                            checkBtn.Text = "Check updates"
-                            if typeof(res.notes) == "string" and res.notes ~= "" then
-                                notesBody.Text = res.notes
-                            end
-                        end
-                    else
-                        popMgr._updateState = "Failed"
-                        statusText.Text = "Check failed"
-                        checkBtn.Text = "Retry"
+                        return string.format(
+                            "Version: %s\nTitle: %s\n\n%s",
+                            tostring(res.latest or res.version or versionStr),
+                            tostring(res.title or "SubUI Update"),
+                            tostring(res.notes or "- Up to date")
+                        )
                     end
-                else
-                    task.wait(0.15)
-                    if not body.Parent then return end
-                    checking = false
-                    checkBtn.Active = true
-                    popMgr._updateState = "Failed"
-                    statusText.Text = "Service unavailable"
-                    checkBtn.Text = "Retry"
-                end
-            end)
+                    error("check_failed")
+                end)
+            end
+            updateManager.checkUpdates({ force = true })
         end)
 
         local doneBtn = instance.create("TextButton", {
@@ -14438,12 +14530,14 @@ local window = require(script.components.window)
 
 local SubUI: any
 SubUI = {
-    Version = "19.0",
+    Version = "19.1",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
     Security = utility.Security,
     Utility = utility,
+    UpdateManager = utility.UpdateManager,
+    UpdateUrl = utility.UpdateManager.DEFAULT_URL,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
@@ -14649,6 +14743,11 @@ function SubUI:LoadConfig(filename: string?): boolean
     end
     return false
 end
+
+-- Trigger asynchronous non-blocking live update check on initialization
+pcall(function()
+    utility.UpdateManager.init(SubUI.Version)
+end)
 
 return SubUI
 end
@@ -19901,6 +20000,11 @@ local storage = require(script.storage)
 local configManager = require(script.configManager)
 local componentStyle = require(script.componentStyle)
 local componentRow = require(script.componentRow)
+local updateManager = require(script.updateManager)
+local trustEngine = require(script.trustEngine)
+local integrityEngine = require(script.integrityEngine)
+local networkGuardian = require(script.networkGuardian)
+local storageGuardian = require(script.storageGuardian)
 
 return {
     Instance = instance,
@@ -19919,6 +20023,11 @@ return {
     Lifecycle = lifecycle,
     Storage = storage,
     ConfigManager = configManager,
+    UpdateManager = updateManager,
+    TrustEngine = trustEngine,
+    IntegrityEngine = integrityEngine,
+    NetworkGuardian = networkGuardian,
+    StorageGuardian = storageGuardian,
 
     -- Convenience shortcuts
     create = instance.create,
@@ -20287,6 +20396,62 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
 end
 
 return instance
+end
+
+__getNode("src/utility/integrityEngine")
+__modules["src/utility/integrityEngine"] = function(script, require)
+-- src/utility/integrityEngine.lua
+-- Runtime environment integrity, release metadata verification, and documented client limits.
+-- Zero embedded secrets, private keys, or anti-cheat bypasses.
+
+local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
+
+local integrityEngine = {}
+
+integrityEngine.CLIENT_LIMITATIONS = {
+    "Client-side Luau cannot cryptographically attest its own host executor or memory.",
+    "Standard/PlayerGui fallback remains visible to game LocalScripts when isolated containers are unavailable.",
+    "Engine-local rbxasset:// textures (e.g. default ScrollBar) are permitted by ZeroAsset.",
+}
+
+function integrityEngine.verifyReleaseMetadata(meta: any): (boolean, string?)
+    if typeof(meta) ~= "table" then
+        trustEngine.recordViolation("integrity", "invalid_metadata_type", typeof(meta))
+        return false, "invalid_metadata_type"
+    end
+    if typeof(meta.version) ~= "string" or not meta.version:match("^%d+%.%d+") then
+        trustEngine.recordViolation("integrity", "invalid_release_version", tostring(meta.version))
+        return false, "invalid_release_version"
+    end
+    return true, nil
+end
+
+function integrityEngine.checkRuntime(getServiceFn: (string) -> any): { ok: boolean, issues: { string }, limitations: { string } }
+    local issues: { string } = {}
+    if game == nil then
+        table.insert(issues, "missing_game")
+    else
+        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
+        if not okGs then
+            table.insert(issues, "invalid_GetService")
+        end
+    end
+    if Instance == nil or typeof((Instance :: any).new) ~= "function" then
+        table.insert(issues, "invalid_Instance_new")
+    end
+    for _, svcName in ipairs({ "Players", "TweenService", "UserInputService" }) do
+        if getServiceFn(svcName) == nil then
+            table.insert(issues, "missing_service:" .. svcName)
+        end
+    end
+    return {
+        ok = (#issues == 0),
+        issues = issues,
+        limitations = integrityEngine.CLIENT_LIMITATIONS,
+    }
+end
+
+return integrityEngine
 end
 
 __getNode("src/utility/lifecycle")
@@ -20783,6 +20948,104 @@ function motionEngine.closeScaleFade(
 end
 
 return motionEngine
+end
+
+__getNode("src/utility/networkGuardian")
+__modules["src/utility/networkGuardian"] = function(script, require)
+-- src/utility/networkGuardian.lua
+-- Centralized Zero-Trust HTTP gateway: HTTPS allowlist, URL/payload validation,
+-- timeout, controlled retry, and display-only enforcement (never executes responses).
+
+local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
+
+local networkGuardian = {}
+
+networkGuardian.ALLOWED_PREFIXES = {
+    "https://raw.githubusercontent.com/ruulovesyou/test04/",
+}
+networkGuardian.MAX_BYTES = 65536
+
+local _lastStatus = "idle"
+local _requestCount = 0
+local _blockedCount = 0
+
+function networkGuardian.isAllowedUrl(url: any): (boolean, string?)
+    if typeof(url) ~= "string" or url == "" then
+        return false, "empty_url"
+    end
+    if url:find("[%s%c]") then
+        return false, "invalid_url_chars"
+    end
+    for _, prefix in ipairs(networkGuardian.ALLOWED_PREFIXES) do
+        if url:sub(1, #prefix) == prefix then
+            return true, nil
+        end
+    end
+    return false, "url_not_allowlisted"
+end
+
+function networkGuardian.validateResponse(body: any): (boolean, string?)
+    if typeof(body) ~= "string" then
+        return false, "non_string_response"
+    end
+    if #body == 0 then
+        return false, "empty_response"
+    end
+    if #body > networkGuardian.MAX_BYTES then
+        return false, "response_too_large"
+    end
+    local head = string.lower(body:sub(1, 128))
+    if head:find("<!doctype html", 1, true) or head:find("<html", 1, true) then
+        return false, "html_error_page"
+    end
+    return true, nil
+end
+
+function networkGuardian.fetch(url: string, rawFetcher: (string) -> (boolean, string?), maxRetries: number?): (boolean, string?)
+    local okUrl, urlReason = networkGuardian.isAllowedUrl(url)
+    if not okUrl then
+        _blockedCount += 1
+        _lastStatus = "blocked:" .. tostring(urlReason)
+        trustEngine.recordViolation("network", tostring(urlReason), url)
+        return false, urlReason
+    end
+
+    local retries = math.clamp(maxRetries or 0, 0, 2)
+    local lastErr: string? = nil
+    for attempt = 0, retries do
+        _requestCount += 1
+        local ok, res = rawFetcher(url)
+        if ok then
+            local okVal, valReason = networkGuardian.validateResponse(res)
+            if okVal then
+                _lastStatus = "ok"
+                return true, res
+            end
+            lastErr = valReason
+            trustEngine.recordViolation("network", tostring(valReason), url)
+        else
+            lastErr = tostring(res or "fetch_failed")
+        end
+        if attempt < retries and task and typeof((task :: any).wait) == "function" then
+            pcall((task :: any).wait, 0.15)
+        end
+    end
+
+    _lastStatus = "failed:" .. tostring(lastErr)
+    return false, lastErr
+end
+
+function networkGuardian.getPolicyStatus(): { allowlist: { string }, maxBytes: number, lastStatus: string, requestCount: number, blockedCount: number }
+    return {
+        allowlist = table.clone(networkGuardian.ALLOWED_PREFIXES),
+        maxBytes = networkGuardian.MAX_BYTES,
+        lastStatus = _lastStatus,
+        requestCount = _requestCount,
+        blockedCount = _blockedCount,
+    }
+end
+
+return networkGuardian
 end
 
 __getNode("src/utility/positionEngine")
@@ -21960,9 +22223,14 @@ __modules["src/utility/security"] = function(script, require)
 -- context inheritance, transactional window replacement, lifecycle-only respawn persistence, and
 -- bounded diagnostic telemetry.
 
+local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
+local integrityEngine = if script and script.Parent then require(script.Parent.integrityEngine) else require("./integrityEngine")
+local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
+
 local security = {}
 
-security.VERSION = "2.0"
+security.VERSION = "3.0"
 
 local MAX_ATTEMPTS = 16
 local MAX_FALLBACKS = 16
@@ -23691,27 +23959,26 @@ function security.attachRespawnPersistence(
     end
 end
 
--- Environment & Hook Integrity Check
-function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string } }
-    local issues: { string } = {}
-    if game == nil then
-        table.insert(issues, "missing_game")
-    else
-        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
-        if not okGs then table.insert(issues, "invalid_GetService") end
-    end
-    if Instance == nil or typeof((Instance :: any).new) ~= "function" then
-        table.insert(issues, "invalid_Instance_new")
-    end
-    for _, svcName in ipairs({ "Players", "TweenService", "UserInputService" }) do
-        if security.getService(svcName) == nil then
-            table.insert(issues, "missing_service:" .. svcName)
+-- Environment & Hook Integrity Check (delegated to IntegrityEngine)
+function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string }, limitations: { string }? }
+    return integrityEngine.checkRuntime(security.getService)
+end
+
+local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityReport)
+    local unsupported: { string } = {}
+    for k, entry in pairs(caps :: any) do
+        if typeof(entry) == "table" and entry.validated == false then
+            table.insert(unsupported, tostring(k))
         end
     end
-    return {
-        ok = (#issues == 0),
-        issues = issues,
-    }
+    table.sort(unsupported)
+    snap.securityVersion = security.VERSION
+    snap.subuiVersion = "19.1"
+    snap.networkPolicy = networkGuardian.getPolicyStatus()
+    snap.storagePolicy = storageGuardian.getStatus()
+    snap.policyViolations = trustEngine.getViolations()
+    snap.unsupportedCapabilities = unsupported
+    snap.limitations = integrityEngine.CLIENT_LIMITATIONS
 end
 
 -- Deep-cloned read-only diagnostics snapshots
@@ -23719,6 +23986,7 @@ function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     if ctx and ctx._diag then
         local snap = deepClone(ctx._diag)
         snap.integrity = security.checkEnvironmentIntegrity()
+        attachV3Diagnostics(snap, snap.capabilities or security.probeCapabilities(false))
         return snap
     end
     local caps = security.probeCapabilities(false)
@@ -23728,6 +23996,7 @@ function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     snap.integrity = security.checkEnvironmentIntegrity()
     snap.recentFailures = deepClone(globalFailures)
     snap.totalGlobalFailures = globalFailureTotal
+    attachV3Diagnostics(snap, caps)
     return snap
 end
 
@@ -24102,6 +24371,75 @@ end
 return storage
 end
 
+__getNode("src/utility/storageGuardian")
+__modules["src/utility/storageGuardian"] = function(script, require)
+-- src/utility/storageGuardian.lua
+-- Zero-Trust storage validation: safe relative paths, path traversal blocking,
+-- file size limits, and configuration schema validation.
+
+local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
+
+local storageGuardian = {}
+
+storageGuardian.MAX_FILE_BYTES = 262144 -- 256 KB
+
+local _validatedCount = 0
+local _rejectedCount = 0
+
+function storageGuardian.validateRelativePath(pathStr: any): (boolean, string?)
+    if typeof(pathStr) ~= "string" or pathStr == "" then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", "empty_path", "")
+        return false, "empty_path"
+    end
+    if pathStr:find("..", 1, true) then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", "path_traversal", pathStr)
+        return false, "path_traversal"
+    end
+    if pathStr:match("^[/\\]") or pathStr:match("^%a:[/\\]") or pathStr:find("[%c]") then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", "unsafe_absolute_or_control_path", pathStr)
+        return false, "unsafe_path"
+    end
+    _validatedCount += 1
+    return true, nil
+end
+
+function storageGuardian.validatePayloadSize(content: any): (boolean, string?)
+    if typeof(content) ~= "string" then
+        _rejectedCount += 1
+        return false, "non_string_content"
+    end
+    if #content > storageGuardian.MAX_FILE_BYTES then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", "file_too_large", tostring(#content))
+        return false, "file_too_large"
+    end
+    return true, nil
+end
+
+function storageGuardian.validateConfigSchema(tbl: any): (boolean, string?)
+    if typeof(tbl) ~= "table" then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", "invalid_config_schema", typeof(tbl))
+        return false, "invalid_config_schema"
+    end
+    _validatedCount += 1
+    return true, nil
+end
+
+function storageGuardian.getStatus(): { maxFileBytes: number, validatedCount: number, rejectedCount: number }
+    return {
+        maxFileBytes = storageGuardian.MAX_FILE_BYTES,
+        validatedCount = _validatedCount,
+        rejectedCount = _rejectedCount,
+    }
+end
+
+return storageGuardian
+end
+
 __getNode("src/utility/style")
 __modules["src/utility/style"] = function(script, require)
 -- src/utility/style.lua
@@ -24408,6 +24746,582 @@ function themeBinder:destroy()
 end
 
 return themeBinder
+end
+
+__getNode("src/utility/trustEngine")
+__modules["src/utility/trustEngine"] = function(script, require)
+-- src/utility/trustEngine.lua
+-- Zero-Trust policy enforcement, untrusted-input validation, and diagnostic redaction.
+
+local trustEngine = {}
+
+trustEngine.VERSION = "3.0"
+
+local MAX_VIOLATIONS = 32
+local _policyViolations: { { timestamp: number, domain: string, code: string, detail: string } } = {}
+local _totalViolations = 0
+
+function trustEngine.redact(text: any): string
+    local s = tostring(text or "")
+    -- Redact Windows/Unix absolute user paths and query strings
+    s = s:gsub("[A-Za-z]:\\Users\\[^\\/:*?\"<>|\r\n]+", "<USER_PATH>")
+    s = s:gsub("/Users/[^/%s]+", "<USER_PATH>")
+    s = s:gsub("/home/[^/%s]+", "<USER_PATH>")
+    s = s:gsub("(%?[^%s]+)", "?<REDACTED>")
+    return s
+end
+
+function trustEngine.recordViolation(domain: string, code: string, detail: string?)
+    _totalViolations += 1
+    if #_policyViolations >= MAX_VIOLATIONS then
+        table.remove(_policyViolations, 1)
+    end
+    table.insert(_policyViolations, {
+        timestamp = os.clock(),
+        domain = domain,
+        code = code,
+        detail = trustEngine.redact(detail or ""),
+    })
+end
+
+function trustEngine.getViolations(): { total: number, recent: { any } }
+    local copy = {}
+    for i, v in ipairs(_policyViolations) do
+        copy[i] = {
+            timestamp = v.timestamp,
+            domain = v.domain,
+            code = v.code,
+            detail = v.detail,
+        }
+    end
+    return {
+        total = _totalViolations,
+        recent = copy,
+    }
+end
+
+function trustEngine.resetForTest()
+    table.clear(_policyViolations)
+    _totalViolations = 0
+end
+
+return trustEngine
+end
+
+__getNode("src/utility/updateManager")
+__modules["src/utility/updateManager"] = function(script, require)
+-- src/utility/updateManager.lua
+-- Asynchronous, executor-agnostic GitHub live update fetcher, Markdown display parser,
+-- offline cache, version comparator, and reactive state notifier.
+-- Strictly treats downloaded Markdown as display data (never executable code).
+
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local signal = if script and script.Parent then require(script.Parent.signal) else require("./signal")
+local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
+local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
+
+local updateManager = {}
+
+updateManager.DEFAULT_URL = "https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md"
+updateManager.CACHE_PATH = "SubUI/liveupdate_cache.json"
+updateManager.MAX_PAYLOAD_BYTES = 65536
+updateManager.DEFAULT_TIMEOUT_SEC = 8
+
+export type UpdateStatus =
+    "Checking for updates..."
+    | "Up to date"
+    | "New update available"
+    | "Unable to connect"
+    | "Showing cached updates"
+
+export type MarkdownBlock = {
+    kind: "heading" | "bullet" | "paragraph",
+    level: number?,
+    richText: string,
+    rawText: string,
+}
+
+export type UpdateState = {
+    status: UpdateStatus,
+    localVersion: string,
+    remoteVersion: string?,
+    title: string?,
+    releaseDate: string?,
+    rawMarkdown: string?,
+    blocks: { MarkdownBlock },
+    lastRefreshedAt: string?,
+    lastRefreshedUnix: number?,
+    fromCache: boolean,
+    checking: boolean,
+    error: string?,
+}
+
+local _stateChanged = signal.new()
+local _inFlight = false
+local _requestToken = 0
+local _initialized = false
+local _customFetcher: ((string) -> string)? = nil
+local _customUrl: string? = nil
+
+local _state: UpdateState = {
+    status = "Checking for updates...",
+    localVersion = "19.0",
+    remoteVersion = nil,
+    title = nil,
+    releaseDate = nil,
+    rawMarkdown = nil,
+    blocks = {},
+    lastRefreshedAt = nil,
+    lastRefreshedUnix = nil,
+    fromCache = false,
+    checking = false,
+    error = nil,
+}
+
+local function deepClone(v: any, depth: number?): any
+    local d = depth or 0
+    if d > 8 or typeof(v) ~= "table" then
+        return v
+    end
+    local out: { [any]: any } = {}
+    for k, val in pairs(v) do
+        out[k] = deepClone(val, d + 1)
+    end
+    return out
+end
+
+local function trim(s: string): string
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function formatTimestamp(unixSec: number?): string
+    local ts = unixSec or os.time()
+    local ok, formatted = pcall(function()
+        return os.date("%Y-%m-%d %H:%M", ts)
+    end)
+    if ok and typeof(formatted) == "string" then
+        return formatted
+    end
+    return tostring(ts)
+end
+
+-- Parse numeric major.minor.patch tuple (strips leading 'v' and pre-release suffixes)
+local function parseVersionTuple(ver: any): { number }?
+    if typeof(ver) ~= "string" and typeof(ver) ~= "number" then
+        return nil
+    end
+    local str = trim(tostring(ver)):gsub("^[vV]", "")
+    local core = str:match("^(%d+[%d%.]*)")
+    if not core or core == "" then
+        return nil
+    end
+    local parts: { number } = {}
+    for seg in core:gmatch("%d+") do
+        table.insert(parts, tonumber(seg) or 0)
+    end
+    if #parts == 0 then
+        return nil
+    end
+    return parts
+end
+
+-- Returns 1 if a > b, -1 if a < b, 0 if equal (nil if unparseable)
+function updateManager.compareVersions(a: any, b: any): number?
+    local pa = parseVersionTuple(a)
+    local pb = parseVersionTuple(b)
+    if not pa or not pb then
+        return nil
+    end
+    local len = math.max(#pa, #pb)
+    for i = 1, len do
+        local va = pa[i] or 0
+        local vb = pb[i] or 0
+        if va > vb then
+            return 1
+        elseif va < vb then
+            return -1
+        end
+    end
+    return 0
+end
+
+-- Escape raw text first, then convert **bold** spans to RichText <b>...</b>
+local function formatInlineMarkdown(raw: string): string
+    local escaped = runtime.escapeRichText(raw)
+    local rich = escaped:gsub("%*%*(.-)%*%*", function(inner: string)
+        if inner == "" then
+            return "****"
+        end
+        return "<b>" .. inner .. "</b>"
+    end)
+    return rich
+end
+
+-- Parse Markdown into display-only blocks (headings, bullets, bold, paragraphs)
+function updateManager.parseMarkdown(rawBody: string): { MarkdownBlock }
+    local blocks: { MarkdownBlock } = {}
+    local paraLines: { string } = {}
+
+    local function flushPara()
+        if #paraLines == 0 then
+            return
+        end
+        local joined = trim(table.concat(paraLines, " "))
+        table.clear(paraLines)
+        if joined ~= "" then
+            table.insert(blocks, {
+                kind = "paragraph",
+                richText = formatInlineMarkdown(joined),
+                rawText = joined,
+            })
+        end
+    end
+
+    for line in (rawBody .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        local t = trim(line)
+        if t == "" then
+            flushPara()
+        else
+            local hashes, hText = t:match("^(#+)%s+(.+)$")
+            if hashes and hText then
+                flushPara()
+                table.insert(blocks, {
+                    kind = "heading",
+                    level = math.clamp(#hashes, 1, 3),
+                    richText = "<b>" .. runtime.escapeRichText(trim(hText)) .. "</b>",
+                    rawText = trim(hText),
+                })
+            else
+                local bText = t:match("^[-*]%s+(.+)$") or t:match("^•%s+(.+)$")
+                if bText then
+                    flushPara()
+                    local cleanBullet = trim(bText)
+                    table.insert(blocks, {
+                        kind = "bullet",
+                        richText = "• " .. formatInlineMarkdown(cleanBullet),
+                        rawText = cleanBullet,
+                    })
+                else
+                    table.insert(paraLines, t)
+                end
+            end
+        end
+    end
+    flushPara()
+    return blocks
+end
+
+-- Validate and parse liveupdate.md payload
+function updateManager.parsePayload(rawText: any): (boolean, {
+    version: string,
+    releaseDate: string?,
+    title: string?,
+    blocks: { MarkdownBlock },
+    rawMarkdown: string,
+}?, string?)
+    if typeof(rawText) ~= "string" then
+        return false, nil, "non_string_payload"
+    end
+    if #rawText == 0 then
+        return false, nil, "empty_payload"
+    end
+    if #rawText > updateManager.MAX_PAYLOAD_BYTES then
+        return false, nil, "payload_too_large"
+    end
+    local lowerHead = string.lower(rawText:sub(1, 128))
+    if lowerHead:find("<!doctype html", 1, true) or lowerHead:find("<html", 1, true) then
+        return false, nil, "html_error_page"
+    end
+
+    local versionStr: string? = nil
+    local dateStr: string? = nil
+    local titleStr: string? = nil
+    local bodyLines: { string } = {}
+    local inHeader = true
+
+    for line in (rawText .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        local t = trim(line)
+        if inHeader then
+            local k, v = t:match("^([%w_%-]+)%s*:%s*(.+)$")
+            if k and v then
+                local lk = string.lower(k)
+                if lk == "version" then
+                    versionStr = trim(v)
+                elseif lk == "date" or lk == "releasedate" or lk == "release_date" then
+                    dateStr = trim(v)
+                elseif lk == "title" then
+                    titleStr = trim(v)
+                else
+                    inHeader = false
+                    table.insert(bodyLines, line)
+                end
+            elseif t ~= "" then
+                inHeader = false
+                table.insert(bodyLines, line)
+            end
+        else
+            table.insert(bodyLines, line)
+        end
+    end
+
+    if not versionStr or not parseVersionTuple(versionStr) then
+        return false, nil, "missing_or_invalid_version"
+    end
+
+    local bodyText = trim(table.concat(bodyLines, "\n"))
+    local blocks = updateManager.parseMarkdown(bodyText)
+    if #blocks == 0 then
+        return false, nil, "empty_release_notes"
+    end
+
+    return true, {
+        version = versionStr,
+        releaseDate = dateStr,
+        title = titleStr,
+        blocks = blocks,
+        rawMarkdown = bodyText,
+    }, nil
+end
+
+local function emitChanged()
+    _stateChanged:Fire(updateManager.getState())
+end
+
+local function saveCache(parsed: any, refreshedUnix: number, refreshedAt: string)
+    local http = security.getService("HttpService")
+    if not http or typeof((http :: any).JSONEncode) ~= "function" then
+        return
+    end
+    local okEnc, jsonStr = pcall(function()
+        return (http :: any):JSONEncode({
+            version = parsed.version,
+            releaseDate = parsed.releaseDate,
+            title = parsed.title,
+            rawMarkdown = parsed.rawMarkdown,
+            lastRefreshedUnix = refreshedUnix,
+            lastRefreshedAt = refreshedAt,
+        })
+    end)
+    if not okEnc or typeof(jsonStr) ~= "string" then
+        return
+    end
+    local adapter = storage.resolve(nil)
+    if adapter then
+        pcall(function() adapter:ensureFolder("SubUI") end)
+        pcall(function() adapter:write(updateManager.CACHE_PATH, jsonStr) end)
+    end
+end
+
+local function loadCache(): boolean
+    local http = security.getService("HttpService")
+    if not http or typeof((http :: any).JSONDecode) ~= "function" then
+        return false
+    end
+    local adapter = storage.resolve(nil)
+    if not adapter or not adapter:exists(updateManager.CACHE_PATH) then
+        return false
+    end
+    local okRead, content = adapter:read(updateManager.CACHE_PATH)
+    if not okRead or typeof(content) ~= "string" or content == "" then
+        return false
+    end
+    local okDec, decoded = pcall(function()
+        return (http :: any):JSONDecode(content)
+    end)
+    if not okDec or typeof(decoded) ~= "table" then
+        return false
+    end
+    if typeof(decoded.version) ~= "string" or not parseVersionTuple(decoded.version) then
+        return false
+    end
+    local rawMd = if typeof(decoded.rawMarkdown) == "string" then decoded.rawMarkdown else ""
+    local blocks = updateManager.parseMarkdown(rawMd)
+    if #blocks == 0 then
+        return false
+    end
+
+    _state.remoteVersion = decoded.version
+    _state.title = if typeof(decoded.title) == "string" then decoded.title else nil
+    _state.releaseDate = if typeof(decoded.releaseDate) == "string" then decoded.releaseDate else nil
+    _state.rawMarkdown = rawMd
+    _state.blocks = blocks
+    _state.lastRefreshedUnix = if typeof(decoded.lastRefreshedUnix) == "number" then decoded.lastRefreshedUnix else nil
+    _state.lastRefreshedAt = if typeof(decoded.lastRefreshedAt) == "string" then decoded.lastRefreshedAt else nil
+    _state.fromCache = true
+    _state.status = "Showing cached updates"
+    return true
+end
+
+local function defaultHttpFetch(url: string): (boolean, string?)
+    if _customFetcher then
+        local ok, res = pcall(_customFetcher, url)
+        return ok, if ok then res else tostring(res)
+    end
+    if game and typeof((game :: any).HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return (game :: any):HttpGet(url)
+        end)
+        if ok and typeof(res) == "string" then
+            return true, res
+        end
+    end
+    local http = security.getService("HttpService")
+    if http and typeof((http :: any).GetAsync) == "function" then
+        local ok, res = pcall(function()
+            return (http :: any):GetAsync(url)
+        end)
+        if ok and typeof(res) == "string" then
+            return true, res
+        end
+        return false, tostring(res)
+    end
+    return false, "http_unavailable"
+end
+
+function updateManager.setFetcher(fn: ((string) -> string)?)
+    _customFetcher = fn
+end
+
+function updateManager.setUrl(url: string?)
+    _customUrl = url
+end
+
+function updateManager.getState(): UpdateState
+    return deepClone(_state)
+end
+
+function updateManager.onChanged(fn: (state: UpdateState) -> ()): any
+    return _stateChanged:Connect(fn)
+end
+
+function updateManager.checkUpdates(opts: { force: boolean?, timeoutSec: number?, url: string? }?): boolean
+    if _inFlight then
+        return false
+    end
+    local o = opts or {}
+    local targetUrl = o.url or _customUrl or updateManager.DEFAULT_URL
+    local timeoutSec = o.timeoutSec or updateManager.DEFAULT_TIMEOUT_SEC
+
+    _inFlight = true
+    _requestToken += 1
+    local myToken = _requestToken
+
+    _state.checking = true
+    _state.status = "Checking for updates..."
+    _state.error = nil
+    emitChanged()
+
+    local completed = false
+
+    local function finishFailure(errReason: string)
+        if completed or myToken ~= _requestToken then
+            return
+        end
+        completed = true
+        _inFlight = false
+        _state.checking = false
+        _state.error = errReason
+        if _state.remoteVersion ~= nil and #_state.blocks > 0 then
+            _state.fromCache = true
+            _state.status = "Showing cached updates"
+        else
+            _state.fromCache = false
+            _state.status = "Unable to connect"
+        end
+        emitChanged()
+    end
+
+    local timeoutHandle = task.delay(timeoutSec, function()
+        finishFailure("timeout")
+    end)
+
+    task.spawn(function()
+        local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1)
+        if completed or myToken ~= _requestToken then
+            return
+        end
+        pcall(function()
+            if task and typeof((task :: any).cancel) == "function" then
+                (task :: any).cancel(timeoutHandle)
+            end
+        end)
+
+        if not okFetch then
+            finishFailure(tostring(bodyOrErr or "fetch_failed"))
+            return
+        end
+
+        local okParse, parsed, parseErr = updateManager.parsePayload(bodyOrErr)
+        if not okParse or not parsed then
+            finishFailure(tostring(parseErr or "invalid_payload"))
+            return
+        end
+
+        completed = true
+        _inFlight = false
+        _state.checking = false
+        _state.error = nil
+        _state.fromCache = false
+        _state.remoteVersion = parsed.version
+        _state.title = parsed.title
+        _state.releaseDate = parsed.releaseDate
+        _state.rawMarkdown = parsed.rawMarkdown
+        _state.blocks = parsed.blocks
+
+        local nowUnix = os.time()
+        local nowStr = formatTimestamp(nowUnix)
+        _state.lastRefreshedUnix = nowUnix
+        _state.lastRefreshedAt = nowStr
+
+        local cmp = updateManager.compareVersions(parsed.version, _state.localVersion)
+        if cmp == 1 then
+            _state.status = "New update available"
+        else
+            _state.status = "Up to date"
+        end
+
+        saveCache(parsed, nowUnix, nowStr)
+        emitChanged()
+    end)
+
+    return true
+end
+
+function updateManager.init(localVersion: string?)
+    if localVersion and localVersion ~= "" then
+        _state.localVersion = tostring(localVersion)
+    end
+    if _initialized then
+        return
+    end
+    _initialized = true
+    loadCache()
+    updateManager.checkUpdates({ force = false })
+end
+
+-- Reset internal state for deterministic unit tests
+function updateManager._resetForTest(localVersion: string?)
+    _inFlight = false
+    _requestToken += 1
+    _initialized = false
+    _state = {
+        status = "Checking for updates...",
+        localVersion = localVersion or "19.0",
+        remoteVersion = nil,
+        title = nil,
+        releaseDate = nil,
+        rawMarkdown = nil,
+        blocks = {},
+        lastRefreshedAt = nil,
+        lastRefreshedUnix = nil,
+        fromCache = false,
+        checking = false,
+        error = nil,
+    }
+end
+
+return updateManager
 end
 
 return __require(__getNode('src'))

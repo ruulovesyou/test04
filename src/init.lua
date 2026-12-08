@@ -8,12 +8,14 @@ local window = require(script.components.window)
 
 local SubUI: any
 SubUI = {
-    Version = "19.0",
+    Version = "19.1",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
     Security = utility.Security,
     Utility = utility,
+    UpdateManager = utility.UpdateManager,
+    UpdateUrl = utility.UpdateManager.DEFAULT_URL,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
@@ -219,5 +221,10 @@ function SubUI:LoadConfig(filename: string?): boolean
     end
     return false
 end
+
+-- Trigger asynchronous non-blocking live update check on initialization
+pcall(function()
+    utility.UpdateManager.init(SubUI.Version)
+end)
 
 return SubUI
