@@ -12305,8 +12305,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         })
         tb:bind(notesScroll, "ScrollBarImageColor3", "muted")
 
+        local defaultNotes = "• SecureMode V2: Standard/Balanced/Strict profiles, 3-layer ZeroAsset (incl. FontFace & VideoFrame), cloneref service isolation, and transactional re-execution cleanup\n• Gen2 API & Elements: Console, Stat, Divider, Progress steps, Lock/MoveTo, and lazy section grouping\n• Performance & UI: 30-60 FPS adaptive motion, invisible scrollbars, wider dropdowns, and full lifecycle disposal"
         local notesBody = instance.create("TextLabel", {
-            Text = "• Redesign of 6 core overlays (Feature Settings, Updates, Single/Multi Select, UI Settings, Search Results)\n• Window-scoped dimming backdrop with nested overlay stack\n• Fixed 344px UI Settings with individual tabs and Auto scale lock",
+            Text = if fw and typeof(fw.ReleaseNotes) == "string" and fw.ReleaseNotes ~= "" then fw.ReleaseNotes else defaultNotes,
             Font = Enum.Font.Gotham,
             TextSize = 11,
             LineHeight = 1.35,
