@@ -988,4 +988,62 @@ assertEq(SubUI.Utility.Instance.isInteractive(aTog._row), false, "SetControlDisa
 assertEq(aWin:AuditAssets().clean, true, "All dynamically added tabs/favorites/settings/toasts inherited ZeroAsset")
 aWin:Destroy()
 
-print("ALL 10 SECUREMODE V2 VERIFICATION GROUPS PASSED!")
+-- ============================================================================
+-- GROUP 11: Mid-Session Capability Failure, Service Isolation & External Destroy
+-- ============================================================================
+print("[11/11] Testing Mid-Session Capability Failure, Service Isolation & External Destroy...")
+resetHost()
+
+-- 1. Mid-session gethui() throw invalidates cachedCaps.gethui and falls back cleanly
+local throwGethui = false
+gethui = function()
+    if throwGethui then
+        error("mid-session gethui failure")
+    end
+    return hiddenUi
+end
+SubUI:ProbeSecurityCapabilities(true)
+throwGethui = true
+local midWin = SubUI:CreateWindow({ Name = "MidSessionFallback", SecureMode = "Strict" })
+local midDiag = midWin:GetSecurityDiagnostics()
+assertEq(midDiag.mount.tier, "coregui_robloxgui", "Mid-session gethui throw falls back to coregui_robloxgui")
+local postCaps = SubUI:ProbeSecurityCapabilities(false)
+assertEq(postCaps.gethui.validated, false, "cachedCaps.gethui.validated invalidated after runtime throw")
+midWin:Destroy()
+throwGethui = false
+gethui = function() return hiddenUi end
+
+-- 2. preflight() last-chance re-probe recovers when container becomes ready after load
+gethui = nil
+hostState.coreGuiEnabled = false
+SubUI:ProbeSecurityCapabilities(true)
+hostState.coreGuiEnabled = true
+local recWin = SubUI:CreateWindow({ Name = "PreflightReprobe", SecureMode = "Strict" })
+assertEq(recWin:GetSecurityDiagnostics().mount.tier, "coregui_robloxgui", "preflight() re-probes before fail-closed abort")
+recWin:Destroy()
+gethui = function() return hiddenUi end
+SubUI:ProbeSecurityCapabilities(true)
+
+-- 3. positionEngine routes Workspace & GuiService through cloneref / security.getService
+local clonedServices = {}
+local origCloneRef = cloneref
+cloneref = function(obj)
+    if obj == services.Workspace then clonedServices.Workspace = true
+    elseif obj == services.GuiService then clonedServices.GuiService = true end
+    return origCloneRef(obj)
+end
+SubUI:ProbeSecurityCapabilities(true)
+local isoWin = SubUI:CreateWindow({ Name = "SvcIso", SecureMode = true })
+isoWin._popover:OpenSettings(isoWin._mainFrame)
+assertTrue(clonedServices.Workspace == true, "positionEngine queries Workspace via cloneref")
+assertTrue(clonedServices.GuiService == true, "positionEngine queries GuiService via cloneref")
+cloneref = origCloneRef
+SubUI:ProbeSecurityCapabilities(true)
+
+-- 4. External ScreenGui:Destroy() triggers window:Destroy() and releases slot
+local extGui = isoWin._gui
+extGui:Destroy()
+assertEq(isoWin._state, "disposed", "External ScreenGui:Destroy() disposes window")
+assertEq(isoWin.Unloaded, true, "External ScreenGui:Destroy() marks Unloaded = true")
+
+print("ALL 11 SECUREMODE V2 VERIFICATION GROUPS PASSED!")

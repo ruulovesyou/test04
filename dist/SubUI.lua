@@ -13422,6 +13422,16 @@ function window.new(framework: any, props: { [string]: any }?)
         end,
     })
 
+    -- Ensure external ScreenGui:Destroy() deterministically disposes window, slot, and connections
+    local okDestSig, destSig = pcall(function() return (screenGui :: any).Destroying end)
+    if okDestSig and destSig and typeof((destSig :: any).Connect) == "function" then
+        initScope:connect(destSig, function()
+            if self._state == "active" and not self._destroyed then
+                self:Destroy()
+            end
+        end)
+    end
+
     -- Final ZeroAsset audit before commit
     if zeroAssetMode then
         local auditRes = security.auditAssets(screenGui :: ScreenGui, securityCtx, true)
@@ -20779,13 +20789,15 @@ __modules["src/utility/positionEngine"] = function(script, require)
 -- src/utility/positionEngine.lua
 -- Shared non-overlapping overlay positioning engine (UIScale, GuiInset, viewport bounds, anchor lifecycle)
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local positionEngine = {}
 
 export type PlacementMode = "adaptive_below" | "adaptive_right" | "right_aligned" | "below_left"
 
 local function getViewportSize(): Vector2
     local ok, viewport = pcall(function()
-        local ws = game:GetService("Workspace")
+        local ws = security.getService("Workspace")
         local cam = ws and ws.CurrentCamera
         return if cam then cam.ViewportSize else nil
     end)
@@ -20797,7 +20809,7 @@ end
 
 local function getGuiInsetTop(): number
     local ok, gs = pcall(function()
-        return game:GetService("GuiService")
+        return security.getService("GuiService")
     end)
     if ok and gs and typeof((gs :: any).GetGuiInset) == "function" then
         local okInset, tl = pcall(function()
@@ -22992,6 +23004,12 @@ function security.preflight(ctx: SecurityContext, preferredParent: Instance?): (
         -- Strict/fail-closed requires at least one isolated container (gethui or CoreGui)
         local hasIsolated = caps.gethui.validated or caps.robloxGui.validated or caps.coreGui.validated
         if not hasIsolated then
+            -- Last-chance re-probe in case containers became ready after initial module load
+            caps = security.probeCapabilities(true)
+            ctx._diag.capabilities = deepClone(caps)
+            hasIsolated = caps.gethui.validated or caps.robloxGui.validated or caps.coreGui.validated
+        end
+        if not hasIsolated then
             local msg = "Fail-closed abort: no isolated GUI container (gethui/CoreGui) available under " .. ctx.profile .. " profile"
             security.recordFailure("preflight", ctx.profile, msg, ctx)
             return false, msg
@@ -23112,7 +23130,17 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
             if tryMount("gethui", hui, false) then
                 return hui, "gethui"
             end
+            if cachedCaps then
+                cachedCaps.gethui.validated = false
+                cachedCaps.gethui.error = "mount_failed"
+            end
+            validatedGethui = nil
         else
+            if cachedCaps then
+                cachedCaps.gethui.validated = false
+                cachedCaps.gethui.error = if not okHui then ("throw:" .. tostring(hui)) else "returned_nil"
+            end
+            validatedGethui = nil
             recordAttempt("gethui", false, "gethui_throw:" .. tostring(hui))
             recordFallback("gethui_failed")
         end

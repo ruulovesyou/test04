@@ -2,13 +2,15 @@
 -- src/utility/positionEngine.lua
 -- Shared non-overlapping overlay positioning engine (UIScale, GuiInset, viewport bounds, anchor lifecycle)
 
+local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+
 local positionEngine = {}
 
 export type PlacementMode = "adaptive_below" | "adaptive_right" | "right_aligned" | "below_left"
 
 local function getViewportSize(): Vector2
     local ok, viewport = pcall(function()
-        local ws = game:GetService("Workspace")
+        local ws = security.getService("Workspace")
         local cam = ws and ws.CurrentCamera
         return if cam then cam.ViewportSize else nil
     end)
@@ -20,7 +22,7 @@ end
 
 local function getGuiInsetTop(): number
     local ok, gs = pcall(function()
-        return game:GetService("GuiService")
+        return security.getService("GuiService")
     end)
     if ok and gs and typeof((gs :: any).GetGuiInset) == "function" then
         local okInset, tl = pcall(function()

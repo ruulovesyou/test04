@@ -1050,6 +1050,12 @@ function security.preflight(ctx: SecurityContext, preferredParent: Instance?): (
         -- Strict/fail-closed requires at least one isolated container (gethui or CoreGui)
         local hasIsolated = caps.gethui.validated or caps.robloxGui.validated or caps.coreGui.validated
         if not hasIsolated then
+            -- Last-chance re-probe in case containers became ready after initial module load
+            caps = security.probeCapabilities(true)
+            ctx._diag.capabilities = deepClone(caps)
+            hasIsolated = caps.gethui.validated or caps.robloxGui.validated or caps.coreGui.validated
+        end
+        if not hasIsolated then
             local msg = "Fail-closed abort: no isolated GUI container (gethui/CoreGui) available under " .. ctx.profile .. " profile"
             security.recordFailure("preflight", ctx.profile, msg, ctx)
             return false, msg
@@ -1170,7 +1176,17 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
             if tryMount("gethui", hui, false) then
                 return hui, "gethui"
             end
+            if cachedCaps then
+                cachedCaps.gethui.validated = false
+                cachedCaps.gethui.error = "mount_failed"
+            end
+            validatedGethui = nil
         else
+            if cachedCaps then
+                cachedCaps.gethui.validated = false
+                cachedCaps.gethui.error = if not okHui then ("throw:" .. tostring(hui)) else "returned_nil"
+            end
+            validatedGethui = nil
             recordAttempt("gethui", false, "gethui_throw:" .. tostring(hui))
             recordFallback("gethui_failed")
         end

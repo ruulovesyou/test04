@@ -992,6 +992,16 @@ function window.new(framework: any, props: { [string]: any }?)
         end,
     })
 
+    -- Ensure external ScreenGui:Destroy() deterministically disposes window, slot, and connections
+    local okDestSig, destSig = pcall(function() return (screenGui :: any).Destroying end)
+    if okDestSig and destSig and typeof((destSig :: any).Connect) == "function" then
+        initScope:connect(destSig, function()
+            if self._state == "active" and not self._destroyed then
+                self:Destroy()
+            end
+        end)
+    end
+
     -- Final ZeroAsset audit before commit
     if zeroAssetMode then
         local auditRes = security.auditAssets(screenGui :: ScreenGui, securityCtx, true)
