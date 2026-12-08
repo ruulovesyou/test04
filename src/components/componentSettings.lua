@@ -107,12 +107,12 @@ function componentSettings.open(
         pcall(onActiveChanged, true)
     end
 
-    local padVal = style.Layout.SettingsPopupPadding
-    local headerH = 22
-    local footerH = 26
-    local contentGap = style.Layout.SettingsPopupGap
-    local estContentH = math.max(36, #items * 44)
-    local maxAvailH = math.max(180, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
+    local padVal = 10
+    local headerH = 18
+    local footerH = 22
+    local contentGap = 4
+    local estContentH = math.max(32, #items * 34)
+    local maxAvailH = math.max(160, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
     local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
 
     local function onPopupClosed()
@@ -186,6 +186,7 @@ function componentSettings.open(
                 HideAccessories = true,
                 HoverSurface = false,
                 Inline = true,
+                Compact = true,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",

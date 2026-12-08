@@ -737,7 +737,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         tb:bind(emptyLbl, "TextColor3", "muted")
 
-        -- Autoload Section (compact inline row: label -> config dropdown -> toggle)
+        -- Autoload Section (compact inline row: label -> transparent dropdown -> toggle, 8px spacing)
         local autoloadWrap = instance.create("Frame", {
             Name = "AutoloadSection",
             Size = UDim2.new(1, 0, 0, 28),
@@ -765,7 +765,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(2, 0),
-            Size = UDim2.new(0, 56, 1, 0),
+            Size = UDim2.new(0, 54, 1, 0),
             ZIndex = 65,
             Parent = alTop,
         })
@@ -775,23 +775,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Name = "AutoloadDropdown",
             Text = "",
             AutoButtonColor = false,
-            BackgroundColor3 = tb:get("selected"),
-            BackgroundTransparency = 0,
+            BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            Size = UDim2.new(1, -100, 0, 26),
-            Position = UDim2.new(0, 62, 0.5, -13),
+            Size = UDim2.new(1, -101, 0, 24),
+            Position = UDim2.new(0, 64, 0.5, -12),
             ZIndex = 66,
             Parent = autoloadWrap,
         }) :: TextButton
-        instance.corner(alDropBtn, 6)
-        instance.padding(alDropBtn, 0, 8, 0, 8)
+        instance.padding(alDropBtn, 0, 4, 0, 4)
 
         local alDropLbl = instance.create("TextLabel", {
             Name = "SelectedName",
             Text = "None",
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
-            TextColor3 = tb:get("text"),
+            TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Center,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -800,7 +798,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             ZIndex = 66,
             Parent = alDropBtn,
         }) :: TextLabel
-        tb:bind(alDropLbl, "TextColor3", "text")
+        tb:bind(alDropLbl, "TextColor3", "muted")
 
         local alChevron = icons.create("chevron-down", {
             Name = "Chevron",
@@ -810,6 +808,18 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Parent = alDropBtn,
         })
         if alChevron then tb:bind(alChevron, "ImageColor3", "muted") end
+        if alDropBtn.MouseEnter then
+            alDropBtn.MouseEnter:Connect(function()
+                if alDropBtn.Active then
+                    runtime.tween(alDropLbl, runtime.Presets.Fast, { TextColor3 = tb:get("text") }, win._animations)
+                end
+            end)
+        end
+        if alDropBtn.MouseLeave then
+            alDropBtn.MouseLeave:Connect(function()
+                runtime.tween(alDropLbl, runtime.Presets.Fast, { TextColor3 = tb:get("muted") }, win._animations)
+            end)
+        end
 
         local alSwitch = instance.create("TextButton", {
             Name = "AutoloadSwitch",
@@ -909,8 +919,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             alDropBtn.Active = hasConfigs
             alSwitch.BackgroundTransparency = if hasConfigs then 0 else 0.55
             alThumb.BackgroundTransparency = if hasConfigs then 0 else 0.55
-            alDropBtn.BackgroundTransparency = if hasConfigs then 0 else 0.55
+            alDropBtn.BackgroundTransparency = 1
             alDropLbl.TextTransparency = if hasConfigs then 0 else 0.45
+            if alChevron and alChevron:IsA("ImageLabel") then
+                (alChevron :: ImageLabel).ImageTransparency = if hasConfigs then 0 else 0.45
+            end
             alLbl.TextTransparency = if hasConfigs then 0 else 0.45
 
             local isOn = hasConfigs and al.enabled
@@ -931,7 +944,6 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             else
                 alDropLbl.Text = configs[1]
             end
-            alDropBtn.BackgroundColor3 = tb:get("selected")
         end
 
         local rebuildConfigsList: (animated: boolean?) -> ()

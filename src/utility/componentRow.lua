@@ -115,11 +115,12 @@ function componentRow.create(
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
     local fieldMinW = if disableStack then math.min(o.controlMinWidth or style.Layout.FieldMinWidth, 96) else (o.controlMinWidth or style.Layout.FieldMinWidth)
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
-    local padH = style.Layout.RowPadH
-    local padV = style.Layout.RowPadV
+    local padH = if p.Compact == true then 2 else style.Layout.RowPadH
+    local padV = if p.Compact == true then 2 else style.Layout.RowPadV
     local ctrlH = o.controlHeight or 0
-    local minH = math.max(o.minHeight or style.Layout.RowHeight, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
-    local innerMinH = math.max(24, minH - padV * 2, ctrlH)
+    local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
+    local minH = math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local innerMinH = math.max(22, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
