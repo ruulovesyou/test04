@@ -38,9 +38,27 @@ function drag.makeDraggable(
     local dragging = false
     local activeInput: InputObject? = nil
     local dragStart = Vector2.zero
-    local startPos = target.Position
+    local startX = 0
+    local startY = 0
+    local curX = 0
+    local curY = 0
+    local goalX = 0
+    local goalY = 0
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
+
+    local function computeClampedGoal(posX: number, posY: number): (number, number)
+        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+        local delta = (Vector2.new(posX, posY) - dragStart) / s
+        local vp = getViewportSize()
+        local vw = vp.X / s
+        local vh = vp.Y / s
+        local w = target.Size.X.Offset
+        local h = target.Size.Y.Offset
+        local gx = math.clamp(startX + delta.X, 0, math.max(0, vw - w))
+        local gy = math.clamp(startY + delta.Y, 0, math.max(0, vh - h))
+        return gx, gy
+    end
 
     local function stopDrag()
         if not dragging then return end
@@ -48,16 +66,13 @@ function drag.makeDraggable(
         activeInput = nil
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
+        drag.clampWindow(target, opts.scaleFn)
         if opts.onEnd then opts.onEnd() end
     end
 
-    local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
-        if not dragging or (opts.canStart and not opts.canStart()) then return end
-        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-        local delta = (Vector2.new(posX, posY) - dragStart) / s
-        target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
-        drag.clampWindow(target, opts.scaleFn)
-    end)
+    local rs = runtime.RunService
+    local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
@@ -67,7 +82,12 @@ function drag.makeDraggable(
             dragging = true
             activeInput = input
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
-            startPos = target.Position
+            startX = target.Position.X.Offset
+            startY = target.Position.Y.Offset
+            curX = startX
+            curY = startY
+            goalX = startX
+            goalY = startY
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
@@ -75,10 +95,33 @@ function drag.makeDraggable(
                     end
                 end))
                 table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                    if dragging and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
-                        applyMove(chgInp.Position.X, chgInp.Position.Y)
+                    if not dragging or (opts.canStart and not opts.canStart()) then return end
+                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                        goalX, goalY = computeClampedGoal(chgInp.Position.X, chgInp.Position.Y)
+                        if not stepSignal then
+                            curX, curY = goalX, goalY
+                            target.Position = UDim2.fromOffset(curX, curY)
+                        end
                     end
                 end))
+                if stepSignal then
+                    table.insert(activeConns, stepSignal:Connect(function(dt: number)
+                        if not dragging then return end
+                        local dx = goalX - curX
+                        local dy = goalY - curY
+                        if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 then
+                            if curX ~= goalX or curY ~= goalY then
+                                curX, curY = goalX, goalY
+                                target.Position = UDim2.fromOffset(curX, curY)
+                            end
+                            return
+                        end
+                        local alpha = math.clamp(1 - math.exp(-34 * math.clamp(dt or (1 / 60), 1 / 240, 0.1)), 0, 1)
+                        curX += dx * alpha
+                        curY += dy * alpha
+                        target.Position = UDim2.fromOffset(curX, curY)
+                    end))
+                end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
                     table.insert(activeConns, uis.WindowFocusReleased:Connect(stopDrag))
                 end

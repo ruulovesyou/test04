@@ -65,7 +65,9 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Size = UDim2.new(1, 0, 0, 210),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 2,
+            ScrollBarThickness = 0,
+            ScrollBarImageTransparency = 1,
+            ScrollingEnabled = true,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             Visible = (popMgr._settingsTab ~= "Configs"),
@@ -150,18 +152,14 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         -- TAB 1: THEMES
         local themesPage = tabPages["Themes"]
-        local themeRows: { [string]: { row: TextButton, label: TextLabel, check: GuiObject? } } = {}
+        local themeRows: { [string]: { row: TextButton, label: TextLabel } } = {}
 
         local function updateThemeSelectionVisual()
             for tName, item in pairs(themeRows) do
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
                 item.row.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
-                item.row.BackgroundTransparency = if isSel then 0.2 else 1
-                if item.check then
-                    item.check.Visible = isSel
-                    icons.setColor(item.check, tb:get("accent"))
-                end
+                item.row.BackgroundTransparency = if isSel then 0.25 else 1
             end
         end
 
@@ -173,19 +171,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 Text = "",
                 AutoButtonColor = false,
                 BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
-                BackgroundTransparency = if isSel then 0.2 else 1,
+                BackgroundTransparency = if isSel then 0.25 else 1,
+                BorderSizePixel = 0,
                 Size = UDim2.new(1, 0, 0, 32),
                 LayoutOrder = idx,
                 ZIndex = 64,
                 Parent = themesPage,
             }) :: TextButton
             instance.corner(tRow, 6)
-            instance.padding(tRow, 0, 8, 0, 8)
+            instance.padding(tRow, 0, 10, 0, 10)
 
             for sIdx, key in ipairs({ "main", "panel", "hover", "accent" }) do
                 local dot = instance.create("Frame", {
+                    AnchorPoint = Vector2.new(0, 0.5),
                     Size = UDim2.fromOffset(9, 9),
-                    Position = UDim2.new(0, (sIdx - 1) * 11, 0.5, -4),
+                    Position = UDim2.new(0, (sIdx - 1) * 12, 0.5, 0),
                     BackgroundColor3 = pal[key],
                     BorderSizePixel = 0,
                     ZIndex = 65,
@@ -200,28 +200,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 TextSize = 13,
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Center,
+                TextTruncate = Enum.TextTruncate.AtEnd,
                 BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(52, 0),
-                Size = UDim2.new(1, -74, 1, 0),
+                Position = UDim2.fromOffset(54, 0),
+                Size = UDim2.new(1, -54, 1, 0),
                 ZIndex = 65,
                 Parent = tRow,
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
 
-            local chk = icons.create("check", {
-                Size = UDim2.fromOffset(14, 14),
-                Position = UDim2.new(1, -14, 0.5, -7),
-                Visible = isSel,
-                ZIndex = 65,
-                Parent = tRow,
-            })
-            if chk then tb:bind(chk, "ImageColor3", "accent") end
-
-            themeRows[tName] = { row = tRow, label = lbl, check = chk }
+            themeRows[tName] = { row = tRow, label = lbl }
 
             tRow.MouseEnter:Connect(function()
                 if win._themeName ~= tName then
-                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.35 }, win._animations)
+                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.55 }, win._animations)
                 end
             end)
             tRow.MouseLeave:Connect(function()
@@ -590,16 +583,23 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            Size = UDim2.fromOffset(68, 24),
+            Size = UDim2.fromOffset(72, 24),
             LayoutOrder = 1,
             ZIndex = 65,
             Parent = toolbarRight,
         }) :: TextButton
         instance.corner(createBtn, 6)
+        instance.padding(createBtn, 0, 7, 0, 7)
+        instance.list(createBtn, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 5),
+        })
         local createIcon = icons.create("plus", {
             Name = "Icon",
-            Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(0, 7, 0.5, -6),
+            Size = UDim2.fromOffset(14, 14),
+            LayoutOrder = 1,
             ZIndex = 66,
             Parent = createBtn,
         })
@@ -611,9 +611,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(23, 0),
-            Size = UDim2.new(1, -25, 1, 0),
+            AutomaticSize = Enum.AutomaticSize.X,
+            Size = UDim2.fromOffset(0, 24),
+            LayoutOrder = 2,
             ZIndex = 66,
             Parent = createBtn,
         }) :: TextLabel
@@ -660,7 +662,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(12, 12),
+            Size = UDim2.fromOffset(14, 14),
             ZIndex = 66,
             Parent = refreshBtn,
         })
@@ -669,7 +671,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local listWrap = instance.create("Frame", {
             Name = "ConfigListWrap",
-            Size = UDim2.new(1, 0, 0, 134),
+            Size = UDim2.new(1, 0, 0, 148),
             Position = UDim2.fromOffset(0, 28),
             BackgroundTransparency = 1,
             ZIndex = 64,
@@ -741,11 +743,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         tb:bind(emptyLbl, "TextColor3", "muted")
 
-        -- Autoload Section (stationary below config list)
+        -- Autoload Section (compact inline row: label -> config dropdown -> toggle)
         local autoloadWrap = instance.create("Frame", {
             Name = "AutoloadSection",
-            Size = UDim2.new(1, 0, 0, 46),
-            Position = UDim2.fromOffset(0, 164),
+            Size = UDim2.new(1, 0, 0, 28),
+            Position = UDim2.fromOffset(0, 180),
             BackgroundTransparency = 1,
             ZIndex = 64,
             Parent = cfgPage,
@@ -753,7 +755,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local alTop = instance.create("Frame", {
             Name = "AutoloadRow",
-            Size = UDim2.new(1, 0, 0, 18),
+            Size = UDim2.fromScale(1, 1),
             Position = UDim2.fromOffset(0, 0),
             BackgroundTransparency = 1,
             ZIndex = 65,
@@ -766,13 +768,54 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 12,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(2, 0),
-            Size = UDim2.new(1, -40, 1, 0),
+            Size = UDim2.new(0, 56, 1, 0),
             ZIndex = 65,
             Parent = alTop,
         })
         tb:bind(alLbl, "TextColor3", "text")
+
+        local alDropBtn = instance.create("TextButton", {
+            Name = "AutoloadDropdown",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("selected"),
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, -100, 0, 26),
+            Position = UDim2.new(0, 62, 0.5, -13),
+            ZIndex = 66,
+            Parent = autoloadWrap,
+        }) :: TextButton
+        instance.corner(alDropBtn, 6)
+        instance.padding(alDropBtn, 0, 8, 0, 8)
+
+        local alDropLbl = instance.create("TextLabel", {
+            Name = "SelectedName",
+            Text = "None",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -16, 1, 0),
+            ZIndex = 66,
+            Parent = alDropBtn,
+        }) :: TextLabel
+        tb:bind(alDropLbl, "TextColor3", "text")
+
+        local alChevron = icons.create("chevron-down", {
+            Name = "Chevron",
+            Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.new(1, -12, 0.5, -6),
+            ZIndex = 66,
+            Parent = alDropBtn,
+        })
+        if alChevron then tb:bind(alChevron, "ImageColor3", "muted") end
 
         local alSwitch = instance.create("TextButton", {
             Name = "AutoloadSwitch",
@@ -797,45 +840,6 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         instance.corner(alThumb, 6)
         tb:bind(alThumb, "BackgroundColor3", "accent")
-
-        local alDropBtn = instance.create("TextButton", {
-            Name = "AutoloadDropdown",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("selected"),
-            BackgroundTransparency = 0,
-            BorderSizePixel = 0,
-            Size = UDim2.new(1, 0, 0, 26),
-            Position = UDim2.fromOffset(0, 20),
-            ZIndex = 65,
-            Parent = autoloadWrap,
-        }) :: TextButton
-        instance.corner(alDropBtn, 6)
-        instance.padding(alDropBtn, 0, 10, 0, 10)
-
-        local alDropLbl = instance.create("TextLabel", {
-            Name = "SelectedName",
-            Text = "None",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -18, 1, 0),
-            ZIndex = 66,
-            Parent = alDropBtn,
-        }) :: TextLabel
-        tb:bind(alDropLbl, "TextColor3", "text")
-
-        local alChevron = icons.create("chevron-down", {
-            Name = "Chevron",
-            Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(1, -12, 0.5, -6),
-            ZIndex = 66,
-            Parent = alDropBtn,
-        })
-        if alChevron then tb:bind(alChevron, "ImageColor3", "muted") end
 
         local function getConfigNames(): { string }
             if cfgMgr and cfgMgr.ListConfigs then
@@ -1038,9 +1042,62 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             })
         end
 
+        local function openImportModal(targetName: string)
+            if not cfgMgr then return end
+            popMgr:CreateModal({
+                Title = "Import JSON",
+                Input = {
+                    Placeholder = "Paste config JSON...",
+                    Default = "",
+                    AutoFocus = true,
+                    Validate = function(raw)
+                        local ok, _, err = cfgMgr:ValidateConfigJson(raw)
+                        if ok then return true, raw, nil end
+                        return false, nil, err or "Invalid JSON"
+                    end,
+                },
+                CancelText = "Cancel",
+                ConfirmText = "Import",
+                OnConfirm = function(rawJson)
+                    if not rawJson then return false end
+                    popMgr:CreateModal({
+                        Title = "Overwrite Config",
+                        Icon = "download",
+                        Body = string.format('Overwrite "%s" with imported JSON?', targetName),
+                        CancelText = "Cancel",
+                        ConfirmText = "Overwrite",
+                        OnConfirm = function()
+                            local ok, err = cfgMgr:ImportConfigJson(targetName, rawJson)
+                            if ok then
+                                rebuildConfigsList(false)
+                                win:Notify("Imported JSON into: " .. targetName)
+                            else
+                                win:Notify("Import failed: " .. tostring(err or "invalid JSON"))
+                            end
+                        end,
+                    })
+                    return true
+                end,
+            })
+        end
+
         local function openRowContextMenu(dotsBtn: TextButton, rowConfigName: string)
             if not cfgMgr then return end
             popMgr:OpenContextMenu(dotsBtn, {
+                {
+                    label = "Load",
+                    icon = "folder-open",
+                    onClick = function()
+                        local ok, err = cfgMgr:LoadConfigByName(rowConfigName, { silentCallback = false })
+                        if ok then
+                            syncAllUiSettings(true)
+                            rebuildConfigsList(false)
+                            win:Notify("Loaded config: " .. rowConfigName)
+                        else
+                            win:Notify("Load failed: " .. tostring(err or "not found"))
+                        end
+                    end,
+                },
                 {
                     label = "Overwrite",
                     icon = "save",
@@ -1071,6 +1128,31 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     end,
                 },
                 {
+                    label = "Import",
+                    icon = "download",
+                    onClick = function()
+                        openImportModal(rowConfigName)
+                    end,
+                },
+                {
+                    label = "Export",
+                    icon = "upload",
+                    onClick = function()
+                        local ok, _, targetInfo = cfgMgr:ExportConfigJson(rowConfigName)
+                        if ok then
+                            if targetInfo == "clipboard" or (typeof(targetInfo) == "string" and targetInfo:sub(1, 9) == "clipboard") then
+                                win:Notify("Exported JSON to clipboard: " .. rowConfigName)
+                            elseif typeof(targetInfo) == "string" and targetInfo:sub(1, 5) == "file:" then
+                                win:Notify("Exported JSON: " .. targetInfo:sub(6))
+                            else
+                                win:Notify("Exported JSON: " .. rowConfigName)
+                            end
+                        else
+                            win:Notify("Export failed: " .. tostring(targetInfo or "error"))
+                        end
+                    end,
+                },
+                {
                     label = "Delete",
                     icon = "trash-2",
                     onClick = function()
@@ -1095,44 +1177,15 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                         })
                     end,
                 },
-                {
-                    label = "Export",
-                    icon = "upload",
-                    onClick = function()
-                        local ok, _, targetInfo = cfgMgr:ExportConfigJson(rowConfigName)
-                        if ok then
-                            if targetInfo == "clipboard" or (typeof(targetInfo) == "string" and targetInfo:sub(1, 9) == "clipboard") then
-                                win:Notify("Exported JSON to clipboard: " .. rowConfigName)
-                            elseif typeof(targetInfo) == "string" and targetInfo:sub(1, 5) == "file:" then
-                                win:Notify("Exported JSON: " .. targetInfo:sub(6))
-                            else
-                                win:Notify("Exported JSON: " .. rowConfigName)
-                            end
-                        else
-                            win:Notify("Export failed: " .. tostring(targetInfo or "error"))
-                        end
-                    end,
-                },
-                {
-                    label = "Load",
-                    icon = "folder-open",
-                    onClick = function()
-                        local ok, err = cfgMgr:LoadConfigByName(rowConfigName, { silentCallback = false })
-                        if ok then
-                            syncAllUiSettings(true)
-                            rebuildConfigsList(false)
-                            win:Notify("Loaded config: " .. rowConfigName)
-                        else
-                            win:Notify("Load failed: " .. tostring(err or "not found"))
-                        end
-                    end,
-                },
             }, {
-                width = 148,
+                width = 128,
+                rowHeight = 25,
+                cornerRadius = 5,
+                hideScrollbar = true,
                 keepStackOpen = true,
                 animated440 = true,
-                placement = "side",
-                gap = 6,
+                placement = "adaptive_below",
+                gap = 4,
             })
         end
 

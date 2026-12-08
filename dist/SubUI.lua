@@ -1357,7 +1357,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
     end
     local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
     local subItems: { any } = specTbl.Controls or specTbl.controls or {
-        { type = "segmented", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+        { type = "dropdown", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
         { type = "slider", flag = parentFlag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
         { type = "checkbox", flag = parentFlag .. "_extra", title = "Additional option", default = false },
     }
@@ -1525,6 +1525,7 @@ function componentSettings.open(
                 ButtonText = item.buttonText or item.ButtonText,
                 Placeholder = item.placeholder or item.Placeholder,
                 HideAccessories = true,
+                HoverSurface = false,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",
@@ -1532,11 +1533,9 @@ function componentSettings.open(
                 },
             }
 
-            if kind == "dropdown" or kind == "multi" then
+            if kind == "dropdown" or kind == "multi" or kind == "segmented" then
                 subProps.Multi = (kind == "multi")
                 dropdown.new(proxyGroup, subProps)
-            elseif kind == "segmented" then
-                segmented.new(proxyGroup, subProps)
             elseif kind == "slider" then
                 slider.new(proxyGroup, subProps)
             elseif kind == "number" or kind == "stepper" or kind == "input" or kind == "textbox" or kind == "text" then
@@ -7018,6 +7017,19 @@ function popover:Open(
     instance.corner(pop, radius)
     local padVal = if opts.padding ~= nil then opts.padding elseif hideHeader then 8 else 14
     local popPad = instance.padding(pop, padVal, padVal, padVal, padVal)
+    local clickBlocker = instance.create("TextButton", {
+        Name = "ClickBlocker",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = true,
+        Position = UDim2.fromOffset(-padVal, -padVal),
+        Size = UDim2.new(1, padVal * 2, 1, padVal * 2),
+        ZIndex = baseZ,
+        Parent = pop,
+    })
+    pcall(function() clickBlocker.InputSink = Enum.InputSink.All end)
     instance.shadow(pop, 28, style.Alpha.Shadow, self._root)
     tb:bind(pop, "BackgroundColor3", surfaceToken)
 
@@ -7216,7 +7228,7 @@ end
 function popover:OpenContextMenu(
     anchor: GuiObject,
     items: { { label: string, icon: string?, checked: boolean?, disabled: boolean?, destructive: boolean?, confirm: any?, onClick: () -> () } },
-    opts: { width: number?, keepStackOpen: boolean?, animated440: boolean?, elementMenu: boolean?, noBackdrop: boolean?, gap: number?, placement: string?, duration: number?, easingStyle: any?, easingDirection: any?, onClose: (() -> ())? }?
+    opts: { width: number?, rowHeight: number?, cornerRadius: number?, hideScrollbar: boolean?, keepStackOpen: boolean?, animated440: boolean?, elementMenu: boolean?, noBackdrop: boolean?, gap: number?, placement: string?, duration: number?, easingStyle: any?, easingDirection: any?, onClose: (() -> ())? }?
 )
     local keepStackOpen = opts ~= nil and opts.keepStackOpen == true
     local isElementMenu = opts ~= nil and opts.elementMenu == true
@@ -7242,15 +7254,20 @@ function popover:OpenContextMenu(
 
     local menuZ = if keepStackOpen then math.max(74, self._zCursor + 6) else 68
     local menuWidth = (opts and opts.width) or (if isElementMenu then 165 else 188)
-    local rowH = if opts and opts.animated440 then 28 else 30
+    local rowH = (opts and opts.rowHeight) or (if opts and opts.animated440 then 28 else 30)
     local padH = if (opts and opts.animated440) or isElementMenu then 4 else 6
-    local rowCorner = if isElementMenu then 4 else style.Radii.Control
-    local textSize = if isElementMenu then 11 else 12
+    local menuCorner = (opts and opts.cornerRadius) or style.Radii.Overlay
+    local rowCorner = (opts and opts.cornerRadius) or (if isElementMenu then 4 else style.Radii.Control)
+    local textSize = if isElementMenu or (opts and opts.rowHeight and opts.rowHeight <= 26) then 11 else 12
     local textFont = if isElementMenu then Enum.Font.Gotham else Enum.Font.GothamMedium
 
     self._menu.ZIndex = menuZ
-    self._menu.ScrollBarThickness = if isElementMenu then 0 else 2
+    self._menu.ScrollBarThickness = if (opts and opts.hideScrollbar == true) or isElementMenu then 0 else 2
     self._menu.BackgroundColor3 = if opts and opts.animated440 then tb:get("filledSection") else tb:get("pop")
+    local existingCorner = self._menu:FindFirstChildOfClass("UICorner")
+    if existingCorner and existingCorner:IsA("UICorner") then
+        existingCorner.CornerRadius = UDim.new(0, menuCorner)
+    end
     local existingPad = self._menu:FindFirstChildOfClass("UIPadding")
     if existingPad and existingPad:IsA("UIPadding") then
         existingPad.PaddingTop = UDim.new(0, padH)
@@ -9029,7 +9046,9 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Size = UDim2.new(1, 0, 0, 210),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 2,
+            ScrollBarThickness = 0,
+            ScrollBarImageTransparency = 1,
+            ScrollingEnabled = true,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             Visible = (popMgr._settingsTab ~= "Configs"),
@@ -9114,18 +9133,14 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         -- TAB 1: THEMES
         local themesPage = tabPages["Themes"]
-        local themeRows: { [string]: { row: TextButton, label: TextLabel, check: GuiObject? } } = {}
+        local themeRows: { [string]: { row: TextButton, label: TextLabel } } = {}
 
         local function updateThemeSelectionVisual()
             for tName, item in pairs(themeRows) do
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
                 item.row.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
-                item.row.BackgroundTransparency = if isSel then 0.2 else 1
-                if item.check then
-                    item.check.Visible = isSel
-                    icons.setColor(item.check, tb:get("accent"))
-                end
+                item.row.BackgroundTransparency = if isSel then 0.25 else 1
             end
         end
 
@@ -9137,19 +9152,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 Text = "",
                 AutoButtonColor = false,
                 BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover"),
-                BackgroundTransparency = if isSel then 0.2 else 1,
+                BackgroundTransparency = if isSel then 0.25 else 1,
+                BorderSizePixel = 0,
                 Size = UDim2.new(1, 0, 0, 32),
                 LayoutOrder = idx,
                 ZIndex = 64,
                 Parent = themesPage,
             }) :: TextButton
             instance.corner(tRow, 6)
-            instance.padding(tRow, 0, 8, 0, 8)
+            instance.padding(tRow, 0, 10, 0, 10)
 
             for sIdx, key in ipairs({ "main", "panel", "hover", "accent" }) do
                 local dot = instance.create("Frame", {
+                    AnchorPoint = Vector2.new(0, 0.5),
                     Size = UDim2.fromOffset(9, 9),
-                    Position = UDim2.new(0, (sIdx - 1) * 11, 0.5, -4),
+                    Position = UDim2.new(0, (sIdx - 1) * 12, 0.5, 0),
                     BackgroundColor3 = pal[key],
                     BorderSizePixel = 0,
                     ZIndex = 65,
@@ -9164,28 +9181,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 TextSize = 13,
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Center,
+                TextTruncate = Enum.TextTruncate.AtEnd,
                 BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(52, 0),
-                Size = UDim2.new(1, -74, 1, 0),
+                Position = UDim2.fromOffset(54, 0),
+                Size = UDim2.new(1, -54, 1, 0),
                 ZIndex = 65,
                 Parent = tRow,
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
 
-            local chk = icons.create("check", {
-                Size = UDim2.fromOffset(14, 14),
-                Position = UDim2.new(1, -14, 0.5, -7),
-                Visible = isSel,
-                ZIndex = 65,
-                Parent = tRow,
-            })
-            if chk then tb:bind(chk, "ImageColor3", "accent") end
-
-            themeRows[tName] = { row = tRow, label = lbl, check = chk }
+            themeRows[tName] = { row = tRow, label = lbl }
 
             tRow.MouseEnter:Connect(function()
                 if win._themeName ~= tName then
-                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.35 }, win._animations)
+                    runtime.tween(tRow, runtime.Presets.Fast, { BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.55 }, win._animations)
                 end
             end)
             tRow.MouseLeave:Connect(function()
@@ -9554,16 +9564,23 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            Size = UDim2.fromOffset(68, 24),
+            Size = UDim2.fromOffset(72, 24),
             LayoutOrder = 1,
             ZIndex = 65,
             Parent = toolbarRight,
         }) :: TextButton
         instance.corner(createBtn, 6)
+        instance.padding(createBtn, 0, 7, 0, 7)
+        instance.list(createBtn, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 5),
+        })
         local createIcon = icons.create("plus", {
             Name = "Icon",
-            Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(0, 7, 0.5, -6),
+            Size = UDim2.fromOffset(14, 14),
+            LayoutOrder = 1,
             ZIndex = 66,
             Parent = createBtn,
         })
@@ -9575,9 +9592,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(23, 0),
-            Size = UDim2.new(1, -25, 1, 0),
+            AutomaticSize = Enum.AutomaticSize.X,
+            Size = UDim2.fromOffset(0, 24),
+            LayoutOrder = 2,
             ZIndex = 66,
             Parent = createBtn,
         }) :: TextLabel
@@ -9624,7 +9643,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(12, 12),
+            Size = UDim2.fromOffset(14, 14),
             ZIndex = 66,
             Parent = refreshBtn,
         })
@@ -9633,7 +9652,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local listWrap = instance.create("Frame", {
             Name = "ConfigListWrap",
-            Size = UDim2.new(1, 0, 0, 134),
+            Size = UDim2.new(1, 0, 0, 148),
             Position = UDim2.fromOffset(0, 28),
             BackgroundTransparency = 1,
             ZIndex = 64,
@@ -9705,11 +9724,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         tb:bind(emptyLbl, "TextColor3", "muted")
 
-        -- Autoload Section (stationary below config list)
+        -- Autoload Section (compact inline row: label -> config dropdown -> toggle)
         local autoloadWrap = instance.create("Frame", {
             Name = "AutoloadSection",
-            Size = UDim2.new(1, 0, 0, 46),
-            Position = UDim2.fromOffset(0, 164),
+            Size = UDim2.new(1, 0, 0, 28),
+            Position = UDim2.fromOffset(0, 180),
             BackgroundTransparency = 1,
             ZIndex = 64,
             Parent = cfgPage,
@@ -9717,7 +9736,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local alTop = instance.create("Frame", {
             Name = "AutoloadRow",
-            Size = UDim2.new(1, 0, 0, 18),
+            Size = UDim2.fromScale(1, 1),
             Position = UDim2.fromOffset(0, 0),
             BackgroundTransparency = 1,
             ZIndex = 65,
@@ -9730,13 +9749,54 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextSize = 12,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(2, 0),
-            Size = UDim2.new(1, -40, 1, 0),
+            Size = UDim2.new(0, 56, 1, 0),
             ZIndex = 65,
             Parent = alTop,
         })
         tb:bind(alLbl, "TextColor3", "text")
+
+        local alDropBtn = instance.create("TextButton", {
+            Name = "AutoloadDropdown",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("selected"),
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, -100, 0, 26),
+            Position = UDim2.new(0, 62, 0.5, -13),
+            ZIndex = 66,
+            Parent = autoloadWrap,
+        }) :: TextButton
+        instance.corner(alDropBtn, 6)
+        instance.padding(alDropBtn, 0, 8, 0, 8)
+
+        local alDropLbl = instance.create("TextLabel", {
+            Name = "SelectedName",
+            Text = "None",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 12,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -16, 1, 0),
+            ZIndex = 66,
+            Parent = alDropBtn,
+        }) :: TextLabel
+        tb:bind(alDropLbl, "TextColor3", "text")
+
+        local alChevron = icons.create("chevron-down", {
+            Name = "Chevron",
+            Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.new(1, -12, 0.5, -6),
+            ZIndex = 66,
+            Parent = alDropBtn,
+        })
+        if alChevron then tb:bind(alChevron, "ImageColor3", "muted") end
 
         local alSwitch = instance.create("TextButton", {
             Name = "AutoloadSwitch",
@@ -9761,45 +9821,6 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         instance.corner(alThumb, 6)
         tb:bind(alThumb, "BackgroundColor3", "accent")
-
-        local alDropBtn = instance.create("TextButton", {
-            Name = "AutoloadDropdown",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("selected"),
-            BackgroundTransparency = 0,
-            BorderSizePixel = 0,
-            Size = UDim2.new(1, 0, 0, 26),
-            Position = UDim2.fromOffset(0, 20),
-            ZIndex = 65,
-            Parent = autoloadWrap,
-        }) :: TextButton
-        instance.corner(alDropBtn, 6)
-        instance.padding(alDropBtn, 0, 10, 0, 10)
-
-        local alDropLbl = instance.create("TextLabel", {
-            Name = "SelectedName",
-            Text = "None",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 12,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -18, 1, 0),
-            ZIndex = 66,
-            Parent = alDropBtn,
-        }) :: TextLabel
-        tb:bind(alDropLbl, "TextColor3", "text")
-
-        local alChevron = icons.create("chevron-down", {
-            Name = "Chevron",
-            Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(1, -12, 0.5, -6),
-            ZIndex = 66,
-            Parent = alDropBtn,
-        })
-        if alChevron then tb:bind(alChevron, "ImageColor3", "muted") end
 
         local function getConfigNames(): { string }
             if cfgMgr and cfgMgr.ListConfigs then
@@ -10002,9 +10023,62 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             })
         end
 
+        local function openImportModal(targetName: string)
+            if not cfgMgr then return end
+            popMgr:CreateModal({
+                Title = "Import JSON",
+                Input = {
+                    Placeholder = "Paste config JSON...",
+                    Default = "",
+                    AutoFocus = true,
+                    Validate = function(raw)
+                        local ok, _, err = cfgMgr:ValidateConfigJson(raw)
+                        if ok then return true, raw, nil end
+                        return false, nil, err or "Invalid JSON"
+                    end,
+                },
+                CancelText = "Cancel",
+                ConfirmText = "Import",
+                OnConfirm = function(rawJson)
+                    if not rawJson then return false end
+                    popMgr:CreateModal({
+                        Title = "Overwrite Config",
+                        Icon = "download",
+                        Body = string.format('Overwrite "%s" with imported JSON?', targetName),
+                        CancelText = "Cancel",
+                        ConfirmText = "Overwrite",
+                        OnConfirm = function()
+                            local ok, err = cfgMgr:ImportConfigJson(targetName, rawJson)
+                            if ok then
+                                rebuildConfigsList(false)
+                                win:Notify("Imported JSON into: " .. targetName)
+                            else
+                                win:Notify("Import failed: " .. tostring(err or "invalid JSON"))
+                            end
+                        end,
+                    })
+                    return true
+                end,
+            })
+        end
+
         local function openRowContextMenu(dotsBtn: TextButton, rowConfigName: string)
             if not cfgMgr then return end
             popMgr:OpenContextMenu(dotsBtn, {
+                {
+                    label = "Load",
+                    icon = "folder-open",
+                    onClick = function()
+                        local ok, err = cfgMgr:LoadConfigByName(rowConfigName, { silentCallback = false })
+                        if ok then
+                            syncAllUiSettings(true)
+                            rebuildConfigsList(false)
+                            win:Notify("Loaded config: " .. rowConfigName)
+                        else
+                            win:Notify("Load failed: " .. tostring(err or "not found"))
+                        end
+                    end,
+                },
                 {
                     label = "Overwrite",
                     icon = "save",
@@ -10035,6 +10109,31 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     end,
                 },
                 {
+                    label = "Import",
+                    icon = "download",
+                    onClick = function()
+                        openImportModal(rowConfigName)
+                    end,
+                },
+                {
+                    label = "Export",
+                    icon = "upload",
+                    onClick = function()
+                        local ok, _, targetInfo = cfgMgr:ExportConfigJson(rowConfigName)
+                        if ok then
+                            if targetInfo == "clipboard" or (typeof(targetInfo) == "string" and targetInfo:sub(1, 9) == "clipboard") then
+                                win:Notify("Exported JSON to clipboard: " .. rowConfigName)
+                            elseif typeof(targetInfo) == "string" and targetInfo:sub(1, 5) == "file:" then
+                                win:Notify("Exported JSON: " .. targetInfo:sub(6))
+                            else
+                                win:Notify("Exported JSON: " .. rowConfigName)
+                            end
+                        else
+                            win:Notify("Export failed: " .. tostring(targetInfo or "error"))
+                        end
+                    end,
+                },
+                {
                     label = "Delete",
                     icon = "trash-2",
                     onClick = function()
@@ -10059,44 +10158,15 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                         })
                     end,
                 },
-                {
-                    label = "Export",
-                    icon = "upload",
-                    onClick = function()
-                        local ok, _, targetInfo = cfgMgr:ExportConfigJson(rowConfigName)
-                        if ok then
-                            if targetInfo == "clipboard" or (typeof(targetInfo) == "string" and targetInfo:sub(1, 9) == "clipboard") then
-                                win:Notify("Exported JSON to clipboard: " .. rowConfigName)
-                            elseif typeof(targetInfo) == "string" and targetInfo:sub(1, 5) == "file:" then
-                                win:Notify("Exported JSON: " .. targetInfo:sub(6))
-                            else
-                                win:Notify("Exported JSON: " .. rowConfigName)
-                            end
-                        else
-                            win:Notify("Export failed: " .. tostring(targetInfo or "error"))
-                        end
-                    end,
-                },
-                {
-                    label = "Load",
-                    icon = "folder-open",
-                    onClick = function()
-                        local ok, err = cfgMgr:LoadConfigByName(rowConfigName, { silentCallback = false })
-                        if ok then
-                            syncAllUiSettings(true)
-                            rebuildConfigsList(false)
-                            win:Notify("Loaded config: " .. rowConfigName)
-                        else
-                            win:Notify("Load failed: " .. tostring(err or "not found"))
-                        end
-                    end,
-                },
             }, {
-                width = 148,
+                width = 128,
+                rowHeight = 25,
+                cornerRadius = 5,
+                hideScrollbar = true,
                 keepStackOpen = true,
                 animated440 = true,
-                placement = "side",
-                gap = 6,
+                placement = "adaptive_below",
+                gap = 4,
             })
         end
 
@@ -12901,6 +12971,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundColor3 = tb:get("accent"),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
+        Visible = false,
         Parent = favBtn,
     })
     instance.corner(favActiveBar, 2)
@@ -12928,7 +12999,16 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local localPlayer = runtime.getLocalPlayer()
     local profileName = if localPlayer then (localPlayer.DisplayName or localPlayer.Name) else "[Guest]"
-    local profileId = if localPlayer then tostring(localPlayer.UserId) else "0"
+    local profileUserId = if localPlayer then localPlayer.UserId else 0
+
+    local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
+        developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
+        premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
+        tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
+        free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
+    }
+    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
@@ -12937,66 +13017,209 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         Parent = sidebar,
     })
-    instance.padding(profile, 8, 4, 2, 4)
-
+    instance.padding(profile, 6, 4, 2, 4)
 
     local avatar = instance.create("Frame", {
         Name = "Avatar",
-        Size = UDim2.fromOffset(28, 28),
-        Position = UDim2.new(0, 0, 0.5, -14),
+        Size = UDim2.fromOffset(36, 36),
+        Position = UDim2.new(0, 0, 0.5, -18),
         BackgroundColor3 = Color3.fromRGB(38, 38, 38),
         BorderSizePixel = 0,
+        ClipsDescendants = true,
         Parent = profile,
     })
-    instance.corner(avatar, 14)
+    instance.corner(avatar, 18)
     tb:bind(avatar, "BackgroundColor3", "input")
 
     local avatarIcon = icons.create("user", {
         Name = "AvatarIcon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(14, 14),
+        Size = UDim2.fromOffset(18, 18),
         Parent = avatar,
     })
     if avatarIcon then
         tb:bind(avatarIcon, "ImageColor3", "text")
     end
 
+    local avatarImage = instance.create("ImageLabel", {
+        Name = "AvatarImage",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScaleType = Enum.ScaleType.Crop,
+        Image = "",
+        Visible = false,
+        ZIndex = 2,
+        Parent = avatar,
+    }) :: ImageLabel
+    instance.corner(avatarImage, 18)
+
+    local hasAvatarThumb = false
+    if profileUserId and profileUserId > 0 then
+        local playersSvc = runtime.Players
+        if playersSvc and typeof((playersSvc :: any).GetUserThumbnailAsync) == "function" then
+            task.spawn(function()
+                local okThumb, thumbUrl, isReady = pcall(function()
+                    return (playersSvc :: any):GetUserThumbnailAsync(
+                        profileUserId,
+                        Enum.ThumbnailType.HeadShot,
+                        Enum.ThumbnailSize.Size100x100
+                    )
+                end)
+                if okThumb and isReady and typeof(thumbUrl) == "string" and thumbUrl ~= "" and avatarImage.Parent then
+                    avatarImage.Image = thumbUrl
+                    hasAvatarThumb = true
+                    if not (props.PrivacyMode == true or props.privacy == true) then
+                        avatarImage.Visible = true
+                        if avatarIcon then avatarIcon.Visible = false end
+                    end
+                end
+            end)
+        end
+    end
+
     local identityHolder = instance.create("Frame", {
         Name = "Identity",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(36, 0),
-        Size = UDim2.new(1, -36, 1, 0),
+        Position = UDim2.fromOffset(46, 0),
+        Size = UDim2.new(1, -46, 1, 0),
+        ClipsDescendants = true,
         Parent = profile,
     })
 
+    local identityStack = instance.create("Frame", {
+        Name = "IdentityStack",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        Parent = identityHolder,
+    })
+    instance.list(identityStack, {
+        FillDirection = Enum.FillDirection.Vertical,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 1.5),
+    })
+
+    local nameRow = instance.create("Frame", {
+        Name = "NameRow",
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        LayoutOrder = 1,
+        Parent = identityStack,
+    })
+    instance.list(nameRow, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 5),
+    })
+
     local nameLine = instance.create("TextLabel", {
+        Name = "Username",
         Text = profileName,
-        Font = Enum.Font.GothamBold,
-        TextSize = math.max(12, textSize - 2),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 14,
         TextColor3 = Color3.fromRGB(232, 232, 232),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 2),
-        Size = UDim2.new(1, 0, 0, 16),
-        Parent = identityHolder,
-    })
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 18),
+        LayoutOrder = 1,
+        Parent = nameRow,
+    }) :: TextLabel
+    local nameCap = Instance.new("UISizeConstraint")
+    nameCap.MaxSize = Vector2.new(112, 18)
+    nameCap.Parent = nameLine
     tb:bind(nameLine, "TextColor3", "text")
 
-    local idLine = instance.create("TextLabel", {
-        Text = (props.Plan or props.plan or "Active") .. "  •  ID " .. profileId,
-        Font = Enum.Font.Gotham,
-        TextSize = 10,
-        TextColor3 = Color3.fromRGB(160, 160, 160),
+    local privacyBtn = instance.create("TextButton", {
+        Name = "PrivacyToggle",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(14, 14),
+        LayoutOrder = 2,
+        Parent = nameRow,
+    }) :: TextButton
+    local privacyIcon = icons.create("eye", {
+        Name = "Icon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        Parent = privacyBtn,
+    })
+    if privacyIcon then
+        tb:bind(privacyIcon, "ImageColor3", "muted")
+    end
+
+    local roleRow = instance.create("Frame", {
+        Name = "RoleRow",
+        Size = UDim2.new(1, 0, 0, 14),
+        BackgroundTransparency = 1,
+        LayoutOrder = 2,
+        Parent = identityStack,
+    })
+    instance.list(roleRow, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 4),
+    })
+
+    local roleIcon = icons.create(roleSpec.icon, {
+        Name = "RoleIcon",
+        Size = UDim2.fromOffset(11, 11),
+        ImageColor3 = roleSpec.color,
+        LayoutOrder = 1,
+        Parent = roleRow,
+    })
+    if roleIcon and roleIcon:IsA("TextLabel") then
+        roleIcon.TextColor3 = roleSpec.color
+    end
+
+    instance.create("TextLabel", {
+        Name = "RoleLabel",
+        Text = roleSpec.label,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = roleSpec.color,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 18),
-        Size = UDim2.new(1, 0, 0, 13),
-        Parent = identityHolder,
+        Size = UDim2.new(1, -15, 0, 14),
+        LayoutOrder = 2,
+        Parent = roleRow,
     })
-    tb:bind(idLine, "TextColor3", "muted")
+
+    local privacyOn = props.PrivacyMode == true or props.privacy == true
+    local function applyPrivacyState(masked: boolean)
+        privacyOn = masked
+        if masked then
+            nameLine.Text = string.rep("•", math.clamp(#profileName, 4, 8))
+            if privacyIcon then icons.setIcon(privacyIcon, "eye-off") end
+            avatarImage.Visible = false
+            if avatarIcon then avatarIcon.Visible = true end
+        else
+            nameLine.Text = profileName
+            if privacyIcon then icons.setIcon(privacyIcon, "eye") end
+            if hasAvatarThumb then
+                avatarImage.Visible = true
+                if avatarIcon then avatarIcon.Visible = false end
+            else
+                avatarImage.Visible = false
+                if avatarIcon then avatarIcon.Visible = true end
+            end
+        end
+    end
+    applyPrivacyState(privacyOn)
+
+    privacyBtn.MouseButton1Click:Connect(function()
+        applyPrivacyState(not privacyOn)
+    end)
 
     local contentArea = instance.create("Frame", {
         Name = "ContentArea",
@@ -13378,17 +13601,12 @@ function window.new(framework: any, props: { [string]: any }?)
         local tr = if isSel then 0.2 elseif favHovered then 0.45 else 1
         local fg = if isSel then tb:get("text") else tb:get("muted")
         favLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        favActiveBar.BackgroundColor3 = tb:get("accent")
 
         local anim = animated and self._animations
         local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         runtime.tween(favBtn, info, { BackgroundColor3 = bg, BackgroundTransparency = tr }, anim)
         runtime.tween(favLabel, info, { TextColor3 = fg }, anim)
         if favIcon then runtime.tween(favIcon, info, { ImageColor3 = fg }, anim) end
-        runtime.tween(favActiveBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundTransparency = if isSel then 0 else 1,
-            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
-        }, anim)
     end
     self._paintFav = paintFav
 
@@ -14232,7 +14450,7 @@ function window:SetCollapsed(collapsed: boolean)
     self._brandLabel.Visible = not collapsed
     self._identityHolder.Visible = not collapsed
     self._favLabel.Visible = not collapsed
-    self._favActiveBar.Visible = not collapsed
+    self._favActiveBar.Visible = false
 
     if collapsed then
         self._brandPad.PaddingLeft = UDim.new(0, 0)
@@ -15162,7 +15380,7 @@ function componentRow.create(
     instance.padding(row, padV, padH, padV, padH)
     instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
 
-    if o.hoverSurface ~= false then
+    if o.hoverSurface ~= false and p.HoverSurface ~= false then
         instance.attachRowHover(row, tb, runtime, function() return window._animations end)
     end
 
@@ -15186,13 +15404,21 @@ function componentRow.create(
         Parent = row,
     }) :: Frame
 
-    -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
+    -- 1. Left-Aligned Favorite Star (hover-revealed on mouse, tap/long-press revealed on touch, always visible when favorited)
     local favBtn: TextButton? = nil
     local favStarOutline: GuiObject? = nil
     local favStarFilled: TextLabel? = nil
     local isFavorited = false
+    local rowHovered = false
+    local touchRevealed = false
+    local touchHideToken = 0
     local repaintFav: ((boolean) -> ())? = nil
     local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
+
+    local function isFavVisible(): boolean
+        if not showFav then return false end
+        return isFavorited or rowHovered or touchRevealed
+    end
 
     if showFav then
         favBtn = instance.create("TextButton", {
@@ -15204,6 +15430,7 @@ function componentRow.create(
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
             Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            Visible = false,
             ZIndex = 5,
             Parent = topRow,
         }) :: TextButton
@@ -15252,11 +15479,11 @@ function componentRow.create(
         )
     end
 
-    -- 2. Left Name Container (starts right after fixed Favorite column, truncates with Ellipsis)
+    -- 2. Left Name Container (slides right when Favorite star is visible, truncates with Ellipsis)
     local nameContainer = instance.create("Frame", {
         Name = "NameRegion",
-        Position = UDim2.fromOffset(favColumnW, 0),
-        Size = UDim2.new(1, -favColumnW, 1, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = topRow,
@@ -15435,8 +15662,112 @@ function componentRow.create(
             end
         end
         local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - favColumnW - effRightW - gapW))
+        local activeFavW = if isFavVisible() then favColumnW else 0
+        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
+        nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+    end
+
+    local function syncFavVisibility(animated: boolean)
+        if not showFav or not favBtn then return end
+        local visible = isFavVisible()
+        local fb = favBtn :: TextButton
+        fb.Visible = visible
+        local activeFavW = if visible then favColumnW else 0
+        local scale = math.max(0.5, window._scale or 1)
+        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        local effRightW = rightW
+        if effRightW == 0 then
+            if hasSettings then
+                effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
+            end
+            if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
+                effRightW += controlSlot.Size.X.Offset
+            end
+        end
+        local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
+        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
+        if animated and window._animations then
+            runtime.tween(nameContainer, tweenInfo, {
+                Position = UDim2.fromOffset(activeFavW, 0),
+                Size = UDim2.new(0, nameW, 1, 0),
+            }, true)
+        else
+            nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
+            nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        end
+    end
+
+    if showFav then
+        instance.own(row, row.MouseEnter:Connect(function()
+            if not instance.isInteractive(row) then return end
+            rowHovered = true
+            syncFavVisibility(true)
+        end))
+        instance.own(row, row.MouseLeave:Connect(function()
+            rowHovered = false
+            syncFavVisibility(true)
+        end))
+
+        -- Mobile / touch support: tap or long-press on row reveals the favorite star for 3.5s
+        local function revealForTouch(durationSec: number)
+            touchRevealed = true
+            touchHideToken += 1
+            local myTok = touchHideToken
+            syncFavVisibility(true)
+            task.delay(durationSec, function()
+                if touchHideToken == myTok and row.Parent then
+                    touchRevealed = false
+                    syncFavVisibility(true)
+                end
+            end)
+        end
+
+        instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
+            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
+            if not instance.isInteractive(row) then return end
+            local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
+            local released = false
+            local moved = false
+            local endConn: RBXScriptConnection? = nil
+            local chgConn: RBXScriptConnection? = nil
+            local uis = runtime.UserInputService
+
+            local function cleanupTouch()
+                if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
+                if chgConn then pcall(function() (chgConn :: RBXScriptConnection):Disconnect() end); chgConn = nil end
+            end
+
+            if uis then
+                chgConn = uis.InputChanged:Connect(function(c)
+                    if c == inp then
+                        if (Vector2.new(c.Position.X, c.Position.Y) - startPos).Magnitude > 12 then
+                            moved = true
+                            cleanupTouch()
+                        end
+                    end
+                end)
+                endConn = uis.InputEnded:Connect(function(e)
+                    if e == inp then
+                        released = true
+                        cleanupTouch()
+                        if not moved then
+                            revealForTouch(3.5)
+                        end
+                    end
+                end)
+            else
+                revealForTouch(3.5)
+            end
+
+            task.delay(0.45, function()
+                if not released and not moved and row.Parent then
+                    cleanupTouch()
+                    revealForTouch(4.5)
+                end
+            end)
+        end))
     end
 
     instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
@@ -15450,6 +15781,7 @@ function componentRow.create(
         isFavorited = (state == true)
         if favStarOutline then favStarOutline.Visible = not isFavorited end
         if favStarFilled then favStarFilled.Visible = isFavorited end
+        syncFavVisibility(true)
         if repaintFav then repaintFav(true) end
     end
 
@@ -17474,6 +17806,62 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
     return true, encoded, targetInfo
 end
 
+function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?)
+    if typeof(rawJson) ~= "string" then
+        return false, nil, "JSON must be a string"
+    end
+    local trimmed = rawJson:gsub("^%s+", ""):gsub("%s+$", "")
+    if trimmed == "" then
+        return false, nil, "Paste config JSON"
+    end
+    if #trimmed > 262144 then
+        return false, nil, "JSON exceeds 256 KB limit"
+    end
+    local okDec, decoded = decodeJson(trimmed)
+    if not okDec or typeof(decoded) ~= "table" then
+        return false, nil, "Invalid JSON syntax"
+    end
+    if typeof(decoded.profiles) == "table" then
+        local active = if typeof(decoded.activeProfile) == "string" then decoded.activeProfile else nil
+        local prof = if active and typeof(decoded.profiles[active]) == "table" then decoded.profiles[active] else nil
+        if not prof then
+            for _, v in pairs(decoded.profiles) do
+                if typeof(v) == "table" then
+                    prof = v
+                    break
+                end
+            end
+        end
+        if typeof(prof) ~= "table" then
+            return false, nil, "JSON contains no valid config profile"
+        end
+        return true, prof, nil
+    end
+    if typeof(decoded.flags) == "table" or typeof(decoded.ui) == "table" then
+        return true, decoded, nil
+    end
+    return false, nil, "Unrecognized SubUI config schema"
+end
+
+function configManager:ImportConfigJson(targetName: string, rawJson: string): (boolean, string?)
+    local okName, cleanName, nameErr = self:ValidateConfigName(targetName)
+    if not okName or not cleanName then
+        return false, nameErr or "invalid_name"
+    end
+    local okVal, profileData, valErr = self:ValidateConfigJson(rawJson)
+    if not okVal or not profileData then
+        return false, valErr or "invalid_json"
+    end
+    self._doc.profiles[cleanName] = cloneTable(profileData)
+    self:_syncWindowProfileCache()
+    self:MarkDirty()
+    local okSave, saveErr = self:SaveNow(true)
+    if not okSave then
+        return false, saveErr
+    end
+    return true, nil
+end
+
 function configManager:RefreshConfigs(): (boolean, string?)
     if not self._enabled then
         return false, "disabled"
@@ -17712,9 +18100,27 @@ function drag.makeDraggable(
     local dragging = false
     local activeInput: InputObject? = nil
     local dragStart = Vector2.zero
-    local startPos = target.Position
+    local startX = 0
+    local startY = 0
+    local curX = 0
+    local curY = 0
+    local goalX = 0
+    local goalY = 0
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
+
+    local function computeClampedGoal(posX: number, posY: number): (number, number)
+        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+        local delta = (Vector2.new(posX, posY) - dragStart) / s
+        local vp = getViewportSize()
+        local vw = vp.X / s
+        local vh = vp.Y / s
+        local w = target.Size.X.Offset
+        local h = target.Size.Y.Offset
+        local gx = math.clamp(startX + delta.X, 0, math.max(0, vw - w))
+        local gy = math.clamp(startY + delta.Y, 0, math.max(0, vh - h))
+        return gx, gy
+    end
 
     local function stopDrag()
         if not dragging then return end
@@ -17722,16 +18128,13 @@ function drag.makeDraggable(
         activeInput = nil
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
+        drag.clampWindow(target, opts.scaleFn)
         if opts.onEnd then opts.onEnd() end
     end
 
-    local applyMove = runtime.frameThrottle(function(posX: number, posY: number)
-        if not dragging or (opts.canStart and not opts.canStart()) then return end
-        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-        local delta = (Vector2.new(posX, posY) - dragStart) / s
-        target.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
-        drag.clampWindow(target, opts.scaleFn)
-    end)
+    local rs = runtime.RunService
+    local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
@@ -17741,7 +18144,12 @@ function drag.makeDraggable(
             dragging = true
             activeInput = input
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
-            startPos = target.Position
+            startX = target.Position.X.Offset
+            startY = target.Position.Y.Offset
+            curX = startX
+            curY = startY
+            goalX = startX
+            goalY = startY
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
@@ -17749,10 +18157,33 @@ function drag.makeDraggable(
                     end
                 end))
                 table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                    if dragging and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
-                        applyMove(chgInp.Position.X, chgInp.Position.Y)
+                    if not dragging or (opts.canStart and not opts.canStart()) then return end
+                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                        goalX, goalY = computeClampedGoal(chgInp.Position.X, chgInp.Position.Y)
+                        if not stepSignal then
+                            curX, curY = goalX, goalY
+                            target.Position = UDim2.fromOffset(curX, curY)
+                        end
                     end
                 end))
+                if stepSignal then
+                    table.insert(activeConns, stepSignal:Connect(function(dt: number)
+                        if not dragging then return end
+                        local dx = goalX - curX
+                        local dy = goalY - curY
+                        if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 then
+                            if curX ~= goalX or curY ~= goalY then
+                                curX, curY = goalX, goalY
+                                target.Position = UDim2.fromOffset(curX, curY)
+                            end
+                            return
+                        end
+                        local alpha = math.clamp(1 - math.exp(-34 * math.clamp(dt or (1 / 60), 1 / 240, 0.1)), 0, 1)
+                        curX += dx * alpha
+                        curY += dy * alpha
+                        target.Position = UDim2.fromOffset(curX, curY)
+                    end))
+                end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
                     table.insert(activeConns, uis.WindowFocusReleased:Connect(stopDrag))
                 end

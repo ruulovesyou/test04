@@ -949,6 +949,62 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
     return true, encoded, targetInfo
 end
 
+function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?)
+    if typeof(rawJson) ~= "string" then
+        return false, nil, "JSON must be a string"
+    end
+    local trimmed = rawJson:gsub("^%s+", ""):gsub("%s+$", "")
+    if trimmed == "" then
+        return false, nil, "Paste config JSON"
+    end
+    if #trimmed > 262144 then
+        return false, nil, "JSON exceeds 256 KB limit"
+    end
+    local okDec, decoded = decodeJson(trimmed)
+    if not okDec or typeof(decoded) ~= "table" then
+        return false, nil, "Invalid JSON syntax"
+    end
+    if typeof(decoded.profiles) == "table" then
+        local active = if typeof(decoded.activeProfile) == "string" then decoded.activeProfile else nil
+        local prof = if active and typeof(decoded.profiles[active]) == "table" then decoded.profiles[active] else nil
+        if not prof then
+            for _, v in pairs(decoded.profiles) do
+                if typeof(v) == "table" then
+                    prof = v
+                    break
+                end
+            end
+        end
+        if typeof(prof) ~= "table" then
+            return false, nil, "JSON contains no valid config profile"
+        end
+        return true, prof, nil
+    end
+    if typeof(decoded.flags) == "table" or typeof(decoded.ui) == "table" then
+        return true, decoded, nil
+    end
+    return false, nil, "Unrecognized SubUI config schema"
+end
+
+function configManager:ImportConfigJson(targetName: string, rawJson: string): (boolean, string?)
+    local okName, cleanName, nameErr = self:ValidateConfigName(targetName)
+    if not okName or not cleanName then
+        return false, nameErr or "invalid_name"
+    end
+    local okVal, profileData, valErr = self:ValidateConfigJson(rawJson)
+    if not okVal or not profileData then
+        return false, valErr or "invalid_json"
+    end
+    self._doc.profiles[cleanName] = cloneTable(profileData)
+    self:_syncWindowProfileCache()
+    self:MarkDirty()
+    local okSave, saveErr = self:SaveNow(true)
+    if not okSave then
+        return false, saveErr
+    end
+    return true, nil
+end
+
 function configManager:RefreshConfigs(): (boolean, string?)
     if not self._enabled then
         return false, "disabled"

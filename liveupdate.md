@@ -1,11 +1,12 @@
 Version: 19.1
-Date: 2026-12-08
-Title: SubUI V19.1 — SecureMode V3.0 (Zero Trust)
+Date: 2026-12-09
+Title: SubUI V19.1 — UI Polish & SecureMode V3.0
 
 ## Announcements
+- **UI & UX Polish:** Redesigned bottom sidebar profile (circular avatar, privacy toggle, role badge), smoothed window dragging, hover/touch favorite reveal, and refined Settings / Configs / Component Settings layouts.
 - **SecureMode V3.0 (Zero Trust):** Added `TrustEngine`, `IntegrityEngine`, `NetworkGuardian`, and `StorageGuardian` with extended diagnostics.
-- **Live Updates:** Fetches `liveupdate.md` as display-only Markdown through `NetworkGuardian` allowlist and size validation.
 
 ## Release Notes
-- **Zero-Trust Guardians:** Centralized URL allowlisting (with traversal/syntax rejection and structured HTTP redirect validation), strict version/cache metadata verification, path-traversal and ADS blocking wired into storage, config schema validation, and token/path diagnostic redaction.
-- **Compatibility & QA:** Preserved all V19.0 APIs, 6 themes, and 3 security profiles with full adversarial and regression coverage.
+- **Sidebar & Dragging:** Flat borderless profile footer with `eye`/`eye-off` privacy mask and role styles (`Developer`, `Premium`, `Tester`, `Free`); removed white vertical pill on Favorites; exponential-smoothed `RenderStepped` window dragging.
+- **Overlays & Favorites:** Updates modal stays open on inside clicks; Favorite star reveals on row hover (desktop) or tap/long-press (mobile); Configs toolbar (`14px` Lucide icons), `128px` 6-item context menu with JSON `Import` validation, checkmark-free Themes list, dropdown `Mode` in Component Settings, and single-row inline Autoload.
+- **Zero-Trust Guardians:** Centralized URL allowlisting (with redirect/traversal/syntax rejection), strict version/cache metadata verification, path-traversal and ADS blocking wired into storage, and token/path diagnostic redaction.

@@ -572,17 +572,17 @@ assertEq(customRow ~= nil, true, "Custom 1 row rendered in ConfigScroll")
 customRow:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
 local ctxMenu = w3._popover._menu
 assertEq(ctxMenu.Visible, true, "ContextMenu opened beside row")
--- Item 1 = Overwrite
-ctxMenu:FindFirstChild("MenuItem_1").MouseButton1Click:Fire()
+-- Item 2 = Overwrite
+ctxMenu:FindFirstChild("MenuItem_2").MouseButton1Click:Fire()
 local owCard = w3._popover._activeModal._mask:FindFirstChild("ModalCard")
 owCard:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn").MouseButton1Click:Fire()
 pumpTasks(0.50)
 
--- Load Default via context menu Item 5 (Load)
+-- Load Default via context menu Item 1 (Load)
 local defRow = cfgPage:FindFirstChild("ConfigListWrap"):FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Default")
 assertEq(defRow ~= nil, true, "Default row rendered")
 defRow:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
-w3._popover._menu:FindFirstChild("MenuItem_5").MouseButton1Click:Fire()
+w3._popover._menu:FindFirstChild("MenuItem_1").MouseButton1Click:Fire()
 assertEq(w3:Get("speed"), 42, "Loading Default restores Default control value")
 assertEq(w3._themeName, "Porcelain", "Loading Default restores Default theme")
 w3._configManager:SaveNow(true) -- Ensure .bak.json also holds Default (42) after subsequent save
@@ -874,13 +874,13 @@ do
     local menu = w10._popover._menu
     assertEq(menu.Visible, true, "Context menu opens on non-selected row")
     local labels = {}
-    for i = 1, 5 do
+    for i = 1, 6 do
         local mi = menu:FindFirstChild("MenuItem_" .. tostring(i))
         for _, ch in ipairs(mi:GetChildren()) do
             if ch.ClassName == "TextLabel" then table.insert(labels, ch.Text) end
         end
     end
-    assertEq(table.concat(labels, ","), "Overwrite,Rename,Delete,Export,Load", "Context menu items in exact order")
+    assertEq(table.concat(labels, ","), "Load,Overwrite,Rename,Import,Export,Delete", "Context menu items in exact order")
     w10._popover:CloseContextMenu(false)
 
     -- Autoload toggle memory + Rename update + Startup Autoload

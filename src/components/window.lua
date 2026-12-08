@@ -378,6 +378,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundColor3 = tb:get("accent"),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
+        Visible = false,
         Parent = favBtn,
     })
     instance.corner(favActiveBar, 2)
@@ -405,7 +406,16 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local localPlayer = runtime.getLocalPlayer()
     local profileName = if localPlayer then (localPlayer.DisplayName or localPlayer.Name) else "[Guest]"
-    local profileId = if localPlayer then tostring(localPlayer.UserId) else "0"
+    local profileUserId = if localPlayer then localPlayer.UserId else 0
+
+    local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
+        developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
+        premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
+        tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
+        free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
+    }
+    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
@@ -414,66 +424,209 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         Parent = sidebar,
     })
-    instance.padding(profile, 8, 4, 2, 4)
-
+    instance.padding(profile, 6, 4, 2, 4)
 
     local avatar = instance.create("Frame", {
         Name = "Avatar",
-        Size = UDim2.fromOffset(28, 28),
-        Position = UDim2.new(0, 0, 0.5, -14),
+        Size = UDim2.fromOffset(36, 36),
+        Position = UDim2.new(0, 0, 0.5, -18),
         BackgroundColor3 = Color3.fromRGB(38, 38, 38),
         BorderSizePixel = 0,
+        ClipsDescendants = true,
         Parent = profile,
     })
-    instance.corner(avatar, 14)
+    instance.corner(avatar, 18)
     tb:bind(avatar, "BackgroundColor3", "input")
 
     local avatarIcon = icons.create("user", {
         Name = "AvatarIcon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(14, 14),
+        Size = UDim2.fromOffset(18, 18),
         Parent = avatar,
     })
     if avatarIcon then
         tb:bind(avatarIcon, "ImageColor3", "text")
     end
 
+    local avatarImage = instance.create("ImageLabel", {
+        Name = "AvatarImage",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScaleType = Enum.ScaleType.Crop,
+        Image = "",
+        Visible = false,
+        ZIndex = 2,
+        Parent = avatar,
+    }) :: ImageLabel
+    instance.corner(avatarImage, 18)
+
+    local hasAvatarThumb = false
+    if profileUserId and profileUserId > 0 then
+        local playersSvc = runtime.Players
+        if playersSvc and typeof((playersSvc :: any).GetUserThumbnailAsync) == "function" then
+            task.spawn(function()
+                local okThumb, thumbUrl, isReady = pcall(function()
+                    return (playersSvc :: any):GetUserThumbnailAsync(
+                        profileUserId,
+                        Enum.ThumbnailType.HeadShot,
+                        Enum.ThumbnailSize.Size100x100
+                    )
+                end)
+                if okThumb and isReady and typeof(thumbUrl) == "string" and thumbUrl ~= "" and avatarImage.Parent then
+                    avatarImage.Image = thumbUrl
+                    hasAvatarThumb = true
+                    if not (props.PrivacyMode == true or props.privacy == true) then
+                        avatarImage.Visible = true
+                        if avatarIcon then avatarIcon.Visible = false end
+                    end
+                end
+            end)
+        end
+    end
+
     local identityHolder = instance.create("Frame", {
         Name = "Identity",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(36, 0),
-        Size = UDim2.new(1, -36, 1, 0),
+        Position = UDim2.fromOffset(46, 0),
+        Size = UDim2.new(1, -46, 1, 0),
+        ClipsDescendants = true,
         Parent = profile,
     })
 
+    local identityStack = instance.create("Frame", {
+        Name = "IdentityStack",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        Parent = identityHolder,
+    })
+    instance.list(identityStack, {
+        FillDirection = Enum.FillDirection.Vertical,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 1.5),
+    })
+
+    local nameRow = instance.create("Frame", {
+        Name = "NameRow",
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        LayoutOrder = 1,
+        Parent = identityStack,
+    })
+    instance.list(nameRow, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 5),
+    })
+
     local nameLine = instance.create("TextLabel", {
+        Name = "Username",
         Text = profileName,
-        Font = Enum.Font.GothamBold,
-        TextSize = math.max(12, textSize - 2),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 14,
         TextColor3 = Color3.fromRGB(232, 232, 232),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 2),
-        Size = UDim2.new(1, 0, 0, 16),
-        Parent = identityHolder,
-    })
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 18),
+        LayoutOrder = 1,
+        Parent = nameRow,
+    }) :: TextLabel
+    local nameCap = Instance.new("UISizeConstraint")
+    nameCap.MaxSize = Vector2.new(112, 18)
+    nameCap.Parent = nameLine
     tb:bind(nameLine, "TextColor3", "text")
 
-    local idLine = instance.create("TextLabel", {
-        Text = (props.Plan or props.plan or "Active") .. "  •  ID " .. profileId,
-        Font = Enum.Font.Gotham,
-        TextSize = 10,
-        TextColor3 = Color3.fromRGB(160, 160, 160),
+    local privacyBtn = instance.create("TextButton", {
+        Name = "PrivacyToggle",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(14, 14),
+        LayoutOrder = 2,
+        Parent = nameRow,
+    }) :: TextButton
+    local privacyIcon = icons.create("eye", {
+        Name = "Icon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        Parent = privacyBtn,
+    })
+    if privacyIcon then
+        tb:bind(privacyIcon, "ImageColor3", "muted")
+    end
+
+    local roleRow = instance.create("Frame", {
+        Name = "RoleRow",
+        Size = UDim2.new(1, 0, 0, 14),
+        BackgroundTransparency = 1,
+        LayoutOrder = 2,
+        Parent = identityStack,
+    })
+    instance.list(roleRow, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 4),
+    })
+
+    local roleIcon = icons.create(roleSpec.icon, {
+        Name = "RoleIcon",
+        Size = UDim2.fromOffset(11, 11),
+        ImageColor3 = roleSpec.color,
+        LayoutOrder = 1,
+        Parent = roleRow,
+    })
+    if roleIcon and roleIcon:IsA("TextLabel") then
+        roleIcon.TextColor3 = roleSpec.color
+    end
+
+    instance.create("TextLabel", {
+        Name = "RoleLabel",
+        Text = roleSpec.label,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = roleSpec.color,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 18),
-        Size = UDim2.new(1, 0, 0, 13),
-        Parent = identityHolder,
+        Size = UDim2.new(1, -15, 0, 14),
+        LayoutOrder = 2,
+        Parent = roleRow,
     })
-    tb:bind(idLine, "TextColor3", "muted")
+
+    local privacyOn = props.PrivacyMode == true or props.privacy == true
+    local function applyPrivacyState(masked: boolean)
+        privacyOn = masked
+        if masked then
+            nameLine.Text = string.rep("•", math.clamp(#profileName, 4, 8))
+            if privacyIcon then icons.setIcon(privacyIcon, "eye-off") end
+            avatarImage.Visible = false
+            if avatarIcon then avatarIcon.Visible = true end
+        else
+            nameLine.Text = profileName
+            if privacyIcon then icons.setIcon(privacyIcon, "eye") end
+            if hasAvatarThumb then
+                avatarImage.Visible = true
+                if avatarIcon then avatarIcon.Visible = false end
+            else
+                avatarImage.Visible = false
+                if avatarIcon then avatarIcon.Visible = true end
+            end
+        end
+    end
+    applyPrivacyState(privacyOn)
+
+    privacyBtn.MouseButton1Click:Connect(function()
+        applyPrivacyState(not privacyOn)
+    end)
 
     local contentArea = instance.create("Frame", {
         Name = "ContentArea",
@@ -855,17 +1008,12 @@ function window.new(framework: any, props: { [string]: any }?)
         local tr = if isSel then 0.2 elseif favHovered then 0.45 else 1
         local fg = if isSel then tb:get("text") else tb:get("muted")
         favLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        favActiveBar.BackgroundColor3 = tb:get("accent")
 
         local anim = animated and self._animations
         local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         runtime.tween(favBtn, info, { BackgroundColor3 = bg, BackgroundTransparency = tr }, anim)
         runtime.tween(favLabel, info, { TextColor3 = fg }, anim)
         if favIcon then runtime.tween(favIcon, info, { ImageColor3 = fg }, anim) end
-        runtime.tween(favActiveBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundTransparency = if isSel then 0 else 1,
-            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
-        }, anim)
     end
     self._paintFav = paintFav
 
@@ -1709,7 +1857,7 @@ function window:SetCollapsed(collapsed: boolean)
     self._brandLabel.Visible = not collapsed
     self._identityHolder.Visible = not collapsed
     self._favLabel.Visible = not collapsed
-    self._favActiveBar.Visible = not collapsed
+    self._favActiveBar.Visible = false
 
     if collapsed then
         self._brandPad.PaddingLeft = UDim.new(0, 0)

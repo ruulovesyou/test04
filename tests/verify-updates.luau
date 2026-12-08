@@ -454,6 +454,14 @@ for _, themeName in ipairs({ "Original", "Obsidian", "Graphite", "Midnight", "Ti
     w._popover:OpenUpdates(w._mainFrame, "19.0")
     local scroll = w._popover._popBody:FindFirstChild("ReleaseNotesBlock"):FindFirstChild("ReleaseNotesScroll")
     assertTrue(scroll ~= nil, themeName .. ": ReleaseNotesScroll exists")
+    local blocker = w._popover._pop and w._popover._pop:FindFirstChild("ClickBlocker")
+    assertTrue(blocker ~= nil and blocker.ZIndex > w._popover._backdrop.ZIndex, themeName .. ": ClickBlocker shields modal above OutsideCatcher")
+    if blocker and blocker.MouseButton1Click then
+        blocker.MouseButton1Click:Fire()
+    end
+    assertTrue(w._popover:IsOpen("update", w._mainFrame), themeName .. ": Clicking inside Updates modal keeps it open")
+    w._popover._backdrop.MouseButton1Click:Fire()
+    assertEq(w._popover:IsOpen("update", w._mainFrame), false, themeName .. ": Clicking outside Updates modal closes it")
     w:Destroy()
 end
 

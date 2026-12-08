@@ -16,7 +16,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
     end
     local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
     local subItems: { any } = specTbl.Controls or specTbl.controls or {
-        { type = "segmented", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+        { type = "dropdown", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
         { type = "slider", flag = parentFlag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
         { type = "checkbox", flag = parentFlag .. "_extra", title = "Additional option", default = false },
     }
@@ -184,6 +184,7 @@ function componentSettings.open(
                 ButtonText = item.buttonText or item.ButtonText,
                 Placeholder = item.placeholder or item.Placeholder,
                 HideAccessories = true,
+                HoverSurface = false,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",
@@ -191,11 +192,9 @@ function componentSettings.open(
                 },
             }
 
-            if kind == "dropdown" or kind == "multi" then
+            if kind == "dropdown" or kind == "multi" or kind == "segmented" then
                 subProps.Multi = (kind == "multi")
                 dropdown.new(proxyGroup, subProps)
-            elseif kind == "segmented" then
-                segmented.new(proxyGroup, subProps)
             elseif kind == "slider" then
                 slider.new(proxyGroup, subProps)
             elseif kind == "number" or kind == "stepper" or kind == "input" or kind == "textbox" or kind == "text" then

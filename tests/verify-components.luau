@@ -466,7 +466,11 @@ assertEq(para._expandBtn.Text, "Show less", "Expanded label switches to 'Show le
 print("[10/12] Testing Shared Accessories, Component Settings & Reset Dialog...")
 local slEntry = win._entriesByFlag["s_val"]
 assertEq(slEntry._contextMenuBtn, nil, "Default ellipsis context menu button removed")
-assertEq(togPlain._rowMeta.favBtn ~= nil and togPlain._rowMeta.favBtn.Visible == true, true, "Favorite star always visible")
+assertEq(togPlain._rowMeta.favBtn ~= nil and togPlain._rowMeta.favBtn.Visible == false, true, "Favorite star hidden until hover or favorited")
+togPlain._rowMeta.row.__events.MouseEnter:Fire()
+assertEq(togPlain._rowMeta.favBtn.Visible, true, "Favorite star appears on row hover")
+togPlain._rowMeta.row.__events.MouseLeave:Fire()
+assertEq(togPlain._rowMeta.favBtn.Visible, false, "Favorite star hides on mouse leave when not favorited")
 assertEq(togPlain._rowMeta.gearBtn, nil, "Gear icon removed when no custom settings exist")
 assertEq(para._row:FindFirstChild("FavoriteBtn"), nil, "Paragraph does not get Favorite/Settings accessories")
 
