@@ -362,35 +362,35 @@ local function defaultHttpFetch(url: string): (boolean, any)
         return ok, if ok then res else tostring(res)
     end
     local http = security.getService("HttpService")
-    if http and typeof((http :: any).RequestAsync) == "function" then
-        local ok, res = pcall(function()
+    if http then
+        local okReq, resReq = pcall(function()
             return (http :: any):RequestAsync({ Url = url, Method = "GET" })
         end)
-        if ok and typeof(res) == "table" then
+        if okReq and typeof(resReq) == "table" then
             return true, {
-                statusCode = res.StatusCode or 200,
-                body = res.Body or "",
-                headers = res.Headers,
-                url = res.Url,
+                statusCode = resReq.StatusCode or 200,
+                body = resReq.Body or "",
+                headers = resReq.Headers,
+                url = resReq.Url,
             }
         end
     end
-    if game and typeof((game :: any).HttpGet) == "function" then
-        local ok, res = pcall(function()
+    if game then
+        local okGet, resGet = pcall(function()
             return (game :: any):HttpGet(url)
         end)
-        if ok and typeof(res) == "string" then
-            return true, res
+        if okGet and typeof(resGet) == "string" then
+            return true, resGet
         end
     end
-    if http and typeof((http :: any).GetAsync) == "function" then
-        local ok, res = pcall(function()
+    if http then
+        local okAsync, resAsync = pcall(function()
             return (http :: any):GetAsync(url)
         end)
-        if ok and typeof(res) == "string" then
-            return true, res
+        if okAsync and typeof(resAsync) == "string" then
+            return true, resAsync
         end
-        return false, tostring(res)
+        return false, tostring(resAsync)
     end
     return false, "http_unavailable"
 end
