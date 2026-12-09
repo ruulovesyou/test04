@@ -893,9 +893,22 @@ do
     local okRen = w10._configManager:RenameConfig("Beta", "Gamma", false)
     assertEq(okRen, true, "RenameConfig Beta -> Gamma succeeds")
     assertEq(w10._configManager:GetAutoload().config, "Gamma", "Rename updates autoload preference")
-    local deepJson = string.rep('{"a":', 20) .. '1' .. string.rep('}', 20)
-    local okDeepImp = w10._configManager:ImportConfigJson(deepJson)
+    -- Positive control: valid CreateConfig succeeds
+    local okValidSave = w10._configManager:CreateConfig("ValidImp", false)
+    assertEq(okValidSave, true, "CreateConfig positive control succeeds")
+    -- Negative control: deeply nested otherwise-valid config JSON is specifically rejected by StorageGuardian
+    local deepNested = string.rep('{"a":', 20) .. '1' .. string.rep('}', 20)
+    local deepJson = '{"controls":{"nested":' .. deepNested .. '}}'
+    local okDeepImp, errDeepImp = w10._configManager:ImportConfigJson("DeepSchemaTest", deepJson)
     assertEq(okDeepImp, false, "ConfigManager:ImportConfigJson rejects overly deep config JSON via StorageGuardian")
+    assertEq(errDeepImp, "Invalid JSON syntax", "ImportConfigJson returns Invalid JSON syntax when StorageGuardian rejects deep schema")
+    -- EnumItem persistence round-trip
+    w10._configManager._doc.profiles["Gamma"].controls["kb_enum"] = Enum.KeyCode.RightShift
+    local okEnumSave = w10._configManager:CreateConfig("EnumTest", false)
+    assertEq(okEnumSave, true, "CreateConfig with EnumItem succeeds")
+    assertEq(w10._configManager:HasConfig("EnumTest"), true, "EnumTest config persisted with EnumItem")
+    w10._configManager:DeleteConfig("ValidImp")
+    w10._configManager:DeleteConfig("EnumTest")
 
     -- Export without mutation
     local okExp, expJson = w10._configManager:ExportConfigJson("Gamma")

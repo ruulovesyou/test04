@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-09T09:09:51.158Z
+- **Generated At (UTC):** 2026-12-09T09:22:09.091Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 16 passed | 0 failed | 3 unverified (total 19)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -23,7 +23,7 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1348.84ms |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1354.67ms |
 | Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=18.0KB, plateau=0.0KB, leaks=0 |
 | Live Roblox Client GPU Pixel-Diff Visual Regression | `visual_regression` | **UNVERIFIED** | Headless Luau runtime cannot rasterize pixels or capture GPU framebuffers; only palette tokens, contrast ratios, and layout invariants were verified. |
 | Third-Party Executor Hook Parity (Live Runtime) | `security_runtime` | **UNVERIFIED** | Headless tests validate capability negotiation with mocks; live executor-specific gethui/protect_gui/cloneref behavior requires in-client execution. |
@@ -33,11 +33,11 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 5.835 | 8.592 | 79.714 | 27.925 | 12.848 | -2 |
-| Balanced | 5.845 | 8.023 | 86.214 | 26.824 | 12.144 | -3 |
-| Strict | 6.92 | 9.565 | 87.656 | 31.138 | 13.32 | -2 |
+| Standard | 5.746 | 7.533 | 72.197 | 26.433 | 11.658 | -3 |
+| Balanced | 6.296 | 8.379 | 79.149 | 25.913 | 11.769 | -2 |
+| Strict | 7.31 | 9.301 | 79.096 | 26.643 | 12.37 | -4 |
 
-- **60-Cycle + 200-Control Stress:** 1348.83 ms | **Heap Delta:** 18 KB
+- **60-Cycle + 200-Control Stress:** 1354.66 ms | **Heap Delta:** 18 KB
 
 ## Confirmed Defects
 

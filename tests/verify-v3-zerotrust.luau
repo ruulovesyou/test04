@@ -225,12 +225,30 @@ local rtCheck = ie.checkRuntime(function(_s: string) return {} end);
 (getfenv() :: any).game = origGame
 assertEq(rtCheck.ok, false, "checkRuntime detects non-function game.GetService")
 
--- E2E: UpdateManager default transport fails safely without verified redirect metadata
+-- E2E: UpdateManager default transport fails safely with unverified_redirect_transport when redirect metadata is missing
 local um = SubUI.UpdateManager
 assertTrue(um ~= nil, "SubUI.UpdateManager is available")
 um.setFetcher(nil)
+local origHttpGet = (getfenv() :: any).game.HttpGet;
+(getfenv() :: any).game.HttpGet = function(_self: any, _url: string)
+    return "# SubUI 19.1\n- ok"
+end
+local prevNgRej = SubUI:GetSecurityDiagnostics().policyViolations.total
 um.checkUpdates({ force = true })
-local umState = um.getState()
-assertTrue(umState ~= nil and umState.status == "Unable to connect", "UpdateManager default transport fails safely when RequestAsync/redirect metadata is unavailable")
+local umState = um.getState();
+(getfenv() :: any).game.HttpGet = origHttpGet
+assertEq(umState.status, "Unable to connect", "UpdateManager rejects opaque 200 response without redirect metadata")
+assertTrue(SubUI:GetSecurityDiagnostics().policyViolations.total > prevNgRej, "NetworkGuardian specifically rejected unverified_redirect_transport")
+
+-- Positive control: NetworkGuardian.fetch succeeds with verified redirect URL
+local okNgPos, bodyNgPos = ng.fetch("https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md", function(_u: string)
+    return true, {
+        statusCode = 200,
+        body = "# SubUI 19.1\n- ok",
+        url = "https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md",
+    }
+end, 1, { requireRedirectVerification = true })
+assertEq(okNgPos, true, "NetworkGuardian positive control succeeds with verified URL")
+assertEq(bodyNgPos, "# SubUI 19.1\n- ok", "NetworkGuardian positive control returns body")
 
 print("ALL 6 SECUREMODE V3 ZERO-TRUST GROUPS PASSED!")
