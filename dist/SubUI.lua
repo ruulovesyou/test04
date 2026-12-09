@@ -13393,7 +13393,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
-        _searchLayoutAnchor = searchLayoutAnchor,
+        _searchLayoutAnchor = searchWrap,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _searchClearBtn = searchClearBtn,
@@ -14500,7 +14500,7 @@ function window:SetCollapsed(collapsed: boolean)
 
     runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
     runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchLayoutAnchor, info, {
+    runtime.tween(self._searchWrap, info, {
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
@@ -14759,15 +14759,25 @@ local window = require(script.components.window)
 
 local SESSION_KEY = "__subui_session_guard"
 
+local function isWritableTable(tbl: any): boolean
+    if typeof(tbl) ~= "table" then
+        return false
+    end
+    local okFrozen, frozen = pcall(function()
+        return typeof(table.isfrozen) == "function" and table.isfrozen(tbl)
+    end)
+    return not (okFrozen and frozen == true)
+end
+
 local function getSharedSessionEnv(): { [any]: any }?
     local okGenv, genv = pcall(function()
         local g = (getgenv :: any)
         return if typeof(g) == "function" then g() else nil
     end)
-    if okGenv and typeof(genv) == "table" and not table.isfrozen(genv) then
+    if okGenv and isWritableTable(genv) then
         return genv
     end
-    if typeof(_G) == "table" and not table.isfrozen(_G) then
+    if isWritableTable(_G) then
         return _G
     end
     return nil
@@ -14786,7 +14796,7 @@ local function killPreviousSession()
 end
 
 -- Kill any previously executed SubUI instance before initializing a new one
-killPreviousSession()
+pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {

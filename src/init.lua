@@ -8,15 +8,25 @@ local window = require(script.components.window)
 
 local SESSION_KEY = "__subui_session_guard"
 
+local function isWritableTable(tbl: any): boolean
+    if typeof(tbl) ~= "table" then
+        return false
+    end
+    local okFrozen, frozen = pcall(function()
+        return typeof(table.isfrozen) == "function" and table.isfrozen(tbl)
+    end)
+    return not (okFrozen and frozen == true)
+end
+
 local function getSharedSessionEnv(): { [any]: any }?
     local okGenv, genv = pcall(function()
         local g = (getgenv :: any)
         return if typeof(g) == "function" then g() else nil
     end)
-    if okGenv and typeof(genv) == "table" and not table.isfrozen(genv) then
+    if okGenv and isWritableTable(genv) then
         return genv
     end
-    if typeof(_G) == "table" and not table.isfrozen(_G) then
+    if isWritableTable(_G) then
         return _G
     end
     return nil
@@ -35,7 +45,7 @@ local function killPreviousSession()
 end
 
 -- Kill any previously executed SubUI instance before initializing a new one
-killPreviousSession()
+pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {
