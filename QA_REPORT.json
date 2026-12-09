@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T16:41:16.877Z",
+  "generatedAt": "2026-12-09T16:52:59.381Z",
   "project": "SubUI V19",
   "environment": {
     "node": "v22.23.5",
@@ -22,7 +22,7 @@
       "category": "static_analysis",
       "status": "passed",
       "details": "Scanned 55 files, confirmed defects=0",
-      "durationMs": 37
+      "durationMs": 45
     },
     {
       "name": "Core Unit Suite (verify.luau)",
@@ -36,56 +36,56 @@
       "category": "layout_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 920
+      "durationMs": 876
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 125
+      "durationMs": 92
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 118
+      "durationMs": 104
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 136
+      "durationMs": 93
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "failed",
       "details": "Exit null",
-      "durationMs": 24
+      "durationMs": 15
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
       "status": "failed",
       "details": "Exit null",
-      "durationMs": 24
+      "durationMs": 13
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 111
+      "durationMs": 124
     },
     {
       "name": "Deep QA Probe (verify-qa.luau)",
       "category": "interaction_testing",
       "status": "failed",
       "details": "Probe crashed",
-      "durationMs": 26
+      "durationMs": 13
     },
     {
       "name": "Live Roblox Client GPU Pixel-Diff Visual Regression",
@@ -309,13 +309,13 @@
       "component": "popover",
       "file": "src/components/popover.lua",
       "line": 1,
-      "summary": "Large module (1978 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1979 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/popover.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1978 lines",
-      "evidence": "src/components/popover.lua has 1978 lines",
+      "actual": "1979 lines",
+      "evidence": "src/components/popover.lua has 1979 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1

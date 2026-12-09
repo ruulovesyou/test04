@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-09T16:41:16.877Z
+- **Generated At (UTC):** 2026-12-09T16:52:59.381Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 2 passed | 8 failed | 3 unverified (total 13)
 - **Findings:** 8 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -133,14 +133,14 @@ _None detected._
 - **Evidence:** `src/components/dropdown.lua has 925 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-011 [INFO] Large module (1978 lines exceeds 800-line maintainability guideline)
+### QA-011 [INFO] Large module (1979 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `popover` — `src/components/popover.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/popover.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1978 lines
-- **Evidence:** `src/components/popover.lua has 1978 lines`
+- **Actual:** 1979 lines
+- **Evidence:** `src/components/popover.lua has 1979 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-012 [INFO] Large module (1487 lines exceeds 800-line maintainability guideline)

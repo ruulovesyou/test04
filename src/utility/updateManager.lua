@@ -145,6 +145,12 @@ local function formatInlineMarkdown(raw: string): string
         end
         return "<b>" .. inner .. "</b>"
     end)
+    rich = rich:gsub("`(.-)`", function(inner: string)
+        if inner == "" then
+            return "`"
+        end
+        return '<font face="Code">' .. inner .. "</font>"
+    end)
     return rich
 end
 

@@ -6318,7 +6318,8 @@ function popover.new(window: any)
 
     local function syncWindowBounds(target: GuiObject)
         if not mainWin or not mainWin.Parent then return end
-        local s = math.max(0.5, window._scale or 1)
+        local rootScaleObj = root:FindFirstChildOfClass("UIScale")
+        local s = if rootScaleObj then math.max(0.5, rootScaleObj.Scale) else 1
         local rootPos = root.AbsolutePosition
         local mPos = mainWin.AbsolutePosition
         local mSize = mainWin.AbsoluteSize
@@ -25873,6 +25874,12 @@ local function formatInlineMarkdown(raw: string): string
             return "****"
         end
         return "<b>" .. inner .. "</b>"
+    end)
+    rich = rich:gsub("`(.-)`", function(inner: string)
+        if inner == "" then
+            return "`"
+        end
+        return '<font face="Code">' .. inner .. "</font>"
     end)
     return rich
 end
