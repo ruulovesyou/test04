@@ -238,6 +238,7 @@ um.checkUpdates({ force = true })
 local umState = um.getState();
 (getfenv() :: any).game.HttpGet = origHttpGet
 assertEq(umState.status, "Unable to connect", "UpdateManager rejects opaque 200 response without redirect metadata")
+assertEq(umState.error, "unverified_redirect_transport", "UpdateManager reports exact unverified_redirect_transport error")
 assertTrue(SubUI:GetSecurityDiagnostics().policyViolations.total > prevNgRej, "NetworkGuardian specifically rejected unverified_redirect_transport")
 
 -- Positive control: NetworkGuardian.fetch succeeds with verified redirect URL
