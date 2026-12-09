@@ -4086,9 +4086,6 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     })
     instance.corner(header, style.Radii.Control)
     instance.padding(header, 0, 6, 0, 6)
-    instance.attachRowHover(header, tb, runtime, function()
-        return window._animations
-    end)
 
     local groupIcon = icons.create(iconInput, {
         Name = "GroupIcon",
