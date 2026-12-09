@@ -893,6 +893,9 @@ do
     local okRen = w10._configManager:RenameConfig("Beta", "Gamma", false)
     assertEq(okRen, true, "RenameConfig Beta -> Gamma succeeds")
     assertEq(w10._configManager:GetAutoload().config, "Gamma", "Rename updates autoload preference")
+    local deepJson = string.rep('{"a":', 20) .. '1' .. string.rep('}', 20)
+    local okDeepImp = w10._configManager:ImportConfigJson(deepJson)
+    assertEq(okDeepImp, false, "ConfigManager:ImportConfigJson rejects overly deep config JSON via StorageGuardian")
 
     -- Export without mutation
     local okExp, expJson = w10._configManager:ExportConfigJson("Gamma")

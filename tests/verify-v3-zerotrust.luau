@@ -226,24 +226,11 @@ local rtCheck = ie.checkRuntime(function(_s: string) return {} end);
 assertEq(rtCheck.ok, false, "checkRuntime detects non-function game.GetService")
 
 -- E2E: UpdateManager default transport fails safely without verified redirect metadata
-local um = SubUI._internal and SubUI._internal.UpdateManager
-if um then
-    um.setFetcher(nil)
-    local okUm = um.fetch(true)
-    assertEq(okUm, false, "UpdateManager default transport fails safely when RequestAsync/redirect metadata is unavailable")
-end
-
--- E2E: ConfigManager rejects invalid schema during persistence/import
-local okWin, win = pcall(function()
-    return SubUI:CreateWindow({ Name = "SchemaE2E", SecureMode = "Balanced" })
-end)
-if okWin and win and win.ImportConfig then
-    local okImp = win:ImportConfig('{"bad":true}')
-    assertTrue(type(okImp) == "boolean", "ImportConfig returns boolean")
-    local deepJson = string.rep('{"a":', 20) .. '1' .. string.rep('}', 20)
-    local okDeepImp = win:ImportConfig(deepJson)
-    assertEq(okDeepImp, false, "ConfigManager rejects overly deep config JSON via StorageGuardian")
-end
-if okWin and win and win.Destroy then win:Destroy() end
+local um = SubUI.UpdateManager
+assertTrue(um ~= nil, "SubUI.UpdateManager is available")
+um.setFetcher(nil)
+um.checkUpdates({ force = true })
+local umState = um.getState()
+assertTrue(umState ~= nil and umState.status == "Unable to connect", "UpdateManager default transport fails safely when RequestAsync/redirect metadata is unavailable")
 
 print("ALL 6 SECUREMODE V3 ZERO-TRUST GROUPS PASSED!")

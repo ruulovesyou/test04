@@ -16965,6 +16965,8 @@ local function serializeValue(v: any): any
             b = b,
             hex = string.format("#%02x%02x%02x", r, g, b),
         }
+    elseif typeof(v) == "EnumItem" then
+        return tostring(v)
     elseif typeof(v) == "table" then
         local out = {}
         for k, item in pairs(v) do
