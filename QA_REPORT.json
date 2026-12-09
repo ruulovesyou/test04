@@ -1,18 +1,18 @@
 {
-  "generatedAt": "2026-12-09T09:39:57.171Z",
+  "generatedAt": "2026-12-09T09:45:10.340Z",
   "project": "SubUI V19",
   "environment": {
     "node": "v22.23.5",
     "platform": "win32",
-    "luauBin": "luau"
+    "luauBin": "C:\\dev\\Dev\\Projec\\GUI\\Bloosoom UI\\.tools\\luau\\luau.exe"
   },
   "summary": {
-    "totalChecks": 13,
-    "passed": 2,
-    "failed": 8,
+    "totalChecks": 19,
+    "passed": 16,
+    "failed": 0,
     "unverified": 3,
-    "totalIssues": 8,
-    "confirmedDefects": 8,
+    "totalIssues": 0,
+    "confirmedDefects": 0,
     "suspectedIssues": 0,
     "informationalObservations": 8
   },
@@ -22,70 +22,112 @@
       "category": "static_analysis",
       "status": "passed",
       "details": "Scanned 55 files, confirmed defects=0",
-      "durationMs": 33
+      "durationMs": 43
     },
     {
       "name": "Core Unit Suite (verify.luau)",
       "category": "unit_testing",
-      "status": "failed",
-      "details": "Exit null",
-      "durationMs": 4
+      "status": "passed",
+      "details": "All assertions passed",
+      "durationMs": 164
     },
     {
       "name": "Overlay & Theme Contract (verify-overlay-contract.ps1)",
       "category": "layout_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 658
+      "durationMs": 740
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
-      "status": "failed",
-      "details": "Exit 1",
-      "durationMs": 77
+      "status": "passed",
+      "details": "All assertions passed",
+      "durationMs": 1582
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
-      "status": "failed",
-      "details": "Exit 1",
-      "durationMs": 79
+      "status": "passed",
+      "details": "All assertions passed",
+      "durationMs": 266
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
-      "status": "failed",
-      "details": "Exit 1",
-      "durationMs": 72
+      "status": "passed",
+      "details": "All assertions passed",
+      "durationMs": 497
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
-      "status": "failed",
-      "details": "Exit null",
-      "durationMs": 11
+      "status": "passed",
+      "details": "All 6 live update groups passed",
+      "durationMs": 156
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
-      "status": "failed",
-      "details": "Exit null",
-      "durationMs": 10
+      "status": "passed",
+      "details": "All 5 Zero-Trust groups passed",
+      "durationMs": 113
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
-      "status": "failed",
-      "details": "Exit 1",
-      "durationMs": 82
+      "status": "passed",
+      "details": "All assertions passed",
+      "durationMs": 10436
     },
     {
-      "name": "Deep QA Probe (verify-qa.luau)",
+      "name": "Theme Token & Contrast Regression (6 themes)",
+      "category": "visual_regression",
+      "status": "passed",
+      "details": "Checked 6 themes x 21 tokens + WCAG contrast",
+      "durationMs": 299
+    },
+    {
+      "name": "Public Legacy & Gen2 API Compatibility",
+      "category": "api_compatibility",
+      "status": "passed",
+      "details": "Checked root, window, and Gen2 tab APIs",
+      "durationMs": 299
+    },
+    {
+      "name": "Component Interaction Matrix (13 component groups x 3 profiles x 6 themes)",
       "category": "interaction_testing",
-      "status": "failed",
-      "details": "Probe crashed",
-      "durationMs": 10
+      "status": "passed",
+      "details": "Issues=0",
+      "durationMs": 299
+    },
+    {
+      "name": "Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings)",
+      "category": "input_fuzzing",
+      "status": "passed",
+      "details": "Issues=0",
+      "durationMs": 299
+    },
+    {
+      "name": "Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160)",
+      "category": "layout_validation",
+      "status": "passed",
+      "details": "Issues=0",
+      "durationMs": 299
+    },
+    {
+      "name": "Stress Testing (60 cycles + 3x200 controls)",
+      "category": "stress_testing",
+      "status": "passed",
+      "details": "Completed in 1831.95ms",
+      "durationMs": 299
+    },
+    {
+      "name": "Memory & Connection Leak Detection",
+      "category": "memory_leak_detection",
+      "status": "passed",
+      "details": "Heap delta=82.0KB, plateau=1.0KB, leaks=0",
+      "durationMs": 299
     },
     {
       "name": "Live Roblox Client GPU Pixel-Diff Visual Regression",
@@ -109,162 +151,49 @@
       "durationMs": 0
     }
   ],
-  "benchmarks": {},
+  "benchmarks": {
+    "Standard": {
+      "initMs": 5.658,
+      "initP95Ms": 8.628,
+      "ctrl100Ms": 79.936,
+      "ctrl100P95Ms": 85.914,
+      "themes6Ms": 29.563,
+      "dyn100Ms": 3.025,
+      "destroyMs": 12.732,
+      "destroyP95Ms": 15.072,
+      "memDelta50CycKB": -3
+    },
+    "Balanced": {
+      "initMs": 6.951,
+      "initP95Ms": 9.971,
+      "ctrl100Ms": 91.249,
+      "ctrl100P95Ms": 135.91,
+      "themes6Ms": 31.822,
+      "dyn100Ms": 3.823,
+      "destroyMs": 13.406,
+      "destroyP95Ms": 17.642,
+      "memDelta50CycKB": -3
+    },
+    "Strict": {
+      "initMs": 7.573,
+      "initP95Ms": 10.224,
+      "ctrl100Ms": 89.842,
+      "ctrl100P95Ms": 118.318,
+      "themes6Ms": 31.43,
+      "dyn100Ms": 3.9,
+      "destroyMs": 13.421,
+      "destroyP95Ms": 15.361,
+      "memDelta50CycKB": -3
+    },
+    "qaStress": {
+      "dense3CyclePlateauDeltaKB": 1,
+      "stress60CyclesAnd200CtrlMs": 1831.95,
+      "stressHeapDeltaKB": 82
+    }
+  },
   "issues": [
     {
       "id": "QA-001",
-      "category": "performance_benchmarking",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "Performance Benchmark (run-bench.mjs)",
-      "file": "tests/bench-security.luau",
-      "line": 1,
-      "summary": "Suite failed: Performance Benchmark (run-bench.mjs)",
-      "reproductionSteps": [
-        "Run: C:\\Users\\ttagu\\AppData\\Local\\Programs\\nodejs\\node.exe C:\\dev\\Dev\\Projec\\GUI\\SUb UI\\tests\\run-bench.mjs"
-      ],
-      "expected": "Exit code 0 with all assertions passing",
-      "actual": "Exit code 1: spawnSync luau ENOENT",
-      "evidence": "spawnSync luau ENOENT",
-      "recommendedFix": "Investigate failing assertion in tests/bench-security.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-002",
-      "category": "interaction_testing",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "Component & Gen2 Suite (run-components.mjs)",
-      "file": "tests/verify-components.luau",
-      "line": 1,
-      "summary": "Suite failed: Component & Gen2 Suite (run-components.mjs)",
-      "reproductionSteps": [
-        "Run: C:\\Users\\ttagu\\AppData\\Local\\Programs\\nodejs\\node.exe C:\\dev\\Dev\\Projec\\GUI\\SUb UI\\tests\\run-components.mjs"
-      ],
-      "expected": "Exit code 0 with all assertions passing",
-      "actual": "Exit code 1: spawnSync luau ENOENT",
-      "evidence": "spawnSync luau ENOENT",
-      "recommendedFix": "Investigate failing assertion in tests/verify-components.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-003",
-      "category": "persistence_validation",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "Persistence & Regression Suite (run-persistence.mjs)",
-      "file": "tests/verify-persistence.luau",
-      "line": 1,
-      "summary": "Suite failed: Persistence & Regression Suite (run-persistence.mjs)",
-      "reproductionSteps": [
-        "Run: C:\\Users\\ttagu\\AppData\\Local\\Programs\\nodejs\\node.exe C:\\dev\\Dev\\Projec\\GUI\\SUb UI\\tests\\run-persistence.mjs"
-      ],
-      "expected": "Exit code 0 with all assertions passing",
-      "actual": "Exit code 1: spawnSync luau ENOENT",
-      "evidence": "spawnSync luau ENOENT",
-      "recommendedFix": "Investigate failing assertion in tests/verify-persistence.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-004",
-      "category": "interaction_testing",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "QAProbe",
-      "file": "tests/verify-qa.luau",
-      "line": 1,
-      "summary": "Deep QA probe crashed before emitting structured results",
-      "reproductionSteps": [
-        "Run node tests/run-qa.mjs"
-      ],
-      "expected": "QA_PROBE_JSON output with exit code 0",
-      "actual": "Exit error",
-      "evidence": "",
-      "recommendedFix": "Inspect Luau stacktrace in tests/verify-qa.luau output",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-005",
-      "category": "security_runtime",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "SecureMode V2 Suite (run-security.mjs)",
-      "file": "tests/verify-security.luau",
-      "line": 1,
-      "summary": "Suite failed: SecureMode V2 Suite (run-security.mjs)",
-      "reproductionSteps": [
-        "Run: C:\\Users\\ttagu\\AppData\\Local\\Programs\\nodejs\\node.exe C:\\dev\\Dev\\Projec\\GUI\\SUb UI\\tests\\run-security.mjs"
-      ],
-      "expected": "Exit code 0 with all assertions passing",
-      "actual": "Exit code 1: spawnSync luau ENOENT",
-      "evidence": "spawnSync luau ENOENT",
-      "recommendedFix": "Investigate failing assertion in tests/verify-security.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-006",
-      "category": "api_compatibility",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "UpdateManager",
-      "file": "tests/verify-updates.luau",
-      "line": 1,
-      "summary": "Live Update regression suite failed",
-      "reproductionSteps": [
-        "Run node tests/run-qa.mjs"
-      ],
-      "expected": "Exit code 0",
-      "actual": "Exit error",
-      "evidence": "\n",
-      "recommendedFix": "Inspect failing assertion in tests/verify-updates.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-007",
-      "category": "security_runtime",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "SecureModeV3",
-      "file": "tests/verify-v3-zerotrust.luau",
-      "line": 1,
-      "summary": "SecureMode V3 Zero-Trust suite failed",
-      "reproductionSteps": [
-        "Run node tests/run-qa.mjs"
-      ],
-      "expected": "Exit code 0",
-      "actual": "Exit error",
-      "evidence": "\n",
-      "recommendedFix": "Inspect failing assertion in tests/verify-v3-zerotrust.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-008",
-      "category": "unit_testing",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "Core Unit Suite (verify.luau)",
-      "file": "tests/verify.luau",
-      "line": 1,
-      "summary": "Suite failed: Core Unit Suite (verify.luau)",
-      "reproductionSteps": [
-        "Run: luau C:\\dev\\Dev\\Projec\\GUI\\SUb UI\\tests\\verify.luau"
-      ],
-      "expected": "Exit code 0 with all assertions passing",
-      "actual": "Exit code error: ",
-      "evidence": "",
-      "recommendedFix": "Investigate failing assertion in tests/verify.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-009",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -283,7 +212,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-010",
+      "id": "QA-002",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -302,7 +231,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-011",
+      "id": "QA-003",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -321,7 +250,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-012",
+      "id": "QA-004",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -340,26 +269,26 @@
       "occurrences": 1
     },
     {
-      "id": "QA-013",
+      "id": "QA-005",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
       "component": "window",
       "file": "src/components/window.lua",
       "line": 1,
-      "summary": "Large module (2170 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (2139 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/window.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "2170 lines",
-      "evidence": "src/components/window.lua has 2170 lines",
+      "actual": "2139 lines",
+      "evidence": "src/components/window.lua has 2139 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
     },
     {
-      "id": "QA-014",
+      "id": "QA-006",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -378,7 +307,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-015",
+      "id": "QA-007",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -397,7 +326,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-016",
+      "id": "QA-008",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",

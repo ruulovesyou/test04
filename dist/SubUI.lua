@@ -13366,35 +13366,6 @@ function window.new(framework: any, props: { [string]: any }?)
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
     searchPop.Parent = overlayRoot
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
-    -- Keep the search field in the overlay layer so the modal catcher can
-    -- isolate the window while the query field remains editable.
-    local searchLayoutAnchor = instance.create("Frame", {
-        Name = "SearchLayoutAnchor",
-        Position = searchWrap.Position,
-        Size = searchWrap.Size,
-        BackgroundTransparency = 1,
-        Parent = searchWrap.Parent,
-    }) :: Frame
-    searchWrap.Parent = overlayRoot
-    local lastSearchW, lastSearchH = -1, -1
-    local function syncSearchField()
-        local scale = uiScale.Scale
-        local offset = searchLayoutAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
-        searchWrap.Position = UDim2.fromOffset(offset.X / scale, offset.Y / scale)
-        local w = searchLayoutAnchor.AbsoluteSize.X / scale
-        local h = searchLayoutAnchor.AbsoluteSize.Y / scale
-        if w ~= lastSearchW or h ~= lastSearchH then
-            lastSearchW, lastSearchH = w, h
-            searchWrap.Size = UDim2.fromOffset(w, h)
-        end
-        if searchWrap.Visible ~= main.Visible then
-            searchWrap.Visible = main.Visible
-        end
-    end
-    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsolutePosition"), syncSearchField)
-    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsoluteSize"), syncSearchField)
-    instance.watch(searchWrap, main:GetPropertyChangedSignal("Visible"), syncSearchField)
-    syncSearchField()
 
     local self = setmetatable({
         _framework = framework,
@@ -13531,9 +13502,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local dragOpts = {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
-        onMove = syncSearchField,
         onEnd = function()
-            syncSearchField()
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -14788,6 +14757,37 @@ local utility = require(script.utility)
 local themes = require(script.themes)
 local window = require(script.components.window)
 
+local SESSION_KEY = "__subui_session_guard"
+
+local function getSharedSessionEnv(): { [any]: any }?
+    local okGenv, genv = pcall(function()
+        local g = (getgenv :: any)
+        return if typeof(g) == "function" then g() else nil
+    end)
+    if okGenv and typeof(genv) == "table" and not table.isfrozen(genv) then
+        return genv
+    end
+    if typeof(_G) == "table" and not table.isfrozen(_G) then
+        return _G
+    end
+    return nil
+end
+
+local function killPreviousSession()
+    local env = getSharedSessionEnv()
+    if not env then return end
+    local prev = env[SESSION_KEY]
+    if typeof(prev) == "table" and typeof(prev.destroy) == "function" then
+        pcall(prev.destroy)
+    elseif typeof(prev) == "function" then
+        pcall(prev)
+    end
+    pcall(function() env[SESSION_KEY] = nil end)
+end
+
+-- Kill any previously executed SubUI instance before initializing a new one
+killPreviousSession()
+
 local SubUI: any
 SubUI = {
     Version = "19.1",
@@ -14880,11 +14880,47 @@ function SubUI:GetSecurityDiagnostics(win: any?): { [string]: any }
     return utility.Security.getDiagnostics(nil)
 end
 
+local _sessionHandle: { destroy: () -> () }? = nil
+
+local function registerSessionHandle()
+    local env = getSharedSessionEnv()
+    if not env then return end
+    if not _sessionHandle then
+        _sessionHandle = {
+            destroy = function()
+                SubUI:Destroy()
+            end,
+        }
+    end
+    env[SESSION_KEY] = _sessionHandle
+end
+
+local function clearSessionHandle()
+    local env = getSharedSessionEnv()
+    if env and _sessionHandle and env[SESSION_KEY] == _sessionHandle then
+        env[SESSION_KEY] = nil
+    end
+end
+
+function SubUI:Destroy()
+    for _, win in ipairs(table.clone(self._windows)) do
+        pcall(function()
+            if typeof(win.Destroy) == "function" then
+                win:Destroy()
+            end
+        end)
+    end
+    table.clear(self._windows)
+    self._activeWindow = nil
+    clearSessionHandle()
+end
+
 function SubUI:CreateWindow(props: { [string]: any }?)
     local opts = props or {}
     local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win
+    registerSessionHandle()
     return win
 end
 
@@ -14896,6 +14932,9 @@ function SubUI:_unregisterWindow(win: any)
     end
     if self._activeWindow == win then
         self._activeWindow = self._windows[#self._windows]
+    end
+    if #self._windows == 0 then
+        clearSessionHandle()
     end
 end
 

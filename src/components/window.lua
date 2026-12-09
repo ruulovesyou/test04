@@ -756,35 +756,6 @@ function window.new(framework: any, props: { [string]: any }?)
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
     searchPop.Parent = overlayRoot
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
-    -- Keep the search field in the overlay layer so the modal catcher can
-    -- isolate the window while the query field remains editable.
-    local searchLayoutAnchor = instance.create("Frame", {
-        Name = "SearchLayoutAnchor",
-        Position = searchWrap.Position,
-        Size = searchWrap.Size,
-        BackgroundTransparency = 1,
-        Parent = searchWrap.Parent,
-    }) :: Frame
-    searchWrap.Parent = overlayRoot
-    local lastSearchW, lastSearchH = -1, -1
-    local function syncSearchField()
-        local scale = uiScale.Scale
-        local offset = searchLayoutAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
-        searchWrap.Position = UDim2.fromOffset(offset.X / scale, offset.Y / scale)
-        local w = searchLayoutAnchor.AbsoluteSize.X / scale
-        local h = searchLayoutAnchor.AbsoluteSize.Y / scale
-        if w ~= lastSearchW or h ~= lastSearchH then
-            lastSearchW, lastSearchH = w, h
-            searchWrap.Size = UDim2.fromOffset(w, h)
-        end
-        if searchWrap.Visible ~= main.Visible then
-            searchWrap.Visible = main.Visible
-        end
-    end
-    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsolutePosition"), syncSearchField)
-    instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsoluteSize"), syncSearchField)
-    instance.watch(searchWrap, main:GetPropertyChangedSignal("Visible"), syncSearchField)
-    syncSearchField()
 
     local self = setmetatable({
         _framework = framework,
@@ -921,9 +892,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local dragOpts = {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
-        onMove = syncSearchField,
         onEnd = function()
-            syncSearchField()
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
