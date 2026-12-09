@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T08:49:37.594Z",
+  "generatedAt": "2026-12-09T09:04:39.321Z",
   "project": "SubUI V19",
   "environment": {
     "node": "v22.23.5",
@@ -8,11 +8,11 @@
   },
   "summary": {
     "totalChecks": 19,
-    "passed": 15,
-    "failed": 1,
+    "passed": 16,
+    "failed": 0,
     "unverified": 3,
-    "totalIssues": 1,
-    "confirmedDefects": 1,
+    "totalIssues": 0,
+    "confirmedDefects": 0,
     "suspectedIssues": 0,
     "informationalObservations": 8
   },
@@ -22,112 +22,112 @@
       "category": "static_analysis",
       "status": "passed",
       "details": "Scanned 55 files, confirmed defects=0",
-      "durationMs": 33
+      "durationMs": 30
     },
     {
       "name": "Core Unit Suite (verify.luau)",
       "category": "unit_testing",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 144
+      "durationMs": 121
     },
     {
       "name": "Overlay & Theme Contract (verify-overlay-contract.ps1)",
       "category": "layout_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 667
+      "durationMs": 603
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 1358
+      "durationMs": 1407
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 282
+      "durationMs": 209
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
-      "status": "failed",
-      "details": "Exit 1",
-      "durationMs": 535
+      "status": "passed",
+      "details": "All assertions passed",
+      "durationMs": 465
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "passed",
       "details": "All 6 live update groups passed",
-      "durationMs": 163
+      "durationMs": 173
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
       "status": "passed",
       "details": "All 5 Zero-Trust groups passed",
-      "durationMs": 137
+      "durationMs": 105
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 11566
+      "durationMs": 9790
     },
     {
       "name": "Theme Token & Contrast Regression (6 themes)",
       "category": "visual_regression",
       "status": "passed",
       "details": "Checked 6 themes x 21 tokens + WCAG contrast",
-      "durationMs": 223
+      "durationMs": 252
     },
     {
       "name": "Public Legacy & Gen2 API Compatibility",
       "category": "api_compatibility",
       "status": "passed",
       "details": "Checked root, window, and Gen2 tab APIs",
-      "durationMs": 223
+      "durationMs": 252
     },
     {
       "name": "Component Interaction Matrix (13 component groups x 3 profiles x 6 themes)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 223
+      "durationMs": 252
     },
     {
       "name": "Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings)",
       "category": "input_fuzzing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 223
+      "durationMs": 252
     },
     {
       "name": "Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160)",
       "category": "layout_validation",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 223
+      "durationMs": 252
     },
     {
       "name": "Stress Testing (60 cycles + 3x200 controls)",
       "category": "stress_testing",
       "status": "passed",
-      "details": "Completed in 1299.39ms",
-      "durationMs": 223
+      "details": "Completed in 1309.48ms",
+      "durationMs": 252
     },
     {
       "name": "Memory & Connection Leak Detection",
       "category": "memory_leak_detection",
       "status": "passed",
-      "details": "Heap delta=18.0KB, plateau=0.0KB, leaks=0",
-      "durationMs": 223
+      "details": "Heap delta=82.0KB, plateau=0.0KB, leaks=0",
+      "durationMs": 252
     },
     {
       "name": "Live Roblox Client GPU Pixel-Diff Visual Regression",
@@ -153,66 +153,47 @@
   ],
   "benchmarks": {
     "Standard": {
-      "initMs": 7.888,
-      "initP95Ms": 11.881,
-      "ctrl100Ms": 105.164,
-      "ctrl100P95Ms": 133.235,
-      "themes6Ms": 37.916,
-      "dyn100Ms": 4.884,
-      "destroyMs": 15.612,
-      "destroyP95Ms": 20.009,
+      "initMs": 5.597,
+      "initP95Ms": 8.14,
+      "ctrl100Ms": 75.122,
+      "ctrl100P95Ms": 84.21,
+      "themes6Ms": 26.33,
+      "dyn100Ms": 2.483,
+      "destroyMs": 11.678,
+      "destroyP95Ms": 13.206,
       "memDelta50CycKB": -3
     },
     "Balanced": {
-      "initMs": 7.279,
-      "initP95Ms": 11.616,
-      "ctrl100Ms": 87.405,
-      "ctrl100P95Ms": 96.603,
-      "themes6Ms": 30.558,
-      "dyn100Ms": 3.635,
-      "destroyMs": 13.953,
-      "destroyP95Ms": 16.554,
+      "initMs": 5.589,
+      "initP95Ms": 7.199,
+      "ctrl100Ms": 83.994,
+      "ctrl100P95Ms": 95.721,
+      "themes6Ms": 25.678,
+      "dyn100Ms": 2.429,
+      "destroyMs": 11.755,
+      "destroyP95Ms": 13.187,
       "memDelta50CycKB": -3
     },
     "Strict": {
-      "initMs": 6.563,
-      "initP95Ms": 10.87,
-      "ctrl100Ms": 104.883,
-      "ctrl100P95Ms": 196.685,
-      "themes6Ms": 31.148,
-      "dyn100Ms": 3.29,
-      "destroyMs": 13.566,
-      "destroyP95Ms": 18.34,
+      "initMs": 8.254,
+      "initP95Ms": 11.623,
+      "ctrl100Ms": 84.258,
+      "ctrl100P95Ms": 103.143,
+      "themes6Ms": 29.798,
+      "dyn100Ms": 4.749,
+      "destroyMs": 13.21,
+      "destroyP95Ms": 15.312,
       "memDelta50CycKB": -3
     },
     "qaStress": {
       "dense3CyclePlateauDeltaKB": 0,
-      "stress60CyclesAnd200CtrlMs": 1299.39,
-      "stressHeapDeltaKB": 18
+      "stress60CyclesAnd200CtrlMs": 1309.48,
+      "stressHeapDeltaKB": 82
     }
   },
   "issues": [
     {
       "id": "QA-001",
-      "category": "persistence_validation",
-      "severity": "critical",
-      "classification": "confirmed_defect",
-      "component": "Persistence & Regression Suite (run-persistence.mjs)",
-      "file": "tests/verify-persistence.luau",
-      "line": 1,
-      "summary": "Suite failed: Persistence & Regression Suite (run-persistence.mjs)",
-      "reproductionSteps": [
-        "Run: C:\\Users\\ttagu\\AppData\\Local\\Programs\\nodejs\\node.exe C:\\dev\\Dev\\Projec\\GUI\\SUb UI\\tests\\run-persistence.mjs"
-      ],
-      "expected": "Exit code 0 with all assertions passing",
-      "actual": "Exit code 1: [7/7] Testing storage failure preserves dirty state without silent loss...",
-      "evidence": " Interactable, lifecycle)...\r\n[9/9] Testing R6-R7 regressions (Settings switch sync, Delete error, edge cases, extraProps, Status Set)...\r\n[10/10] Testing redesigned Configs UI, CreateModal, Autoload, Export, Refresh, Empty State...\r\n\nC:/Users/ttagu/AppData/Local/Temp/subui-persist-9072-1796806163684.luau:27109: ASSERT FAILED [RenameConfig Beta -> Gamma succeeds]: got false, expected true\r\nstacktrace:\r\n[C] function error\r\nC:/Users/ttagu/AppData/Local/Temp/subui-persist-9072-1796806163684.luau:26626 function assertEq\r\nC:/Users/ttagu/AppData/Local/Temp/subui-persist-9072-1796806163684.luau:27109",
-      "recommendedFix": "Investigate failing assertion in tests/verify-persistence.luau",
-      "confidence": "high",
-      "occurrences": 1
-    },
-    {
-      "id": "QA-002",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -231,7 +212,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-003",
+      "id": "QA-002",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -250,7 +231,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-004",
+      "id": "QA-003",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -269,7 +250,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-005",
+      "id": "QA-004",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -288,7 +269,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-006",
+      "id": "QA-005",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -307,7 +288,7 @@
       "occurrences": 1
     },
     {
-      "id": "QA-007",
+      "id": "QA-006",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
@@ -326,26 +307,26 @@
       "occurrences": 1
     },
     {
-      "id": "QA-008",
+      "id": "QA-007",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
       "component": "configManager",
       "file": "src/utility/configManager.lua",
       "line": 1,
-      "summary": "Large module (1211 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1223 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/utility/configManager.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1211 lines",
-      "evidence": "src/utility/configManager.lua has 1211 lines",
+      "actual": "1223 lines",
+      "evidence": "src/utility/configManager.lua has 1223 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
     },
     {
-      "id": "QA-009",
+      "id": "QA-008",
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",

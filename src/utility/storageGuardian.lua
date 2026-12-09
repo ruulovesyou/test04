@@ -47,27 +47,28 @@ function storageGuardian.validatePayloadSize(content: any): (boolean, string?)
     return true, nil
 end
 
-local function validateSchemaNode(node: any, depth: number, state: { count: number }): (boolean, string?)
+local function validateSchemaNode(node: any, depth: number, state: { count: number }, path: string): (boolean, string?)
     if depth > storageGuardian.MAX_SCHEMA_DEPTH then
-        return false, "schema_max_depth_exceeded"
+        return false, "schema_max_depth_exceeded@" .. path
     end
     for k, v in pairs(node) do
         state.count += 1
         if state.count > storageGuardian.MAX_SCHEMA_ENTRIES then
-            return false, "schema_max_entries_exceeded"
+            return false, "schema_max_entries_exceeded@" .. path
         end
         local kt = typeof(k)
         if kt ~= "string" and kt ~= "number" then
-            return false, "invalid_schema_key_type"
+            return false, "invalid_schema_key_type:" .. kt .. "@" .. path
         end
+        local childPath = path .. "." .. tostring(k)
         local vt = typeof(v)
         if vt == "table" then
-            local okSub, errSub = validateSchemaNode(v, depth + 1, state)
+            local okSub, errSub = validateSchemaNode(v, depth + 1, state, childPath)
             if not okSub then
                 return false, errSub
             end
         elseif vt ~= "string" and vt ~= "number" and vt ~= "boolean" then
-            return false, "invalid_schema_value_type"
+            return false, "invalid_schema_value_type:" .. vt .. "@" .. childPath
         end
     end
     return true, nil
@@ -79,7 +80,7 @@ function storageGuardian.validateConfigSchema(tbl: any): (boolean, string?)
         trustEngine.recordViolation("storage", "invalid_config_schema", typeof(tbl))
         return false, "invalid_config_schema"
     end
-    local okNode, errNode = validateSchemaNode(tbl, 1, { count = 0 })
+    local okNode, errNode = validateSchemaNode(tbl, 1, { count = 0 }, "root")
     if not okNode then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", tostring(errNode or "invalid_config_schema"), "")
