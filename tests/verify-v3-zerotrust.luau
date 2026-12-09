@@ -203,4 +203,26 @@ assertTrue(type(diag.policyViolations) == "table" and diag.policyViolations.tota
 assertTrue(type(diag.unsupportedCapabilities) == "table", "diag.unsupportedCapabilities present")
 assertTrue(type(diag.limitations) == "table" and #diag.limitations >= 1, "diag.limitations present")
 
-print("ALL 5 SECUREMODE V3 ZERO-TRUST GROUPS PASSED!")
+print("[6/6] Testing StorageGuardian schema and IntegrityEngine.checkRuntime...")
+local okSchemaBadFn = sg.validateConfigSchema({ bad = function() end })
+assertEq(okSchemaBadFn, false, "Schema rejects function values")
+local okSchemaBadKey = sg.validateConfigSchema({ [{}] = "x" })
+assertEq(okSchemaBadKey, false, "Schema rejects non-string/number keys")
+local deepTbl: any = {}
+local cur = deepTbl
+for _ = 1, 20 do
+    cur.next = {}
+    cur = cur.next
+end
+local okSchemaDeep = sg.validateConfigSchema(deepTbl)
+assertEq(okSchemaDeep, false, "Schema rejects excessive nesting depth")
+local okSchemaGood = sg.validateConfigSchema({ theme = "Dark", volume = 0.5, flags = { a = true } })
+assertEq(okSchemaGood, true, "Schema accepts valid config table")
+
+local origGame = (getfenv() :: any).game;
+(getfenv() :: any).game = { GetService = "not_a_function" }
+local rtCheck = ie.checkRuntime(function(_s: string) return {} end);
+(getfenv() :: any).game = origGame
+assertEq(rtCheck.ok, false, "checkRuntime detects non-function game.GetService")
+
+print("ALL 6 SECUREMODE V3 ZERO-TRUST GROUPS PASSED!")

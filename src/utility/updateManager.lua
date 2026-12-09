@@ -356,10 +356,24 @@ local function loadCache(): boolean
     return true
 end
 
-local function defaultHttpFetch(url: string): (boolean, string?)
+local function defaultHttpFetch(url: string): (boolean, any)
     if _customFetcher then
         local ok, res = pcall(_customFetcher, url)
         return ok, if ok then res else tostring(res)
+    end
+    local http = security.getService("HttpService")
+    if http and typeof((http :: any).RequestAsync) == "function" then
+        local ok, res = pcall(function()
+            return (http :: any):RequestAsync({ Url = url, Method = "GET" })
+        end)
+        if ok and typeof(res) == "table" then
+            return true, {
+                statusCode = res.StatusCode or 200,
+                body = res.Body or "",
+                headers = res.Headers,
+                url = url,
+            }
+        end
     end
     if game and typeof((game :: any).HttpGet) == "function" then
         local ok, res = pcall(function()
@@ -369,7 +383,6 @@ local function defaultHttpFetch(url: string): (boolean, string?)
             return true, res
         end
     end
-    local http = security.getService("HttpService")
     if http and typeof((http :: any).GetAsync) == "function" then
         local ok, res = pcall(function()
             return (http :: any):GetAsync(url)

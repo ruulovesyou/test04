@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-08T18:52:53.139Z
+- **Generated At (UTC):** 2026-12-09T08:38:58.982Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 16 passed | 0 failed | 3 unverified (total 19)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1630.13ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=18.0KB, plateau=0.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1395.19ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=82.0KB, plateau=1.0KB, leaks=0 |
 | Live Roblox Client GPU Pixel-Diff Visual Regression | `visual_regression` | **UNVERIFIED** | Headless Luau runtime cannot rasterize pixels or capture GPU framebuffers; only palette tokens, contrast ratios, and layout invariants were verified. |
 | Third-Party Executor Hook Parity (Live Runtime) | `security_runtime` | **UNVERIFIED** | Headless tests validate capability negotiation with mocks; live executor-specific gethui/protect_gui/cloneref behavior requires in-client execution. |
 | Hardware DPI & Native TopBar GuiInset Scaling | `layout_validation` | **UNVERIFIED** | Multi-viewport bounds were verified with mocked Camera.ViewportSize and GuiService:GetGuiInset(); physical high-DPI displays require live client testing. |
@@ -33,11 +33,11 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 7.677 | 9.896 | 90.719 | 32.762 | 14.304 | -3 |
-| Balanced | 9.703 | 18.654 | 113.322 | 34.132 | 15.6 | -2 |
-| Strict | 7.805 | 10.507 | 105.993 | 32.546 | 14.584 | -3 |
+| Standard | 5.886 | 7.21 | 76.08 | 28.217 | 12.509 | -3 |
+| Balanced | 7.888 | 10.613 | 86.92 | 30.221 | 12.971 | -4 |
+| Strict | 7.723 | 12.199 | 96.629 | 30.458 | 13.591 | -4 |
 
-- **60-Cycle + 200-Control Stress:** 1630.13 ms | **Heap Delta:** 18 KB
+- **60-Cycle + 200-Control Stress:** 1395.18 ms | **Heap Delta:** 82 KB
 
 ## Confirmed Defects
 
@@ -69,14 +69,14 @@ _None detected._
 - **Evidence:** `src/components/dropdown.lua has 925 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-003 [INFO] Large module (1973 lines exceeds 800-line maintainability guideline)
+### QA-003 [INFO] Large module (1978 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `popover` — `src/components/popover.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/popover.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1973 lines
-- **Evidence:** `src/components/popover.lua has 1973 lines`
+- **Actual:** 1978 lines
+- **Evidence:** `src/components/popover.lua has 1978 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-004 [INFO] Large module (1487 lines exceeds 800-line maintainability guideline)
@@ -89,14 +89,14 @@ _None detected._
 - **Evidence:** `src/components/settingsModal.lua has 1487 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-005 [INFO] Large module (2145 lines exceeds 800-line maintainability guideline)
+### QA-005 [INFO] Large module (2170 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 2145 lines
-- **Evidence:** `src/components/window.lua has 2145 lines`
+- **Actual:** 2170 lines
+- **Evidence:** `src/components/window.lua has 2170 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-006 [INFO] Large module (981 lines exceeds 800-line maintainability guideline)

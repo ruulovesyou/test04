@@ -89,8 +89,13 @@ function popover.new(window: any)
     end
 
     local function syncDimmerBounds()
-        syncWindowBounds(dimmer)
-        if dialogMask then
+        if not dimmer.Visible and (not dialogMask or not dialogMask.Visible) then
+            return
+        end
+        if dimmer.Visible then
+            syncWindowBounds(dimmer)
+        end
+        if dialogMask and dialogMask.Visible then
             syncWindowBounds(dialogMask)
         end
     end

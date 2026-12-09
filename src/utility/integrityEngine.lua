@@ -49,8 +49,8 @@ function integrityEngine.checkRuntime(getServiceFn: (string) -> any): { ok: bool
     if game == nil then
         table.insert(issues, "missing_game")
     else
-        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
-        if not okGs then
+        local okGs, isGsFn = pcall(function() return typeof((game :: any).GetService) == "function" end)
+        if not okGs or not isGsFn then
             table.insert(issues, "invalid_GetService")
         end
     end

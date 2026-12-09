@@ -462,6 +462,7 @@ function window.new(framework: any, props: { [string]: any }?)
     }) :: ImageLabel
     instance.corner(avatarImage, 18)
 
+    local privacyOn = props.PrivacyMode == true or props.privacy == true
     local hasAvatarThumb = false
     if profileUserId and profileUserId > 0 then
         local playersSvc = runtime.Players
@@ -477,7 +478,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if okThumb and isReady and typeof(thumbUrl) == "string" and thumbUrl ~= "" and avatarImage.Parent then
                     avatarImage.Image = thumbUrl
                     hasAvatarThumb = true
-                    if not (props.PrivacyMode == true or props.privacy == true) then
+                    if not privacyOn then
                         avatarImage.Visible = true
                         if avatarIcon then avatarIcon.Visible = false end
                     end
@@ -602,7 +603,6 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = roleRow,
     })
 
-    local privacyOn = props.PrivacyMode == true or props.privacy == true
     local function applyPrivacyState(masked: boolean)
         privacyOn = masked
         if masked then
@@ -766,12 +766,20 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = searchWrap.Parent,
     }) :: Frame
     searchWrap.Parent = overlayRoot
+    local lastSearchW, lastSearchH = -1, -1
     local function syncSearchField()
         local scale = uiScale.Scale
         local offset = searchLayoutAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
         searchWrap.Position = UDim2.fromOffset(offset.X / scale, offset.Y / scale)
-        searchWrap.Size = UDim2.fromOffset(searchLayoutAnchor.AbsoluteSize.X / scale, searchLayoutAnchor.AbsoluteSize.Y / scale)
-        searchWrap.Visible = main.Visible
+        local w = searchLayoutAnchor.AbsoluteSize.X / scale
+        local h = searchLayoutAnchor.AbsoluteSize.Y / scale
+        if w ~= lastSearchW or h ~= lastSearchH then
+            lastSearchW, lastSearchH = w, h
+            searchWrap.Size = UDim2.fromOffset(w, h)
+        end
+        if searchWrap.Visible ~= main.Visible then
+            searchWrap.Visible = main.Visible
+        end
     end
     instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsolutePosition"), syncSearchField)
     instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsoluteSize"), syncSearchField)
@@ -910,13 +918,21 @@ function window.new(framework: any, props: { [string]: any }?)
         self:SetCollapsed(true)
     end
 
-    self._cleanupDrag = initScope:add(drag.makeDraggable(brand, main, {
+    local dragOpts = {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        onMove = syncSearchField,
         onEnd = function()
+            syncSearchField()
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    }))
+    }
+    local cleanupBrandDrag = initScope:add(drag.makeDraggable(brand, main, dragOpts))
+    local cleanupTopDrag = initScope:add(drag.makeDraggable(topFill, main, dragOpts))
+    self._cleanupDrag = function()
+        pcall(cleanupBrandDrag)
+        pcall(cleanupTopDrag)
+    end
     self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
@@ -958,41 +974,50 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
-    -- Draggable ReopenPill with tap-vs-drag threshold (dragging moves pill without reopening)
+    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
     local pillMoved = false
     do
         local pillDragStart = Vector2.zero
         local pillStartPos = reopen.Position
         local pillDragging = false
         local pillUis = runtime.UserInputService
+        local pillActiveConns: { RBXScriptConnection } = {}
+        local function stopPillDrag()
+            if not pillDragging then return end
+            pillDragging = false
+            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
+            table.clear(pillActiveConns)
+        end
         reopen.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                stopPillDrag()
                 pillDragging = true
                 pillMoved = false
                 pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
                 pillStartPos = reopen.Position
+                if pillUis then
+                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
+                        if not pillDragging then return end
+                        if cInp.UserInputType == Enum.UserInputType.MouseMovement or cInp.UserInputType == Enum.UserInputType.Touch then
+                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
+                            if delta.Magnitude >= 6 then
+                                pillMoved = true
+                                reopen.Position = UDim2.new(
+                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
+                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
+                                )
+                            end
+                        end
+                    end))
+                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
+                        if eInp.UserInputType == Enum.UserInputType.MouseButton1 or eInp.UserInputType == Enum.UserInputType.Touch then
+                            stopPillDrag()
+                        end
+                    end))
+                end
             end
         end)
-        if pillUis then
-            self:_trackConnection(pillUis.InputChanged:Connect(function(inp)
-                if not pillDragging then return end
-                if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
-                    local delta = Vector2.new(inp.Position.X, inp.Position.Y) - pillDragStart
-                    if delta.Magnitude >= 6 then
-                        pillMoved = true
-                        reopen.Position = UDim2.new(
-                            pillStartPos.X.Scale, pillStartPos.X.Offset + math.round(delta.X),
-                            pillStartPos.Y.Scale, pillStartPos.Y.Offset + math.round(delta.Y)
-                        )
-                    end
-                end
-            end))
-            self:_trackConnection(pillUis.InputEnded:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    pillDragging = false
-                end
-            end))
-        end
+        initScope:add(stopPillDrag)
     end
     reopen.MouseButton1Click:Connect(function()
         if not pillMoved then

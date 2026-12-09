@@ -6334,8 +6334,13 @@ function popover.new(window: any)
     end
 
     local function syncDimmerBounds()
-        syncWindowBounds(dimmer)
-        if dialogMask then
+        if not dimmer.Visible and (not dialogMask or not dialogMask.Visible) then
+            return
+        end
+        if dimmer.Visible then
+            syncWindowBounds(dimmer)
+        end
+        if dialogMask and dialogMask.Visible then
             syncWindowBounds(dialogMask)
         end
     end
@@ -13070,6 +13075,7 @@ function window.new(framework: any, props: { [string]: any }?)
     }) :: ImageLabel
     instance.corner(avatarImage, 18)
 
+    local privacyOn = props.PrivacyMode == true or props.privacy == true
     local hasAvatarThumb = false
     if profileUserId and profileUserId > 0 then
         local playersSvc = runtime.Players
@@ -13085,7 +13091,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if okThumb and isReady and typeof(thumbUrl) == "string" and thumbUrl ~= "" and avatarImage.Parent then
                     avatarImage.Image = thumbUrl
                     hasAvatarThumb = true
-                    if not (props.PrivacyMode == true or props.privacy == true) then
+                    if not privacyOn then
                         avatarImage.Visible = true
                         if avatarIcon then avatarIcon.Visible = false end
                     end
@@ -13210,7 +13216,6 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = roleRow,
     })
 
-    local privacyOn = props.PrivacyMode == true or props.privacy == true
     local function applyPrivacyState(masked: boolean)
         privacyOn = masked
         if masked then
@@ -13374,12 +13379,20 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = searchWrap.Parent,
     }) :: Frame
     searchWrap.Parent = overlayRoot
+    local lastSearchW, lastSearchH = -1, -1
     local function syncSearchField()
         local scale = uiScale.Scale
         local offset = searchLayoutAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
         searchWrap.Position = UDim2.fromOffset(offset.X / scale, offset.Y / scale)
-        searchWrap.Size = UDim2.fromOffset(searchLayoutAnchor.AbsoluteSize.X / scale, searchLayoutAnchor.AbsoluteSize.Y / scale)
-        searchWrap.Visible = main.Visible
+        local w = searchLayoutAnchor.AbsoluteSize.X / scale
+        local h = searchLayoutAnchor.AbsoluteSize.Y / scale
+        if w ~= lastSearchW or h ~= lastSearchH then
+            lastSearchW, lastSearchH = w, h
+            searchWrap.Size = UDim2.fromOffset(w, h)
+        end
+        if searchWrap.Visible ~= main.Visible then
+            searchWrap.Visible = main.Visible
+        end
     end
     instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsolutePosition"), syncSearchField)
     instance.watch(searchWrap, searchLayoutAnchor:GetPropertyChangedSignal("AbsoluteSize"), syncSearchField)
@@ -13518,13 +13531,21 @@ function window.new(framework: any, props: { [string]: any }?)
         self:SetCollapsed(true)
     end
 
-    self._cleanupDrag = initScope:add(drag.makeDraggable(brand, main, {
+    local dragOpts = {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        onMove = syncSearchField,
         onEnd = function()
+            syncSearchField()
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    }))
+    }
+    local cleanupBrandDrag = initScope:add(drag.makeDraggable(brand, main, dragOpts))
+    local cleanupTopDrag = initScope:add(drag.makeDraggable(topFill, main, dragOpts))
+    self._cleanupDrag = function()
+        pcall(cleanupBrandDrag)
+        pcall(cleanupTopDrag)
+    end
     self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
@@ -13566,41 +13587,50 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
-    -- Draggable ReopenPill with tap-vs-drag threshold (dragging moves pill without reopening)
+    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
     local pillMoved = false
     do
         local pillDragStart = Vector2.zero
         local pillStartPos = reopen.Position
         local pillDragging = false
         local pillUis = runtime.UserInputService
+        local pillActiveConns: { RBXScriptConnection } = {}
+        local function stopPillDrag()
+            if not pillDragging then return end
+            pillDragging = false
+            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
+            table.clear(pillActiveConns)
+        end
         reopen.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                stopPillDrag()
                 pillDragging = true
                 pillMoved = false
                 pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
                 pillStartPos = reopen.Position
+                if pillUis then
+                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
+                        if not pillDragging then return end
+                        if cInp.UserInputType == Enum.UserInputType.MouseMovement or cInp.UserInputType == Enum.UserInputType.Touch then
+                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
+                            if delta.Magnitude >= 6 then
+                                pillMoved = true
+                                reopen.Position = UDim2.new(
+                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
+                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
+                                )
+                            end
+                        end
+                    end))
+                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
+                        if eInp.UserInputType == Enum.UserInputType.MouseButton1 or eInp.UserInputType == Enum.UserInputType.Touch then
+                            stopPillDrag()
+                        end
+                    end))
+                end
             end
         end)
-        if pillUis then
-            self:_trackConnection(pillUis.InputChanged:Connect(function(inp)
-                if not pillDragging then return end
-                if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
-                    local delta = Vector2.new(inp.Position.X, inp.Position.Y) - pillDragStart
-                    if delta.Magnitude >= 6 then
-                        pillMoved = true
-                        reopen.Position = UDim2.new(
-                            pillStartPos.X.Scale, pillStartPos.X.Offset + math.round(delta.X),
-                            pillStartPos.Y.Scale, pillStartPos.Y.Offset + math.round(delta.Y)
-                        )
-                    end
-                end
-            end))
-            self:_trackConnection(pillUis.InputEnded:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    pillDragging = false
-                end
-            end))
-        end
+        initScope:add(stopPillDrag)
     end
     reopen.MouseButton1Click:Connect(function()
         if not pillMoved then
@@ -18110,13 +18140,17 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
     local activeInput: InputObject? = nil
+    local useMousePoll = false
     local dragStart = Vector2.zero
+    local cachedScale = 1
+    local cachedMaxX = 0
+    local cachedMaxY = 0
     local startX = 0
     local startY = 0
     local curX = 0
@@ -18126,41 +18160,49 @@ function drag.makeDraggable(
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
-    local function computeClampedGoal(posX: number, posY: number): (number, number)
-        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-        local delta = (Vector2.new(posX, posY) - dragStart) / s
-        local vp = getViewportSize()
-        local vw = vp.X / s
-        local vh = vp.Y / s
-        local w = target.Size.X.Offset
-        local h = target.Size.Y.Offset
-        local gx = math.clamp(startX + delta.X, 0, math.max(0, vw - w))
-        local gy = math.clamp(startY + delta.Y, 0, math.max(0, vh - h))
-        return gx, gy
+    local function updateGoal(posX: number, posY: number)
+        local dx = (posX - dragStart.X) / cachedScale
+        local dy = (posY - dragStart.Y) / cachedScale
+        goalX = math.clamp(startX + dx, 0, cachedMaxX)
+        goalY = math.clamp(startY + dy, 0, cachedMaxY)
     end
 
     local function stopDrag()
         if not dragging then return end
         dragging = false
         activeInput = nil
+        useMousePoll = false
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
         drag.clampWindow(target, opts.scaleFn)
+        if opts.onMove then opts.onMove() end
         if opts.onEnd then opts.onEnd() end
     end
 
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
+    local canPollMouse = uis ~= nil and typeof((uis :: any).GetMouseLocation) == "function"
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        local isTouch = input.UserInputType == Enum.UserInputType.Touch
+        if isMouse or isTouch then
             stopDrag()
             if opts.onStart then opts.onStart() end
             dragging = true
             activeInput = input
-            dragStart = Vector2.new(input.Position.X, input.Position.Y)
+            cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+            local vp = getViewportSize()
+            cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
+            cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
+            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            if useMousePoll and uis then
+                dragStart = (uis :: any):GetMouseLocation()
+            else
+                dragStart = Vector2.new(input.Position.X, input.Position.Y)
+            end
             startX = target.Position.X.Offset
             startY = target.Position.Y.Offset
             curX = startX
@@ -18173,32 +18215,41 @@ function drag.makeDraggable(
                         stopDrag()
                     end
                 end))
-                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                    if not dragging or (opts.canStart and not opts.canStart()) then return end
-                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
-                        goalX, goalY = computeClampedGoal(chgInp.Position.X, chgInp.Position.Y)
-                        if not stepSignal then
-                            curX, curY = goalX, goalY
-                            target.Position = UDim2.fromOffset(curX, curY)
+                if not useMousePoll then
+                    table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                        if not dragging or (opts.canStart and not opts.canStart()) then return end
+                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                            updateGoal(chgInp.Position.X, chgInp.Position.Y)
+                            if not stepSignal then
+                                curX, curY = goalX, goalY
+                                target.Position = UDim2.fromOffset(curX, curY)
+                                if opts.onMove then opts.onMove() end
+                            end
                         end
-                    end
-                end))
+                    end))
+                end
                 if stepSignal then
                     table.insert(activeConns, stepSignal:Connect(function(dt: number)
                         if not dragging then return end
+                        if useMousePoll and uis then
+                            local mPos = (uis :: any):GetMouseLocation()
+                            updateGoal(mPos.X, mPos.Y)
+                        end
                         local dx = goalX - curX
                         local dy = goalY - curY
                         if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 then
                             if curX ~= goalX or curY ~= goalY then
                                 curX, curY = goalX, goalY
                                 target.Position = UDim2.fromOffset(curX, curY)
+                                if opts.onMove then opts.onMove() end
                             end
                             return
                         end
-                        local alpha = math.clamp(1 - math.exp(-34 * math.clamp(dt or (1 / 60), 1 / 240, 0.1)), 0, 1)
+                        local alpha = math.clamp(1 - math.exp(-38 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curX += dx * alpha
                         curY += dy * alpha
                         target.Position = UDim2.fromOffset(curX, curY)
+                        if opts.onMove then opts.onMove() end
                     end))
                 end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
@@ -18228,55 +18279,116 @@ function drag.makeResizable(
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
     local activeInput: InputObject? = nil
+    local useMousePoll = false
     local resizeStart = Vector2.zero
-    local startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
+    local cachedScale = 1
+    local cachedMaxW = 1920
+    local cachedMaxH = 1080
+    local startW = target.Size.X.Offset
+    local startH = target.Size.Y.Offset
+    local curW = startW
+    local curH = startH
+    local goalW = startW
+    local goalH = startH
+    local lastNotifiedW = startW
+    local lastNotifiedH = startH
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
+
+    local function updateSizeGoal(posX: number, posY: number)
+        local dx = (posX - resizeStart.X) / cachedScale
+        local dy = (posY - resizeStart.Y) / cachedScale
+        goalW = math.clamp(startW + dx, math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
+        goalH = math.clamp(startH + dy, math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+    end
 
     local function stopResize()
         if not resizing then return end
         resizing = false
         activeInput = nil
+        useMousePoll = false
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        local fw, fh = math.round(goalW), math.round(goalH)
+        target.Size = UDim2.fromOffset(fw, fh)
+        if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
     end
 
-    local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
-        if not resizing or (opts.canStart and not opts.canStart()) then return end
-        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-        local delta = (Vector2.new(posX, posY) - resizeStart) / s
-        local vp = getViewportSize()
-        local maxW = (vp.X / s) - target.Position.X.Offset
-        local maxH = (vp.Y / s) - target.Position.Y.Offset
-        local newW = math.clamp(startSize.X + delta.X, math.min(min.X, maxW), math.max(min.X, maxW))
-        local newY = math.clamp(startSize.Y + delta.Y, math.min(min.Y, maxH), math.max(min.Y, maxH))
-        target.Size = UDim2.fromOffset(math.round(newW), math.round(newY))
-        if opts.onResize then
-            opts.onResize(Vector2.new(newW, newY))
-        end
-    end)
+    local rs = runtime.RunService
+    local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
+    local canPollMouse = uis ~= nil and typeof((uis :: any).GetMouseLocation) == "function"
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        local isTouch = input.UserInputType == Enum.UserInputType.Touch
+        if isMouse or isTouch then
             stopResize()
             if opts.onStart then opts.onStart() end
             resizing = true
             activeInput = input
-            resizeStart = Vector2.new(input.Position.X, input.Position.Y)
-            startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
+            cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+            local vp = getViewportSize()
+            cachedMaxW = (vp.X / cachedScale) - target.Position.X.Offset
+            cachedMaxH = (vp.Y / cachedScale) - target.Position.Y.Offset
+            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            if useMousePoll and uis then
+                resizeStart = (uis :: any):GetMouseLocation()
+            else
+                resizeStart = Vector2.new(input.Position.X, input.Position.Y)
+            end
+            startW = target.Size.X.Offset
+            startH = target.Size.Y.Offset
+            curW, curH = startW, startH
+            goalW, goalH = startW, startH
+            lastNotifiedW, lastNotifiedH = startW, startH
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
                         stopResize()
                     end
                 end))
-                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                    if resizing and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
-                        applyResize(chgInp.Position.X, chgInp.Position.Y)
-                    end
-                end))
+                if not useMousePoll then
+                    table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                        if not resizing or (opts.canStart and not opts.canStart()) then return end
+                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                            updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
+                            if not stepSignal then
+                                curW, curH = goalW, goalH
+                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
+                            end
+                        end
+                    end))
+                end
+                if stepSignal then
+                    table.insert(activeConns, stepSignal:Connect(function(dt: number)
+                        if not resizing then return end
+                        if useMousePoll and uis then
+                            local mPos = (uis :: any):GetMouseLocation()
+                            updateSizeGoal(mPos.X, mPos.Y)
+                        end
+                        local dw = goalW - curW
+                        local dh = goalH - curH
+                        if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
+                            if curW ~= goalW or curH ~= goalH then
+                                curW, curH = goalW, goalH
+                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
+                            end
+                            return
+                        end
+                        local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        curW += dw * alpha
+                        curH += dh * alpha
+                        target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                        if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
+                            lastNotifiedW, lastNotifiedH = curW, curH
+                            opts.onResize(Vector2.new(curW, curH))
+                        end
+                    end))
+                end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
                     table.insert(activeConns, uis.WindowFocusReleased:Connect(stopResize))
                 end
@@ -20677,6 +20789,39 @@ function instance.list(parent: Instance, props: { [string]: any }?): UIListLayou
     return instance.create("UIListLayout", p) :: UIListLayout
 end
 
+local HOVER_TWEEN: TweenInfo? = nil
+local ROW_HOVER_TWEEN: TweenInfo? = nil
+local PRESS_DOWN_TWEEN: TweenInfo? = nil
+local PRESS_UP_TWEEN: TweenInfo? = nil
+
+local function getHoverTween(): TweenInfo
+    if not HOVER_TWEEN then
+        HOVER_TWEEN = TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end
+    return HOVER_TWEEN :: TweenInfo
+end
+
+local function getRowHoverTween(): TweenInfo
+    if not ROW_HOVER_TWEEN then
+        ROW_HOVER_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end
+    return ROW_HOVER_TWEEN :: TweenInfo
+end
+
+local function getPressDownTween(): TweenInfo
+    if not PRESS_DOWN_TWEEN then
+        PRESS_DOWN_TWEEN = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end
+    return PRESS_DOWN_TWEEN :: TweenInfo
+end
+
+local function getPressUpTween(): TweenInfo
+    if not PRESS_UP_TWEEN then
+        PRESS_UP_TWEEN = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end
+    return PRESS_UP_TWEEN :: TweenInfo
+end
+
 function instance.attachHover(
     btn: GuiObject,
     themeBinder: any,
@@ -20701,7 +20846,7 @@ function instance.attachHover(
         local targetTrans = if isTransparentRest then 1 else 0
 
         if runtimeMod then
-            runtimeMod.tween(btn, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            runtimeMod.tween(btn, getHoverTween(), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
             }, animated and (not animatedFn or animatedFn()))
@@ -20722,20 +20867,25 @@ function instance.attachHover(
         paint(true)
     end)
 
-    btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-        hovered = false
-        paint(false)
-    end)
+    if not security.shouldIsolateAttributes(btn) then
+        btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+            hovered = false
+            paint(false)
+        end)
+    end
     instance.own(btn, onBlockedChanged(btn, function()
         hovered = false
         paint(false)
     end))
 
+    local hadPalette = themeBinder:palette() ~= nil
     instance.own(btn, themeBinder:onChange(function()
         paint(false)
     end))
 
-    paint(false)
+    if not hadPalette then
+        paint(false)
+    end
     return paint
 end
 
@@ -20755,7 +20905,7 @@ function instance.attachRowHover(
         local targetTrans = if active then 0.15 elseif hovered then 0.3 else 1
 
         if runtimeMod then
-            runtimeMod.tween(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            runtimeMod.tween(row, getRowHoverTween(), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
             }, animated and (not animatedFn or animatedFn()))
@@ -20776,20 +20926,25 @@ function instance.attachRowHover(
         paint(true)
     end)
 
-    row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-        hovered = false
-        paint(false)
-    end)
+    if not security.shouldIsolateAttributes(row) then
+        row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+            hovered = false
+            paint(false)
+        end)
+    end
     instance.own(row, onBlockedChanged(row, function()
         hovered = false
         paint(false)
     end))
 
+    local hadPalette = themeBinder:palette() ~= nil
     instance.own(row, themeBinder:onChange(function()
         paint(false)
     end))
 
-    paint(false)
+    if not hadPalette then
+        paint(false)
+    end
     return paint
 end
 
@@ -20823,7 +20978,7 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
             baseColor = btn.BackgroundColor3
             if animatedFn and not animatedFn() then return end
             local darkened = baseColor:Lerp(Color3.new(0, 0, 0), 0.12)
-            runtimeMod.tween(btn, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            runtimeMod.tween(btn, getPressDownTween(), {
                 BackgroundColor3 = darkened,
             }, true)
         end
@@ -20836,7 +20991,7 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
                 btn.BackgroundColor3 = restore
                 return
             end
-            runtimeMod.tween(btn, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            runtimeMod.tween(btn, getPressUpTween(), {
                 BackgroundColor3 = restore,
             }, true)
         end
@@ -20898,8 +21053,8 @@ function integrityEngine.checkRuntime(getServiceFn: (string) -> any): { ok: bool
     if game == nil then
         table.insert(issues, "missing_game")
     else
-        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
-        if not okGs then
+        local okGs, isGsFn = pcall(function() return typeof((game :: any).GetService) == "function" end)
+        if not okGs or not isGsFn then
             table.insert(issues, "invalid_GetService")
         end
     end
@@ -24775,10 +24930,15 @@ function storage.createSessionAdapter(): StorageAdapter
     function adapter:sanitizeKey(k: string): string
         return storage.sanitizeKey(k)
     end
-    function adapter:ensureFolder(_folder: string): (boolean, string?)
+    function adapter:ensureFolder(folder: string): (boolean, string?)
+        if not folder or folder == "" then return true, nil end
+        local okPath, pErr = storageGuardian.validateRelativePath(folder)
+        if not okPath then return false, pErr end
         return true, nil
     end
     function adapter:exists(path: string): boolean
+        local okPath = storageGuardian.validateRelativePath(path)
+        if not okPath then return false end
         return sessionStore[path] ~= nil
     end
     function adapter:read(path: string): (boolean, string?, string?)
@@ -24805,6 +24965,10 @@ function storage.createSessionAdapter(): StorageAdapter
         return true, nil
     end
     function adapter:remove(path: string): (boolean, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, pErr
+        end
         sessionStore[path] = nil
         return true, nil
     end
@@ -24824,6 +24988,8 @@ function storage.createHostAdapter(): StorageAdapter?
     end
     function adapter:ensureFolder(folder: string): (boolean, string?)
         if not folder or folder == "" then return true, nil end
+        local okPath, pErr = storageGuardian.validateRelativePath(folder)
+        if not okPath then return false, pErr end
         if fsCaps.isfolder then
             local okCheck, exists = pcall(fsCaps.isfolder, folder)
             if okCheck and exists then return true, nil end
@@ -24835,6 +25001,8 @@ function storage.createHostAdapter(): StorageAdapter?
         return true, nil
     end
     function adapter:exists(path: string): boolean
+        local okPath = storageGuardian.validateRelativePath(path)
+        if not okPath then return false end
         if fsCaps.isfile then
             local ok, res = pcall(fsCaps.isfile, path)
             return ok and res == true
@@ -24883,6 +25051,10 @@ function storage.createHostAdapter(): StorageAdapter?
         return true, nil
     end
     function adapter:remove(path: string): (boolean, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then
+            return false, pErr
+        end
         if fsCaps.delfile then
             local ok, err = pcall(fsCaps.delfile, path)
             if not ok then
@@ -24931,6 +25103,9 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return storage.sanitizeKey(k)
     end
     function adapter:ensureFolder(folder: string): (boolean, string?)
+        if not folder or folder == "" then return true, nil end
+        local okPath, pErr = storageGuardian.validateRelativePath(folder)
+        if not okPath then return false, pErr end
         if typeof(custom.ensureFolder) == "function" then
             local ok, res, err = invokeCustom(custom.ensureFolder, custom, 1, folder)
             if not ok then return false, tostring(res) end
@@ -24939,6 +25114,8 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return true, nil
     end
     function adapter:exists(path: string): boolean
+        local okPath = storageGuardian.validateRelativePath(path)
+        if not okPath then return false end
         if typeof(custom.exists) == "function" then
             local ok, res = invokeCustom(custom.exists, custom, 1, path)
             return ok and res == true
@@ -24947,16 +25124,27 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then return false, nil, pErr end
         local ok, a, b, c = invokeCustom(custom.read, custom, 1, path)
         if not ok then return false, nil, tostring(a) end
+        local okRead, content, readErr = false, nil, "not_found"
         if typeof(a) == "boolean" then
-            return a, b, c
+            okRead, content, readErr = a, b, c
         elseif typeof(a) == "string" then
-            return true, a, nil
+            okRead, content, readErr = true, a, nil
         end
-        return false, nil, "not_found"
+        if okRead and typeof(content) == "string" then
+            local okSize, sErr = storageGuardian.validatePayloadSize(content)
+            if not okSize then return false, nil, sErr end
+        end
+        return okRead, content, readErr
     end
     function adapter:write(path: string, content: string): (boolean, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then return false, pErr end
+        local okSize, sErr = storageGuardian.validatePayloadSize(content)
+        if not okSize then return false, sErr end
         local ok, a, b = invokeCustom(custom.write, custom, 2, path, content)
         if not ok then return false, tostring(a) end
         if typeof(a) == "boolean" then
@@ -24965,6 +25153,8 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return true, nil
     end
     function adapter:remove(path: string): (boolean, string?)
+        local okPath, pErr = storageGuardian.validateRelativePath(path)
+        if not okPath then return false, pErr end
         if typeof(custom.remove) == "function" then
             local ok, a, b = invokeCustom(custom.remove, custom, 1, path)
             if not ok then return false, tostring(a) end
@@ -25002,6 +25192,8 @@ local trustEngine = if script and script.Parent then require(script.Parent.trust
 local storageGuardian = {}
 
 storageGuardian.MAX_FILE_BYTES = 262144 -- 256 KB
+storageGuardian.MAX_SCHEMA_DEPTH = 16
+storageGuardian.MAX_SCHEMA_ENTRIES = 4096
 
 local _validatedCount = 0
 local _rejectedCount = 0
@@ -25039,11 +25231,43 @@ function storageGuardian.validatePayloadSize(content: any): (boolean, string?)
     return true, nil
 end
 
+local function validateSchemaNode(node: any, depth: number, state: { count: number }): (boolean, string?)
+    if depth > storageGuardian.MAX_SCHEMA_DEPTH then
+        return false, "schema_max_depth_exceeded"
+    end
+    for k, v in pairs(node) do
+        state.count += 1
+        if state.count > storageGuardian.MAX_SCHEMA_ENTRIES then
+            return false, "schema_max_entries_exceeded"
+        end
+        local kt = typeof(k)
+        if kt ~= "string" and kt ~= "number" then
+            return false, "invalid_schema_key_type"
+        end
+        local vt = typeof(v)
+        if vt == "table" then
+            local okSub, errSub = validateSchemaNode(v, depth + 1, state)
+            if not okSub then
+                return false, errSub
+            end
+        elseif vt ~= "string" and vt ~= "number" and vt ~= "boolean" then
+            return false, "invalid_schema_value_type"
+        end
+    end
+    return true, nil
+end
+
 function storageGuardian.validateConfigSchema(tbl: any): (boolean, string?)
     if typeof(tbl) ~= "table" then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "invalid_config_schema", typeof(tbl))
         return false, "invalid_config_schema"
+    end
+    local okNode, errNode = validateSchemaNode(tbl, 1, { count = 0 })
+    if not okNode then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", tostring(errNode or "invalid_config_schema"), "")
+        return false, errNode
     end
     _validatedCount += 1
     return true, nil
@@ -25792,10 +26016,24 @@ local function loadCache(): boolean
     return true
 end
 
-local function defaultHttpFetch(url: string): (boolean, string?)
+local function defaultHttpFetch(url: string): (boolean, any)
     if _customFetcher then
         local ok, res = pcall(_customFetcher, url)
         return ok, if ok then res else tostring(res)
+    end
+    local http = security.getService("HttpService")
+    if http and typeof((http :: any).RequestAsync) == "function" then
+        local ok, res = pcall(function()
+            return (http :: any):RequestAsync({ Url = url, Method = "GET" })
+        end)
+        if ok and typeof(res) == "table" then
+            return true, {
+                statusCode = res.StatusCode or 200,
+                body = res.Body or "",
+                headers = res.Headers,
+                url = url,
+            }
+        end
     end
     if game and typeof((game :: any).HttpGet) == "function" then
         local ok, res = pcall(function()
@@ -25805,7 +26043,6 @@ local function defaultHttpFetch(url: string): (boolean, string?)
             return true, res
         end
     end
-    local http = security.getService("HttpService")
     if http and typeof((http :: any).GetAsync) == "function" then
         local ok, res = pcall(function()
             return (http :: any):GetAsync(url)

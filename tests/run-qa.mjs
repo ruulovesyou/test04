@@ -17,7 +17,11 @@ const qaLuauPath = path.join(rootDir, "tests", "verify-qa.luau");
 const reportJsonPath = path.join(rootDir, "QA_REPORT.json");
 const reportMdPath = path.join(rootDir, "QA_REPORT.md");
 
-const defaultLuau = "C:\\dev\\Dev\\Projec\\GUI\\Bloosoom UI\\.tools\\luau\\luau.exe";
+const defaultLuau = [
+    path.resolve(process.cwd(), ".tools/luau/luau.exe"),
+    path.resolve(process.cwd(), ".tools/luau/luau"),
+    path.resolve(process.cwd(), "../Bloosoom UI/.tools/luau/luau.exe"),
+].find((p) => fs.existsSync(p)) || "luau";
 const luauBin = process.env.LUAU_BIN || (fs.existsSync(defaultLuau) ? defaultLuau : "luau");
 
 const checks = [];

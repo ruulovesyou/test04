@@ -12,7 +12,11 @@ const rootDir = path.resolve(path.dirname(__filename), "..");
 const bundlePath = path.join(rootDir, "dist", "SubUI.lua");
 const testPath = path.join(rootDir, "tests", "verify-components.luau");
 
-const defaultLuau = "C:\\dev\\Dev\\Projec\\GUI\\Bloosoom UI\\.tools\\luau\\luau.exe";
+const defaultLuau = [
+    path.resolve(process.cwd(), ".tools/luau/luau.exe"),
+    path.resolve(process.cwd(), ".tools/luau/luau"),
+    path.resolve(process.cwd(), "../Bloosoom UI/.tools/luau/luau.exe"),
+].find((p) => fs.existsSync(p)) || "luau";
 const luauBin = process.env.LUAU_BIN || (fs.existsSync(defaultLuau) ? defaultLuau : "luau");
 
 const bundleSource = fs.readFileSync(bundlePath, "utf8");

@@ -8,6 +8,8 @@ local trustEngine = if script and script.Parent then require(script.Parent.trust
 local storageGuardian = {}
 
 storageGuardian.MAX_FILE_BYTES = 262144 -- 256 KB
+storageGuardian.MAX_SCHEMA_DEPTH = 16
+storageGuardian.MAX_SCHEMA_ENTRIES = 4096
 
 local _validatedCount = 0
 local _rejectedCount = 0
@@ -45,11 +47,43 @@ function storageGuardian.validatePayloadSize(content: any): (boolean, string?)
     return true, nil
 end
 
+local function validateSchemaNode(node: any, depth: number, state: { count: number }): (boolean, string?)
+    if depth > storageGuardian.MAX_SCHEMA_DEPTH then
+        return false, "schema_max_depth_exceeded"
+    end
+    for k, v in pairs(node) do
+        state.count += 1
+        if state.count > storageGuardian.MAX_SCHEMA_ENTRIES then
+            return false, "schema_max_entries_exceeded"
+        end
+        local kt = typeof(k)
+        if kt ~= "string" and kt ~= "number" then
+            return false, "invalid_schema_key_type"
+        end
+        local vt = typeof(v)
+        if vt == "table" then
+            local okSub, errSub = validateSchemaNode(v, depth + 1, state)
+            if not okSub then
+                return false, errSub
+            end
+        elseif vt ~= "string" and vt ~= "number" and vt ~= "boolean" then
+            return false, "invalid_schema_value_type"
+        end
+    end
+    return true, nil
+end
+
 function storageGuardian.validateConfigSchema(tbl: any): (boolean, string?)
     if typeof(tbl) ~= "table" then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "invalid_config_schema", typeof(tbl))
         return false, "invalid_config_schema"
+    end
+    local okNode, errNode = validateSchemaNode(tbl, 1, { count = 0 })
+    if not okNode then
+        _rejectedCount += 1
+        trustEngine.recordViolation("storage", tostring(errNode or "invalid_config_schema"), "")
+        return false, errNode
     end
     _validatedCount += 1
     return true, nil

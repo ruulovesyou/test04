@@ -31,13 +31,17 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
     local activeInput: InputObject? = nil
+    local useMousePoll = false
     local dragStart = Vector2.zero
+    local cachedScale = 1
+    local cachedMaxX = 0
+    local cachedMaxY = 0
     local startX = 0
     local startY = 0
     local curX = 0
@@ -47,41 +51,49 @@ function drag.makeDraggable(
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
-    local function computeClampedGoal(posX: number, posY: number): (number, number)
-        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-        local delta = (Vector2.new(posX, posY) - dragStart) / s
-        local vp = getViewportSize()
-        local vw = vp.X / s
-        local vh = vp.Y / s
-        local w = target.Size.X.Offset
-        local h = target.Size.Y.Offset
-        local gx = math.clamp(startX + delta.X, 0, math.max(0, vw - w))
-        local gy = math.clamp(startY + delta.Y, 0, math.max(0, vh - h))
-        return gx, gy
+    local function updateGoal(posX: number, posY: number)
+        local dx = (posX - dragStart.X) / cachedScale
+        local dy = (posY - dragStart.Y) / cachedScale
+        goalX = math.clamp(startX + dx, 0, cachedMaxX)
+        goalY = math.clamp(startY + dy, 0, cachedMaxY)
     end
 
     local function stopDrag()
         if not dragging then return end
         dragging = false
         activeInput = nil
+        useMousePoll = false
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
         drag.clampWindow(target, opts.scaleFn)
+        if opts.onMove then opts.onMove() end
         if opts.onEnd then opts.onEnd() end
     end
 
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
+    local canPollMouse = uis ~= nil and typeof((uis :: any).GetMouseLocation) == "function"
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        local isTouch = input.UserInputType == Enum.UserInputType.Touch
+        if isMouse or isTouch then
             stopDrag()
             if opts.onStart then opts.onStart() end
             dragging = true
             activeInput = input
-            dragStart = Vector2.new(input.Position.X, input.Position.Y)
+            cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+            local vp = getViewportSize()
+            cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
+            cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
+            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            if useMousePoll and uis then
+                dragStart = (uis :: any):GetMouseLocation()
+            else
+                dragStart = Vector2.new(input.Position.X, input.Position.Y)
+            end
             startX = target.Position.X.Offset
             startY = target.Position.Y.Offset
             curX = startX
@@ -94,32 +106,41 @@ function drag.makeDraggable(
                         stopDrag()
                     end
                 end))
-                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                    if not dragging or (opts.canStart and not opts.canStart()) then return end
-                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
-                        goalX, goalY = computeClampedGoal(chgInp.Position.X, chgInp.Position.Y)
-                        if not stepSignal then
-                            curX, curY = goalX, goalY
-                            target.Position = UDim2.fromOffset(curX, curY)
+                if not useMousePoll then
+                    table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                        if not dragging or (opts.canStart and not opts.canStart()) then return end
+                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                            updateGoal(chgInp.Position.X, chgInp.Position.Y)
+                            if not stepSignal then
+                                curX, curY = goalX, goalY
+                                target.Position = UDim2.fromOffset(curX, curY)
+                                if opts.onMove then opts.onMove() end
+                            end
                         end
-                    end
-                end))
+                    end))
+                end
                 if stepSignal then
                     table.insert(activeConns, stepSignal:Connect(function(dt: number)
                         if not dragging then return end
+                        if useMousePoll and uis then
+                            local mPos = (uis :: any):GetMouseLocation()
+                            updateGoal(mPos.X, mPos.Y)
+                        end
                         local dx = goalX - curX
                         local dy = goalY - curY
                         if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 then
                             if curX ~= goalX or curY ~= goalY then
                                 curX, curY = goalX, goalY
                                 target.Position = UDim2.fromOffset(curX, curY)
+                                if opts.onMove then opts.onMove() end
                             end
                             return
                         end
-                        local alpha = math.clamp(1 - math.exp(-34 * math.clamp(dt or (1 / 60), 1 / 240, 0.1)), 0, 1)
+                        local alpha = math.clamp(1 - math.exp(-38 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curX += dx * alpha
                         curY += dy * alpha
                         target.Position = UDim2.fromOffset(curX, curY)
+                        if opts.onMove then opts.onMove() end
                     end))
                 end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
@@ -149,55 +170,116 @@ function drag.makeResizable(
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
     local activeInput: InputObject? = nil
+    local useMousePoll = false
     local resizeStart = Vector2.zero
-    local startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
+    local cachedScale = 1
+    local cachedMaxW = 1920
+    local cachedMaxH = 1080
+    local startW = target.Size.X.Offset
+    local startH = target.Size.Y.Offset
+    local curW = startW
+    local curH = startH
+    local goalW = startW
+    local goalH = startH
+    local lastNotifiedW = startW
+    local lastNotifiedH = startH
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
+
+    local function updateSizeGoal(posX: number, posY: number)
+        local dx = (posX - resizeStart.X) / cachedScale
+        local dy = (posY - resizeStart.Y) / cachedScale
+        goalW = math.clamp(startW + dx, math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
+        goalH = math.clamp(startH + dy, math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+    end
 
     local function stopResize()
         if not resizing then return end
         resizing = false
         activeInput = nil
+        useMousePoll = false
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        local fw, fh = math.round(goalW), math.round(goalH)
+        target.Size = UDim2.fromOffset(fw, fh)
+        if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
     end
 
-    local applyResize = runtime.frameThrottle(function(posX: number, posY: number)
-        if not resizing or (opts.canStart and not opts.canStart()) then return end
-        local s = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-        local delta = (Vector2.new(posX, posY) - resizeStart) / s
-        local vp = getViewportSize()
-        local maxW = (vp.X / s) - target.Position.X.Offset
-        local maxH = (vp.Y / s) - target.Position.Y.Offset
-        local newW = math.clamp(startSize.X + delta.X, math.min(min.X, maxW), math.max(min.X, maxW))
-        local newY = math.clamp(startSize.Y + delta.Y, math.min(min.Y, maxH), math.max(min.Y, maxH))
-        target.Size = UDim2.fromOffset(math.round(newW), math.round(newY))
-        if opts.onResize then
-            opts.onResize(Vector2.new(newW, newY))
-        end
-    end)
+    local rs = runtime.RunService
+    local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
+    local canPollMouse = uis ~= nil and typeof((uis :: any).GetMouseLocation) == "function"
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        local isTouch = input.UserInputType == Enum.UserInputType.Touch
+        if isMouse or isTouch then
             stopResize()
             if opts.onStart then opts.onStart() end
             resizing = true
             activeInput = input
-            resizeStart = Vector2.new(input.Position.X, input.Position.Y)
-            startSize = Vector2.new(target.Size.X.Offset, target.Size.Y.Offset)
+            cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
+            local vp = getViewportSize()
+            cachedMaxW = (vp.X / cachedScale) - target.Position.X.Offset
+            cachedMaxH = (vp.Y / cachedScale) - target.Position.Y.Offset
+            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            if useMousePoll and uis then
+                resizeStart = (uis :: any):GetMouseLocation()
+            else
+                resizeStart = Vector2.new(input.Position.X, input.Position.Y)
+            end
+            startW = target.Size.X.Offset
+            startH = target.Size.Y.Offset
+            curW, curH = startW, startH
+            goalW, goalH = startW, startH
+            lastNotifiedW, lastNotifiedH = startW, startH
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
                         stopResize()
                     end
                 end))
-                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                    if resizing and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput) then
-                        applyResize(chgInp.Position.X, chgInp.Position.Y)
-                    end
-                end))
+                if not useMousePoll then
+                    table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                        if not resizing or (opts.canStart and not opts.canStart()) then return end
+                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                            updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
+                            if not stepSignal then
+                                curW, curH = goalW, goalH
+                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
+                            end
+                        end
+                    end))
+                end
+                if stepSignal then
+                    table.insert(activeConns, stepSignal:Connect(function(dt: number)
+                        if not resizing then return end
+                        if useMousePoll and uis then
+                            local mPos = (uis :: any):GetMouseLocation()
+                            updateSizeGoal(mPos.X, mPos.Y)
+                        end
+                        local dw = goalW - curW
+                        local dh = goalH - curH
+                        if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
+                            if curW ~= goalW or curH ~= goalH then
+                                curW, curH = goalW, goalH
+                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
+                            end
+                            return
+                        end
+                        local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        curW += dw * alpha
+                        curH += dh * alpha
+                        target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                        if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
+                            lastNotifiedW, lastNotifiedH = curW, curH
+                            opts.onResize(Vector2.new(curW, curH))
+                        end
+                    end))
+                end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
                     table.insert(activeConns, uis.WindowFocusReleased:Connect(stopResize))
                 end

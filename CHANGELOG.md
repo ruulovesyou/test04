@@ -1,5 +1,17 @@
 # Changelog
 
+## SubUI V19.1 — SecureMode V3.0 (Zero Trust) & Review Remediation
+
+### Added
+- **Zero-Trust Security Modules:** `TrustEngine` (`src/utility/trustEngine.lua`), `IntegrityEngine` (`src/utility/integrityEngine.lua`), `NetworkGuardian` (`src/utility/networkGuardian.lua`), and `StorageGuardian` (`src/utility/storageGuardian.lua`).
+- **Recursive Config Schema & Adapter Enforcement:** `StorageGuardian.validateConfigSchema` validates table depth (`<= 16`), entry count (`<= 4096`), key types (`string | number`), and value types (`string | number | boolean | table`); `storage.lua` enforces `StorageGuardian` across session, host filesystem, and custom adapters.
+- **Portable QA Toolchain Resolution:** `tests/run-*.mjs` resolve `LUAU_BIN`, local `.tools/luau`, or `luau` on `PATH`.
+
+### Fixed
+- **`IntegrityEngine.checkRuntime`:** Validates the `typeof(game.GetService) == "function"` return value from `pcall`, not just `pcall` success.
+- **`UpdateManager` Structured HTTP:** Prefers `HttpService:RequestAsync` when available so `NetworkGuardian` can verify redirect chains.
+- **`Window` Async Profile Thumbnail:** Respects live `privacyOn` toggle state when `GetUserThumbnailAsync` completes asynchronously.
+
 ## SubUI V19 — SecureMode V2
 
 ### Added
