@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T16:52:59.381Z",
+  "generatedAt": "2026-12-09T16:53:20.151Z",
   "project": "SubUI V19",
   "environment": {
     "node": "v22.23.5",
@@ -22,7 +22,7 @@
       "category": "static_analysis",
       "status": "passed",
       "details": "Scanned 55 files, confirmed defects=0",
-      "durationMs": 45
+      "durationMs": 50
     },
     {
       "name": "Core Unit Suite (verify.luau)",
@@ -36,35 +36,35 @@
       "category": "layout_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 876
+      "durationMs": 908
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 92
+      "durationMs": 127
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 104
+      "durationMs": 116
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 93
+      "durationMs": 101
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "failed",
       "details": "Exit null",
-      "durationMs": 15
+      "durationMs": 9
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
@@ -78,14 +78,14 @@
       "category": "performance_benchmarking",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 124
+      "durationMs": 103
     },
     {
       "name": "Deep QA Probe (verify-qa.luau)",
       "category": "interaction_testing",
       "status": "failed",
       "details": "Probe crashed",
-      "durationMs": 13
+      "durationMs": 10
     },
     {
       "name": "Live Roblox Client GPU Pixel-Diff Visual Regression",

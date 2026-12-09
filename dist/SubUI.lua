@@ -6616,8 +6616,8 @@ function popover:_refreshDimmer()
     self:_syncInput(anyActive)
 
     if minTrans ~= nil and anyActive then
-        self._syncDimmerBounds()
         self._dimmer.Visible = true
+        self._syncDimmerBounds()
         runtime.tween(self._dimmer, runtime.Presets.Fast, { BackgroundTransparency = minTrans }, self._window._animations)
     else
         runtime.cancelTweens(self._dimmer)

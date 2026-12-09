@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-09T16:52:59.381Z
+- **Generated At (UTC):** 2026-12-09T16:53:20.151Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 2 passed | 8 failed | 3 unverified (total 13)
 - **Findings:** 8 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
