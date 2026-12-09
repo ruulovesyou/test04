@@ -16908,6 +16908,7 @@ __modules["src/utility/configManager"] = function(script, require)
 
 local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
 local themes = if script and script.Parent and script.Parent.Parent then require(script.Parent.Parent.themes) else require("../themes")
 
 local configManager = {}
@@ -16917,6 +16918,10 @@ local SCHEMA_VERSION = 2
 local MAX_CONFIG_NAME_LEN = 48
 
 local function encodeJson(tbl: any): (boolean, string?)
+    local okSchema, schemaErr = storageGuardian.validateConfigSchema(tbl)
+    if not okSchema then
+        return false, schemaErr or "invalid_config_schema"
+    end
     local http = runtime.HttpService
     if http and typeof((http :: any).JSONEncode) == "function" then
         local ok, res = pcall(function()
@@ -16939,7 +16944,10 @@ local function decodeJson(raw: string): (boolean, any)
             return http:JSONDecode(raw)
         end)
         if ok and typeof(res) == "table" then
-            return true, res
+            local okSchema = storageGuardian.validateConfigSchema(res)
+            if okSchema then
+                return true, res
+            end
         end
     end
     return false, nil
@@ -26031,7 +26039,7 @@ local function defaultHttpFetch(url: string): (boolean, any)
                 statusCode = res.StatusCode or 200,
                 body = res.Body or "",
                 headers = res.Headers,
-                url = url,
+                url = res.Url,
             }
         end
     end
@@ -26113,7 +26121,9 @@ function updateManager.checkUpdates(opts: { force: boolean?, timeoutSec: number?
     end)
 
     task.spawn(function()
-        local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1)
+        local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1, {
+            requireRedirectVerification = (_customFetcher == nil),
+        })
         if completed or myToken ~= _requestToken then
             return
         end

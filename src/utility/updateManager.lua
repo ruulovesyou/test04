@@ -371,7 +371,7 @@ local function defaultHttpFetch(url: string): (boolean, any)
                 statusCode = res.StatusCode or 200,
                 body = res.Body or "",
                 headers = res.Headers,
-                url = url,
+                url = res.Url,
             }
         end
     end
@@ -453,7 +453,9 @@ function updateManager.checkUpdates(opts: { force: boolean?, timeoutSec: number?
     end)
 
     task.spawn(function()
-        local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1)
+        local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1, {
+            requireRedirectVerification = (_customFetcher == nil),
+        })
         if completed or myToken ~= _requestToken then
             return
         end
