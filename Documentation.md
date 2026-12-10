@@ -1,25 +1,20 @@
-# SubUI V20.0 Documentation
+# SubUI V20.0 Developer Reference
 
-Complete reference for booting SubUI V20.0, building windows, tabs, sections, and components, managing flags, transactions, and configurations, configuring `SecureMode V3.0`, Theme Studio, Component SDK, and live GitHub updates.
+SubUI is a retained-mode Roblox Luau UI library with six built-in themes, legacy and Gen2 APIs, configuration persistence, SecureMode V3.0, and opt-in V20 features.
 
----
-
-## Booting the Library
+## Booting and creating a window
 
 ```lua
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
-```
+local SubUI = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"
+))()
 
----
-
-## Creating a Window
-
-```lua
 local Window = SubUI:CreateWindow({
     Name = "SubUI Hub",
-    Subtitle = "V19",
+    Subtitle = "V20.0",
     Theme = "Original", -- Original, Obsidian, Graphite, Midnight, Titanium, Porcelain
     Size = UDim2.fromOffset(980, 640),
+    Scale = 1,
     ToggleKey = Enum.KeyCode.RightShift,
     Logo = "layout-grid",
     SecurityProfile = "Balanced", -- Standard, Balanced, Strict
@@ -31,315 +26,238 @@ local Window = SubUI:CreateWindow({
 })
 ```
 
-### Window Methods
-- `Window:SetTheme(themeName)` — Switch between `"Original"`, `"Obsidian"`, `"Graphite"`, `"Midnight"`, `"Titanium"`, `"Porcelain"`.
-- `Window:Notify({ Title, Content, Duration, Icon })` — Display a toast notification.
-- `Window:Get(flag)` / `Window:Set(flag, value)` — Read or update a registered flag.
-- `Window:On(flag, callback)` — Subscribe to flag changes (`(newVal, oldVal)`).
-- `Window:LoadConfiguration()` — Load saved configuration from disk/session.
-- `Window:GetSecurityDiagnostics()` — Return a read-only `SecureMode V2` diagnostics snapshot.
-- `Window:AuditAssets()` — Audit the UI tree for external asset URIs.
-- `Window:Unload()` / `Window:Destroy()` — Cleanly dispose all connections, timers, tweens, and instances.
+`Theme`, `Scale`, `ToggleKey`, `Logo`, and `SecurityProfile` are optional window properties. There is no public `Breakpoints` creation option; responsive column reflow is automatic. Window methods include `SetTheme(themeNameOrTable)`, `SetScale(scale?)`, `SetCollapsed(collapsed)`, `Navigate(tabOrName)`, `Notify(props)`, `Get(flag)`, `Set(flag, value)`, `On(flag, callback)`, `LoadConfiguration()`, `GetSecurityDiagnostics()`, `Unload()`, and `Destroy()`.
 
----
-
-## Creating a Tab
+## Categories, tabs, groups, and containers
 
 ```lua
-local MainTab = Window:CreateTab("Main", "zap")
--- Gen2 lowercase table syntax also supported:
--- local MainTab = Window:CreateTab({ name = "Main", icon = "zap" })
+local Category = Window:CreateCategory("Utilities", "wrench")
+local Tab = Category:CreateTab("Tools")
+local Group = Tab:CreateGroup("Actions", "play")
+
+-- Direct tab builders lazily use a default group.
+Tab:CreateButton({ Title = "Run", ButtonText = "Run", Callback = function() end })
+
+local row = Group:CreateContainer({ Direction = "Horizontal", Gap = 6 })
+row:AddButton("a", "A", "A", function() end)
+row:AddButton("b", "B", "B", function() end)
+
+local grid = Group:CreateGrid({ MinCellWidth = 160, MaxColumns = 3, Gap = 6 })
+grid:AddToggle("one", "One", false, function() end)
 ```
 
----
+Use `Window:Navigate(Tab)` or `Window:Navigate("Tools")` to select a tab. `CreateContainer` accepts `Direction = "Horizontal"` or `"Vertical"`; `CreateGrid` accepts grid sizing properties such as `MinCellWidth`, `MaxColumns`, and `Gap`.
 
-## Creating a Section (Group)
-
-You can create explicit groups or call element builders directly on `MainTab` (which lazily creates a default section):
+Detachable panels are groups:
 
 ```lua
-local Section = MainTab:CreateGroup("Combat", "crosshair")
+local panel = Group:Detach({
+    Title = "Floating actions",
+    Size = Vector2.new(360, 280),
+    Position = Vector2.new(120, 120),
+})
+Window:DockPanel(panel, "Right", 320) -- Left, Right, Top, Bottom, Float
+panel:Reattach()
 ```
 
----
+`Group:Detach(opts?)` returns a panel. `Window:Detach()` is the legacy whole-window operation and is separate from group panels.
 
 ## Components
 
-### Button
+### Legacy and Gen2 controls
+
+Legacy factories include `CreateButton`, `CreateToggle`, `CreateCheckbox`, `CreateSlider`, `CreateDual`, `CreateDropdown`, `CreateMulti`, `CreateSegmented`, `CreateInput`, `CreateKeybind`, `CreateColorPicker`, `CreateParagraph`, `CreateText`, `CreateStat`, `CreateProgress`, `CreateStatus`, `CreateConsole`, and `CreateDivider`.
+
+Every legacy factory remains available through its corresponding `Group:Create*` and `Tab:Create*` API. Gen2 shorthand methods use positional arguments, for example:
 
 ```lua
-local Btn = Section:CreateButton({
-    Flag = "btn_test",
-    Title = "Run Action",
-    ButtonText = "Execute",
-    Callback = function()
-        Window:Notify({ Title = "Done", Content = "Button clicked.", Duration = 3 })
-    end,
-})
+Group:AddToggle("enabled", "Enabled", false, function(value) end)
+Group:AddSlider("speed", "Speed", 16, 1, 100, 1, function(value) end)
+Group:AddDropdown("mode", "Mode", "Default", { "Default", "Fast" }, function(value) end)
+Group:AddInput("name", "Name", "Player", function(value) end)
 ```
 
-### Toggle
+Other Gen2 shorthands include `AddButton`, `AddCheckbox`, `AddDual`, `AddMulti`, `AddSegment`, `AddKeybind`, `AddColor`, `AddParagraph`, `AddProgress`, and `AddStatus`.
+
+### V20 components and extensions
+
+All V20 factories take an optional props table:
 
 ```lua
-local Tog = Section:CreateToggle({
-    Flag = "auto_farm",
-    Title = "Auto Farm",
-    Default = false,
-    Callback = function(value)
-        print("Auto Farm:", value)
-    end,
-})
-Tog:Set(true)
+Group:CreateRadioGroup({ Flag = "mode", Title = "Mode", Options = {
+    { Id = "safe", Title = "Safe" },
+    { Id = "fast", Title = "Fast" },
+}, Default = "safe", AllowNone = false, Callback = function(value) end })
+
+Group:CreateCheckboxGroup({ Flag = "filters", Title = "Filters", Options = {
+    { Id = "players", Title = "Players" },
+    { Id = "items", Title = "Items" },
+}, Default = { "players" }, MinSelected = 0, MaxSelected = 2 })
+
+Group:CreatePriorityList({ Flag = "order", Title = "Priority", Items = {
+    { Id = "one", Title = "One" },
+    { Id = "two", Title = "Two" },
+}, Default = { "one", "two" } })
+
+Group:CreateAutocomplete({ Flag = "zone", Title = "Zone", Suggestions = {
+    "Forest",
+    "Cave",
+}, MaxResults = 8 })
+
+Group:CreateImageViewer({ Title = "Preview", Asset = "rbxassetid://123456" })
 ```
 
-### Checkbox
+The matching Gen2 shorthands are `AddRadio`, `AddCheckboxGroup`, `AddPriorityList`, `AddAutocomplete`, and `AddImageViewer`. Their exact positional signatures are:
 
 ```lua
-local Chk = Section:CreateCheckbox({
-    Flag = "esp_boxes",
-    Title = "ESP Boxes",
-    Default = true,
-    Callback = function(value)
-        print("ESP:", value)
-    end,
-})
+Group:AddRadio(flag, label, default?, options, callback?, icon?, extraProps?)
+Group:AddCheckboxGroup(flag, label, default?, options, callback?, icon?, extraProps?)
+Group:AddPriorityList(flag, label, items, callback?, icon?, extraProps?)
+Group:AddAutocomplete(flag, label, default?, suggestions, callback?, icon?, extraProps?)
+Group:AddImageViewer(label, asset, extraProps?)
 ```
 
-### Slider
+The complete legacy shorthand set is:
 
 ```lua
-local Sld = Section:CreateSlider({
-    Flag = "walk_speed",
-    Title = "WalkSpeed",
-    Min = 16,
-    Max = 100,
-    Default = 16,
-    Step = 1,
-    Unit = " studs/s",
-    Callback = function(value)
-        print("Speed:", value)
-    end,
-})
-Sld:Set(50)
+Group:AddParagraph(flag, title, text, icon?, extraProps?)
+Group:AddDropdown(flag, label, default, options, callback?, icon?, extraProps?)
+Group:AddMulti(flag, label, default, options, callback?, icon?, extraProps?)
+Group:AddToggle(flag, label, default, callback?, icon?, extraProps?)
+Group:AddCheckbox(flag, label, default, callback?, icon?, extraProps?)
+Group:AddSegment(flag, label, default, options, callback?, icon?, extraProps?)
+Group:AddInput(flag, label, default, callback?, icon?, extraProps?)
+Group:AddNumber(flag, label, default, min?, max?, step?, callback?, icon?, extraProps?)
+Group:AddStepper(flag, label, default, min?, max?, step?, callback?, icon?, extraProps?)
+Group:AddProgress(flag, label, default?, min?, max?, icon?, extraProps?)
+Group:AddStatus(flag, label, defaultText?, icon?, extraProps?)
+Group:AddSlider(flag, label, default, min, max, step?, callback?, unit?, icon?, extraProps?)
+Group:AddDual(flag, label, default, min, max, step?, callback?, unit?, icon?, extraProps?)
+Group:AddColor(flag, label, default, callback?, icon?, extraProps?)
+Group:AddKeybind(flag, label, default, callback?, icon?, extraProps?)
+Group:AddButton(flag, label, buttonText?, callback?, icon?, extraProps?)
 ```
 
-### Dual Slider
+Buttons accept `SecondaryActions = { { Title, Icon?, Callback, Danger?, Disabled?, Confirm? } }`. Inputs and sliders support `Units = { { Suffix, Factor } }`, `DefaultUnit`, and legacy display-only `Unit`; numeric inputs additionally support `Scrubbable = true`. Tooltips support `Pinnable = true` and `tooltip:Unpin()`.
+
+Start a contextual tour with:
 
 ```lua
-local Dual = Section:CreateDual({
-    Flag = "fov_range",
-    Title = "Target Range",
-    Min = 0,
-    Max = 500,
-    Default = { 50, 250 },
-    Step = 5,
-    Callback = function(range)
-        print("Min:", range[1], "Max:", range[2])
-    end,
+local tour = Window:StartTour({
+    { Target = someGuiObject, Title = "Controls", Text = "Use these controls." },
+}, {
+    OnStep = function(index, step) end,
+    OnFinish = function(reason) end, -- completed, skipped, destroyed
 })
+tour.Next()
+tour.Back()
+tour.Skip()
+print(tour.GetStep())
+tour.Destroy()
 ```
 
-### Dropdown (Single & Multi)
-
-```lua
-local Drop = Section:CreateDropdown({
-    Flag = "target_part",
-    Title = "Target Part",
-    Options = { "Head", "Torso", "HumanoidRootPart" },
-    Default = "Head",
-    Callback = function(selected)
-        print("Selected:", selected)
-    end,
-})
-Drop:Refresh({ "Head", "UpperTorso" })
-
-local Multi = Section:CreateMulti({
-    Flag = "filters",
-    Title = "Filters",
-    Options = { "Players", "NPCs", "Chests" },
-    Default = { "Players" },
-    Callback = function(selectedList)
-        print("Count:", #selectedList)
-    end,
-})
-```
-
-### Segmented Control
-
-```lua
-local Seg = Section:CreateSegmented({
-    Flag = "aim_mode",
-    Title = "Aim Mode",
-    Options = { "Legit", "Silent", "Rage" },
-    Default = "Legit",
-    Callback = function(mode)
-        print("Mode:", mode)
-    end,
-})
-```
-
-### Input (Textbox)
-
-```lua
-local Inp = Section:CreateInput({
-    Flag = "target_name",
-    Title = "Target Player",
-    Placeholder = "Enter username...",
-    Default = "",
-    Callback = function(text)
-        print("Input:", text)
-    end,
-})
-```
-
-### Keybind
-
-```lua
-local Bind = Section:CreateKeybind({
-    Flag = "fly_key",
-    Title = "Fly Keybind",
-    Default = Enum.KeyCode.F,
-    Callback = function(key)
-        print("Pressed:", key)
-    end,
-})
-```
-
-### Color Picker
-
-```lua
-local Picker = Section:CreateColorPicker({
-    Flag = "esp_color",
-    Title = "ESP Color",
-    Default = Color3.fromRGB(74, 222, 128),
-    Callback = function(color)
-        print("Color:", color)
-    end,
-})
-```
-
-### Paragraph, Text, Stat, Progress, Status & Divider
-
-```lua
-Section:CreateParagraph({
-    Title = "Information",
-    Content = "SubUI V19 uses a borderless monochrome Obsidian Glass design.",
-})
-
-Section:CreateText({ Text = "Plain status line" })
-
-local FpsStat = Section:CreateStat({ Title = "FPS", Value = "60" })
-FpsStat:Set("144")
-
-local Prog = Section:CreateProgress({ Title = "Loading", Value = 0.5 })
-Prog:Set(1.0)
-
-local Stat = Section:CreateStatus({ Title = "Connection", Default = "Connected" })
-Stat:Set("Idle")
-
-Section:CreateDivider()
-```
-
-### Console
-
-```lua
-local Con = Section:CreateConsole({
-    Title = "Runtime Logs",
-    MaxLines = 100,
-})
-Con:Log("Initialized", "info")
-Con:Log("Warning example", "warn")
-Con:Clear()
-```
-
----
-
-## Notifications
+Notifications accept `Actions` (up to three actions):
 
 ```lua
 Window:Notify({
-    Title = "SubUI V19",
-    Content = "Configuration loaded.",
-    Duration = 4,
-    Icon = "bell",
+    Title = "Ready",
+    Content = "Choose an action.",
+    Duration = 6,
+    Actions = { { Title = "Open", Callback = function() end } },
 })
 ```
 
----
+## State and persistence
 
-## Flags & Configuration
+Controls register flags. Use `Window:Get`, `Window:Set`, and `Window:On` to read, change, and observe them:
 
 ```lua
--- Read / write any flag
-local speed = Window:Get("walk_speed")
-Window:Set("walk_speed", 32)
+Window:Set("speed", 32)
+local speed = Window:Get("speed")
+local disconnect = Window:On("speed", function(newValue, oldValue) end)
+```
 
--- Listen to changes
-Window:On("auto_farm", function(newVal, oldVal)
-    print("Changed:", oldVal, "->", newVal)
+Atomic transactions stage multiple changes and return `success, error`:
+
+```lua
+local ok, err = Window:Transaction(function(tx)
+    tx:Set("speed", 32)
+    tx:Reset("mode")
 end)
-
--- Save / Load active profile
-SubUI:SaveConfig()
-SubUI:LoadConfig()
 ```
 
----
+`Window:Subscribe(flags, fn)` calls `fn(values, changed)` and returns an unsubscribe function. `Window:Computed(deps, computeFn)` returns a presentation-only handle with `Get()`, `OnChanged(fn)`, and `Destroy()`.
 
-## Security (`SecureMode V3.0`)
+`Group:ResetControls(opts?)` resets owned resettable flags in one transaction. Options are `IncludeNested`, `Confirm`, and `ConfirmText`; it returns the reset count.
+
+Configuration saving uses `ConfigurationSaving = { Enabled, FolderName, FileName, Debounce? }`, plus `Window:LoadConfiguration()`. Library-level `SubUI:SaveConfig(filename?)` and `SubUI:LoadConfig(filename?)` operate on the active window. SubUI keeps configuration schema v2: workspace id, active profile, autoload state, workspace state, named profiles, and validated additive `customTheme` and `docks` workspace keys. File operations remain behind the storage and security layers.
+
+## Themes and Theme Studio
+
+The built-in themes are `Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, and `Porcelain`:
 
 ```lua
-SubUI:SetSecurityProfile("Strict") -- "Standard", "Balanced", "Strict"
-local diag = SubUI:GetSecurityDiagnostics()
-print(diag.securityVersion, diag.profile, diag.mount.tier, diag.integrity.ok)
+Window:SetTheme("Obsidian")
+local studio = Window:OpenThemeStudio()
 ```
 
----
+Theme Studio edits a draft. Its supported operations are `GetDraft()`, `SetToken(token, color)`, `GenerateHarmony(baseHex, mode)`, `AuditContrast()`, `Apply()`, and `Cancel()`. `GenerateHarmony` produces complementary, analogous, or triadic colors. `AuditContrast` reports contrast warnings without mutating the theme. Built-in theme tables remain unchanged.
 
-## Live GitHub Updates
-
-SubUI asynchronously fetches [`liveupdate.md`](https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md) on startup as display-only Markdown and populates the **Updates** modal with offline caching.
+## SecureMode V3.0
 
 ```lua
-local state = SubUI.UpdateManager.getState()
-print(state.status, state.remoteVersion, state.lastRefreshedAt)
-SubUI.UpdateManager.checkUpdates({ force = true })
+SubUI:SetSecurityProfile("Strict") -- Standard, Balanced, Strict
+local diagnostics = SubUI:GetSecurityDiagnostics()
 ```
 
----
+SecureMode obtains services through the security layer, validates assets and storage paths, redacts diagnostic output, and preserves the zero-trust policy. SubUI does not use hidden-property access, hook interception, anti-cheat bypasses, arbitrary asset URLs, or automatic remote code execution. `ImageViewer` accepts numeric `rbxassetid://` values only, and autocomplete is local-only.
 
-## Destroying the UI
+## Component SDK
+
+Register a local component descriptor, then create it from a group:
 
 ```lua
-Window:Unload()
+SubUI:RegisterComponent({
+    kind = "Badge",
+    mount = function(ctx, props)
+        -- return a mounted view with root and optional update/destroy callbacks
+    end,
+    clone = function(ctx, props) end,
+})
+
+local badge = Group:CreateCustom("badge", { Text = "Custom" })
 ```
 
+`SubUI:RegisterComponent(desc)` returns `(boolean, string?)` and rejects invalid or duplicate kinds. A descriptor requires a 2–48 character `kind`, a `mount(ctx, props)` function, and may provide `normalize`, `flagSpec`, `clone`, `searchText`, and `resettable`. The mount context includes `window`, `group`, `parent`, `scope`, `theme`, `registry`, `role`, `inputModality`, and `focusNavigator`. `Group:CreateCustom(kind, props?)` uses the existing security context and normal lifecycle disposal.
 
----
+## On-demand diagnostics and navigation
 
-## SubUI V20.0 Additive APIs
+```lua
+local counts = Window:GetResourceCounts()
+local modality = Window:GetInputModality() -- MouseKeyboard, Touch, Gamepad
+local report = Window:CollectUIDiagnostics({
+    Layout = true,
+    Contrast = true,
+    Resources = true,
+})
+local ok, bundle = Window:ExportIssueBundle({
+    PreviewOnly = true,
+    Filename = "subui-issue.json",
+})
+local stop = Window:OnInputModalityChanged(function(mode) end)
+```
 
-### State & Transactions
-- `Window:Transaction(fn)`: Atomic multi-flag staging (`tx:Set(flag, val)`, `tx:Reset(flag)`). Synchronous only; aborts on invalid value or yield.
-- `Window:Subscribe(flags, fn)`: Reactive multi-flag observer returning an unsubscribe function.
-- `Window:Computed(deps, computeFn)`: Presentation-only computed handle (`Get()`, `OnChanged(fn)`, `Destroy()`).
-- `Group:ResetControls(opts?)`: Resets owned resettable flags in one transaction (`{ IncludeNested?, Confirm?, ConfirmText? }`).
+`GetResourceCounts()` reports connections, instances, timers, tweens, and child scopes. `CollectUIDiagnostics(opts?)` accepts `Layout`, `Contrast`, and `Resources` booleans and runs only when called. `ExportIssueBundle(opts?)` accepts `PreviewOnly` and `Filename`, returning `(boolean, result)`, and produces a redacted local issue bundle through the storage guardian.
 
-### Layout, Panels & Navigation
-- `Group:CreateContainer(props)` / `Group:CreateGrid(props)`: Native `UIListLayout` (`HStack`/`VStack`) and `UIGridLayout` containers.
-- `Group:Detach(opts?)` / `Panel:Reattach()` / `Window:DockPanel(panel, edge, size?)`: Detachable group panels and edge docking (`"Left"|"Right"|"Top"|"Bottom"|"Float"`).
-- `Window:GetInputModality()` / `Window:OnInputModalityChanged(fn)`: Window-level modality detection (`"MouseKeyboard"|"Touch"|"Gamepad"`).
-- `Window:GetResourceCounts()`: On-demand scope resource counts (`connections`, `instances`, `timers`, `tweens`, `children`).
+## Live updates and cleanup
 
-### Component Extensions & New Widgets
-- `Button`: `SecondaryActions = { { Title, Icon?, Callback, Danger?, Disabled?, Confirm? } }`
-- `Input` / `Slider`: `Units = { { Suffix, Factor } }`, `DefaultUnit?`, and `Scrubbable = true` (numeric `Input`).
-- `Tooltip`: `Pinnable = true` + `tooltip:Unpin()`.
-- `Window:StartTour(steps, opts?)`: Contextual onboarding tour (`Next`, `Back`, `Skip`, `GetStep`, `Destroy`).
-- New factories (+ `Tab:Create*` and Gen2 `Add*` shorthands): `CreateRadioGroup` / `AddRadio`, `CreateCheckboxGroup` / `AddCheckboxGroup`, `CreatePriorityList` / `AddPriorityList`, `CreateAutocomplete` / `AddAutocomplete`, `CreateImageViewer` / `AddImageViewer`.
-- `Notify`: `Actions = { { Title, Callback } }` (max 3, 6 s default TTL).
+SubUI can display the repository's `liveupdate.md` release notes through its Updates modal. Update state is available from `SubUI.UpdateManager.getState()` and refreshes through `SubUI.UpdateManager.checkUpdates({ force = true })`.
 
-### Theme Studio, SDK & Diagnostics
-- `Window:OpenThemeStudio()`: Draft-based live theme editor with `GenerateHarmony` and `AuditContrast`.
-- `SubUI:RegisterComponent(desc)` & `Group:CreateCustom(kind, props)`: Local Component SDK.
-- `Window:CollectUIDiagnostics(opts?)` & `Window:ExportIssueBundle(opts?)`: On-demand layout/contrast diagnostics and redacted local issue bundle export.
+Destroy a window when the host is finished with it:
+
+```lua
+Window:Unload() -- or Window:Destroy()
+```
+
+Unload disposes connections, timers, tweens, owned instances, panels, and diagnostic resources.
+
