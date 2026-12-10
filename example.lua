@@ -12,7 +12,7 @@ local SubUI = chunk()
 local Window = SubUI:CreateWindow({
     Name = "SubUI V20",
     Logo = "layout-grid",
-    Keybind = Enum.KeyCode.RightShift,
+    ToggleKey = Enum.KeyCode.RightShift,
     Scale = SubUI.Scale.Window,
     TextSize = 14,
     Theme = "Original",
@@ -497,3 +497,351 @@ Window:Notify({
         { Title = "Open V20 Tab", Callback = function() Window:Navigate(TabV20Widgets) end },
     },
 })
+
+-- =========================================================================
+-- 9. Definitive V20 Developer Showcase & Visual Testing Playground
+-- Every section below is interactive and uses public APIs from src/.
+-- =========================================================================
+local CatShowcase = Window:CreateCategory("Developer Showcase", "scan-eye")
+local TabInputs = CatShowcase:CreateTab("Inputs")
+local TabControls = CatShowcase:CreateTab("Controls")
+local TabLayouts = CatShowcase:CreateTab("Layouts")
+local TabContainers = CatShowcase:CreateTab("Containers")
+local TabNavigation = CatShowcase:CreateTab("Navigation")
+local TabPopups = CatShowcase:CreateTab("Popups")
+local TabNotifications = CatShowcase:CreateTab("Notifications")
+local TabThemes = CatShowcase:CreateTab("Themes")
+local TabConfigs = CatShowcase:CreateTab("Configs")
+local TabPanels = CatShowcase:CreateTab("Panels")
+local TabV20Features = CatShowcase:CreateTab("V20 Features")
+local TabVisualQA = CatShowcase:CreateTab("Visual QA")
+
+-- Inputs: text, numeric, selection, color, autocomplete, and image states.
+local InputGroup = TabInputs:CreateGroup({ Title = "Input controls", Icon = "text-cursor-input" })
+InputGroup:CreateInput({
+    Flag = "showcase_text",
+    Title = "Text input",
+    Placeholder = "Type a long value to test truncation...",
+    Default = "",
+    Description = "Focused, empty, long-text, and validation behavior.",
+    Validate = function(value)
+        if #value > 48 then return false, "Keep the value under 48 characters" end
+        return true
+    end,
+    Callback = function(value) print("[Showcase] text:", value) end,
+})
+InputGroup:CreateInput({
+    Flag = "showcase_password",
+    Title = "Password input",
+    Placeholder = "Masked input",
+    Password = true,
+    Callback = function(value) print("[Showcase] password length:", #value) end,
+})
+InputGroup:CreateInput({
+    Flag = "showcase_number",
+    Title = "Unit-aware scrubbable number",
+    Mode = "number",
+    Default = 250,
+    Min = 0,
+    Max = 10000,
+    Step = 50,
+    Units = { { Suffix = "ms", Factor = 1 }, { Suffix = "s", Factor = 1000 } },
+    DefaultUnit = "ms",
+    Scrubbable = true,
+    Callback = function(value) print("[Showcase] canonical milliseconds:", value) end,
+})
+InputGroup:CreateSlider({
+    Flag = "showcase_slider",
+    Title = "Unit-aware slider",
+    Min = 0,
+    Max = 5000,
+    Default = 1000,
+    Step = 100,
+    Units = { { Suffix = "ms", Factor = 1 }, { Suffix = "s", Factor = 1000 } },
+    DefaultUnit = "ms",
+    Callback = function(value) print("[Showcase] slider:", value) end,
+})
+InputGroup:CreateDual({
+    Flag = "showcase_dual",
+    Title = "Dual range slider",
+    Min = 0,
+    Max = 100,
+    Default = { 20, 80 },
+    Step = 5,
+    Unit = "%",
+    Callback = function(value) print("[Showcase] range:", value[1], value[2]) end,
+})
+
+local SelectionGroup = TabInputs:CreateGroup("Selection inputs", "list-filter")
+SelectionGroup:CreateDropdown({
+    Flag = "showcase_dropdown",
+    Title = "Searchable dropdown",
+    Options = { "Short", "Balanced", "Long option with overflow text", "Disabled preview" },
+    Default = "Balanced",
+    Callback = function(value) print("[Showcase] dropdown:", value) end,
+})
+SelectionGroup:CreateMulti({
+    Flag = "showcase_multi",
+    Title = "Multi-select dropdown",
+    Options = { "Players", "NPCs", "Items", "Objectives" },
+    Default = { "Players", "Items" },
+    Callback = function(value) print("[Showcase] multi:", table.concat(value, ", ")) end,
+})
+SelectionGroup:CreateColorPicker({
+    Flag = "showcase_color",
+    Title = "Color picker",
+    Default = Color3.fromRGB(74, 222, 128),
+    Callback = function(value) print("[Showcase] color:", value) end,
+})
+SelectionGroup:CreateAutocomplete({
+    Flag = "showcase_autocomplete",
+    Title = "Local autocomplete",
+    Placeholder = "Search a location...",
+    Suggestions = { "Spawn Hub", "Volcano Raid", "Frost Citadel", "Sky Sanctum", "Abyssal Vault" },
+    MaxResults = 4,
+    Callback = function(value) print("[Showcase] autocomplete:", value) end,
+})
+SelectionGroup:CreateImageViewer({
+    Title = "Image viewer: valid asset",
+    Asset = "rbxassetid://0",
+    Height = 120,
+})
+SelectionGroup:CreateImageViewer({
+    Title = "Image viewer: denied asset placeholder",
+    Asset = "https://example.invalid/image.png",
+    Height = 90,
+})
+
+-- Controls: all legacy control variants plus disabled, settings, tooltips, and actions.
+local ControlGroup = TabControls:CreateGroup({ Title = "Legacy controls", Icon = "sliders-horizontal" })
+ControlGroup:CreateButton({
+    Flag = "showcase_button",
+    Title = "Primary action",
+    ButtonText = "Run action",
+    Callback = function() print("[Showcase] primary button") end,
+    SecondaryActions = {
+        { Title = "Secondary", Icon = "copy", Callback = function() print("[Showcase] secondary action") end },
+        { Title = "Danger action", Icon = "trash-2", Danger = true, Confirm = true, Callback = function() print("[Showcase] confirmed danger action") end },
+    },
+})
+ControlGroup:CreateToggle({
+    Flag = "showcase_toggle",
+    Title = "Toggle with settings",
+    Default = true,
+    Settings = true,
+    StatusDot = true,
+    Tooltip = "Hover to inspect the tooltip state.",
+    Callback = function(value) print("[Showcase] toggle:", value) end,
+})
+ControlGroup:CreateCheckbox({ Flag = "showcase_checkbox", Title = "Checkbox", Default = false, Callback = function(value) print("[Showcase] checkbox:", value) end })
+ControlGroup:CreateSegmented({ Flag = "showcase_segment", Title = "Segmented control", Options = { "Auto", "Manual", "Safe" }, Default = "Auto", Callback = function(value) print("[Showcase] segment:", value) end })
+ControlGroup:CreateKeybind({ Flag = "showcase_keybind", Title = "Keybind", Default = Enum.KeyCode.F, Callback = function(value) print("[Showcase] keybind:", value) end })
+ControlGroup:CreateStatus({ Flag = "showcase_status", Title = "Status indicator", Default = "Ready" })
+ControlGroup:CreateStat({ Title = "Stat", Value = "144", Unit = " FPS", Icon = "activity" })
+ControlGroup:CreateProgress({ Title = "Progress", Value = 0.65 })
+ControlGroup:CreateDivider({ rule = true })
+ControlGroup:CreateText({ Text = "Plain text state with a long line for overflow inspection." })
+ControlGroup:CreateParagraph({ Title = "Paragraph", Content = "A readable paragraph demonstrates wrapping, spacing, and muted content tokens." })
+
+local Gen2Group = TabControls:CreateGroup("Gen2 positional API", "terminal")
+Gen2Group:AddButton("showcase_gen2_button", "Gen2 button", "Append", function() print("[Showcase] Gen2 button") end)
+Gen2Group:AddToggle("showcase_gen2_toggle", "Gen2 toggle", false, function(value) print("[Showcase] Gen2 toggle:", value) end)
+Gen2Group:AddCheckbox("showcase_gen2_checkbox", "Gen2 checkbox", true, function(value) print("[Showcase] Gen2 checkbox:", value) end)
+Gen2Group:AddSegment("showcase_gen2_segment", "Gen2 segment", "A", { "A", "B", "C" }, function(value) print("[Showcase] Gen2 segment:", value) end)
+Gen2Group:AddDropdown("showcase_gen2_dropdown", "Gen2 dropdown", "One", { "One", "Two", "Three" }, function(value) print("[Showcase] Gen2 dropdown:", value) end)
+Gen2Group:AddMulti("showcase_gen2_multi", "Gen2 multi", { "One" }, { "One", "Two", "Three" }, function(value) print("[Showcase] Gen2 multi:", table.concat(value, ", ")) end)
+Gen2Group:AddInput("showcase_gen2_input", "Gen2 input", "Editable", function(value) print("[Showcase] Gen2 input:", value) end)
+Gen2Group:AddNumber("showcase_gen2_number", "Gen2 number", 5, 0, 20, 1, function(value) print("[Showcase] Gen2 number:", value) end)
+Gen2Group:AddStepper("showcase_gen2_stepper", "Gen2 stepper", 2, 1, 10, 1, function(value) print("[Showcase] Gen2 stepper:", value) end)
+Gen2Group:AddSlider("showcase_gen2_slider", "Gen2 slider", 50, 0, 100, 5, function(value) print("[Showcase] Gen2 slider:", value) end, "%")
+Gen2Group:AddDual("showcase_gen2_dual", "Gen2 dual", { 25, 75 }, 0, 100, 5, function(value) print("[Showcase] Gen2 dual:", value[1], value[2]) end, "%")
+Gen2Group:AddColor("showcase_gen2_color", "Gen2 color", "#4ade80", function(value) print("[Showcase] Gen2 color:", value) end)
+Gen2Group:AddKeybind("showcase_gen2_key", "Gen2 keybind", Enum.KeyCode.G, function(value) print("[Showcase] Gen2 keybind:", value) end)
+Gen2Group:AddProgress("showcase_gen2_progress", "Gen2 progress", 40, 0, 100)
+Gen2Group:AddStatus("showcase_gen2_status", "Gen2 status", "Live")
+Gen2Group:AddParagraph("showcase_gen2_paragraph", "Gen2 paragraph", "Gen2 paragraph content", "info")
+Gen2Group:AddRadio("showcase_gen2_radio", "Gen2 radio", "safe", { { Id = "safe", Title = "Safe" }, { Id = "fast", Title = "Fast" } }, function(value) print("[Showcase] Gen2 radio:", value) end)
+Gen2Group:AddCheckboxGroup("showcase_gen2_checks", "Gen2 checkbox group", { "one" }, { { Id = "one", Title = "One" }, { Id = "two", Title = "Two" } }, function(value) print("[Showcase] Gen2 checks:", table.concat(value, ", ")) end)
+Gen2Group:AddPriorityList("showcase_gen2_priority", "Gen2 priority", { { Id = "first", Title = "First" }, { Id = "second", Title = "Second" } }, function(value) print("[Showcase] Gen2 priority:", value) end)
+Gen2Group:AddAutocomplete("showcase_gen2_auto", "Gen2 autocomplete", nil, { "Alpha", "Beta", "Gamma" }, function(value) print("[Showcase] Gen2 autocomplete:", value) end)
+Gen2Group:AddImageViewer("Gen2 image viewer", "rbxassetid://0", { Height = 90 })
+
+-- Layouts and containers: responsive, constrained, overflowing, and grid examples.
+local LayoutGroup = TabLayouts:CreateGroup("Responsive layouts", "layout-grid")
+local responsive = LayoutGroup:CreateContainer({ Direction = "Vertical", Gap = 8, MinSize = Vector2.new(240, 80), MaxSize = Vector2.new(900, 360), Overflow = "Scroll" })
+responsive:AddParagraph("layout_note", "Responsive stack", "Resize the window to inspect the responsive stack and scroll behavior.")
+responsive:AddButton("layout_action", "Stack action", "Activate", function() print("[Showcase] responsive stack action") end)
+local constrained = LayoutGroup:CreateContainer({ Direction = "Horizontal", Gap = 6, AspectRatio = 3, Overflow = "Clip" })
+constrained:AddButton("constraint_a", "Constraint A", "A", function() end)
+constrained:AddButton("constraint_b", "Constraint B", "B", function() end)
+local responsiveGrid = LayoutGroup:CreateGrid({ MinCellWidth = 130, MaxColumns = 3, CellHeight = 42, Gap = 6, Overflow = "Scroll" })
+for i = 1, 6 do
+    responsiveGrid:AddButton("responsive_grid_" .. tostring(i), "Grid " .. tostring(i), tostring(i), function() print("[Showcase] grid:", i) end)
+end
+
+local ContainerGroup = TabContainers:CreateGroup("Nested containers and overflow", "boxes")
+local outer = ContainerGroup:CreateContainer({ Direction = "Vertical", Gap = 8, Overflow = "Scroll" })
+local inner = outer:CreateContainer({ Direction = "Horizontal", Gap = 4 })
+inner:AddToggle("nested_container_a", "Nested A", true)
+inner:AddToggle("nested_container_b", "Nested B", false)
+local containerGrid = outer:CreateGrid({ MinCellWidth = 120, MaxColumns = 2, Gap = 4 })
+containerGrid:AddCheckbox("nested_grid_a", "Grid A", true)
+containerGrid:AddCheckbox("nested_grid_b", "Grid B", false)
+ContainerGroup:CreateText({ Text = "The surrounding ScrollingFrame is intentionally populated with long content to expose clipping and padding." })
+for i = 1, 5 do ContainerGroup:CreateText({ Text = "Overflow sample line " .. tostring(i) .. " — inspect vertical scrolling." }) end
+
+-- Navigation: categories, nested tabs, modality, density, touch, and direct selection.
+local NavigationGroup = TabNavigation:CreateGroup("Navigation and modality", "compass")
+local nested = NavigationGroup:CreateNested({ Title = "Nested navigation", Tabs = { "Overview", "Details", "Empty" } })
+local nestedOverview = nested:GetTab("Overview")
+nestedOverview:AddParagraph("nested_overview", "Nested tab overview", "This nested tab uses the Gen2 paragraph builder.")
+nestedOverview:AddButton("nested_next", "Nested tab", "Open details", function() nested:GetTab("Details"):Select() end)
+local nestedDetails = nested:GetTab("Details")
+nestedDetails:AddParagraph("nested_details", "Details", "This nested tab is selected programmatically by a working Tab:Select call.")
+local nestedEmpty = nested:GetTab("Empty")
+nestedEmpty:AddParagraph("nested_empty", "Empty-state tab", "No controls beyond this label.")
+NavigationGroup:CreateButton({ Title = "Navigate to Inputs", ButtonText = "Select Inputs", Callback = function() Window:Navigate(TabInputs) end })
+local showcaseCollapsed = false
+NavigationGroup:CreateButton({ Title = "Collapse categories", ButtonText = "Toggle collapsed", Callback = function() showcaseCollapsed = not showcaseCollapsed; Window:SetCollapsed(showcaseCollapsed) end })
+NavigationGroup:CreateButton({ Title = "Cycle density", ButtonText = "Compact", Callback = function() Window:SetDensity("Compact") end })
+NavigationGroup:CreateButton({ Title = "Restore standard density", ButtonText = "Standard", Callback = function() Window:SetDensity("Standard") end })
+NavigationGroup:CreateButton({ Title = "Set scale", ButtonText = "Tablet scale", Callback = function() Window:SetScale(0.85) end })
+NavigationGroup:CreateButton({ Title = "Auto scale", ButtonText = "Responsive", Callback = function() Window:SetScale(nil) end })
+local modalityLabel = NavigationGroup:CreateStatus({ Flag = "showcase_modality", Title = "Input modality", Default = Window:GetInputModality() })
+Window:OnInputModalityChanged(function(mode) modalityLabel:Set(mode) end)
+
+-- Popups: modal, confirmation, settings/action menus, focus, and invalid input.
+local PopupGroup = TabPopups:CreateGroup("Dialogs and popovers", "message-square-more")
+PopupGroup:CreateButton({ Title = "Create modal", ButtonText = "Open modal", Callback = function()
+    Window:CreateModal({
+        Title = "Showcase modal",
+        Body = "This modal demonstrates focus trapping, cancel, confirm, and validation.",
+        Icon = "info",
+        Input = { Placeholder = "Type CONFIRM", Default = "", Validate = function(value) return value == "CONFIRM", "Type CONFIRM to continue" end },
+        ConfirmText = "Confirm",
+        CancelText = "Cancel",
+        OnConfirm = function(value) print("[Showcase] modal confirmed:", value) end,
+        OnCancel = function() print("[Showcase] modal cancelled") end,
+    })
+end })
+PopupGroup:CreateButton({ Title = "Confirm dialog", ButtonText = "Ask confirmation", Callback = function()
+    Window:Confirm("Confirm action", "This is a real confirmation dialog.", function() print("[Showcase] confirmation accepted") end)
+end })
+PopupGroup:CreateButton({ Title = "Window-level modal", ButtonText = "Open SubUI modal", Callback = function()
+    SubUI:CreateModal({ Title = "SubUI modal", Body = "Opened through the public SubUI:CreateModal API.", OnConfirm = function() print("[Showcase] SubUI modal accepted") end })
+end })
+
+-- Notifications: TTL, actions, destructive action, and callback isolation.
+local NotificationGroup = TabNotifications:CreateGroup("Notification states", "bell-ring")
+NotificationGroup:CreateButton({ Title = "Actionable notification", ButtonText = "Notify", Callback = function()
+    Window:Notify({ Title = "Action required", Content = "Choose an action to test the toast buttons.", Duration = 6, Icon = "bell", Actions = {
+        { Title = "Accept", Callback = function() print("[Showcase] notification accepted") end },
+        { Title = "Dismiss", Callback = function() print("[Showcase] notification dismissed") end },
+        { Title = "Delete", Danger = true, Confirm = true, Callback = function() print("[Showcase] notification delete confirmed") end },
+    } })
+end })
+NotificationGroup:CreateButton({ Title = "Long notification", ButtonText = "Long content", Callback = function()
+    Window:Notify({ Title = "Long content", Content = "A deliberately long notification tests wrapping, timeout, hover pause, and dismissal.", Duration = 10 })
+end })
+NotificationGroup:CreateButton({ Title = "Global notification", ButtonText = "SubUI notify", Callback = function() SubUI:Notify({ Title = "Global", Content = "Global notification route", Duration = 3 }) end })
+
+-- Themes: all six palettes, global style reads, and draft Theme Studio.
+local ThemeGroup = TabThemes:CreateGroup("Theme comparison", "palette")
+local themeNames = { "Original", "Obsidian", "Graphite", "Midnight", "Titanium", "Porcelain" }
+for _, themeName in ipairs(themeNames) do
+    ThemeGroup:CreateButton({ Title = themeName, ButtonText = "Apply " .. themeName, Callback = function() Window:SetTheme(themeName) end })
+end
+ThemeGroup:CreateButton({ Title = "Theme Studio", ButtonText = "Open draft studio", Callback = function()
+    local studio = Window:OpenThemeStudio()
+    local harmony = studio:GenerateHarmony("#4A90E2", "triadic")
+    local audit = studio:AuditContrast()
+    print("[Showcase] theme harmony:", harmony.accent, "warnings:", #audit.issues)
+    studio:Apply()
+end })
+ThemeGroup:CreateButton({ Title = "Read global style", ButtonText = "Print tokens", Callback = function() print("[Showcase] global style:", SubUI:GetGlobalStyle()) end })
+
+-- Configs: flags, transactions, subscriptions, computed values, save/load, and autoload controls.
+local ConfigGroup = TabConfigs:CreateGroup("State and configuration", "database")
+local configStatus = ConfigGroup:CreateStatus({ Flag = "showcase_config_status", Title = "Config state", Default = "Ready" })
+local unsubscribe = Window:Subscribe({ "showcase_toggle", "showcase_slider" }, function(values, changed)
+    configStatus:Set("Changed: " .. table.concat(changed, ", "))
+end)
+local computed = Window:Computed({ "showcase_slider" }, function(values) return "Slider = " .. tostring(values.showcase_slider or 0) end)
+ConfigGroup:CreateText({ Text = computed:Get() })
+ConfigGroup:CreateButton({ Title = "Atomic transaction", ButtonText = "Commit batch", Callback = function()
+    local ok, err = Window:Transaction(function(tx) tx:Set("showcase_toggle", true); tx:Set("showcase_slider", 75) end)
+    print("[Showcase] transaction:", ok, err, computed:Get())
+end })
+ConfigGroup:CreateButton({ Title = "Save config", ButtonText = "Save", Callback = function() print("[Showcase] SaveConfig:", SubUI:SaveConfig("v20-showcase")) end })
+ConfigGroup:CreateButton({ Title = "Load config", ButtonText = "Load", Callback = function() print("[Showcase] LoadConfig:", SubUI:LoadConfig("v20-showcase")) end })
+ConfigGroup:CreateButton({ Title = "Reset controls", ButtonText = "Reset group", Callback = function() print("[Showcase] reset:", ControlGroup:ResetControls({ Confirm = true, ConfirmText = "Reset showcase controls?" })) end })
+ConfigGroup:CreateButton({ Title = "Disconnect subscription", ButtonText = "Unsubscribe", Callback = function() unsubscribe(); computed:Destroy(); print("[Showcase] subscriptions disposed") end })
+
+-- Panels: drag, resize, dock, undock, reattach, and repeated-detach behavior.
+local PanelGroup = TabPanels:CreateGroup({ Title = "Detachable panel lifecycle", Icon = "panels-top-left", PanelId = "showcase_panel" })
+local detachedPanel = nil
+PanelGroup:CreateText({ Text = "Detach this group, drag its header, dock it to an edge, undock it, then reattach it." })
+PanelGroup:CreateButton({ Title = "Toggle detach", ButtonText = "Detach / reattach", Callback = function()
+    if detachedPanel and detachedPanel:IsDetached() then detachedPanel:Reattach(); detachedPanel = nil
+    else detachedPanel = PanelGroup:Detach({ Title = "Showcase detached panel", Size = Vector2.new(420, 320), Position = Vector2.new(80, 90) }) end
+end })
+PanelGroup:CreateButton({ Title = "Dock right", ButtonText = "Dock", Callback = function() if detachedPanel then detachedPanel:Dock("Right", 280) end end })
+PanelGroup:CreateButton({ Title = "Undock", ButtonText = "Float", Callback = function() if detachedPanel then detachedPanel:Undock() end end })
+PanelGroup:CreateButton({ Title = "Repeated detach", ButtonText = "Call twice", Callback = function()
+    local first = PanelGroup:Detach()
+    local second = PanelGroup:Detach()
+    print("[Showcase] same panel:", first == second)
+    detachedPanel = first
+end })
+
+-- V20 features: SDK, diagnostics, tours, resources, assets, and input modality.
+local FeatureGroup = TabV20Features:CreateGroup("Advanced V20 APIs", "sparkles")
+FeatureGroup:CreateButton({ Title = "Collect diagnostics", ButtonText = "Inspect UI", Callback = function()
+    local result = Window:CollectUIDiagnostics({ Layout = true, Contrast = true, Resources = true })
+    print("[Showcase] diagnostics:", result)
+end })
+FeatureGroup:CreateButton({ Title = "Export issue bundle", ButtonText = "Preview bundle", Callback = function()
+    local ok, result = Window:ExportIssueBundle({ PreviewOnly = true })
+    print("[Showcase] bundle:", ok, result)
+end })
+FeatureGroup:CreateButton({ Title = "Resource counts", ButtonText = "Count resources", Callback = function() print("[Showcase] resources:", Window:GetResourceCounts()) end })
+FeatureGroup:CreateButton({ Title = "Audit assets", ButtonText = "Audit", Callback = function() print("[Showcase] assets:", Window:AuditAssets()) end })
+FeatureGroup:CreateButton({ Title = "Start tour", ButtonText = "Tour", Callback = function()
+    Window:StartTour({ { Target = ControlGroup._panel, Title = "Controls", Text = "Inspect the interactive controls." }, { Target = PanelGroup._panel, Title = "Panels", Text = "Detach and dock this group." } }, { OnFinish = function(reason) print("[Showcase] tour:", reason) end })
+end })
+FeatureGroup:CreateButton({ Title = "Security diagnostics", ButtonText = "Inspect security", Callback = function() print("[Showcase] security:", SubUI:GetSecurityDiagnostics(Window)) end })
+
+pcall(function()
+    SubUI:RegisterComponent({
+        kind = "ShowcaseBadge",
+        mount = function(ctx)
+            local label = Instance.new("TextLabel")
+            label.Size = UDim2.new(1, 0, 0, 26)
+            label.BackgroundTransparency = 1
+            label.Text = "SDK component: mounted and interactive through the normal lifecycle"
+            label.TextColor3 = ctx.theme:get("muted")
+            label.Parent = ctx.parent
+            return { root = label }
+        end,
+    })
+    FeatureGroup:CreateCustom("ShowcaseBadge", {})
+end)
+
+-- Visual QA: deliberately long, disabled, empty, invalid, overflow, and selected states.
+local QAGroup = TabVisualQA:CreateGroup("Interaction and edge cases", "bug")
+QAGroup:CreateText({ Text = "Visual QA: hover every row, focus every input, open every menu, resize the window, and test keyboard/gamepad navigation." })
+QAGroup:CreateButton({ Flag = "qa_disable", Title = "Disabled button", ButtonText = "Unavailable", Disabled = true, Callback = function() print("[QA] should not run") end })
+QAGroup:CreateToggle({ Flag = "qa_disabled_toggle", Title = "Disabled toggle", Default = false, Disabled = true, Callback = function() print("[QA] should not run") end })
+QAGroup:CreateInput({ Flag = "qa_invalid", Title = "Validation error", Default = "bad", Validate = function(value) return value == "valid", "Enter the word valid" end, Callback = function(value) print("[QA] valid:", value) end })
+QAGroup:CreateDropdown({ Flag = "qa_empty_dropdown", Title = "Empty option list", Options = {}, Default = nil, Callback = function(value) print("[QA] empty selection:", value) end })
+QAGroup:CreateParagraph({ Title = "Long wrapping content", Content = string.rep("Long content tests paragraph wrapping, panel height, scroll behavior, and text contrast. ", 5) })
+local qaScroll = QAGroup:CreateContainer({ Direction = "Vertical", Gap = 4, Overflow = "Scroll", MinSize = Vector2.new(240, 110), MaxSize = Vector2.new(900, 220) })
+for i = 1, 12 do qaScroll:AddParagraph("qa_scroll_" .. tostring(i), "Scrollable QA row " .. tostring(i), "Scroll row " .. tostring(i)) end
+QAGroup:CreateRadioGroup({ Flag = "qa_radio", Title = "Allow none radio", AllowNone = true, Options = { { Id = "one", Title = "One" }, { Id = "two", Title = "Two" } }, Default = nil })
+QAGroup:CreateCheckboxGroup({ Flag = "qa_limits", Title = "Selection limits", MinSelected = 1, MaxSelected = 1, Options = { "First", "Second", "Third" }, Default = { "First" } })
+QAGroup:CreatePriorityList({ Flag = "qa_priority", Title = "Priority normalization", Items = { "Duplicate", "Duplicate", "Unknown" }, Callback = function(order) print("[QA] normalized order:", order) end })
+QAGroup:CreateImageViewer({ Title = "Zero asset placeholder", Asset = "rbxassetid://0", Height = 90 })
+QAGroup:CreateButton({ Title = "Hide/show window", ButtonText = "Toggle visibility", Callback = function() Window:SetVisible(not Window._mainFrame.Visible) end })
+QAGroup:CreateButton({ Title = "Switch to QA tab", ButtonText = "Navigate", Callback = function() Window:Navigate("Visual QA") end })
+
+print("SubUI V20 Developer Showcase loaded: Legacy, Gen2, V20, six themes, responsive layouts, panels, popups, configs, and Visual QA are ready.")

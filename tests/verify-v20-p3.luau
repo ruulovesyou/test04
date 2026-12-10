@@ -37,6 +37,10 @@ assertEq(panel.Id, "main_panel", "explicit PanelId preserved")
 assertEq(panel:IsDetached(), true, "panel is detached")
 assertEq(originalPanel.Parent, panel._frame:FindFirstChild("Body"), "detached panel keeps group header and body together")
 assertEq(originalPanel:FindFirstChild("Header") ~= nil, true, "detached panel preserves group header")
+assertEq(panel._frame.Size.X.Offset >= 380 and panel._frame.Size.Y.Offset >= 280, true, "detached panel uses drag minimum size")
+assertEq(grp:Detach(), panel, "repeated detach returns the existing panel")
+local detachedBody = panel._frame:FindFirstChild("Body")
+assertEq(detachedBody ~= nil and detachedBody:IsA("ScrollingFrame"), true, "detached body scrolls")
 
 local okDock = win:DockPanel(panel, "Right", 260)
 assertEq(okDock, true, "DockPanel Right succeeded")
@@ -46,6 +50,22 @@ assertEq(okBadDock, false, "DockPanel rejects invalid edge")
 panel:Reattach()
 assertEq(panel:IsDetached(), false, "panel reattached")
 assertEq(originalPanel.Parent, originalParent, "reattach restores complete group panel")
+
+local p2 = grp:Detach({ Position = Vector2.new(90, 110), Size = Vector2.new(420, 320) })
+local beforePos = p2._frame.Position
+local beforeSize = p2._frame.Size
+assertEq(p2:Dock("Left", 240), true, "left dock succeeds")
+p2:Undock()
+assertEq(p2._frame.Position.X.Offset, beforePos.X.Offset, "undock restores position")
+assertEq(p2._frame.Size.X.Offset, beforeSize.X.Offset, "undock restores width")
+p2:Reattach()
+
+local p3 = grp:Detach()
+win:SetVisible(false)
+assertEq(p3._frame.Visible, false, "hide propagates to detached panel")
+win:SetVisible(true)
+assertEq(p3._frame.Visible, true, "show restores detached panel")
+p3:Reattach()
 
 -- Repeated detach/reattach cycles preserve flag state
 for i = 1, 10 do

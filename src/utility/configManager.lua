@@ -631,6 +631,12 @@ function configManager:_captureWorkspaceState(): { [string]: any }
 
     local mainPos = win._mainFrame.Position
     local mainSize = win._mainFrame.Size
+    local docks = {}
+    for panelId, dock in pairs(win._docks or {}) do
+        if typeof(panelId) == "string" and typeof(dock) == "table" then
+            docks[panelId] = { edge = dock.edge, size = dock.size }
+        end
+    end
     return {
         theme = win._themeName or "Original",
         scale = math.round((win._scale or 1) * 100) / 100,
@@ -644,6 +650,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        docks = docks,
     }
 end
 

@@ -38,6 +38,31 @@ local SIDEBAR_COLLAPSED = style.Layout.SidebarCollapsed
 local TOPBAR_HEIGHT = style.Layout.TopbarHeight
 local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
 
+-- Client-side display roles only. Keep server-side authorization independent.
+-- Add or remove UserIds here; the first matching role wins.
+local ROLE_WHITELIST: { [string]: { number } } = {
+    Developer = { 12162793849 },
+    Tester = {},
+    Pro = {},
+    Free = {},
+}
+local ROLE_PRIORITY = { "Developer", "Tester", "Pro", "Free" }
+
+local function resolveWhitelistedRole(userId: number): string
+    local assigned: { [string]: boolean } = {}
+    for _, roleName in ipairs(ROLE_PRIORITY) do
+        if not assigned[roleName] then
+            assigned[roleName] = true
+            for _, whitelistedUserId in ipairs(ROLE_WHITELIST[roleName] or {}) do
+                if tonumber(whitelistedUserId) == userId then
+                    return roleName
+                end
+            end
+        end
+    end
+    return "Free"
+end
+
 local function getViewportSize(): Vector2
     return runtime.getViewportSize()
 end
@@ -109,20 +134,32 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
-        BackgroundTransparency = style.Alpha.Window,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = false,
         ZIndex = 2,
         Parent = screenGui,
     })
     instance.corner(main, style.Radii.Window)
-    tb:bind(main, "BackgroundColor3", "main")
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
         Scale = startScale,
         Parent = main,
     }) :: UIScale
+
+    local surface = instance.create("Frame", {
+        Name = "WindowSurface",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(16, 16, 16),
+        BackgroundTransparency = style.Alpha.Window,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 2,
+        Parent = main,
+    })
+    instance.corner(surface, style.Radii.Window)
+    tb:bind(surface, "BackgroundColor3", "main")
 
     local top = instance.create("Frame", {
         Name = "TopBar",
@@ -131,7 +168,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ClipsDescendants = true,
         BorderSizePixel = 0,
         ZIndex = 10,
-        Parent = main,
+        Parent = surface,
     })
 
     local topFill = instance.create("Frame", {
@@ -302,7 +339,7 @@ function window.new(framework: any, props: { [string]: any }?)
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         ZIndex = 70,
-        Parent = main,
+        Parent = surface,
     })
     instance.corner(searchPop, 15)
     instance.padding(searchPop, 8, 8, 8, 8)
@@ -334,7 +371,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        Parent = main,
+        Parent = surface,
     })
 
     local sidebar = instance.create("Frame", {
@@ -417,10 +454,14 @@ function window.new(framework: any, props: { [string]: any }?)
         developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
         premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
         tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
+        pro = { label = "Pro", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
         free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
     }
-    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
-    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
+    local configuredRole = props.Role or props.role or props.Plan or props.plan
+    local initialRoleName = if configuredRole ~= nil
+        then tostring(configuredRole)
+        else resolveWhitelistedRole(tonumber(profileUserId) or 0)
+    local roleSpec = ROLE_STYLES[string.lower(initialRoleName)] or ROLE_STYLES.free
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
@@ -594,7 +635,7 @@ function window.new(framework: any, props: { [string]: any }?)
         roleIcon.TextColor3 = roleSpec.color
     end
 
-    instance.create("TextLabel", {
+    local roleLabel = instance.create("TextLabel", {
         Name = "RoleLabel",
         Text = roleSpec.label,
         Font = Enum.Font.GothamMedium,
@@ -606,7 +647,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.new(1, -15, 0, 14),
         LayoutOrder = 2,
         Parent = roleRow,
-    })
+    }) :: TextLabel
 
     local function applyPrivacyState(masked: boolean)
         privacyOn = masked
@@ -664,7 +705,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.fromOffset(22, 22),
         Position = UDim2.new(1, -22, 1, -22),
         ZIndex = 20,
-        Parent = main,
+        Parent = surface,
     })
     local gripH = instance.create("Frame", {
         Size = UDim2.fromOffset(10, 2),
@@ -689,16 +730,16 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
         AutoButtonColor = false,
-        AnchorPoint = Vector2.new(0.5, 0),
+        AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(172, 36),
-        Position = UDim2.new(0.5, 0, 0, 18),
+        Size = UDim2.fromOffset(46, 46),
+        Position = UDim2.fromScale(0.5, 0.5),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 18)
+    instance.corner(reopen, 13)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -708,39 +749,15 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = reopen,
     }) :: UIScale
 
-    local reopenLead = icons.create(logoInput, {
-        Name = "LeadIcon",
-        Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 13, 0.5, -7),
-        ZIndex = 91,
-        Parent = reopen,
-    })
-    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
-
-    local reopenLabel = instance.create("TextLabel", {
-        Name = "Title",
-        Text = winTitle,
-        Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(34, 0),
-        Size = UDim2.new(1, -64, 1, 0),
-        ZIndex = 91,
-        Parent = reopen,
-    })
-    tb:bind(reopenLabel, "TextColor3", "text")
-
-    local reopenMax = icons.create("maximize-2", {
+    local reopenIcon = icons.create("panel-top-open", {
         Name = "RestoreIcon",
-        Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -24, 0.5, -6),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(20, 20),
+        Position = UDim2.fromScale(0.5, 0.5),
         ZIndex = 91,
         Parent = reopen,
     })
-    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
+    if reopenIcon then tb:bind(reopenIcon, "ImageColor3", "text") end
 
     local overlayRoot = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
@@ -842,6 +859,60 @@ function window.new(framework: any, props: { [string]: any }?)
         _navOrderCounter = 1,
     }, window)
 
+    local function refreshProfileRole()
+        local player = runtime.getLocalPlayer()
+        local userId = if player then tonumber(player.UserId) or 0 else 0
+        local roleName = if configuredRole ~= nil
+            then tostring(configuredRole)
+            else resolveWhitelistedRole(userId)
+        local refreshedSpec = ROLE_STYLES[string.lower(roleName)] or ROLE_STYLES.free
+
+        self._profileRole = refreshedSpec.label
+        self._profileRoleUserId = userId
+        roleLabel.Text = refreshedSpec.label
+        roleLabel.TextColor3 = refreshedSpec.color
+        if roleIcon then
+            icons.setIcon(roleIcon, refreshedSpec.icon)
+            if roleIcon:IsA("ImageLabel") then
+                roleIcon.ImageColor3 = refreshedSpec.color
+            elseif roleIcon:IsA("TextLabel") then
+                roleIcon.TextColor3 = refreshedSpec.color
+            end
+        end
+    end
+    self._refreshProfileRole = refreshProfileRole
+    refreshProfileRole()
+
+    local playersService = runtime.Players
+    if playersService and typeof((playersService :: any).GetPropertyChangedSignal) == "function" then
+        local okPlayerSignal, playerSignal = pcall(function()
+            return (playersService :: any):GetPropertyChangedSignal("LocalPlayer")
+        end)
+        if okPlayerSignal and playerSignal then
+            initScope:add(playerSignal:Connect(refreshProfileRole))
+        end
+    end
+
+    local function layoutReopenButton()
+        local viewport = getViewportSize()
+        local touchInput = runtime.UserInputService
+        local touchSized = self._touch or (touchInput ~= nil and touchInput.TouchEnabled == true)
+        local viewportScale = math.clamp(math.min(viewport.X / 1280, viewport.Y / 720), 0.85, 1.2)
+        local targetScale = viewportScale * (if touchSized then 1.08 else 1)
+
+        reopen.AnchorPoint = Vector2.new(0.5, 0.5)
+        reopen.Position = UDim2.fromScale(0.5, 0.5)
+        reopen.Size = UDim2.fromOffset(if touchSized then 52 else 46, if touchSized then 52 else 46)
+        self._reopenScaleTarget = targetScale
+        if reopen.Visible and self._animations then
+            runtime.tween(reopenScale, runtime.Presets.Spring, { Scale = targetScale }, true)
+        else
+            reopenScale.Scale = targetScale
+        end
+    end
+    self._layoutReopenButton = layoutReopenButton
+    layoutReopenButton()
+
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
             return self._animations
@@ -877,6 +948,7 @@ function window.new(framework: any, props: { [string]: any }?)
             self._scale = computeAutoScale(self._baseW, self._baseH)
             self._uiScale.Scale = self._scale
         end
+        self._layoutReopenButton()
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         self._popover:Reflow()
     end
@@ -952,56 +1024,8 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
-    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
-    local pillMoved = false
-    do
-        local pillDragStart = Vector2.zero
-        local pillStartPos = reopen.Position
-        local pillDragging = false
-        local pillUis = runtime.UserInputService
-        local pillActiveConns: { RBXScriptConnection } = {}
-        local function stopPillDrag()
-            if not pillDragging then return end
-            pillDragging = false
-            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
-            table.clear(pillActiveConns)
-        end
-        reopen.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                stopPillDrag()
-                pillDragging = true
-                pillMoved = false
-                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
-                pillStartPos = reopen.Position
-                if pillUis then
-                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
-                        if not pillDragging then return end
-                        if cInp.UserInputType == Enum.UserInputType.MouseMovement or cInp.UserInputType == Enum.UserInputType.Touch then
-                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
-                            if delta.Magnitude >= 6 then
-                                pillMoved = true
-                                reopen.Position = UDim2.new(
-                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
-                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
-                                )
-                            end
-                        end
-                    end))
-                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
-                        if eInp.UserInputType == Enum.UserInputType.MouseButton1 or eInp.UserInputType == Enum.UserInputType.Touch then
-                            stopPillDrag()
-                        end
-                    end))
-                end
-            end
-        end)
-        initScope:add(stopPillDrag)
-    end
     reopen.MouseButton1Click:Connect(function()
-        if not pillMoved then
-            self:SetVisible(true)
-        end
-        pillMoved = false
+        self:SetVisible(true)
     end)
 
     local favHovered = false
@@ -1541,6 +1565,17 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         end
     end
 
+    if typeof(ws.docks) == "table" then
+        self._docks = table.clone(ws.docks)
+        if self._panelManager and self._panelManager._panels then
+            for panelId, dock in pairs(self._docks) do
+                if self._panelManager._panels[panelId] then
+                    self._panelManager:DockPanel(panelId, dock.edge, dock.size)
+                end
+            end
+        end
+    end
+
     if typeof(ws.categories) == "table" then
         self._pendingCategories = table.clone(ws.categories)
         for _, cat in ipairs(self._categories) do
@@ -1920,8 +1955,14 @@ end
 
 function window:SetTouch(enabled: boolean)
     self._touch = enabled == true
+    if self._layoutReopenButton then self._layoutReopenButton() end
     self._layoutSignal:Fire()
     if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:RefreshRole(): string
+    if self._refreshProfileRole then self._refreshProfileRole() end
+    return self._profileRole or "Free"
 end
 
 function window:SetScale(scale: number?)
@@ -1933,6 +1974,7 @@ function window:SetScale(scale: number?)
         self._scale = math.clamp(scale, 0.5, 1.5)
     end
     self._uiScale.Scale = self._scale
+    if self._layoutReopenButton then self._layoutReopenButton() end
     drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
     self._popover:Reflow()
     if self._configManager then self._configManager:MarkDirty() end
@@ -1947,8 +1989,11 @@ function window:SetVisible(visible: boolean)
     self._searchBox.ZIndex = 13
     self._searchClearBtn.ZIndex = 14
     if visible then
+        if self._panelManager then self._panelManager:SetVisible(true) end
         if self._reopenBtn.Visible and self._animations then
-            runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
+            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
+            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
             self._scope:delay(style.Timing.Tab, function()
                 if not self._destroyed and self._mainFrame.Visible then self._reopenBtn.Visible = false end
             end)
@@ -1964,19 +2009,18 @@ function window:SetVisible(visible: boolean)
             self._uiScale.Scale = self._scale
         end
     else
+        if self._panelManager then self._panelManager:SetVisible(false) end
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
         self._reopenBtn.Visible = true
+        if self._layoutReopenButton then self._layoutReopenButton() end
         if self._animations then
-            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, -44)
-            self._reopenScale.Scale = 0.92
-            runtime.tween(self._reopenBtn, TweenInfo.new(0.22, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-                Position = UDim2.new(0.5, 0, 0, 18),
-            }, true)
-            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, true)
+            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
+            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
         else
-            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, 18)
-            self._reopenScale.Scale = 1
+            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            self._reopenScale.Scale = self._reopenScaleTarget or 1
         end
     end
 end
@@ -2203,6 +2247,11 @@ function window:Destroy()
     self._destroyed = true
     self.Unloaded = true
     self._detached = true
+
+    if self._panelManager then
+        pcall(function() self._panelManager:Destroy() end)
+        self._panelManager = nil
+    end
 
     if self._configManager then
         pcall(function() self._configManager:Destroy() end)
