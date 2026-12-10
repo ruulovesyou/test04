@@ -123,13 +123,22 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _panelId = props.PanelId or props.panelId,
         _columnPref = props.Column or props.column,
         _panel = panel,
+        _header = header,
         _container = container,
         _chevron = chevron,
         _folded = false,
         _elements = {},
     }, group)
 
+    if window and window._ensurePanelManager then
+        window:_ensurePanelManager():BindGroup(self, header)
+    end
+
     header.MouseButton1Click:Connect(function()
+        if self._suppressNextHeaderClick then
+            self._suppressNextHeaderClick = false
+            return
+        end
         self:SetFolded(not self._folded)
     end)
 

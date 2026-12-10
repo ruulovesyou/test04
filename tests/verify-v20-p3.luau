@@ -74,5 +74,78 @@ for i = 1, 10 do
     p:Reattach()
 end
 
+-- 3. Drag threshold, mouse/touch movement, snap targets, and responsive fallback
+local userInputService = game:GetService("UserInputService")
+local runService = game:GetService("RunService")
+local function inputObject(inputType, x, y)
+    return { UserInputType = inputType, Position = Vector2.new(x, y) }
+end
+
+local dragPanel = grp:Detach({ Position = Vector2.new(120, 140), Size = Vector2.new(420, 320) })
+local dragHeader = dragPanel._frame:FindFirstChild("Header")
+local dragStart = dragPanel._frame.Position
+local mouseDown = inputObject(Enum.UserInputType.MouseButton1, 120, 140)
+dragHeader.__events.InputBegan:Fire(mouseDown)
+userInputService.InputChanged:Fire(inputObject(Enum.UserInputType.MouseMovement, 120, 140))
+runService.RenderStepped:Fire(1 / 60)
+userInputService.InputEnded:Fire(mouseDown)
+assertEq(dragPanel._frame.Position.X.Offset, dragStart.X.Offset, "mouse click below drag threshold preserves X")
+assertEq(dragPanel._frame.Position.Y.Offset, dragStart.Y.Offset, "mouse click below drag threshold preserves Y")
+
+local mouseMove = inputObject(Enum.UserInputType.MouseButton1, 120, 140)
+dragHeader.__events.InputBegan:Fire(mouseMove)
+userInputService.InputChanged:Fire(inputObject(Enum.UserInputType.MouseMovement, 200, 185))
+runService.RenderStepped:Fire(1 / 60)
+userInputService.InputEnded:Fire(mouseMove)
+assertEq(dragPanel._frame.Position.X.Offset > dragStart.X.Offset, true, "mouse drag moves floating panel horizontally")
+assertEq(dragPanel._frame.Position.Y.Offset > dragStart.Y.Offset, true, "mouse drag moves floating panel vertically")
+
+local touchStart = dragPanel._frame.Position
+local touchInput = inputObject(Enum.UserInputType.Touch, 200, 185)
+dragHeader.__events.InputBegan:Fire(touchInput)
+touchInput.Position = Vector2.new(250, 245)
+userInputService.InputChanged:Fire(touchInput)
+runService.RenderStepped:Fire(1 / 60)
+userInputService.InputEnded:Fire(touchInput)
+assertEq(dragPanel._frame.Position.X.Offset > touchStart.X.Offset, true, "touch drag moves floating panel horizontally")
+assertEq(dragPanel._frame.Position.Y.Offset > touchStart.Y.Offset, true, "touch drag moves floating panel vertically")
+
+win._overlayRoot.AbsoluteSize = Vector2.new(1600, 900)
+assertEq(win:DockPanel(dragPanel, "Left", 999), true, "left docking preview target accepted")
+assertEq(dragPanel._frame.Position.X.Offset, 0, "left dock snaps to leading edge")
+assertEq(dragPanel._frame.Size.X.Offset, 640, "dock width clamps to maximum")
+assertEq(win:DockPanel(dragPanel, "Bottom", 10), true, "bottom docking preview target accepted")
+assertEq(dragPanel._frame.Position.Y.Scale, 1, "bottom dock uses scale-based edge positioning")
+assertEq(dragPanel._frame.Size.Y.Offset, 160, "dock height clamps to minimum")
+assertEq(win:DockPanel(dragPanel, "Float", 280), true, "float snap target accepted")
+assertEq(dragPanel._getEdge(), "Float", "float snap restores floating mode")
+assertEq(win:DockPanel(dragPanel, "InvalidEdge", 280), false, "invalid docking preview rejected")
+
+win._overlayRoot.AbsoluteSize = Vector2.new(500, 400)
+assertEq(win:DockPanel(dragPanel, "Right", 400), true, "responsive dock request handled")
+assertEq(dragPanel._getEdge(), "Float", "narrow viewport falls back to floating mode")
+win._overlayRoot.AbsoluteSize = Vector2.new(1920, 1080)
+
+-- 4. State preservation, multiple panels, and manager cleanup
+t1:Set(true)
+local statePanel = grp:Detach()
+assertEq(t1:Get(), true, "control state preserved while detached")
+statePanel:Reattach()
+assertEq(t1:Get(), true, "control state preserved after reattach")
+
+local grp2 = tab:CreateGroup({ Name = "Secondary", PanelId = "secondary_panel" })
+local panelA = grp:Detach({ Position = Vector2.new(80, 90) })
+local panelB = grp2:Detach({ Position = Vector2.new(300, 180) })
+local panelCount = 0
+for _ in pairs(win:_ensurePanelManager()._panels) do panelCount += 1 end
+assertEq(panelA._frame ~= panelB._frame, true, "multiple panels receive distinct floating frames")
+assertEq(panelCount, 2, "panel manager tracks multiple detached panels")
+panelA:Reattach()
+assertEq(panelB:IsDetached(), true, "reattaching one panel leaves other panels detached")
+win:_ensurePanelManager():Destroy()
+assertEq(panelB:IsDetached(), false, "manager cleanup reattaches remaining panels")
+assertEq(panelB._frame.Parent, nil, "manager cleanup destroys floating panel frame")
+t1:Set(false)
+
 win:Destroy()
 print("ALL P3 VERIFICATION CHECKS PASSED!")

@@ -19,9 +19,109 @@ function panelManager.new(window: any)
         _window = window,
         _panels = {} :: { [string]: any },
         _groupPanels = {} :: { [any]: any },
+        _groupBindings = {} :: { [any]: { RBXScriptConnection } },
         _derivedCount = 0,
     }, panelManager)
     return self
+end
+
+local function pointInRect(point: Vector2, position: Vector2, size: Vector2): boolean
+    return point.X >= position.X and point.Y >= position.Y
+        and point.X <= position.X + size.X and point.Y <= position.Y + size.Y
+end
+
+function panelManager:_overlayPoint(point: Vector2): Vector2
+    local root = self._window._overlayRoot
+    local scale = math.max(0.5, self._window._scale or 1)
+    local rootPos = if root then root.AbsolutePosition else Vector2.zero
+    return Vector2.new((point.X - rootPos.X) / scale, (point.Y - rootPos.Y) / scale)
+end
+
+function panelManager:_mainRect(): (Vector2, Vector2)
+    local main = self._window._mainFrame
+    return main.AbsolutePosition, Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
+end
+
+function panelManager:_setDropPreview(panel: any, visible: boolean)
+    local zone = panel and panel._dropZone
+    if not zone then return end
+    zone.Visible = visible
+    if visible and not panel._dropTweened then
+        panel._dropTweened = true
+        zone.BackgroundTransparency = 1
+        runtime.tween(zone, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.78,
+        }, true)
+    elseif not visible then
+        panel._dropTweened = false
+    end
+end
+
+function panelManager:BindGroup(group: any, header: GuiObject)
+    if self._groupBindings[group] then return end
+    local win = self._window
+    local uis = runtime.UserInputService
+    if not uis then return end
+    local pending: { input: InputObject, start: Vector2, offset: Vector2, panel: any? }? = nil
+    local dragged = false
+
+    local function readPoint(input: InputObject): Vector2
+        if input.UserInputType == Enum.UserInputType.MouseMovement and typeof((uis :: any).GetMouseLocation) == "function" then
+            return (uis :: any):GetMouseLocation()
+        end
+        return Vector2.new(input.Position.X, input.Position.Y)
+    end
+
+    local began = header.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if win._destroyed or win._mainFrame.Visible == false then return end
+        local point = readPoint(input)
+        pending = { input = input, start = point, offset = point - group._panel.AbsolutePosition, panel = nil }
+        dragged = false
+    end)
+    local changed = uis.InputChanged:Connect(function(input)
+        if not pending then return end
+        if input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        local point = readPoint(input)
+        local delta = point - pending.start
+        if not dragged then
+            if delta.Magnitude < 8 then return end
+            local mainPos, mainSize = self:_mainRect()
+            if pointInRect(point, mainPos, mainSize) then return end
+            local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
+            local panel = self:DetachGroup(group, {
+                Title = group._title,
+                Size = Vector2.new(math.max(380, size.X), math.max(280, size.Y)),
+                Position = self:_overlayPoint(point - pending.offset),
+            })
+            pending.panel = panel
+            dragged = panel ~= nil
+            if dragged then
+                group._suppressNextHeaderClick = true
+                panel._dragOffset = pending.offset
+            end
+        end
+        if dragged and pending.panel and pending.panel:IsDetached() then
+            pending.panel:SetPosition(self:_overlayPoint(point - pending.offset))
+            local zone = pending.panel._dropZone
+            local zonePos = if zone then zone.AbsolutePosition else Vector2.zero
+            local zoneSize = if zone then Vector2.new(zone.AbsoluteSize.X, zone.AbsoluteSize.Y) else Vector2.zero
+            local overZone = zone ~= nil and pointInRect(point, zonePos, zoneSize)
+            self:_setDropPreview(pending.panel, overZone)
+            pending.panel._dropTargeted = overZone
+        end
+    end)
+    local ended = uis.InputEnded:Connect(function(input)
+        if not pending or (input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
+        local panel = pending.panel
+        local target = dragged and panel and panel._dropTargeted
+        pending = nil
+        dragged = false
+        if panel and panel:IsDetached() then
+            if target then panel:SnapBack() else self:_setDropPreview(panel, false) end
+        end
+    end)
+    self._groupBindings[group] = { began, changed, ended }
 end
 
 function panelManager:ResolvePanelId(group: any, explicitId: string?): (string, boolean)
@@ -57,6 +157,8 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     local viewFrame = group._panel or group._frame or group._container
     local origParent = if viewFrame then viewFrame.Parent else nil
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
+    local origAbsPos = if viewFrame then viewFrame.AbsolutePosition else Vector2.zero
+    local origAbsSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X, viewFrame.AbsoluteSize.Y) else Vector2.new(380, 280)
 
     local hostLayer = win._overlayRoot or win._mainFrame
     local tb = win._themeBinder
@@ -65,7 +167,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     local floatWin = instance.create("Frame", {
         Name = "DetachedPanel_" .. panelId,
-        Size = UDim2.fromOffset(math.clamp(sz.X, 180, 640), math.clamp(sz.Y, 140, 560)),
+        Size = UDim2.fromOffset(math.clamp(sz.X, 380, 640), math.clamp(sz.Y, 280, 560)),
         Position = UDim2.fromOffset(pos.X, pos.Y),
         BorderSizePixel = 0,
         ZIndex = 400,
@@ -117,20 +219,49 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     local floatPosition = Vector2.new(pos.X, pos.Y)
     local floatSize = Vector2.new(math.clamp(sz.X, 380, 640), math.clamp(sz.Y, 280, 560))
+    local panelObj: { [string]: any } = {
+        Id = panelId,
+        IsExplicitId = isExplicit,
+    }
+    local dropZone = instance.create("Frame", {
+        Name = "DockDropZone_" .. panelId,
+        Position = UDim2.fromOffset(mgr:_overlayPoint(origAbsPos).X, mgr:_overlayPoint(origAbsPos).Y),
+        Size = UDim2.fromOffset(math.max(160, origAbsSize.X / math.max(0.5, win._scale or 1)), math.max(120, origAbsSize.Y / math.max(0.5, win._scale or 1))),
+        BackgroundTransparency = 0.78,
+        BorderSizePixel = 0,
+        Visible = false,
+        Active = false,
+        ZIndex = 390,
+        Parent = hostLayer,
+    }) :: Frame
+    if tb then tb:bind(dropZone, "BackgroundColor3", "accent") end
+    instance.corner(dropZone, 8)
+    instance.stroke(dropZone, nil, 1, 0.35)
+    local function updateFloatingPreview()
+        local zonePos = dropZone.Position
+        local zoneSize = dropZone.Size
+        local framePos = floatWin.Position
+        local frameSize = floatWin.Size
+        local overlaps = framePos.X.Offset < zonePos.X.Offset + zoneSize.X.Offset
+            and framePos.X.Offset + frameSize.X.Offset > zonePos.X.Offset
+            and framePos.Y.Offset < zonePos.Y.Offset + zoneSize.Y.Offset
+            and framePos.Y.Offset + frameSize.Y.Offset > zonePos.Y.Offset
+        panelObj._dropTargeted = overlaps
+        mgr:_setDropPreview(panelObj, overlaps)
+    end
     local stopDrag = drag.makeDraggable(header, floatWin, {
         scaleFn = function() return win._scale or 1 end,
+        onMove = updateFloatingPreview,
         onEnd = function()
             floatPosition = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
             floatSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+            updateFloatingPreview()
+            if panelObj._dropTargeted then panelObj:SnapBack() else mgr:_setDropPreview(panelObj, false) end
         end,
     })
 
     local detached = true
     local edge = "Float"
-    local panelObj: { [string]: any } = {
-        Id = panelId,
-        IsExplicitId = isExplicit,
-    }
 
     function panelObj:IsDetached(): boolean
         return detached
@@ -149,6 +280,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     function panelObj:Reattach()
         if not detached then return end
         detached = false
+        if dropZone then dropZone.Visible = false end
         if stopDrag then pcall(stopDrag) end
         if viewFrame and origParent then
             viewFrame.Parent = origParent
@@ -157,6 +289,21 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         pcall(function() floatWin:Destroy() end)
         mgr._panels[panelId] = nil
         mgr._groupPanels[group] = nil
+    end
+
+    function panelObj:SnapBack()
+        if not detached or self._snapPending then return end
+        self._snapPending = true
+        mgr:_setDropPreview(self, false)
+        local targetPos = mgr:_overlayPoint(origAbsPos)
+        local scale = math.max(0.5, win._scale or 1)
+        runtime.tween(floatWin, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(targetPos.X, targetPos.Y),
+            Size = UDim2.fromOffset(math.max(380, origAbsSize.X / scale), math.max(280, origAbsSize.Y / scale)),
+        }, true)
+        task.delay(0.24, function()
+            if detached then self:Reattach() end
+        end)
     end
 
     function panelObj:Dock(targetEdge: string, sizePx: number?): boolean
@@ -176,6 +323,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     end
 
     panelObj._frame = floatWin
+    panelObj._dropZone = dropZone
     panelObj._getEdge = function() return edge end
     panelObj._setEdge = function(e: string) edge = e end
     self._panels[panelId] = panelObj
@@ -193,10 +341,44 @@ function panelManager:SetVisible(visible: boolean)
     end
 end
 
+function panelManager:Reflow()
+    local win = self._window
+    local scale = math.max(0.5, win._scale or 1)
+    local viewport = runtime.getViewportSize()
+    local maxW = viewport.X / scale
+    local maxH = viewport.Y / scale
+    for _, panel in pairs(self._panels) do
+        local frame = panel._frame
+        if frame then
+            local edge = panel._getEdge()
+            if edge == "Float" then
+                local width = frame.Size.X.Offset
+                local height = frame.Size.Y.Offset
+                frame.Position = UDim2.fromOffset(
+                    math.clamp(frame.Position.X.Offset, 0, math.max(0, maxW - width)),
+                    math.clamp(frame.Position.Y.Offset, 0, math.max(0, maxH - height))
+                )
+            elseif edge == "Left" then
+                frame.Position = UDim2.fromOffset(0, 0)
+            elseif edge == "Right" then
+                frame.Position = UDim2.new(1, -frame.Size.X.Offset, 0, 0)
+            elseif edge == "Top" then
+                frame.Position = UDim2.fromOffset(0, 0)
+            elseif edge == "Bottom" then
+                frame.Position = UDim2.new(0, 0, 1, -frame.Size.Y.Offset)
+            end
+        end
+    end
+end
+
 function panelManager:Destroy()
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
+    for group, connections in pairs(self._groupBindings) do
+        for _, connection in ipairs(connections) do pcall(function() connection:Disconnect() end) end
+        self._groupBindings[group] = nil
+    end
     table.clear(self._panels)
     table.clear(self._groupPanels)
 end
@@ -247,6 +429,7 @@ function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: numb
     end
 
     panel._setEdge(finalEdge)
+    panel._dockSize = clampedSize
     if panel.IsExplicitId and win._configManager and win._configManager.SetDockPreference then
         win._configManager:SetDockPreference(panel.Id, finalEdge, clampedSize)
     end

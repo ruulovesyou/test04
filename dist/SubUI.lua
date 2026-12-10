@@ -4521,13 +4521,22 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _panelId = props.PanelId or props.panelId,
         _columnPref = props.Column or props.column,
         _panel = panel,
+        _header = header,
         _container = container,
         _chevron = chevron,
         _folded = false,
         _elements = {},
     }, group)
 
+    if window and window._ensurePanelManager then
+        window:_ensurePanelManager():BindGroup(self, header)
+    end
+
     header.MouseButton1Click:Connect(function()
+        if self._suppressNextHeaderClick then
+            self._suppressNextHeaderClick = false
+            return
+        end
         self:SetFolded(not self._folded)
     end)
 
@@ -14432,20 +14441,45 @@ function window.new(framework: any, props: { [string]: any }?)
     tb:bind(gripH, "BackgroundColor3", "muted")
     tb:bind(gripV, "BackgroundColor3", "muted")
 
+    local resizeHandles = {
+        { Name = "ResizeLeft", Direction = "Left", Size = UDim2.new(0, 8, 1, -44), Position = UDim2.fromOffset(0, 22) },
+        { Name = "ResizeRight", Direction = "Right", Size = UDim2.new(0, 8, 1, -44), Position = UDim2.new(1, -8, 0, 22) },
+        { Name = "ResizeTop", Direction = "Top", Size = UDim2.new(1, -44, 0, 8), Position = UDim2.fromOffset(22, 0) },
+        { Name = "ResizeBottom", Direction = "Bottom", Size = UDim2.new(1, -44, 0, 8), Position = UDim2.new(0, 22, 1, -8) },
+        { Name = "ResizeTopLeft", Direction = "TopLeft", Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(0, 0) },
+        { Name = "ResizeTopRight", Direction = "TopRight", Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -22, 0, 0) },
+        { Name = "ResizeBottomLeft", Direction = "BottomLeft", Size = UDim2.fromOffset(22, 22), Position = UDim2.new(0, 0, 1, -22) },
+    }
+    local resizeEntries = { { handle = resizeGrip, direction = "BottomRight" } }
+    for _, spec in ipairs(resizeHandles) do
+        local handle = instance.create("TextButton", {
+            Name = spec.Name,
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = spec.Size,
+            Position = spec.Position,
+            ZIndex = 20,
+            Parent = surface,
+        }) :: TextButton
+        table.insert(resizeEntries, { handle = handle, direction = spec.Direction })
+    end
+
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
         AutoButtonColor = false,
-        AnchorPoint = Vector2.new(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(46, 46),
-        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(148, 34),
+        Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 13)
+    instance.corner(reopen, 17)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -14455,15 +14489,39 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = reopen,
     }) :: UIScale
 
-    local reopenIcon = icons.create("panel-top-open", {
-        Name = "RestoreIcon",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(20, 20),
-        Position = UDim2.fromScale(0.5, 0.5),
+    local reopenLead = icons.create(logoInput, {
+        Name = "LeadIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 10, 0.5, -7),
         ZIndex = 91,
         Parent = reopen,
     })
-    if reopenIcon then tb:bind(reopenIcon, "ImageColor3", "text") end
+    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
+
+    local reopenLabel = instance.create("TextLabel", {
+        Name = "Title",
+        Text = winTitle,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(31, 0),
+        Size = UDim2.new(1, -58, 1, 0),
+        ZIndex = 91,
+        Parent = reopen,
+    }) :: TextLabel
+    tb:bind(reopenLabel, "TextColor3", "text")
+
+    local reopenMax = icons.create("maximize-2", {
+        Name = "RestoreIcon",
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(1, -23, 0.5, -6),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
 
     local overlayRoot = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
@@ -14545,6 +14603,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _themeName = initialTheme,
         _density = "Standard",
         _collapsed = false,
+        _sidebarAutoCollapsed = false,
         _touch = false,
         _animations = true,
         Unloaded = false,
@@ -14599,23 +14658,43 @@ function window.new(framework: any, props: { [string]: any }?)
         end
     end
 
+    local reopenOffset = Vector2.new(0, 18)
+    local function applyReopenOffset(offset: Vector2)
+        local viewport = getViewportSize()
+        local scale = self._reopenScaleTarget or 1
+        local halfW = (reopen.Size.X.Offset * scale) * 0.5
+        local height = reopen.Size.Y.Offset * scale
+        local minX = -viewport.X * 0.5 + halfW + 8
+        local maxX = viewport.X * 0.5 - halfW - 8
+        local minY = 8
+        local maxY = viewport.Y - height - 8
+        if maxX < minX then minX, maxX = 0, 0 end
+        if maxY < minY then minY, maxY = 0, 0 end
+        local clampedX = math.clamp(offset.X, minX, maxX)
+        local clampedY = math.clamp(offset.Y, minY, maxY)
+        reopenOffset = Vector2.new(clampedX, clampedY)
+        reopen.Position = UDim2.new(0.5, math.round(clampedX), 0, math.round(clampedY))
+        self._reopenOffset = reopenOffset
+    end
     local function layoutReopenButton()
         local viewport = getViewportSize()
         local touchInput = runtime.UserInputService
         local touchSized = self._touch or (touchInput ~= nil and touchInput.TouchEnabled == true)
         local viewportScale = math.clamp(math.min(viewport.X / 1280, viewport.Y / 720), 0.85, 1.2)
-        local targetScale = viewportScale * (if touchSized then 1.08 else 1)
+        local targetScale = viewportScale * (if touchSized then 1.06 else 1)
 
-        reopen.AnchorPoint = Vector2.new(0.5, 0.5)
-        reopen.Position = UDim2.fromScale(0.5, 0.5)
-        reopen.Size = UDim2.fromOffset(if touchSized then 52 else 46, if touchSized then 52 else 46)
+        reopen.AnchorPoint = Vector2.new(0.5, 0)
+        reopen.Size = UDim2.fromOffset(if touchSized then 156 else 148, if touchSized then 38 else 34)
         self._reopenScaleTarget = targetScale
+        applyReopenOffset(reopenOffset)
         if reopen.Visible and self._animations then
             runtime.tween(reopenScale, runtime.Presets.Spring, { Scale = targetScale }, true)
         else
             reopenScale.Scale = targetScale
         end
     end
+    self._setReopenOffset = applyReopenOffset
+    self._reopenOffset = reopenOffset
     self._layoutReopenButton = layoutReopenButton
     layoutReopenButton()
 
@@ -14654,6 +14733,14 @@ function window.new(framework: any, props: { [string]: any }?)
             self._scale = computeAutoScale(self._baseW, self._baseH)
             self._uiScale.Scale = self._scale
         end
+        local availableWidth = getViewportSize().X / math.max(0.5, self._scale)
+        if availableWidth < 740 and not self._collapsed then
+            self._sidebarAutoCollapsed = true
+            self:SetCollapsed(true)
+        elseif availableWidth >= 820 and self._sidebarAutoCollapsed then
+            self._sidebarAutoCollapsed = false
+            self:SetCollapsed(false)
+        end
         self._layoutReopenButton()
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         self._popover:Reflow()
@@ -14673,6 +14760,7 @@ function window.new(framework: any, props: { [string]: any }?)
     end
 
     if vp.X < 740 then
+        self._sidebarAutoCollapsed = true
         self:SetCollapsed(true)
     end
 
@@ -14689,21 +14777,36 @@ function window.new(framework: any, props: { [string]: any }?)
         pcall(cleanupBrandDrag)
         pcall(cleanupTopDrag)
     end
-    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
-        scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
-        onResize = function()
-            for _, t in ipairs(self._tabs) do
-                if t._selected then t:Reflow() end
-            end
-            self._popover:Reflow()
-        end,
-        onEnd = function()
-            self._baseW = math.max(380, main.Size.X.Offset)
-            self._baseH = math.max(280, main.Size.Y.Offset)
-            if self._configManager then self._configManager:MarkDirty() end
-        end,
-    }))
+    local function reflowAfterResize()
+        for _, t in ipairs(self._tabs) do
+            if t._selected then t:Reflow() end
+        end
+        self._layoutSignal:Fire()
+        if self._panelManager and self._panelManager.Reflow then
+            self._panelManager:Reflow()
+        end
+        self._popover:Reflow()
+    end
+    local resizeCleanups = {}
+    for _, entry in ipairs(resizeEntries) do
+        local handle = entry.handle
+        local cleanup = drag.makeResizable(handle, main, Vector2.new(380, 280), {
+            direction = entry.direction,
+            scaleFn = function() return self._scale end,
+            canStart = function() return instance.isInteractive(handle) and popMgr:CanInteract(handle) end,
+            onResize = reflowAfterResize,
+            onEnd = function()
+                self._baseW = math.max(380, main.Size.X.Offset)
+                self._baseH = math.max(280, main.Size.Y.Offset)
+                if self._configManager then self._configManager:MarkDirty() end
+            end,
+        })
+        table.insert(resizeCleanups, cleanup)
+    end
+    self._cleanupResize = initScope:add(function()
+        for _, cleanup in ipairs(resizeCleanups) do pcall(cleanup) end
+        table.clear(resizeCleanups)
+    end)
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -14730,8 +14833,55 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
+    -- Draggable ReopenPill with tap-vs-drag threshold and persistent offset.
+    local pillMoved = false
+    do
+        local pillDragStart = Vector2.zero
+        local pillStartOffset = reopenOffset
+        local pillDragging = false
+        local pillUis = runtime.UserInputService
+        local pillActiveConns: { RBXScriptConnection } = {}
+        local function stopPillDrag()
+            if not pillDragging then return end
+            pillDragging = false
+            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
+            table.clear(pillActiveConns)
+        end
+        reopen.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                stopPillDrag()
+                pillDragging = true
+                pillMoved = false
+                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+                pillStartOffset = reopenOffset
+                if pillUis then
+                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(chgInp)
+                        if not pillDragging then return end
+                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp.UserInputType == Enum.UserInputType.Touch then
+                            local delta = Vector2.new(chgInp.Position.X, chgInp.Position.Y) - pillDragStart
+                            if delta.Magnitude >= 6 then
+                                pillMoved = true
+                                self._setReopenOffset(Vector2.new(
+                                    pillStartOffset.X + delta.X / math.max(0.5, self._scale),
+                                    pillStartOffset.Y + delta.Y / math.max(0.5, self._scale)
+                                ))
+                            end
+                        end
+                    end))
+                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(endInp)
+                        if endInp.UserInputType == Enum.UserInputType.MouseButton1 or endInp.UserInputType == Enum.UserInputType.Touch then
+                            stopPillDrag()
+                        end
+                    end))
+                end
+            end
+        end)
+        initScope:add(stopPillDrag)
+    end
+
     reopen.MouseButton1Click:Connect(function()
-        self:SetVisible(true)
+        if not pillMoved then self:SetVisible(true) end
+        pillMoved = false
     end)
 
     local favHovered = false
@@ -15697,7 +15847,7 @@ function window:SetVisible(visible: boolean)
     if visible then
         if self._panelManager then self._panelManager:SetVisible(true) end
         if self._reopenBtn.Visible and self._animations then
-            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
             self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
             runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
             self._scope:delay(style.Timing.Tab, function()
@@ -15721,11 +15871,11 @@ function window:SetVisible(visible: boolean)
         self._reopenBtn.Visible = true
         if self._layoutReopenButton then self._layoutReopenButton() end
         if self._animations then
-            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
             self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
             runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
         else
-            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
             self._reopenScale.Scale = self._reopenScaleTarget or 1
         end
     end
@@ -16378,27 +16528,27 @@ local fromHex = (if script and script.Parent then require(script.Parent.color) e
 return {
     name = "Graphite",
     isLight = false,
-    outer = fromHex("#181818"),
-    main = fromHex("#1C1C1C"),
-    sidebar = fromHex("#232323"),
-    panel = fromHex("#292929"),
-    row = fromHex("#343434"),
-    input = fromHex("#2E2E2E"),
-    hover = fromHex("#363636"),
-    selected = fromHex("#3E3E3E"),
-    border = fromHex("#454545"),
-    text = fromHex("#EFEFEF"),
-    muted = fromHex("#A8A8A8"),
-    accent = fromHex("#D8D8D8"),
+    outer = fromHex("#1A1A1A"),
+    main = fromHex("#202020"),
+    sidebar = fromHex("#282828"),
+    panel = fromHex("#303030"),
+    row = fromHex("#3A3A3A"),
+    input = fromHex("#353535"),
+    hover = fromHex("#3D3D3D"),
+    selected = fromHex("#464646"),
+    border = fromHex("#515151"),
+    text = fromHex("#F5F5F5"),
+    muted = fromHex("#B8B8B8"),
+    accent = fromHex("#E0E0E0"),
     statusActive = fromHex("#4ADE80"),
-    ink = fromHex("#1C1C1C"),
-    pop = fromHex("#242424"),
-    filledSection = fromHex("#2E2E2E"),
-    overlayTrack = fromHex("#484848"),
-    selectionChip = fromHex("#484848"),
-    hairline = fromHex("#363636"),
-    fill = fromHex("#D0D0D0"),
-    rail = fromHex("#2E2E2E"),
+    ink = fromHex("#202020"),
+    pop = fromHex("#2A2A2A"),
+    filledSection = fromHex("#353535"),
+    overlayTrack = fromHex("#555555"),
+    selectionChip = fromHex("#555555"),
+    hairline = fromHex("#3D3D3D"),
+    fill = fromHex("#E0E0E0"),
+    rail = fromHex("#353535"),
 }
 end
 
@@ -16462,27 +16612,27 @@ local fromHex = (if script and script.Parent then require(script.Parent.color) e
 return {
     name = "Midnight",
     isLight = false,
-    outer = fromHex("#0e1117"),
-    main = fromHex("#141820"),
-    sidebar = fromHex("#181d26"),
-    panel = fromHex("#1b2029"),
-    row = fromHex("#252c37"),
-    input = fromHex("#202631"),
-    hover = fromHex("#2c3442"),
-    selected = fromHex("#333c4b"),
-    border = fromHex("#3a4454"),
-    text = fromHex("#dee3eb"),
-    muted = fromHex("#9aa5b5"),
-    accent = fromHex("#c3cbd8"),
+    outer = fromHex("#11151D"),
+    main = fromHex("#171C25"),
+    sidebar = fromHex("#202632"),
+    panel = fromHex("#262D38"),
+    row = fromHex("#303A46"),
+    input = fromHex("#2B3440"),
+    hover = fromHex("#35404D"),
+    selected = fromHex("#3D4858"),
+    border = fromHex("#4B5868"),
+    text = fromHex("#EEF2F6"),
+    muted = fromHex("#B0BAC6"),
+    accent = fromHex("#D0D8E0"),
     statusActive = fromHex("#4ADE80"),
-    ink = fromHex("#141820"),
-    pop = fromHex("#1c212b"),
-    filledSection = fromHex("#252c38"),
-    overlayTrack = fromHex("#3c4657"),
-    selectionChip = fromHex("#3c4657"),
-    hairline = fromHex("#2c3442"),
-    fill = fromHex("#b5becb"),
-    rail = fromHex("#202631"),
+    ink = fromHex("#171C25"),
+    pop = fromHex("#212832"),
+    filledSection = fromHex("#303A46"),
+    overlayTrack = fromHex("#4E5B6B"),
+    selectionChip = fromHex("#4E5B6B"),
+    hairline = fromHex("#35404D"),
+    fill = fromHex("#D0D8E0"),
+    rail = fromHex("#2B3440"),
 }
 end
 
@@ -16495,27 +16645,27 @@ local fromHex = (if script and script.Parent then require(script.Parent.color) e
 return {
     name = "Obsidian",
     isLight = false,
-    outer = fromHex("#080808"),
-    main = fromHex("#0B0B0B"),
-    sidebar = fromHex("#121212"),
-    panel = fromHex("#171717"),
-    row = fromHex("#222222"),
-    input = fromHex("#1C1C1C"),
-    hover = fromHex("#252525"),
-    selected = fromHex("#2C2C2C"),
-    border = fromHex("#303030"),
-    text = fromHex("#ECECEC"),
-    muted = fromHex("#9E9E9E"),
-    accent = fromHex("#D4D4D4"),
+    outer = fromHex("#0D0D0D"),
+    main = fromHex("#121212"),
+    sidebar = fromHex("#1A1A1A"),
+    panel = fromHex("#222222"),
+    row = fromHex("#2D2D2D"),
+    input = fromHex("#272727"),
+    hover = fromHex("#303030"),
+    selected = fromHex("#383838"),
+    border = fromHex("#464646"),
+    text = fromHex("#F2F2F2"),
+    muted = fromHex("#B0B0B0"),
+    accent = fromHex("#DCDCDC"),
     statusActive = fromHex("#4ADE80"),
-    ink = fromHex("#0B0B0B"),
-    pop = fromHex("#141414"),
-    filledSection = fromHex("#1F1F1F"),
-    overlayTrack = fromHex("#383838"),
-    selectionChip = fromHex("#383838"),
-    hairline = fromHex("#252525"),
-    fill = fromHex("#CFCFCF"),
-    rail = fromHex("#1E1E1E"),
+    ink = fromHex("#121212"),
+    pop = fromHex("#1D1D1D"),
+    filledSection = fromHex("#292929"),
+    overlayTrack = fromHex("#4B4B4B"),
+    selectionChip = fromHex("#4B4B4B"),
+    hairline = fromHex("#303030"),
+    fill = fromHex("#D8D8D8"),
+    rail = fromHex("#252525"),
 }
 end
 
@@ -16529,27 +16679,27 @@ local fromHex = (if script and script.Parent then require(script.Parent.color) e
 return {
     name = "Original",
     isLight = false,
-    outer = fromHex("#101010"),
-    main = fromHex("#101010"),
-    sidebar = fromHex("#191919"),
-    panel = fromHex("#202020"),
-    row = fromHex("#2A2A2A"),
-    input = fromHex("#262626"),
-    hover = fromHex("#2A2A2A"),
-    selected = fromHex("#303030"),
-    border = fromHex("#353535"),
-    text = fromHex("#EEEEEE"),
-    muted = fromHex("#9A9A9A"),
-    accent = fromHex("#DDDDDD"),
+    outer = fromHex("#111111"),
+    main = fromHex("#161616"),
+    sidebar = fromHex("#1E1E1E"),
+    panel = fromHex("#272727"),
+    row = fromHex("#313131"),
+    input = fromHex("#2B2B2B"),
+    hover = fromHex("#333333"),
+    selected = fromHex("#3B3B3B"),
+    border = fromHex("#4A4A4A"),
+    text = fromHex("#F4F4F4"),
+    muted = fromHex("#B0B0B0"),
+    accent = fromHex("#E4E4E4"),
     statusActive = fromHex("#4ADE80"),
-    ink = fromHex("#171717"),
-    pop = fromHex("#191919"),
-    filledSection = fromHex("#252525"),
-    overlayTrack = fromHex("#414141"),
-    selectionChip = fromHex("#414141"),
-    hairline = fromHex("#2A2A2A"),
-    fill = fromHex("#DDDDDD"),
-    rail = fromHex("#262626"),
+    ink = fromHex("#161616"),
+    pop = fromHex("#222222"),
+    filledSection = fromHex("#2D2D2D"),
+    overlayTrack = fromHex("#505050"),
+    selectionChip = fromHex("#505050"),
+    hairline = fromHex("#353535"),
+    fill = fromHex("#E4E4E4"),
+    rail = fromHex("#2A2A2A"),
 }
 end
 
@@ -16595,27 +16745,27 @@ local fromHex = (if script and script.Parent then require(script.Parent.color) e
 return {
     name = "Titanium",
     isLight = false,
-    outer = fromHex("#16191a"),
-    main = fromHex("#202426"),
-    sidebar = fromHex("#24292b"),
-    panel = fromHex("#292e30"),
-    row = fromHex("#353b3e"),
-    input = fromHex("#2e3336"),
-    hover = fromHex("#394043"),
-    selected = fromHex("#41484c"),
-    border = fromHex("#485054"),
-    text = fromHex("#e0e5e7"),
-    muted = fromHex("#a0adb2"),
-    accent = fromHex("#c8d1d5"),
+    outer = fromHex("#1A1E20"),
+    main = fromHex("#252A2D"),
+    sidebar = fromHex("#2A3033"),
+    panel = fromHex("#30373A"),
+    row = fromHex("#3C4448"),
+    input = fromHex("#353D40"),
+    hover = fromHex("#414A4E"),
+    selected = fromHex("#4A5459"),
+    border = fromHex("#566166"),
+    text = fromHex("#EEF2F3"),
+    muted = fromHex("#B2BEC2"),
+    accent = fromHex("#D6DEE1"),
     statusActive = fromHex("#4ADE80"),
-    ink = fromHex("#202426"),
-    pop = fromHex("#272c2e"),
-    filledSection = fromHex("#31373a"),
-    overlayTrack = fromHex("#4b5357"),
-    selectionChip = fromHex("#4b5357"),
-    hairline = fromHex("#394043"),
-    fill = fromHex("#c8d1d5"),
-    rail = fromHex("#2e3336"),
+    ink = fromHex("#252A2D"),
+    pop = fromHex("#2D3437"),
+    filledSection = fromHex("#384044"),
+    overlayTrack = fromHex("#59656A"),
+    selectionChip = fromHex("#59656A"),
+    hairline = fromHex("#414A4E"),
+    fill = fromHex("#D6DEE1"),
+    rail = fromHex("#353D40"),
 }
 end
 
@@ -20037,18 +20187,28 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { direction: string?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
+    local direction = opts.direction or "BottomRight"
+    local growsLeft = direction == "Left" or direction == "TopLeft" or direction == "BottomLeft"
+    local growsRight = direction == "Right" or direction == "TopRight" or direction == "BottomRight"
+    local growsTop = direction == "Top" or direction == "TopLeft" or direction == "TopRight"
+    local growsBottom = direction == "Bottom" or direction == "BottomLeft" or direction == "BottomRight"
     local resizing = false
     local activeInput: InputObject? = nil
     local useMousePoll = false
     local resizeStart = Vector2.zero
     local cachedScale = 1
-    local cachedMaxW = 1920
-    local cachedMaxH = 1080
+    local cachedViewport = Vector2.new(1920, 1080)
+    local startX = 0
+    local startY = 0
+    local curX = 0
+    local curY = 0
+    local goalX = 0
+    local goalY = 0
     local startW = target.Size.X.Offset
     local startH = target.Size.Y.Offset
     local curW = startW
@@ -20063,8 +20223,19 @@ function drag.makeResizable(
     local function updateSizeGoal(posX: number, posY: number)
         local dx = (posX - resizeStart.X) / cachedScale
         local dy = (posY - resizeStart.Y) / cachedScale
-        goalW = math.clamp(startW + dx, math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
-        goalH = math.clamp(startH + dy, math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+        local viewportW = cachedViewport.X / cachedScale
+        local viewportH = cachedViewport.Y / cachedScale
+        local maxW = if growsLeft then math.min(viewportW, startX + startW) elseif growsRight then math.min(viewportW, viewportW - startX) else startW
+        local maxH = if growsTop then math.min(viewportH, startY + startH) elseif growsBottom then math.min(viewportH, viewportH - startY) else startH
+        maxW = math.max(0, maxW)
+        maxH = math.max(0, maxH)
+
+        local proposedW = if growsLeft then startW - dx elseif growsRight then startW + dx else startW
+        local proposedH = if growsTop then startH - dy elseif growsBottom then startH + dy else startH
+        goalW = math.clamp(proposedW, math.min(min.X, maxW), math.max(min.X, maxW))
+        goalH = math.clamp(proposedH, math.min(min.Y, maxH), math.max(min.Y, maxH))
+        goalX = if growsLeft then startX + startW - goalW else startX
+        goalY = if growsTop then startY + startH - goalH else startY
     end
 
     local function stopResize()
@@ -20075,6 +20246,8 @@ function drag.makeResizable(
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         local fw, fh = math.round(goalW), math.round(goalH)
+        local fx, fy = math.round(goalX), math.round(goalY)
+        target.Position = UDim2.fromOffset(fx, fy)
         target.Size = UDim2.fromOffset(fw, fh)
         if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
@@ -20094,17 +20267,19 @@ function drag.makeResizable(
             resizing = true
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            local vp = getViewportSize()
-            cachedMaxW = (vp.X / cachedScale) - target.Position.X.Offset
-            cachedMaxH = (vp.Y / cachedScale) - target.Position.Y.Offset
+            cachedViewport = getViewportSize()
             useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
             if useMousePoll and uis then
                 resizeStart = (uis :: any):GetMouseLocation()
             else
                 resizeStart = Vector2.new(input.Position.X, input.Position.Y)
             end
+            startX = target.Position.X.Offset
+            startY = target.Position.Y.Offset
             startW = target.Size.X.Offset
             startH = target.Size.Y.Offset
+            curX, curY = startX, startY
+            goalX, goalY = startX, startY
             curW, curH = startW, startH
             goalW, goalH = startW, startH
             lastNotifiedW, lastNotifiedH = startW, startH
@@ -20120,7 +20295,9 @@ function drag.makeResizable(
                         if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
                             updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
                             if not stepSignal then
+                                curX, curY = goalX, goalY
                                 curW, curH = goalW, goalH
+                                target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                                 target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
@@ -20134,19 +20311,26 @@ function drag.makeResizable(
                             local mPos = (uis :: any):GetMouseLocation()
                             updateSizeGoal(mPos.X, mPos.Y)
                         end
+                        local dx = goalX - curX
+                        local dy = goalY - curY
                         local dw = goalW - curW
                         local dh = goalH - curH
-                        if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
-                            if curW ~= goalW or curH ~= goalH then
+                        if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 and math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
+                            if curX ~= goalX or curY ~= goalY or curW ~= goalW or curH ~= goalH then
+                                curX, curY = goalX, goalY
                                 curW, curH = goalW, goalH
+                                target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                                 target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                             return
                         end
                         local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        curX += dx * alpha
+                        curY += dy * alpha
                         curW += dw * alpha
                         curH += dh * alpha
+                        target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                         target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
                         if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
                             lastNotifiedW, lastNotifiedH = curW, curH
@@ -24185,9 +24369,109 @@ function panelManager.new(window: any)
         _window = window,
         _panels = {} :: { [string]: any },
         _groupPanels = {} :: { [any]: any },
+        _groupBindings = {} :: { [any]: { RBXScriptConnection } },
         _derivedCount = 0,
     }, panelManager)
     return self
+end
+
+local function pointInRect(point: Vector2, position: Vector2, size: Vector2): boolean
+    return point.X >= position.X and point.Y >= position.Y
+        and point.X <= position.X + size.X and point.Y <= position.Y + size.Y
+end
+
+function panelManager:_overlayPoint(point: Vector2): Vector2
+    local root = self._window._overlayRoot
+    local scale = math.max(0.5, self._window._scale or 1)
+    local rootPos = if root then root.AbsolutePosition else Vector2.zero
+    return Vector2.new((point.X - rootPos.X) / scale, (point.Y - rootPos.Y) / scale)
+end
+
+function panelManager:_mainRect(): (Vector2, Vector2)
+    local main = self._window._mainFrame
+    return main.AbsolutePosition, Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
+end
+
+function panelManager:_setDropPreview(panel: any, visible: boolean)
+    local zone = panel and panel._dropZone
+    if not zone then return end
+    zone.Visible = visible
+    if visible and not panel._dropTweened then
+        panel._dropTweened = true
+        zone.BackgroundTransparency = 1
+        runtime.tween(zone, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.78,
+        }, true)
+    elseif not visible then
+        panel._dropTweened = false
+    end
+end
+
+function panelManager:BindGroup(group: any, header: GuiObject)
+    if self._groupBindings[group] then return end
+    local win = self._window
+    local uis = runtime.UserInputService
+    if not uis then return end
+    local pending: { input: InputObject, start: Vector2, offset: Vector2, panel: any? }? = nil
+    local dragged = false
+
+    local function readPoint(input: InputObject): Vector2
+        if input.UserInputType == Enum.UserInputType.MouseMovement and typeof((uis :: any).GetMouseLocation) == "function" then
+            return (uis :: any):GetMouseLocation()
+        end
+        return Vector2.new(input.Position.X, input.Position.Y)
+    end
+
+    local began = header.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if win._destroyed or win._mainFrame.Visible == false then return end
+        local point = readPoint(input)
+        pending = { input = input, start = point, offset = point - group._panel.AbsolutePosition, panel = nil }
+        dragged = false
+    end)
+    local changed = uis.InputChanged:Connect(function(input)
+        if not pending then return end
+        if input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        local point = readPoint(input)
+        local delta = point - pending.start
+        if not dragged then
+            if delta.Magnitude < 8 then return end
+            local mainPos, mainSize = self:_mainRect()
+            if pointInRect(point, mainPos, mainSize) then return end
+            local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
+            local panel = self:DetachGroup(group, {
+                Title = group._title,
+                Size = Vector2.new(math.max(380, size.X), math.max(280, size.Y)),
+                Position = self:_overlayPoint(point - pending.offset),
+            })
+            pending.panel = panel
+            dragged = panel ~= nil
+            if dragged then
+                group._suppressNextHeaderClick = true
+                panel._dragOffset = pending.offset
+            end
+        end
+        if dragged and pending.panel and pending.panel:IsDetached() then
+            pending.panel:SetPosition(self:_overlayPoint(point - pending.offset))
+            local zone = pending.panel._dropZone
+            local zonePos = if zone then zone.AbsolutePosition else Vector2.zero
+            local zoneSize = if zone then Vector2.new(zone.AbsoluteSize.X, zone.AbsoluteSize.Y) else Vector2.zero
+            local overZone = zone ~= nil and pointInRect(point, zonePos, zoneSize)
+            self:_setDropPreview(pending.panel, overZone)
+            pending.panel._dropTargeted = overZone
+        end
+    end)
+    local ended = uis.InputEnded:Connect(function(input)
+        if not pending or (input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
+        local panel = pending.panel
+        local target = dragged and panel and panel._dropTargeted
+        pending = nil
+        dragged = false
+        if panel and panel:IsDetached() then
+            if target then panel:SnapBack() else self:_setDropPreview(panel, false) end
+        end
+    end)
+    self._groupBindings[group] = { began, changed, ended }
 end
 
 function panelManager:ResolvePanelId(group: any, explicitId: string?): (string, boolean)
@@ -24223,6 +24507,8 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     local viewFrame = group._panel or group._frame or group._container
     local origParent = if viewFrame then viewFrame.Parent else nil
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
+    local origAbsPos = if viewFrame then viewFrame.AbsolutePosition else Vector2.zero
+    local origAbsSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X, viewFrame.AbsoluteSize.Y) else Vector2.new(380, 280)
 
     local hostLayer = win._overlayRoot or win._mainFrame
     local tb = win._themeBinder
@@ -24231,7 +24517,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     local floatWin = instance.create("Frame", {
         Name = "DetachedPanel_" .. panelId,
-        Size = UDim2.fromOffset(math.clamp(sz.X, 180, 640), math.clamp(sz.Y, 140, 560)),
+        Size = UDim2.fromOffset(math.clamp(sz.X, 380, 640), math.clamp(sz.Y, 280, 560)),
         Position = UDim2.fromOffset(pos.X, pos.Y),
         BorderSizePixel = 0,
         ZIndex = 400,
@@ -24283,20 +24569,49 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     local floatPosition = Vector2.new(pos.X, pos.Y)
     local floatSize = Vector2.new(math.clamp(sz.X, 380, 640), math.clamp(sz.Y, 280, 560))
+    local panelObj: { [string]: any } = {
+        Id = panelId,
+        IsExplicitId = isExplicit,
+    }
+    local dropZone = instance.create("Frame", {
+        Name = "DockDropZone_" .. panelId,
+        Position = UDim2.fromOffset(mgr:_overlayPoint(origAbsPos).X, mgr:_overlayPoint(origAbsPos).Y),
+        Size = UDim2.fromOffset(math.max(160, origAbsSize.X / math.max(0.5, win._scale or 1)), math.max(120, origAbsSize.Y / math.max(0.5, win._scale or 1))),
+        BackgroundTransparency = 0.78,
+        BorderSizePixel = 0,
+        Visible = false,
+        Active = false,
+        ZIndex = 390,
+        Parent = hostLayer,
+    }) :: Frame
+    if tb then tb:bind(dropZone, "BackgroundColor3", "accent") end
+    instance.corner(dropZone, 8)
+    instance.stroke(dropZone, nil, 1, 0.35)
+    local function updateFloatingPreview()
+        local zonePos = dropZone.Position
+        local zoneSize = dropZone.Size
+        local framePos = floatWin.Position
+        local frameSize = floatWin.Size
+        local overlaps = framePos.X.Offset < zonePos.X.Offset + zoneSize.X.Offset
+            and framePos.X.Offset + frameSize.X.Offset > zonePos.X.Offset
+            and framePos.Y.Offset < zonePos.Y.Offset + zoneSize.Y.Offset
+            and framePos.Y.Offset + frameSize.Y.Offset > zonePos.Y.Offset
+        panelObj._dropTargeted = overlaps
+        mgr:_setDropPreview(panelObj, overlaps)
+    end
     local stopDrag = drag.makeDraggable(header, floatWin, {
         scaleFn = function() return win._scale or 1 end,
+        onMove = updateFloatingPreview,
         onEnd = function()
             floatPosition = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
             floatSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+            updateFloatingPreview()
+            if panelObj._dropTargeted then panelObj:SnapBack() else mgr:_setDropPreview(panelObj, false) end
         end,
     })
 
     local detached = true
     local edge = "Float"
-    local panelObj: { [string]: any } = {
-        Id = panelId,
-        IsExplicitId = isExplicit,
-    }
 
     function panelObj:IsDetached(): boolean
         return detached
@@ -24315,6 +24630,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     function panelObj:Reattach()
         if not detached then return end
         detached = false
+        if dropZone then dropZone.Visible = false end
         if stopDrag then pcall(stopDrag) end
         if viewFrame and origParent then
             viewFrame.Parent = origParent
@@ -24323,6 +24639,21 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         pcall(function() floatWin:Destroy() end)
         mgr._panels[panelId] = nil
         mgr._groupPanels[group] = nil
+    end
+
+    function panelObj:SnapBack()
+        if not detached or self._snapPending then return end
+        self._snapPending = true
+        mgr:_setDropPreview(self, false)
+        local targetPos = mgr:_overlayPoint(origAbsPos)
+        local scale = math.max(0.5, win._scale or 1)
+        runtime.tween(floatWin, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(targetPos.X, targetPos.Y),
+            Size = UDim2.fromOffset(math.max(380, origAbsSize.X / scale), math.max(280, origAbsSize.Y / scale)),
+        }, true)
+        task.delay(0.24, function()
+            if detached then self:Reattach() end
+        end)
     end
 
     function panelObj:Dock(targetEdge: string, sizePx: number?): boolean
@@ -24342,6 +24673,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     end
 
     panelObj._frame = floatWin
+    panelObj._dropZone = dropZone
     panelObj._getEdge = function() return edge end
     panelObj._setEdge = function(e: string) edge = e end
     self._panels[panelId] = panelObj
@@ -24359,10 +24691,44 @@ function panelManager:SetVisible(visible: boolean)
     end
 end
 
+function panelManager:Reflow()
+    local win = self._window
+    local scale = math.max(0.5, win._scale or 1)
+    local viewport = runtime.getViewportSize()
+    local maxW = viewport.X / scale
+    local maxH = viewport.Y / scale
+    for _, panel in pairs(self._panels) do
+        local frame = panel._frame
+        if frame then
+            local edge = panel._getEdge()
+            if edge == "Float" then
+                local width = frame.Size.X.Offset
+                local height = frame.Size.Y.Offset
+                frame.Position = UDim2.fromOffset(
+                    math.clamp(frame.Position.X.Offset, 0, math.max(0, maxW - width)),
+                    math.clamp(frame.Position.Y.Offset, 0, math.max(0, maxH - height))
+                )
+            elseif edge == "Left" then
+                frame.Position = UDim2.fromOffset(0, 0)
+            elseif edge == "Right" then
+                frame.Position = UDim2.new(1, -frame.Size.X.Offset, 0, 0)
+            elseif edge == "Top" then
+                frame.Position = UDim2.fromOffset(0, 0)
+            elseif edge == "Bottom" then
+                frame.Position = UDim2.new(0, 0, 1, -frame.Size.Y.Offset)
+            end
+        end
+    end
+end
+
 function panelManager:Destroy()
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
+    for group, connections in pairs(self._groupBindings) do
+        for _, connection in ipairs(connections) do pcall(function() connection:Disconnect() end) end
+        self._groupBindings[group] = nil
+    end
     table.clear(self._panels)
     table.clear(self._groupPanels)
 end
@@ -24413,6 +24779,7 @@ function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: numb
     end
 
     panel._setEdge(finalEdge)
+    panel._dockSize = clampedSize
     if panel.IsExplicitId and win._configManager and win._configManager.SetDockPreference then
         win._configManager:SetDockPreference(panel.Id, finalEdge, clampedSize)
     end
@@ -28326,20 +28693,20 @@ local style = {
         ProfileHeight = 46,
     },
 
-    -- Glassmorphism & Surface Opacities (prioritizing readability over transparency)
+    -- Glassmorphism & Surface Opacities (opaque enough to isolate gameplay behind the UI)
     Alpha = {
-        Window = 0.05,
-        Topbar = 0.06,
-        Sidebar = 0.06,
-        Panel = 0.07,
-        Overlay = 0.05,
-        OverlayBackdrop = 0.42,
+        Window = 0.06,
+        Topbar = 0.04,
+        Sidebar = 0.05,
+        Panel = 0.04,
+        Overlay = 0.03,
+        OverlayBackdrop = 0.5,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
-        RowHover = 0.25,
+        RowHover = 0.18,
         Input = 0.05,
-        Border = 0.15,
-        OverlayBorder = 0.1,
-        Divider = 0.45,
+        Border = 0.22,
+        OverlayBorder = 0.18,
+        Divider = 0.35,
         Disabled = 0.45,
         Shadow = 0.52,
         TooltipShadow = 0.48,

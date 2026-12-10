@@ -726,20 +726,45 @@ function window.new(framework: any, props: { [string]: any }?)
     tb:bind(gripH, "BackgroundColor3", "muted")
     tb:bind(gripV, "BackgroundColor3", "muted")
 
+    local resizeHandles = {
+        { Name = "ResizeLeft", Direction = "Left", Size = UDim2.new(0, 8, 1, -44), Position = UDim2.fromOffset(0, 22) },
+        { Name = "ResizeRight", Direction = "Right", Size = UDim2.new(0, 8, 1, -44), Position = UDim2.new(1, -8, 0, 22) },
+        { Name = "ResizeTop", Direction = "Top", Size = UDim2.new(1, -44, 0, 8), Position = UDim2.fromOffset(22, 0) },
+        { Name = "ResizeBottom", Direction = "Bottom", Size = UDim2.new(1, -44, 0, 8), Position = UDim2.new(0, 22, 1, -8) },
+        { Name = "ResizeTopLeft", Direction = "TopLeft", Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(0, 0) },
+        { Name = "ResizeTopRight", Direction = "TopRight", Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -22, 0, 0) },
+        { Name = "ResizeBottomLeft", Direction = "BottomLeft", Size = UDim2.fromOffset(22, 22), Position = UDim2.new(0, 0, 1, -22) },
+    }
+    local resizeEntries = { { handle = resizeGrip, direction = "BottomRight" } }
+    for _, spec in ipairs(resizeHandles) do
+        local handle = instance.create("TextButton", {
+            Name = spec.Name,
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = spec.Size,
+            Position = spec.Position,
+            ZIndex = 20,
+            Parent = surface,
+        }) :: TextButton
+        table.insert(resizeEntries, { handle = handle, direction = spec.Direction })
+    end
+
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
         AutoButtonColor = false,
-        AnchorPoint = Vector2.new(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(46, 46),
-        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(148, 34),
+        Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 13)
+    instance.corner(reopen, 17)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -749,15 +774,39 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = reopen,
     }) :: UIScale
 
-    local reopenIcon = icons.create("panel-top-open", {
-        Name = "RestoreIcon",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(20, 20),
-        Position = UDim2.fromScale(0.5, 0.5),
+    local reopenLead = icons.create(logoInput, {
+        Name = "LeadIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 10, 0.5, -7),
         ZIndex = 91,
         Parent = reopen,
     })
-    if reopenIcon then tb:bind(reopenIcon, "ImageColor3", "text") end
+    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
+
+    local reopenLabel = instance.create("TextLabel", {
+        Name = "Title",
+        Text = winTitle,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(31, 0),
+        Size = UDim2.new(1, -58, 1, 0),
+        ZIndex = 91,
+        Parent = reopen,
+    }) :: TextLabel
+    tb:bind(reopenLabel, "TextColor3", "text")
+
+    local reopenMax = icons.create("maximize-2", {
+        Name = "RestoreIcon",
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(1, -23, 0.5, -6),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
 
     local overlayRoot = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
@@ -839,6 +888,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _themeName = initialTheme,
         _density = "Standard",
         _collapsed = false,
+        _sidebarAutoCollapsed = false,
         _touch = false,
         _animations = true,
         Unloaded = false,
@@ -893,23 +943,43 @@ function window.new(framework: any, props: { [string]: any }?)
         end
     end
 
+    local reopenOffset = Vector2.new(0, 18)
+    local function applyReopenOffset(offset: Vector2)
+        local viewport = getViewportSize()
+        local scale = self._reopenScaleTarget or 1
+        local halfW = (reopen.Size.X.Offset * scale) * 0.5
+        local height = reopen.Size.Y.Offset * scale
+        local minX = -viewport.X * 0.5 + halfW + 8
+        local maxX = viewport.X * 0.5 - halfW - 8
+        local minY = 8
+        local maxY = viewport.Y - height - 8
+        if maxX < minX then minX, maxX = 0, 0 end
+        if maxY < minY then minY, maxY = 0, 0 end
+        local clampedX = math.clamp(offset.X, minX, maxX)
+        local clampedY = math.clamp(offset.Y, minY, maxY)
+        reopenOffset = Vector2.new(clampedX, clampedY)
+        reopen.Position = UDim2.new(0.5, math.round(clampedX), 0, math.round(clampedY))
+        self._reopenOffset = reopenOffset
+    end
     local function layoutReopenButton()
         local viewport = getViewportSize()
         local touchInput = runtime.UserInputService
         local touchSized = self._touch or (touchInput ~= nil and touchInput.TouchEnabled == true)
         local viewportScale = math.clamp(math.min(viewport.X / 1280, viewport.Y / 720), 0.85, 1.2)
-        local targetScale = viewportScale * (if touchSized then 1.08 else 1)
+        local targetScale = viewportScale * (if touchSized then 1.06 else 1)
 
-        reopen.AnchorPoint = Vector2.new(0.5, 0.5)
-        reopen.Position = UDim2.fromScale(0.5, 0.5)
-        reopen.Size = UDim2.fromOffset(if touchSized then 52 else 46, if touchSized then 52 else 46)
+        reopen.AnchorPoint = Vector2.new(0.5, 0)
+        reopen.Size = UDim2.fromOffset(if touchSized then 156 else 148, if touchSized then 38 else 34)
         self._reopenScaleTarget = targetScale
+        applyReopenOffset(reopenOffset)
         if reopen.Visible and self._animations then
             runtime.tween(reopenScale, runtime.Presets.Spring, { Scale = targetScale }, true)
         else
             reopenScale.Scale = targetScale
         end
     end
+    self._setReopenOffset = applyReopenOffset
+    self._reopenOffset = reopenOffset
     self._layoutReopenButton = layoutReopenButton
     layoutReopenButton()
 
@@ -948,6 +1018,14 @@ function window.new(framework: any, props: { [string]: any }?)
             self._scale = computeAutoScale(self._baseW, self._baseH)
             self._uiScale.Scale = self._scale
         end
+        local availableWidth = getViewportSize().X / math.max(0.5, self._scale)
+        if availableWidth < 740 and not self._collapsed then
+            self._sidebarAutoCollapsed = true
+            self:SetCollapsed(true)
+        elseif availableWidth >= 820 and self._sidebarAutoCollapsed then
+            self._sidebarAutoCollapsed = false
+            self:SetCollapsed(false)
+        end
         self._layoutReopenButton()
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         self._popover:Reflow()
@@ -967,6 +1045,7 @@ function window.new(framework: any, props: { [string]: any }?)
     end
 
     if vp.X < 740 then
+        self._sidebarAutoCollapsed = true
         self:SetCollapsed(true)
     end
 
@@ -983,21 +1062,36 @@ function window.new(framework: any, props: { [string]: any }?)
         pcall(cleanupBrandDrag)
         pcall(cleanupTopDrag)
     end
-    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
-        scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
-        onResize = function()
-            for _, t in ipairs(self._tabs) do
-                if t._selected then t:Reflow() end
-            end
-            self._popover:Reflow()
-        end,
-        onEnd = function()
-            self._baseW = math.max(380, main.Size.X.Offset)
-            self._baseH = math.max(280, main.Size.Y.Offset)
-            if self._configManager then self._configManager:MarkDirty() end
-        end,
-    }))
+    local function reflowAfterResize()
+        for _, t in ipairs(self._tabs) do
+            if t._selected then t:Reflow() end
+        end
+        self._layoutSignal:Fire()
+        if self._panelManager and self._panelManager.Reflow then
+            self._panelManager:Reflow()
+        end
+        self._popover:Reflow()
+    end
+    local resizeCleanups = {}
+    for _, entry in ipairs(resizeEntries) do
+        local handle = entry.handle
+        local cleanup = drag.makeResizable(handle, main, Vector2.new(380, 280), {
+            direction = entry.direction,
+            scaleFn = function() return self._scale end,
+            canStart = function() return instance.isInteractive(handle) and popMgr:CanInteract(handle) end,
+            onResize = reflowAfterResize,
+            onEnd = function()
+                self._baseW = math.max(380, main.Size.X.Offset)
+                self._baseH = math.max(280, main.Size.Y.Offset)
+                if self._configManager then self._configManager:MarkDirty() end
+            end,
+        })
+        table.insert(resizeCleanups, cleanup)
+    end
+    self._cleanupResize = initScope:add(function()
+        for _, cleanup in ipairs(resizeCleanups) do pcall(cleanup) end
+        table.clear(resizeCleanups)
+    end)
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -1024,8 +1118,55 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
+    -- Draggable ReopenPill with tap-vs-drag threshold and persistent offset.
+    local pillMoved = false
+    do
+        local pillDragStart = Vector2.zero
+        local pillStartOffset = reopenOffset
+        local pillDragging = false
+        local pillUis = runtime.UserInputService
+        local pillActiveConns: { RBXScriptConnection } = {}
+        local function stopPillDrag()
+            if not pillDragging then return end
+            pillDragging = false
+            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
+            table.clear(pillActiveConns)
+        end
+        reopen.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                stopPillDrag()
+                pillDragging = true
+                pillMoved = false
+                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+                pillStartOffset = reopenOffset
+                if pillUis then
+                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(chgInp)
+                        if not pillDragging then return end
+                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp.UserInputType == Enum.UserInputType.Touch then
+                            local delta = Vector2.new(chgInp.Position.X, chgInp.Position.Y) - pillDragStart
+                            if delta.Magnitude >= 6 then
+                                pillMoved = true
+                                self._setReopenOffset(Vector2.new(
+                                    pillStartOffset.X + delta.X / math.max(0.5, self._scale),
+                                    pillStartOffset.Y + delta.Y / math.max(0.5, self._scale)
+                                ))
+                            end
+                        end
+                    end))
+                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(endInp)
+                        if endInp.UserInputType == Enum.UserInputType.MouseButton1 or endInp.UserInputType == Enum.UserInputType.Touch then
+                            stopPillDrag()
+                        end
+                    end))
+                end
+            end
+        end)
+        initScope:add(stopPillDrag)
+    end
+
     reopen.MouseButton1Click:Connect(function()
-        self:SetVisible(true)
+        if not pillMoved then self:SetVisible(true) end
+        pillMoved = false
     end)
 
     local favHovered = false
@@ -1991,7 +2132,7 @@ function window:SetVisible(visible: boolean)
     if visible then
         if self._panelManager then self._panelManager:SetVisible(true) end
         if self._reopenBtn.Visible and self._animations then
-            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
             self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
             runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
             self._scope:delay(style.Timing.Tab, function()
@@ -2015,11 +2156,11 @@ function window:SetVisible(visible: boolean)
         self._reopenBtn.Visible = true
         if self._layoutReopenButton then self._layoutReopenButton() end
         if self._animations then
-            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
             self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
             runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
         else
-            self._reopenBtn.Position = UDim2.fromScale(0.5, 0.5)
+            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
             self._reopenScale.Scale = self._reopenScaleTarget or 1
         end
     end

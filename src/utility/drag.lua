@@ -163,18 +163,28 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { direction: string?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
+    local direction = opts.direction or "BottomRight"
+    local growsLeft = direction == "Left" or direction == "TopLeft" or direction == "BottomLeft"
+    local growsRight = direction == "Right" or direction == "TopRight" or direction == "BottomRight"
+    local growsTop = direction == "Top" or direction == "TopLeft" or direction == "TopRight"
+    local growsBottom = direction == "Bottom" or direction == "BottomLeft" or direction == "BottomRight"
     local resizing = false
     local activeInput: InputObject? = nil
     local useMousePoll = false
     local resizeStart = Vector2.zero
     local cachedScale = 1
-    local cachedMaxW = 1920
-    local cachedMaxH = 1080
+    local cachedViewport = Vector2.new(1920, 1080)
+    local startX = 0
+    local startY = 0
+    local curX = 0
+    local curY = 0
+    local goalX = 0
+    local goalY = 0
     local startW = target.Size.X.Offset
     local startH = target.Size.Y.Offset
     local curW = startW
@@ -189,8 +199,19 @@ function drag.makeResizable(
     local function updateSizeGoal(posX: number, posY: number)
         local dx = (posX - resizeStart.X) / cachedScale
         local dy = (posY - resizeStart.Y) / cachedScale
-        goalW = math.clamp(startW + dx, math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
-        goalH = math.clamp(startH + dy, math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+        local viewportW = cachedViewport.X / cachedScale
+        local viewportH = cachedViewport.Y / cachedScale
+        local maxW = if growsLeft then math.min(viewportW, startX + startW) elseif growsRight then math.min(viewportW, viewportW - startX) else startW
+        local maxH = if growsTop then math.min(viewportH, startY + startH) elseif growsBottom then math.min(viewportH, viewportH - startY) else startH
+        maxW = math.max(0, maxW)
+        maxH = math.max(0, maxH)
+
+        local proposedW = if growsLeft then startW - dx elseif growsRight then startW + dx else startW
+        local proposedH = if growsTop then startH - dy elseif growsBottom then startH + dy else startH
+        goalW = math.clamp(proposedW, math.min(min.X, maxW), math.max(min.X, maxW))
+        goalH = math.clamp(proposedH, math.min(min.Y, maxH), math.max(min.Y, maxH))
+        goalX = if growsLeft then startX + startW - goalW else startX
+        goalY = if growsTop then startY + startH - goalH else startY
     end
 
     local function stopResize()
@@ -201,6 +222,8 @@ function drag.makeResizable(
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         local fw, fh = math.round(goalW), math.round(goalH)
+        local fx, fy = math.round(goalX), math.round(goalY)
+        target.Position = UDim2.fromOffset(fx, fy)
         target.Size = UDim2.fromOffset(fw, fh)
         if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
@@ -220,17 +243,19 @@ function drag.makeResizable(
             resizing = true
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            local vp = getViewportSize()
-            cachedMaxW = (vp.X / cachedScale) - target.Position.X.Offset
-            cachedMaxH = (vp.Y / cachedScale) - target.Position.Y.Offset
+            cachedViewport = getViewportSize()
             useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
             if useMousePoll and uis then
                 resizeStart = (uis :: any):GetMouseLocation()
             else
                 resizeStart = Vector2.new(input.Position.X, input.Position.Y)
             end
+            startX = target.Position.X.Offset
+            startY = target.Position.Y.Offset
             startW = target.Size.X.Offset
             startH = target.Size.Y.Offset
+            curX, curY = startX, startY
+            goalX, goalY = startX, startY
             curW, curH = startW, startH
             goalW, goalH = startW, startH
             lastNotifiedW, lastNotifiedH = startW, startH
@@ -246,7 +271,9 @@ function drag.makeResizable(
                         if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
                             updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
                             if not stepSignal then
+                                curX, curY = goalX, goalY
                                 curW, curH = goalW, goalH
+                                target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                                 target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
@@ -260,19 +287,26 @@ function drag.makeResizable(
                             local mPos = (uis :: any):GetMouseLocation()
                             updateSizeGoal(mPos.X, mPos.Y)
                         end
+                        local dx = goalX - curX
+                        local dy = goalY - curY
                         local dw = goalW - curW
                         local dh = goalH - curH
-                        if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
-                            if curW ~= goalW or curH ~= goalH then
+                        if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 and math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
+                            if curX ~= goalX or curY ~= goalY or curW ~= goalW or curH ~= goalH then
+                                curX, curY = goalX, goalY
                                 curW, curH = goalW, goalH
+                                target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                                 target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                             return
                         end
                         local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        curX += dx * alpha
+                        curY += dy * alpha
                         curW += dw * alpha
                         curH += dh * alpha
+                        target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                         target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
                         if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
                             lastNotifiedW, lastNotifiedH = curW, curH

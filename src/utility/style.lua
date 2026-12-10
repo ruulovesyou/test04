@@ -72,20 +72,20 @@ local style = {
         ProfileHeight = 46,
     },
 
-    -- Glassmorphism & Surface Opacities (prioritizing readability over transparency)
+    -- Glassmorphism & Surface Opacities (opaque enough to isolate gameplay behind the UI)
     Alpha = {
-        Window = 0.05,
-        Topbar = 0.06,
-        Sidebar = 0.06,
-        Panel = 0.07,
-        Overlay = 0.05,
-        OverlayBackdrop = 0.42,
+        Window = 0.06,
+        Topbar = 0.04,
+        Sidebar = 0.05,
+        Panel = 0.04,
+        Overlay = 0.03,
+        OverlayBackdrop = 0.5,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
-        RowHover = 0.25,
+        RowHover = 0.18,
         Input = 0.05,
-        Border = 0.15,
-        OverlayBorder = 0.1,
-        Divider = 0.45,
+        Border = 0.22,
+        OverlayBorder = 0.18,
+        Divider = 0.35,
         Disabled = 0.45,
         Shadow = 0.52,
         TooltipShadow = 0.48,
