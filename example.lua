@@ -1,5 +1,5 @@
 --[[
-    Sub UI / UI Framework V19 - Full Live Prototype Showcase
+    Sub UI / UI Framework V20.0 - Full Live Prototype Showcase
     Supports any Lucide icon name (https://lucide.dev/icons/) OR custom "rbxassetid://..."
 ]]
 
@@ -10,7 +10,7 @@ local SubUI = chunk()
 
 -- 1. Create the main window (auto-scales cleanly for PC & Mobile when Scale = SubUI.Scale.Window or omitted)
 local Window = SubUI:CreateWindow({
-    Name = "SubUI V19",
+    Name = "SubUI V20",
     Logo = "layout-grid",
     Keybind = Enum.KeyCode.RightShift,
     Scale = SubUI.Scale.Window,
@@ -267,9 +267,233 @@ TabGen2:CreateButton({
     end,
 })
 
-SubUI.Notifier.new({
-    Title = "SubUI V19",
-    Content = "Obsidian Glass loaded. Press RightShift to toggle, Ctrl+K to search.",
-    Duration = 5,
+-- =========================================================================
+-- 8. SubUI V20.0 Showcase (All New Components, Layout, State, Theme & SDK)
+-- =========================================================================
+local CatV20 = Window:CreateCategory("V20 Showcase", "sparkles")
+local TabV20Widgets = CatV20:CreateTab("Widgets")
+local TabV20Layout = CatV20:CreateTab("Layout & Panels")
+local TabV20Tools = CatV20:CreateTab("State & DevTools")
+
+-- 8A. New Components (#26-#30) + Extensions (#21-#25)
+local GroupV20New = TabV20Widgets:CreateGroup({ Title = "New V20 Components", Icon = "layers", PanelId = "v20_widgets" })
+
+GroupV20New:CreateRadioGroup({
+    Flag = "v20_target_mode",
+    Title = "Target Mode (Radio)",
+    Options = {
+        { Id = "nearest", Title = "Nearest" },
+        { Id = "lowest", Title = "Lowest HP" },
+        { Id = "boss", Title = "Boss Priority" },
+    },
+    Default = "nearest",
+    Callback = function(v) print("[V20] Radio:", v) end,
+})
+
+GroupV20New:CreateCheckboxGroup({
+    Flag = "v20_esp_layers",
+    Title = "ESP Layers (Checkbox Group)",
+    Options = {
+        { Id = "box", Title = "Bounding Box" },
+        { Id = "name", Title = "Nameplate" },
+        { Id = "dist", Title = "Distance" },
+    },
+    Default = { "box", "name" },
+    Callback = function(v) print("[V20] CheckboxGroup:", table.concat(v, ", ")) end,
+})
+
+GroupV20New:CreatePriorityList({
+    Flag = "v20_loot_order",
+    Title = "Loot Priority (Reorderable)",
+    Items = {
+        { Id = "mythic", Title = "Mythic Drops" },
+        { Id = "gems", Title = "Gems & Currency" },
+        { Id = "potions", Title = "Potions" },
+    },
+    Callback = function(order) print("[V20] Priority:", table.concat(order, " > ")) end,
+})
+
+GroupV20New:CreateAutocomplete({
+    Flag = "v20_teleport_search",
+    Title = "Teleport Zone (Autocomplete)",
+    Placeholder = "Search zone...",
+    Suggestions = { "Spawn Hub", "Volcano Raid", "Frost Citadel", "Sky Sanctum", "Abyssal Vault" },
+    MaxResults = 4,
+    Callback = function(v) print("[V20] Autocomplete:", v) end,
+})
+
+GroupV20New:CreateImageViewer({
+    Title = "Map Preview (ImageViewer)",
+    Asset = "rbxassetid://0",
+    Height = 120,
+    MaxZoom = 4,
+})
+
+local GroupV20Ext = TabV20Widgets:CreateGroup("V20 Extensions", "sliders")
+
+local durationUnits = {
+    { Suffix = "ms", Factor = 1 },
+    { Suffix = "s", Factor = 1000 },
+}
+
+GroupV20Ext:CreateInput({
+    Flag = "v20_delay_ms",
+    Title = "Delay (Unit-Aware + Scrubbable)",
+    Mode = "number",
+    Default = 250,
+    Min = 0,
+    Max = 10000,
+    Step = 50,
+    Units = durationUnits,
+    DefaultUnit = "ms",
+    Scrubbable = true,
+    ScrubSensitivity = 1,
+    Callback = function(v) print("[V20] Canonical ms:", v) end,
+})
+
+GroupV20Ext:CreateSlider({
+    Flag = "v20_slider_dur",
+    Title = "Cooldown (Unit-Aware Slider)",
+    Min = 0,
+    Max = 5000,
+    Default = 1000,
+    Step = 100,
+    Units = durationUnits,
+    Unit = "ms",
+})
+
+local splitBtn = GroupV20Ext:CreateButton({
+    Title = "Split Action Button",
+    ButtonText = "Run",
+    Callback = function()
+        Window:Notify({
+            Title = "Primary Action",
+            Content = "Main button executed.",
+            Actions = {
+                { Title = "Undo", Callback = function() print("[V20] Actionable toast Undo clicked") end },
+            },
+        })
+    end,
+    SecondaryActions = {
+        { Title = "Run Quietly", Icon = "volume-x", Callback = function() print("[V20] Secondary: Quiet") end },
+        { Title = "Reset Defaults", Icon = "rotate-ccw", Danger = true, Callback = function() GroupV20Ext:ResetControls() end },
+    },
+})
+
+-- 8B. Layout (#13-#16) & Detachable / Dockable Panels (#19-#20)
+local GroupV20Layout = TabV20Layout:CreateGroup({ Title = "Stacks, Grid & Docking", Icon = "layout-grid", PanelId = "v20_dock_demo" })
+
+local hStack = GroupV20Layout:CreateContainer({ Direction = "Horizontal", Gap = 6 })
+hStack:AddButton("v20_stack_a", "HStack A", "A", function() print("[V20] HStack A") end)
+hStack:AddButton("v20_stack_b", "HStack B", "B", function() print("[V20] HStack B") end)
+
+local grid = GroupV20Layout:CreateGrid({ MinCellWidth = 140, MaxColumns = 2, CellHeight = 34, Gap = 6 })
+grid:AddToggle("v20_grid_1", "Grid Cell 1", true)
+grid:AddToggle("v20_grid_2", "Grid Cell 2", false)
+
+local activePanel = nil
+GroupV20Layout:CreateButton({
+    Title = "Detach / Dock Panel",
+    ButtonText = "Toggle Detach",
+    Callback = function()
+        if activePanel and activePanel:IsDetached() then
+            activePanel:Reattach()
+            activePanel = nil
+        else
+            activePanel = GroupV20Layout:Detach({ Title = "Detached Layout Panel" })
+            if activePanel then
+                Window:DockPanel(activePanel, "Right", 280)
+            end
+        end
+    end,
+})
+
+-- 8C. State Transactions (#09-#11), Theme Studio (#34-#36), SDK (#38), Diagnostics (#39-#40), Tour (#25)
+local GroupV20Dev = TabV20Tools:CreateGroup("State, Theme Studio & SDK", "wrench")
+
+local computedSummary = Window:Computed({ "v20_delay_ms" }, function(vals)
+    return "Delay = " .. tostring(vals.v20_delay_ms or 0) .. " ms"
+end)
+
+GroupV20Dev:CreateButton({
+    Title = "Atomic Transaction",
+    ButtonText = "Commit Batch",
+    Callback = function()
+        local ok, err = Window:Transaction(function(tx)
+            tx:Set("v20_target_mode", "boss")
+            tx:Set("v20_delay_ms", 500)
+        end)
+        print("[V20] Transaction:", ok, err, computedSummary:Get())
+    end,
+})
+
+GroupV20Dev:CreateButton({
+    Title = "Scoped Reset (Widgets Group)",
+    ButtonText = "Reset Group",
+    Callback = function()
+        local n = GroupV20New:ResetControls()
+        print("[V20] Scoped reset count:", n)
+    end,
+})
+
+GroupV20Dev:CreateButton({
+    Title = "Theme Studio (Draft Preview)",
+    ButtonText = "Open Studio",
+    Callback = function()
+        local studio = Window:OpenThemeStudio()
+        local harmony = studio:GenerateHarmony("#4A90E2", "complementary")
+        local audit = studio:AuditContrast()
+        print("[V20] Harmony accent:", harmony.accent, "| Contrast issues:", #audit.issues)
+        studio:Cancel()
+    end,
+})
+
+GroupV20Dev:CreateButton({
+    Title = "UI Diagnostics & Issue Bundle",
+    ButtonText = "Collect",
+    Callback = function()
+        local diag = Window:CollectUIDiagnostics({ Layout = true, Contrast = true, Resources = true })
+        local okB, resB = Window:ExportIssueBundle({ PreviewOnly = true })
+        print("[V20] Modality:", Window:GetInputModality(), "| Layout issues:", #diag.layoutIssues, "| Bundle ok:", okB, resB and #resB.json or 0)
+    end,
+})
+
+GroupV20Dev:CreateButton({
+    Title = "Contextual Onboarding Tour",
+    ButtonText = "Start Tour",
+    Callback = function()
+        local tour = Window:StartTour({
+            { Target = splitBtn._row, Title = "Split Button", Text = "Use the chevron for secondary actions." },
+        }, {
+            OnFinish = function(reason) print("[V20] Tour finished:", reason) end,
+        })
+        task.delay(2, function() tour.Next() end)
+    end,
+})
+
+pcall(function()
+    SubUI:RegisterComponent({
+        kind = "ExampleBanner",
+        mount = function(ctx)
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.new(1, 0, 0, 26)
+            lbl.BackgroundTransparency = 1
+            lbl.Text = "Custom SDK Component mounted via SubUI:RegisterComponent"
+            lbl.TextSize = 11
+            lbl.TextColor3 = ctx.theme:get("muted")
+            lbl.Parent = ctx.parent
+            return { root = lbl }
+        end,
+    })
+    GroupV20Dev:CreateCustom("ExampleBanner", {})
+end)
+
+Window:Notify({
+    Title = "SubUI V20.0",
+    Content = "Obsidian Glass V20 loaded. RightShift to toggle, Ctrl+K to search.",
+    Duration = 6,
     Icon = "sparkles",
+    Actions = {
+        { Title = "Open V20 Tab", Callback = function() Window:SelectTab("Widgets") end },
+    },
 })
