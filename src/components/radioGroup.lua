@@ -1,0 +1,118 @@
+--!strict
+-- src/components/radioGroup.lua
+-- Single-select Radio Group (radius 6, hover token / dark brightness 40, gap 5)
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+
+local radioGroup = {}
+radioGroup.__index = radioGroup
+
+local function normalizeOptions(raw: any): { { Id: string, Title: string } }
+    local out = {}
+    if typeof(raw) ~= "table" then return out end
+    for _, item in ipairs(raw) do
+        if typeof(item) == "string" then
+            table.insert(out, { Id = item, Title = item })
+        elseif typeof(item) == "table" and (item.Id or item.id) then
+            local id = tostring(item.Id or item.id)
+            table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+        end
+    end
+    return out
+end
+
+function radioGroup.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or ("radio_" .. tostring(math.random(1000, 9999)))
+    local title = tostring(p.Title or p.title or "Radio Group")
+    local options = normalizeOptions(p.Options or p.options)
+    local allowNone = p.AllowNone == true or p.allowNone == true
+    local defaultVal = p.Default or p.default or (if not allowNone and options[1] then options[1].Id else nil)
+    local cb = p.Callback or p.callback
+
+    local optIds = {}
+    for _, o in ipairs(options) do table.insert(optIds, o.Id) end
+
+    reg:register({
+        flag = flag,
+        type = "string",
+        default = defaultVal,
+        options = if #optIds > 0 then optIds else nil,
+        persist = p.Persist ~= false and p.persist ~= false,
+    })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, {
+        flag = flag,
+        title = title,
+        stacked = true,
+        hideAccessories = p.HideAccessories == true,
+    })
+
+    local listFrame = instance.create("Frame", {
+        Name = "RadioOptions",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+
+    local buttons: { [string]: TextButton } = {}
+    local function paint(selectedId: any)
+        for id, btn in pairs(buttons) do
+            local isSel = (id == selectedId)
+            tb:bind(btn, "BackgroundColor3", if isSel then "selected" else "hover")
+            tb:bind(btn, "TextColor3", if isSel then "text" else "muted")
+        end
+    end
+
+    for _, opt in ipairs(options) do
+        local btn = instance.create("TextButton", {
+            Name = "Radio_" .. opt.Id,
+            Size = UDim2.new(1, 0, 0, 26),
+            Text = opt.Title,
+            TextSize = 12,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            Parent = listFrame,
+        }) :: TextButton
+        instance.corner(btn, 6)
+        buttons[opt.Id] = btn
+        btn.MouseButton1Click:Connect(function()
+            local cur = reg:get(flag)
+            if cur == opt.Id and allowNone then
+                reg:set(flag, nil)
+            else
+                reg:set(flag, opt.Id)
+            end
+        end)
+    end
+
+    reg:on(flag, function(val, old, meta)
+        paint(val)
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, val, old)
+        end
+    end)
+    paint(reg:get(flag))
+
+    local self = setmetatable({
+        _flag = flag,
+        _row = rowMeta.row,
+        _window = win,
+        _options = options,
+    }, radioGroup)
+    function self:Set(v: any) reg:set(flag, v) end
+    function self:Get(): any return reg:get(flag) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    parentGroup:_registerElement(self, flag, title, "RadioGroup", p)
+    return self
+end
+
+return radioGroup

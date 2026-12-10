@@ -1,6 +1,6 @@
-# SubUI V19.1 Documentation
+# SubUI V20.0 Documentation
 
-Complete reference for booting SubUI V19.1, building windows, tabs, sections, and components, managing flags and configurations, configuring `SecureMode V3.0`, and using live GitHub updates.
+Complete reference for booting SubUI V20.0, building windows, tabs, sections, and components, managing flags, transactions, and configurations, configuring `SecureMode V3.0`, Theme Studio, Component SDK, and live GitHub updates.
 
 ---
 
@@ -313,3 +313,33 @@ SubUI.UpdateManager.checkUpdates({ force = true })
 ```lua
 Window:Unload()
 ```
+
+
+---
+
+## SubUI V20.0 Additive APIs
+
+### State & Transactions
+- `Window:Transaction(fn)`: Atomic multi-flag staging (`tx:Set(flag, val)`, `tx:Reset(flag)`). Synchronous only; aborts on invalid value or yield.
+- `Window:Subscribe(flags, fn)`: Reactive multi-flag observer returning an unsubscribe function.
+- `Window:Computed(deps, computeFn)`: Presentation-only computed handle (`Get()`, `OnChanged(fn)`, `Destroy()`).
+- `Group:ResetControls(opts?)`: Resets owned resettable flags in one transaction (`{ IncludeNested?, Confirm?, ConfirmText? }`).
+
+### Layout, Panels & Navigation
+- `Group:CreateContainer(props)` / `Group:CreateGrid(props)`: Native `UIListLayout` (`HStack`/`VStack`) and `UIGridLayout` containers.
+- `Group:Detach(opts?)` / `Panel:Reattach()` / `Window:DockPanel(panel, edge, size?)`: Detachable group panels and edge docking (`"Left"|"Right"|"Top"|"Bottom"|"Float"`).
+- `Window:GetInputModality()` / `Window:OnInputModalityChanged(fn)`: Window-level modality detection (`"MouseKeyboard"|"Touch"|"Gamepad"`).
+- `Window:GetResourceCounts()`: On-demand scope resource counts (`connections`, `instances`, `timers`, `tweens`, `children`).
+
+### Component Extensions & New Widgets
+- `Button`: `SecondaryActions = { { Title, Icon?, Callback, Danger?, Disabled?, Confirm? } }`
+- `Input` / `Slider`: `Units = { { Suffix, Factor } }`, `DefaultUnit?`, and `Scrubbable = true` (numeric `Input`).
+- `Tooltip`: `Pinnable = true` + `tooltip:Unpin()`.
+- `Window:StartTour(steps, opts?)`: Contextual onboarding tour (`Next`, `Back`, `Skip`, `GetStep`, `Destroy`).
+- New factories (+ `Tab:Create*` and Gen2 `Add*` shorthands): `CreateRadioGroup` / `AddRadio`, `CreateCheckboxGroup` / `AddCheckboxGroup`, `CreatePriorityList` / `AddPriorityList`, `CreateAutocomplete` / `AddAutocomplete`, `CreateImageViewer` / `AddImageViewer`.
+- `Notify`: `Actions = { { Title, Callback } }` (max 3, 6 s default TTL).
+
+### Theme Studio, SDK & Diagnostics
+- `Window:OpenThemeStudio()`: Draft-based live theme editor with `GenerateHarmony` and `AuditContrast`.
+- `SubUI:RegisterComponent(desc)` & `Group:CreateCustom(kind, props)`: Local Component SDK.
+- `Window:CollectUIDiagnostics(opts?)` & `Window:ExportIssueBundle(opts?)`: On-demand layout/contrast diagnostics and redacted local issue bundle export.

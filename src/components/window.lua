@@ -16,6 +16,11 @@ local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
+local inputModality = require(utility.inputModality)
+local focusNavigator = require(utility.focusNavigator)
+local panelManager = require(utility.panelManager)
+local uiDiagnostics = require(utility.uiDiagnostics)
+local themeStudio = require(script.Parent.themeStudio)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -854,6 +859,10 @@ function window.new(framework: any, props: { [string]: any }?)
     self._popover = popMgr
     self._tooltip = tipMgr
     self._notification = notifStack
+    self._motionBudget = nil
+    self._inputModality = nil
+    self._focusNavigator = nil
+    self._panelManager = nil
 
     local ws = runtime.Workspace
     self._vpConn = nil
@@ -2040,8 +2049,56 @@ function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
+function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
+    return self._registry:transaction(fn)
+end
+
+function window:Subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
+    return self._registry:subscribe(flags, fn)
+end
+
+function window:Computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
+    return self._registry:computed(deps, computeFn)
+end
+
 function window:GetSecurityDiagnostics(): { [string]: any }
     return security.getDiagnostics(self._security)
+end
+
+function window:GetResourceCounts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
+    if self._lifecycle and typeof(self._lifecycle.counts) == "function" then
+        return self._lifecycle:counts()
+    end
+    return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
+end
+
+function window:_ensureInputModality()
+    if not self._inputModality then
+        self._inputModality = inputModality.new(self, self._lifecycle)
+    end
+    return self._inputModality
+end
+
+function window:_ensureFocusNavigator()
+    if not self._focusNavigator then
+        self._focusNavigator = focusNavigator.new(self, self._lifecycle, self:_ensureInputModality(), self._themeBinder)
+    end
+    return self._focusNavigator
+end
+
+function window:_ensurePanelManager()
+    if not self._panelManager then
+        self._panelManager = panelManager.new(self)
+    end
+    return self._panelManager
+end
+
+function window:GetInputModality(): string
+    return self:_ensureInputModality():Get()
+end
+
+function window:OnInputModalityChanged(fn: (mode: string) -> ()): () -> ()
+    return self:_ensureInputModality():OnChanged(fn)
 end
 
 function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
@@ -2049,6 +2106,83 @@ function window:AuditAssets(): { clean: boolean, count: number, violations: { an
         return { clean = true, count = 0, violations = {} }
     end
     return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
+end
+
+function window:StartTour(
+    steps: { { Target: any, Title: string?, Text: string?, Placement: string?, OnEnter: (() -> ())? } },
+    opts: { OnStep: ((idx: number, step: any) -> ())?, OnFinish: ((reason: string) -> ())? }?
+)
+    local o = opts or {}
+    local idx = 0
+    local finished = false
+    local tip = self._tooltip
+    local nav = self._focusNavigator
+
+    local function finish(reason: string)
+        if finished then return end
+        finished = true
+        if tip and tip.Unpin then tip:Unpin() end
+        if nav and nav.PopOverlay then nav:PopOverlay() end
+        if typeof(o.OnFinish) == "function" then
+            pcall(o.OnFinish, reason)
+        end
+    end
+
+    local function resolveTarget(rawTarget: any): GuiObject?
+        local t = if typeof(rawTarget) == "function" then rawTarget() else rawTarget
+        if t and typeof(t) == "table" or typeof(t) == "Instance" then
+            if (t :: any).Parent ~= nil and (t :: any).Visible ~= false then
+                return t :: GuiObject
+            end
+        end
+        return nil
+    end
+
+    local function advance(dir: number)
+        if finished then return end
+        local nextIdx = idx + dir
+        while nextIdx >= 1 and nextIdx <= #steps do
+            local st = steps[nextIdx]
+            local target = resolveTarget(st.Target)
+            if target then
+                idx = nextIdx
+                if typeof(st.OnEnter) == "function" then pcall(st.OnEnter) end
+                if typeof(o.OnStep) == "function" then pcall(o.OnStep, idx, st) end
+                if tip then
+                    tip:Show(target, tostring(st.Text or st.Title or ""), { Pinnable = true })
+                end
+                return
+            end
+            nextIdx += (if dir >= 0 then 1 else -1)
+        end
+        finish(if idx == 0 then "skipped" else "completed")
+    end
+
+    advance(1)
+
+    return {
+        Next = function() advance(1) end,
+        Back = function() advance(-1) end,
+        Skip = function() finish("skipped") end,
+        GetStep = function() return idx end,
+        Destroy = function() finish("destroyed") end,
+    }
+end
+
+function window:OpenThemeStudio()
+    return themeStudio.open(self)
+end
+
+function window:CollectUIDiagnostics(opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean? }?)
+    return uiDiagnostics.collect(self, opts)
+end
+
+function window:ExportIssueBundle(opts: { PreviewOnly: boolean?, Filename: string? }?)
+    return uiDiagnostics.exportIssueBundle(self, opts)
+end
+
+function window:DockPanel(panelOrId: any, edge: string, sizePx: number?): boolean
+    return self:_ensurePanelManager():DockPanel(panelOrId, edge, sizePx)
 end
 
 function window:Detach()

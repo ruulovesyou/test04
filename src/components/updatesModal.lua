@@ -15,20 +15,20 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local tb = win._themeBinder
     local fw = win._framework
 
-    popMgr:Open("Updates", anchor, "update", 370, 304, function(body)
+    popMgr:Open("Updates", anchor, "update", 360, 340, function(body)
         if onRead then pcall(onRead) end
 
-        -- Filled Surface 1: Version block (#252525)
+        -- Filled Surface 1: Version block
         local verCard = instance.create("Frame", {
             Name = "VersionBlock",
-            Size = UDim2.new(1, 0, 0, 62),
+            Size = UDim2.new(1, 0, 0, 64),
             BackgroundColor3 = tb:get("filledSection"),
             BorderSizePixel = 0,
             LayoutOrder = 1,
             ZIndex = 63,
             Parent = body,
         })
-        instance.corner(verCard, 10)
+        instance.corner(verCard, 8)
         instance.padding(verCard, 10, 12, 10, 12)
         tb:bind(verCard, "BackgroundColor3", "filledSection")
 
@@ -48,7 +48,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local verMeta = instance.create("TextLabel", {
             Name = "VersionMeta",
-            Text = "Obsidian Glass  •  V19.1",
+            Text = "Obsidian Glass  •  V20.0",
             Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
@@ -97,14 +97,14 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         -- Filled Surface 2: Scrollable Release Notes block (#252525)
         local notesCard = instance.create("Frame", {
             Name = "ReleaseNotesBlock",
-            Size = UDim2.new(1, 0, 0, 138),
+            Size = UDim2.new(1, 0, 0, 172),
             BackgroundColor3 = tb:get("filledSection"),
             BorderSizePixel = 0,
             LayoutOrder = 2,
             ZIndex = 63,
             Parent = body,
         })
-        instance.corner(notesCard, 10)
+        instance.corner(notesCard, 8)
         instance.padding(notesCard, 10, 12, 10, 12)
         tb:bind(notesCard, "BackgroundColor3", "filledSection")
 

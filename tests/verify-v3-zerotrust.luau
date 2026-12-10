@@ -60,7 +60,7 @@ getgenv = function() return {} end
 local SubUI = require("./dist/SubUI")
 
 print("[1/5] Testing version constants...")
-assertEq(SubUI.Version, "19.1", "SubUI.Version == 19.1")
+assertEq(SubUI.Version, "20.0", "SubUI.Version == 20.0")
 assertEq(SubUI.Security.VERSION, "3.0", "SubUI.Security.VERSION == 3.0")
 
 print("[2/5] Testing StorageGuardian path traversal & schema validation...")
@@ -196,7 +196,7 @@ assertEq(okM3, false, "Oversized title rejected")
 print("[5/5] Testing extended V3 SecurityDiagnostics...")
 local diag = SubUI:GetSecurityDiagnostics()
 assertEq(diag.securityVersion, "3.0", "diag.securityVersion == 3.0")
-assertEq(diag.subuiVersion, "19.1", "diag.subuiVersion == 19.1")
+assertEq(diag.subuiVersion, "20.0", "diag.subuiVersion == 20.0")
 assertTrue(type(diag.networkPolicy) == "table", "diag.networkPolicy present")
 assertTrue(type(diag.storagePolicy) == "table", "diag.storagePolicy present")
 assertTrue(type(diag.policyViolations) == "table" and diag.policyViolations.total >= 4, "diag.policyViolations tracked")

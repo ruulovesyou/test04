@@ -69,7 +69,9 @@ function notification:Notify(props: NotifyInput)
     local rawHeading = if isTbl then (p.Title or p.title) else nil
     local msg = runtime.escapeRichText(tostring(rawMsg))
     local heading = if rawHeading ~= nil then runtime.escapeRichText(tostring(rawHeading)) else nil
-    local ttl = if isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or 3.5) else 3.5
+    local actions = if isTbl then (p.Actions or p.actions) else nil
+    local hasActions = typeof(actions) == "table" and #actions > 0
+    local ttl = if isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or (if hasActions then 6 else 3.5)) else (if hasActions then 6 else 3.5)
     local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else "check"
     local isCustomIcon = icons.isCustomAsset(iconInput)
     local animated = if self._animatedFn then self._animatedFn() else true
@@ -174,9 +176,11 @@ function notification:Notify(props: NotifyInput)
     end
 
     local dismissed = false
+    local settled = false
     local function dismiss()
         if dismissed or not slot.Parent then return end
         dismissed = true
+        settled = true
         local idx = table.find(self._toasts, slot)
         if idx then table.remove(self._toasts, idx) end
 

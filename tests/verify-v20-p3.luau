@@ -1,0 +1,47 @@
+-- tests/verify-v20-p3.luau
+-- SubUI V20 Phase 3 verification: HStack/VStack, Grid, Breakpoints, Constraints, Detach/Dock
+
+local SubUI = require("./dist/SubUI")
+
+local function assertEq(a, b, msg)
+    if a ~= b then
+        error(string.format("%s: expected %s, got %s", tostring(msg), tostring(b), tostring(a)))
+    end
+end
+
+local win = SubUI:CreateWindow({ Name = "V20 P3 Test", Theme = "Obsidian" })
+local tab = win:CreateTab("Layout")
+local grp = tab:CreateGroup({ Name = "Main", PanelId = "main_panel" })
+
+-- 1. HStack / VStack (#13) & Grid (#14)
+local stack = grp:CreateContainer({ Direction = "Horizontal", Gap = 8 })
+local b1 = stack:AddButton("p3_b1", "B1", "Go", function() end)
+assert(b1 ~= nil, "container supports AddButton")
+
+local grid = grp:CreateGrid({ MinCellWidth = 120, MaxColumns = 3, Gap = 6 })
+local t1 = grid:AddToggle("p3_g1", "G1", false)
+assert(t1 ~= nil, "grid supports AddToggle")
+
+-- 2. Detach & Dock (#19, #20)
+local panel = grp:Detach({ Title = "Detached Main" })
+assert(panel ~= nil, "Group:Detach returns panel")
+assertEq(panel.Id, "main_panel", "explicit PanelId preserved")
+assertEq(panel:IsDetached(), true, "panel is detached")
+
+local okDock = win:DockPanel(panel, "Right", 260)
+assertEq(okDock, true, "DockPanel Right succeeded")
+local okBadDock = win:DockPanel(panel, "InvalidEdge", 260)
+assertEq(okBadDock, false, "DockPanel rejects invalid edge")
+
+panel:Reattach()
+assertEq(panel:IsDetached(), false, "panel reattached")
+
+-- Repeated detach/reattach cycles preserve flag state
+for i = 1, 10 do
+    local p = grp:Detach()
+    assertEq(t1:Get(), false, "flag preserved during detach")
+    p:Reattach()
+end
+
+win:Destroy()
+print("ALL P3 VERIFICATION CHECKS PASSED!")

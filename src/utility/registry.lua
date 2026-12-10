@@ -56,6 +56,12 @@ function registry.new(): Registry
         _pendingValues = {} :: { [string]: any },
         _signals = {} :: { [string]: any },
         _globalSignal = signal.new(),
+        _subscribers = {} :: { any },
+        _computeds = {} :: { any },
+        _inTx = false,
+        _dispatching = false,
+        _reentrantQueue = {} :: { any },
+        _activeFlags = {} :: { [string]: boolean },
     }, registry)
     return (self :: any) :: Registry
 end
@@ -403,6 +409,235 @@ function registry:restore(data: { [string]: any }, opts: RestoreOptions?)
             end
         end
     end
+end
+
+function registry:validateStrict(spec: ControlSpec, val: any): (boolean, any, string?)
+    if not spec then
+        return false, nil, "unknown_flag"
+    end
+    local t = spec.type
+    if t == "boolean" or t == "toggle" or t == "checkbox" then
+        if typeof(val) ~= "boolean" then
+            return false, nil, "expected_boolean"
+        end
+        return true, val, nil
+    elseif t == "number" or t == "slider" then
+        if typeof(val) ~= "number" or val ~= val or val == math.huge or val == -math.huge then
+            return false, nil, "invalid_number"
+        end
+        if spec.min and val < spec.min then return false, nil, "below_min" end
+        if spec.max and val > spec.max then return false, nil, "above_max" end
+        return true, val, nil
+    elseif t == "string" or t == "input" or t == "dropdown" or t == "segmented" then
+        if typeof(val) ~= "string" then
+            return false, nil, "expected_string"
+        end
+        if spec.options and #spec.options > 0 and not table.find(spec.options, val) then
+            return false, nil, "invalid_option"
+        end
+        return true, val, nil
+    elseif t == "multi" or t == "table" then
+        if typeof(val) ~= "table" then
+            return false, nil, "expected_table"
+        end
+        return true, cloneValue(val), nil
+    end
+    return true, self:validate(spec, val), nil
+end
+
+function registry:transaction(fn: (tx: any) -> ()): (boolean, string?)
+    if typeof(fn) ~= "function" then
+        return false, "invalid_transaction_fn"
+    end
+    if self._dispatching then
+        if #self._reentrantQueue >= 64 then
+            return false, "transaction_reentrant_limit"
+        end
+        table.insert(self._reentrantQueue, fn)
+        return true, nil
+    end
+
+    local staged: { { flag: string, value: any } } = {}
+    local stagedMap: { [string]: any } = {}
+    local txObj = {
+        Set = function(_, flag: string, val: any)
+            local spec = self._controls[flag]
+            if not spec then
+                error("unknown_flag:" .. tostring(flag))
+            end
+            local ok, norm, err = self:validateStrict(spec, val)
+            if not ok then
+                error("validation_failed:" .. tostring(err))
+            end
+            if stagedMap[flag] == nil then
+                table.insert(staged, { flag = flag, value = norm })
+            else
+                for _, item in ipairs(staged) do
+                    if item.flag == flag then
+                        item.value = norm
+                        break
+                    end
+                end
+            end
+            stagedMap[flag] = norm
+        end,
+        Reset = function(selfTx, flag: string)
+            local spec = self._controls[flag]
+            if not spec then
+                error("unknown_flag:" .. tostring(flag))
+            end
+            selfTx:Set(flag, spec.default)
+        end,
+    }
+
+    local co = coroutine.create(function()
+        fn(txObj)
+    end)
+    local okRun, errRun = coroutine.resume(co)
+    if not okRun then
+        return false, tostring(errRun)
+    end
+    if coroutine.status(co) == "suspended" then
+        return false, "transaction_yield"
+    end
+
+    -- Commit all values first so every observer sees the full state
+    local changedList: { { flag: string, old: any, new: any } } = {}
+    local changedSet: { [string]: boolean } = {}
+    for _, item in ipairs(staged) do
+        local old = self._values[item.flag]
+        if not valuesEqual(old, item.value) then
+            self._values[item.flag] = item.value
+            table.insert(changedList, { flag = item.flag, old = old, new = item.value })
+            changedSet[item.flag] = true
+        end
+    end
+
+    self._dispatching = true
+    local meta: SetMeta = { source = "transaction" }
+    for _, ch in ipairs(changedList) do
+        if self._signals[ch.flag] then
+            self._signals[ch.flag]:Fire(ch.new, ch.old, meta)
+        end
+        self._globalSignal:Fire(ch.flag, ch.new, ch.old, meta)
+    end
+
+    -- Notify computed values
+    for _, comp in ipairs(table.clone(self._computeds)) do
+        if not comp._destroyed then
+            local hit = false
+            for _, dep in ipairs(comp._deps) do
+                if changedSet[dep] then hit = true break end
+            end
+            if hit then
+                comp:_recompute()
+            end
+        end
+    end
+
+    -- Notify Subscribe callbacks once per transaction
+    for _, sub in ipairs(table.clone(self._subscribers)) do
+        if not sub._destroyed then
+            local hitFlags: { string } = {}
+            local vals: { [string]: any } = {}
+            for _, f in ipairs(sub.flags) do
+                vals[f] = self._values[f]
+                if changedSet[f] then
+                    table.insert(hitFlags, f)
+                end
+            end
+            if #hitFlags > 0 then
+                pcall(sub.fn, vals, hitFlags)
+            end
+        end
+    end
+    self._dispatching = false
+
+    -- Drain reentrant queue (bounded)
+    while #self._reentrantQueue > 0 do
+        local nextFn = table.remove(self._reentrantQueue, 1)
+        if nextFn then
+            self:transaction(nextFn)
+        end
+    end
+
+    return true, nil
+end
+
+function registry:subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
+    if typeof(flags) ~= "table" or #flags == 0 or typeof(fn) ~= "function" then
+        error("invalid_subscription")
+    end
+    for _, f in ipairs(flags) do
+        if self._activeFlags[f] then
+            error("subscription_cycle:" .. tostring(f))
+        end
+    end
+    local sub = { flags = table.clone(flags), fn = fn, _destroyed = false }
+    table.insert(self._subscribers, sub)
+    return function()
+        sub._destroyed = true
+        local idx = table.find(self._subscribers, sub)
+        if idx then table.remove(self._subscribers, idx) end
+    end
+end
+
+function registry:computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
+    if typeof(deps) ~= "table" or typeof(computeFn) ~= "function" then
+        error("invalid_computed")
+    end
+    for _, d in ipairs(deps) do
+        if self._activeFlags[d] then
+            error("computed_cycle:" .. tostring(d))
+        end
+    end
+    local sig = signal.new()
+    local comp = {
+        _deps = table.clone(deps),
+        _fn = computeFn,
+        _sig = sig,
+        _destroyed = false,
+        _value = nil :: any,
+    }
+    function comp:_recompute()
+        if self._destroyed then return end
+        local vals: { [string]: any } = {}
+        for _, d in ipairs(self._deps) do
+            vals[d] = registry.get(registry :: any, d)
+        end
+        local ok, res = pcall(self._fn, vals)
+        if ok and not valuesEqual(self._value, res) then
+            local old = self._value
+            self._value = res
+            self._sig:Fire(res, old)
+        end
+    end
+    -- Bind to registry instance
+    comp._recompute = function(selfComp: any)
+        if selfComp._destroyed then return end
+        local vals: { [string]: any } = {}
+        for _, d in ipairs(selfComp._deps) do
+            vals[d] = self:get(d)
+        end
+        local ok, res = pcall(selfComp._fn, vals)
+        if ok and not valuesEqual(selfComp._value, res) then
+            local old = selfComp._value
+            selfComp._value = res
+            selfComp._sig:Fire(res, old)
+        end
+    end
+    comp:_recompute()
+    table.insert(self._computeds, comp)
+    return {
+        Get = function() return comp._value end,
+        OnChanged = function(_, cb) return comp._sig:Connect(cb) end,
+        Destroy = function()
+            comp._destroyed = true
+            comp._sig:Destroy()
+            local idx = table.find(self._computeds, comp)
+            if idx then table.remove(self._computeds, idx) end
+        end,
+    }
 end
 
 function registry:destroy()

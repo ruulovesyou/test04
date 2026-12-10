@@ -502,6 +502,9 @@ function popover:CloseTop()
     end
 
     local top = table.remove(self._stack, count)
+    if self._window and self._window._focusNavigator and self._window._focusNavigator.PopOverlay then
+        self._window._focusNavigator:PopOverlay()
+    end
     if count > 1 then
         local parentEntry = self._stack[count - 1]
         self._pop = parentEntry.panel
@@ -753,6 +756,9 @@ function popover:Open(
 
     if not isNested then
         self:Close()
+    end
+    if self._window and self._window._focusNavigator and self._window._focusNavigator.PushOverlay then
+        self._window._focusNavigator:PushOverlay(self._root, function() self:CloseTop() end)
     end
 
     local tb = self._window._themeBinder

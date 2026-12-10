@@ -1,12 +1,12 @@
-Version: 19.1
-Date: 2026-12-09
-Title: SubUI V19.1 — UI Polish & SecureMode V3.0
+Version: 20.0
+Date: 2026-12-10
+Title: SubUI V20.0 — Lifecycle, Reactive State, Layout, New Widgets & Theme Studio
 
 ## Announcements
-- **UI & UX Polish:** Redesigned bottom sidebar profile (circular avatar, privacy toggle, role badge), smoothed window dragging, hover/touch favorite reveal, and refined Settings / Configs / Component Settings layouts.
-- **SecureMode V3.0 (Zero Trust):** Added `TrustEngine`, `IntegrityEngine`, `NetworkGuardian`, and `StorageGuardian` with extended diagnostics.
+- **SubUI V20.0 Released:** 41 upgrades across lifecycle ownership, error boundaries, reactive transactions, native layout/docking, 5 new components, Theme Studio, Component SDK, and full keyboard/gamepad navigation.
+- **SecureMode V3.0 Preserved:** Zero-Trust policies, all 6 built-in themes, and legacy/Gen2 APIs remain 100% compatible.
 
 ## Release Notes
-- **Sidebar & Dragging:** Flat borderless profile footer with `eye`/`eye-off` privacy mask and role styles (`Developer`, `Premium`, `Tester`, `Free`); removed white vertical pill on Favorites; frame-locked `RenderStepped` + `GetMouseLocation()` butter-smooth dragging/resizing (full topbar draggable, search bar locked to Main UI with zero lag, idle-skip dimmer sync); automatic previous-session teardown on re-execution.
-- **Overlays & Favorites:** Updates modal stays open on inside clicks; Favorite star reveals on row hover (desktop) or tap/long-press (mobile); Configs toolbar (`12px`/`13px` centerline-aligned Lucide icons), `128px` 6-item context menu with JSON `Import` validation, checkmark-free Themes list, compact inline Component Settings (nested dropdown `Mode` fixed, right-aligned checkbox/toggle, no row hover bg), and compact inline transparent Autoload (`label → dropdown → toggle`).
-- **Zero-Trust Guardians:** Centralized URL allowlisting (with redirect/traversal/syntax rejection), strict version/cache metadata verification, path-traversal and ADS blocking wired into storage, and token/path diagnostic redaction.
+- **Lifecycle & Input:** Hierarchical `lifecycle` scopes with `GetResourceCounts()`, `componentDescriptor` error boundaries + 1x auto-recovery + lazy mounting, active-only `motionBudget`, `inputModality`, and virtual `focusNavigator` with full gamepad & keyboard support.
+- **State & Layout:** Atomic `Window:Transaction()`, `Subscribe()`, `Computed()`, `Group:ResetControls()`, `CreateContainer` (HStack/VStack), `CreateGrid`, `Group:Detach()` / `Window:DockPanel()` with `ws.docks` persistence.
+- **New Components & Extensions:** `RadioGroup`, `CheckboxGroup`, `PriorityList`, `Autocomplete`, `ImageViewer` (+ Gen2 `Add*` shorthands), Split Action Button (`SecondaryActions`), `units` conversion, `StartTour`, `OpenThemeStudio()`, `CollectUIDiagnostics()`, `ExportIssueBundle()`, and `SubUI:RegisterComponent()`.

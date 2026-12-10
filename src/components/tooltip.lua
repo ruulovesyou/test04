@@ -178,7 +178,16 @@ local function isAncestryVisible(target: GuiObject): boolean
     return target.Parent ~= nil
 end
 
-function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?, showDisabled: boolean?, style: { [string]: any }? }?)
+function tooltip:Unpin()
+    self._pinnedTarget = nil
+    self:Hide(false)
+end
+
+function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?, showDisabled: boolean?, style: { [string]: any }?, Pinnable: boolean?, pinnable: boolean? }?)
+    local isPin = opts ~= nil and (opts.Pinnable == true or opts.pinnable == true)
+    if isPin then
+        self._pinnedTarget = target
+    end
     self:Hide(false)
     if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
         return

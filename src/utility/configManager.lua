@@ -131,6 +131,31 @@ local function validateWorkspace(raw: any): { [string]: any }
             ws.theme = raw.theme
         end
     end
+    if typeof(raw.customTheme) == "table" then
+        local ct = raw.customTheme
+        local baseName = if typeof(ct.base) == "string" and (themes.get(ct.base).name == ct.base or ct.base == "Original") then ct.base else "Obsidian"
+        local refPal = themes.get("Original")
+        local tokens: { [string]: string } = {}
+        local tCount = 0
+        if typeof(ct.tokens) == "table" then
+            for k, v in pairs(ct.tokens) do
+                if tCount >= 64 then break end
+                if typeof(k) == "string" and k ~= "name" and k ~= "isLight" and refPal[k] ~= nil
+                    and typeof(v) == "string" and string.match(v, "^#%x%x%x%x%x%x$") then
+                    tokens[k] = v
+                    tCount += 1
+                end
+            end
+        end
+        ws.customTheme = {
+            name = if typeof(ct.name) == "string" and ct.name ~= "" then string.sub(ct.name, 1, 32) else "Studio",
+            base = baseName,
+            tokens = tokens,
+        }
+        if raw.theme == "Custom" then
+            ws.theme = "Custom"
+        end
+    end
     if typeof(raw.autoScale) == "boolean" then
         ws.autoScale = raw.autoScale
     end
@@ -181,6 +206,23 @@ local function validateWorkspace(raw: any): { [string]: any }
             end
         end
         ws.favorites = favs
+    end
+    if typeof(raw.docks) == "table" then
+        local docks: { [string]: { edge: string, size: number } } = {}
+        local count = 0
+        for k, v in pairs(raw.docks) do
+            if count >= 16 then break end
+            if typeof(k) == "string" and #k >= 1 and #k <= 48 and string.match(k, "^[%w_%-]+$") and typeof(v) == "table" then
+                local edge = v.edge
+                local sz = v.size
+                if (edge == "Left" or edge == "Right" or edge == "Top" or edge == "Bottom" or edge == "Float")
+                    and typeof(sz) == "number" and sz == sz then
+                    docks[k] = { edge = edge, size = math.clamp(math.round(sz), 160, 640) }
+                    count += 1
+                end
+            end
+        end
+        ws.docks = docks
     end
     return ws
 end
@@ -331,6 +373,20 @@ function configManager.new(window: any, props: { [string]: any }?)
     }, configManager)
 
     return self
+end
+
+function configManager:SetDockPreference(panelId: string, edge: string, size: number)
+    if typeof(panelId) ~= "string" or #panelId == 0 or #panelId > 48 or not string.match(panelId, "^[%w_%-]+$") then
+        return
+    end
+    self._window._docks = self._window._docks or {}
+    self._window._docks[panelId] = { edge = edge, size = math.clamp(math.round(size), 160, 640) }
+    self:MarkDirty()
+end
+
+function configManager:SetCustomTheme(customTheme: { name: string, base: string, tokens: { [string]: string } })
+    self._window._customTheme = customTheme
+    self:MarkDirty()
 end
 
 function configManager:IsEnabled(): boolean
@@ -670,11 +726,21 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
         if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
             local prevDecOk, prevParsed = decodeJson(prevRaw)
             if prevDecOk and migrateDocument(prevParsed, self._workspaceId) ~= nil then
-                self._adapter:write(self._backupPath, prevRaw)
+                local okBak = self._adapter:write(self._backupPath, prevRaw)
+                if not okBak then
+                    self._lastError = "backup_write_failed"
+                end
             end
         end
 
         local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
+        if okWrite and typeof(self._adapter.read) == "function" then
+            local okRead, readRaw = self._adapter:read(self._primaryPath)
+            if okRead and typeof(readRaw) == "string" and readRaw ~= encoded then
+                okWrite = false
+                writeErr = "primary_readback_mismatch"
+            end
+        end
         self._isWriting = false
 
         if not okWrite then

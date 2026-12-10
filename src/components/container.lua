@@ -1,0 +1,119 @@
+--!strict
+-- src/components/container.lua
+-- HStack / VStack (CreateContainer) and Grid Container (CreateGrid) using native Roblox layouts
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local layoutEngine = require(utility.layoutEngine)
+
+local container = {}
+
+local function createProxyGroup(parentGroup: any, frame: Frame)
+    local proxy = setmetatable({
+        _window = parentGroup._window,
+        _tab = parentGroup._tab,
+        _container = frame,
+        _elements = parentGroup._elements,
+        _nestedGroups = {},
+    }, { __index = parentGroup })
+    return proxy
+end
+
+function container.newStack(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
+    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local align = p.Align or "Start"
+    local overflow = p.Overflow or "Clip"
+
+    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
+    local frame = instance.create(hostClass, {
+        Name = p.Name or "SubUIStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    if overflow == "Scroll" then
+        pcall(function()
+            local sf: any = frame
+            sf.ScrollBarThickness = 2
+            sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            sf.CanvasSize = UDim2.fromOffset(0, 0)
+        end)
+    end
+
+    local hAlign = Enum.HorizontalAlignment.Left
+    local vAlign = Enum.VerticalAlignment.Top
+    if dir == Enum.FillDirection.Horizontal then
+        if align == "Center" then vAlign = Enum.VerticalAlignment.Center
+        elseif align == "End" then vAlign = Enum.VerticalAlignment.Bottom end
+    else
+        if align == "Center" then hAlign = Enum.HorizontalAlignment.Center
+        elseif align == "End" then hAlign = Enum.HorizontalAlignment.Right end
+    end
+
+    instance.list(frame, {
+        FillDirection = dir,
+        Padding = UDim.new(0, gap),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = hAlign,
+        VerticalAlignment = vAlign,
+        Wraps = p.Wrap == true,
+    })
+
+    layoutEngine.applyConstraints(frame, {
+        MinSize = p.MinSize,
+        MaxSize = p.MaxSize,
+        AspectRatio = p.AspectRatio,
+    })
+
+    return createProxyGroup(parentGroup, frame)
+end
+
+function container.newGrid(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local minCellW = if typeof(p.MinCellWidth) == "number" then math.max(40, p.MinCellWidth) else 160
+    local maxCols = if typeof(p.MaxColumns) == "number" then math.max(1, math.floor(p.MaxColumns)) else 3
+    local cellH = if typeof(p.CellHeight) == "number" then math.max(20, p.CellHeight) else 36
+    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local overflow = p.Overflow or "Clip"
+
+    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
+    local frame = instance.create(hostClass, {
+        Name = p.Name or "SubUIGrid",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    local gridLayout = instance.create("UIGridLayout", {
+        CellSize = UDim2.fromOffset(minCellW, cellH),
+        CellPadding = UDim2.fromOffset(gap, gap),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Parent = frame,
+    }) :: UIGridLayout
+
+    local function reflowGrid()
+        local w = frame.AbsoluteSize.X
+        if w <= 0 then return end
+        local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
+        local cellW = math.floor((w - gap * (cols - 1)) / cols)
+        gridLayout.CellSize = UDim2.fromOffset(math.max(40, cellW), cellH)
+    end
+
+    if typeof((frame :: any).GetPropertyChangedSignal) == "function" then
+        frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid)
+    end
+    reflowGrid()
+
+    return createProxyGroup(parentGroup, frame)
+end
+
+return container

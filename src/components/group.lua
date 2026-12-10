@@ -3,6 +3,7 @@
 -- Scaled V18 collapsible card panel (11px padding, 30px header, Lucide & rbxassetid icon support)
 
 local utility = script.Parent.Parent.utility
+local container = require(script.Parent.container)
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
@@ -21,6 +22,13 @@ local colorpicker = require(script.Parent.colorpicker)
 local keybind = require(script.Parent.keybind)
 local paragraph = require(script.Parent.paragraph)
 local console = require(script.Parent.console)
+local radioGroup = require(script.Parent.radioGroup)
+local checkboxGroup = require(script.Parent.checkboxGroup)
+local priorityList = require(script.Parent.priorityList)
+local autocomplete = require(script.Parent.autocomplete)
+local imageViewer = require(script.Parent.imageViewer)
+local componentDescriptor = require(utility.componentDescriptor)
+local lifecycle = require(utility.lifecycle)
 
 local group = {}
 group.__index = group
@@ -112,6 +120,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _tab = parentTab,
         _window = window,
         _title = titleText,
+        _panelId = props.PanelId or props.panelId,
         _columnPref = props.Column or props.column,
         _panel = panel,
         _container = container,
@@ -465,6 +474,134 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
     if callback ~= nil then p.Callback = callback end
     if icon ~= nil then p.Icon = icon end
     return self:CreateButton(p)
+end
+
+local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
+    Paragraph = true, Text = true, Stat = true, Status = true,
+    Progress = true, Console = true, Divider = true, ImageViewer = true,
+}
+
+function group:CreateRadioGroup(props: { [string]: any }?)
+    return radioGroup.new(self, props)
+end
+function group:CreateCheckboxGroup(props: { [string]: any }?)
+    return checkboxGroup.new(self, props)
+end
+function group:CreatePriorityList(props: { [string]: any }?)
+    return priorityList.new(self, props)
+end
+function group:CreateAutocomplete(props: { [string]: any }?)
+    return autocomplete.new(self, props)
+end
+function group:CreateImageViewer(props: { [string]: any }?)
+    return imageViewer.new(self, props)
+end
+function group:CreateCustom(kind: string, props: { [string]: any }?)
+    local desc = componentDescriptor.get(kind)
+    if not desc then
+        error("unknown_component_kind:" .. tostring(kind))
+    end
+    local win = self._window
+    local scope = if win and win._lifecycle and win._lifecycle.child then win._lifecycle:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
+    return componentDescriptor.mountWithBoundary(desc, function(vs)
+        return {
+            window = win,
+            group = self,
+            parent = self._container,
+            scope = vs,
+            theme = win._themeBinder,
+            registry = win._registry,
+            role = "primary",
+            inputModality = win._inputModality,
+            focusNavigator = win._focusNavigator,
+        }
+    end, props or {}, scope)
+end
+
+function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateRadioGroup(p)
+end
+function group:AddCheckboxGroup(flag: string, label: string, default: { string }?, options: { any }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateCheckboxGroup(p)
+end
+function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Items = items
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreatePriorityList(p)
+end
+function group:AddAutocomplete(flag: string, label: string, default: string?, suggestions: any, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Suggestions = suggestions
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateAutocomplete(p)
+end
+function group:AddImageViewer(label: string, asset: any, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Title = label; p.Asset = asset
+    return self:CreateImageViewer(p)
+end
+
+function group:CreateContainer(props: { [string]: any }?)
+    return container.newStack(self, props)
+end
+
+function group:CreateGrid(props: { [string]: any }?)
+    return container.newGrid(self, props)
+end
+
+function group:Detach(opts: { Title: string?, Size: Vector2?, Position: Vector2? }?)
+    if self._window and self._window._ensurePanelManager then
+        return self._window:_ensurePanelManager():DetachGroup(self, opts)
+    end
+    return nil
+end
+
+function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
+    local o = opts or {}
+    local flagsToReset: { string } = {}
+    local function collect(grp: any)
+        for _, item in ipairs(grp._elements or {}) do
+            local f = item.flag or item._flag
+            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
+                if self._window._registry:getSpec(f) then
+                    table.insert(flagsToReset, f)
+                end
+            end
+        end
+        if o.IncludeNested == true and grp._nestedGroups then
+            for _, childGrp in ipairs(grp._nestedGroups) do
+                collect(childGrp)
+            end
+        end
+    end
+    collect(self)
+    if #flagsToReset == 0 then
+        return 0
+    end
+    local function doReset()
+        self._window:Transaction(function(tx)
+            for _, f in ipairs(flagsToReset) do
+                tx:Reset(f)
+            end
+        end)
+    end
+    if o.Confirm == true and self._window and self._window._popover and typeof(self._window._popover.Confirm) == "function" then
+        self._window._popover:Confirm("Reset Controls", o.ConfirmText or "Reset all controls in this group to their defaults?", doReset)
+        return 0
+    end
+    doReset()
+    return #flagsToReset
 end
 
 return group
