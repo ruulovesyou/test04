@@ -494,6 +494,6 @@ Window:Notify({
     Duration = 6,
     Icon = "sparkles",
     Actions = {
-        { Title = "Open V20 Tab", Callback = function() Window:SelectTab("Widgets") end },
+        { Title = "Open V20 Tab", Callback = function() Window:Navigate(TabV20Widgets) end },
     },
 })

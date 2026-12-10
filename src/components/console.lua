@@ -64,6 +64,8 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 6, 8)
     instance.list(row, { Padding = UDim.new(0, 4) })
 
+    local rawLines: { string } = {}
+
     if hasTitle then
         local hdr = instance.create("Frame", {
             Name = "Header",
@@ -111,7 +113,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local fn = resolveClipboard()
             if fn then
-                pcall(fn, table.concat((row :: any)._lines or {}, "\n"))
+                pcall(fn, table.concat(rawLines, "\n"))
             end
         end)
     end
@@ -181,9 +183,6 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local lines: { { raw: string, level: string } } = {}
-    local rawLines: { string } = {}
-    (row :: any)._lines = rawLines
-
     local self = setmetatable({
         _window = window,
         _flag = flag,

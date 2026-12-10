@@ -9,6 +9,10 @@ local function assertEq(a, b, msg)
     end
 end
 
+local strictProbe = Instance.new("Frame")
+local strictProbeOk = pcall(function() strictProbe._unknown = true end)
+assertEq(strictProbeOk, false, "strict Instance mock rejects unknown private fields")
+
 local win = SubUI:CreateWindow({ Name = "V20 P3 Test", Theme = "Obsidian" })
 local tab = win:CreateTab("Layout")
 local grp = tab:CreateGroup({ Name = "Main", PanelId = "main_panel" })
@@ -17,16 +21,22 @@ local grp = tab:CreateGroup({ Name = "Main", PanelId = "main_panel" })
 local stack = grp:CreateContainer({ Direction = "Horizontal", Gap = 8 })
 local b1 = stack:AddButton("p3_b1", "B1", "Go", function() end)
 assert(b1 ~= nil, "container supports AddButton")
+local wrapped = grp:CreateContainer({ Direction = "Horizontal", Wrap = true })
+assert(wrapped ~= nil, "container tolerates unavailable UIListLayout.Wraps")
 
 local grid = grp:CreateGrid({ MinCellWidth = 120, MaxColumns = 3, Gap = 6 })
 local t1 = grid:AddToggle("p3_g1", "G1", false)
 assert(t1 ~= nil, "grid supports AddToggle")
 
 -- 2. Detach & Dock (#19, #20)
+local originalPanel = grp._panel
+local originalParent = originalPanel.Parent
 local panel = grp:Detach({ Title = "Detached Main" })
 assert(panel ~= nil, "Group:Detach returns panel")
 assertEq(panel.Id, "main_panel", "explicit PanelId preserved")
 assertEq(panel:IsDetached(), true, "panel is detached")
+assertEq(originalPanel.Parent, panel._frame:FindFirstChild("Body"), "detached panel keeps group header and body together")
+assertEq(originalPanel:FindFirstChild("Header") ~= nil, true, "detached panel preserves group header")
 
 local okDock = win:DockPanel(panel, "Right", 260)
 assertEq(okDock, true, "DockPanel Right succeeded")
@@ -35,6 +45,7 @@ assertEq(okBadDock, false, "DockPanel rejects invalid edge")
 
 panel:Reattach()
 assertEq(panel:IsDetached(), false, "panel reattached")
+assertEq(originalPanel.Parent, originalParent, "reattach restores complete group panel")
 
 -- Repeated detach/reattach cycles preserve flag state
 for i = 1, 10 do

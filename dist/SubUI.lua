@@ -1979,6 +1979,8 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 6, 8)
     instance.list(row, { Padding = UDim.new(0, 4) })
 
+    local rawLines: { string } = {}
+
     if hasTitle then
         local hdr = instance.create("Frame", {
             Name = "Header",
@@ -2026,7 +2028,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local fn = resolveClipboard()
             if fn then
-                pcall(fn, table.concat((row :: any)._lines or {}, "\n"))
+                pcall(fn, table.concat(rawLines, "\n"))
             end
         end)
     end
@@ -2096,9 +2098,6 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local lines: { { raw: string, level: string } } = {}
-    local rawLines: { string } = {}
-    (row :: any)._lines = rawLines
-
     local self = setmetatable({
         _window = window,
         _flag = flag,
@@ -2286,14 +2285,18 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         elseif align == "End" then hAlign = Enum.HorizontalAlignment.Right end
     end
 
-    instance.list(frame, {
+    local listLayout = instance.list(frame, {
         FillDirection = dir,
         Padding = UDim.new(0, gap),
         SortOrder = Enum.SortOrder.LayoutOrder,
         HorizontalAlignment = hAlign,
         VerticalAlignment = vAlign,
-        Wraps = p.Wrap == true,
     })
+    if p.Wrap == true then
+        pcall(function()
+            (listLayout :: any).Wraps = true
+        end)
+    end
 
     layoutEngine.applyConstraints(frame, {
         MinSize = p.MinSize,
@@ -6411,6 +6414,8 @@ export type NotifyInput = {
     duration: number?,
     Icon: (string | number)?,
     icon: (string | number)?,
+    Actions: { [number]: { Title: string?, title: string?, Callback: (() -> ())?, callback: (() -> ())? } }?,
+    actions: { [number]: { Title: string?, title: string?, Callback: (() -> ())?, callback: (() -> ())? } }?,
 } | string
 
 export type NotificationStack = {
@@ -6457,7 +6462,8 @@ function notification:Notify(props: NotifyInput)
     local msg = runtime.escapeRichText(tostring(rawMsg))
     local heading = if rawHeading ~= nil then runtime.escapeRichText(tostring(rawHeading)) else nil
     local actions = if isTbl then (p.Actions or p.actions) else nil
-    local hasActions = typeof(actions) == "table" and #actions > 0
+    local actionCount = if typeof(actions) == "table" then math.min(#actions, 3) else 0
+    local hasActions = actionCount > 0
     local ttl = if isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or (if hasActions then 6 else 3.5)) else (if hasActions then 6 else 3.5)
     local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else "check"
     local isCustomIcon = icons.isCustomAsset(iconInput)
@@ -6466,7 +6472,7 @@ function notification:Notify(props: NotifyInput)
     local leadW = if isCustomIcon then 32 else 27
     local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
     local textBounds = runtime.getTextSize(plainText, 13, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
-    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22)
+    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22) + (if hasActions then 34 else 0)
 
     local slot = instance.create("Frame", {
         Name = "ToastSlot",
@@ -6520,7 +6526,7 @@ function notification:Notify(props: NotifyInput)
         LineHeight = 1.2,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + 22), 1, 0),
+        Size = UDim2.new(1, -(textLeft + 22), 1, if hasActions then -32 else 0),
         ZIndex = 52,
         Parent = toast,
     })
@@ -6546,6 +6552,46 @@ function notification:Notify(props: NotifyInput)
     })
     if closeIcon then
         self._themeBinder:bind(closeIcon, "ImageColor3", "muted")
+    end
+
+    local actionButtons = {}
+    if hasActions then
+        local actionRow = instance.create("Frame", {
+            Name = "Actions",
+            Size = UDim2.new(1, -textLeft, 0, 26),
+            Position = UDim2.new(0, textLeft, 1, -28),
+            BackgroundTransparency = 1,
+            ZIndex = 52,
+            Parent = toast,
+        })
+        instance.list(actionRow, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 5),
+        })
+        for i = 1, actionCount do
+            local action = actions[i]
+            if typeof(action) == "table" then
+                local actionTitle = tostring(action.Title or action.title or "Action")
+                local actionButton = instance.create("TextButton", {
+                    Name = "Action" .. tostring(i),
+                    Text = actionTitle,
+                    AutoButtonColor = false,
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 11,
+                    TextColor3 = self._themeBinder:get("ink"),
+                    BackgroundColor3 = self._themeBinder:get("accent"),
+                    Size = UDim2.fromOffset(math.clamp(18 + #actionTitle * 7, 56, 120), 24),
+                    ZIndex = 53,
+                    Parent = actionRow,
+                })
+                instance.corner(actionButton, style.Radii.Control)
+                self._themeBinder:bind(actionButton, "TextColor3", "ink")
+                self._themeBinder:bind(actionButton, "BackgroundColor3", "accent")
+                table.insert(actionButtons, { button = actionButton, action = action })
+            end
+        end
     end
 
     if animated then
@@ -6586,6 +6632,17 @@ function notification:Notify(props: NotifyInput)
     end
 
     close.MouseButton1Click:Connect(dismiss)
+    for _, entry in ipairs(actionButtons) do
+        entry.button.MouseButton1Click:Connect(function()
+            if settled then return end
+            settled = true
+            local callback = entry.action.Callback or entry.action.callback
+            if typeof(callback) == "function" then
+                pcall(callback)
+            end
+            dismiss()
+        end)
+    end
     self._scope:delay(ttl, dismiss)
 end
 
@@ -24101,7 +24158,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         return self._panels[panelId]
     end
 
-    local viewFrame = group._frame or group._container
+    local viewFrame = group._panel or group._frame or group._container
     local origParent = if viewFrame then viewFrame.Parent else nil
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
 

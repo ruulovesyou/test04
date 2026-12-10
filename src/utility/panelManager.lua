@@ -48,7 +48,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         return self._panels[panelId]
     end
 
-    local viewFrame = group._frame or group._container
+    local viewFrame = group._panel or group._frame or group._container
     local origParent = if viewFrame then viewFrame.Parent else nil
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
 

@@ -212,6 +212,12 @@ local function makeInstance(className)
     obj = setmetatable({ __isInstance = true, __events = events, __children = children }, {
         __index = function(_, k) return methods[k] or events[k] or props[k] end,
         __newindex = function(self, k, v)
+            if props.ClassName == "UIListLayout" and k == "Wraps" then
+                error("Wraps is unavailable on this UIListLayout mock", 2)
+            end
+            if type(k) == "string" and k:sub(1, 1) == "_" then
+                error(k .. " is not a valid member of " .. tostring(props.ClassName), 2)
+            end
             if k == "Parent" then
                 local oldP = props.Parent
                 if oldP == v then return end

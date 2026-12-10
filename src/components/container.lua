@@ -56,14 +56,18 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         elseif align == "End" then hAlign = Enum.HorizontalAlignment.Right end
     end
 
-    instance.list(frame, {
+    local listLayout = instance.list(frame, {
         FillDirection = dir,
         Padding = UDim.new(0, gap),
         SortOrder = Enum.SortOrder.LayoutOrder,
         HorizontalAlignment = hAlign,
         VerticalAlignment = vAlign,
-        Wraps = p.Wrap == true,
     })
+    if p.Wrap == true then
+        pcall(function()
+            (listLayout :: any).Wraps = true
+        end)
+    end
 
     layoutEngine.applyConstraints(frame, {
         MinSize = p.MinSize,
