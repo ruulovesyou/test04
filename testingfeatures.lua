@@ -30,8 +30,7 @@ local Window = SubUI:CreateWindow({
 })
 Window:SetDensity("Compact")
 
--- The tab's native content scroller is the only layout surface in this file.
-local Components = Window:CreateTab("Components")
+local Components = Window:CreateTab({ Title = "Components", Flat = true })
 local lastStatus = Components:CreateStatus({ Flag = "playground_status", Title = "Last callback", Default = "Ready", Icon = "activity" })
 
 local function callback(name, value)

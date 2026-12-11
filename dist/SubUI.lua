@@ -4439,6 +4439,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local tb = window._themeBinder
     local titleText = props.Title or props.title or "Group"
     local iconInput = props.Icon or props.icon
+    local isFlat = parentTab._isFlat == true
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
     local targetColumn = parentTab:_nextStack(props.Column or props.column)
@@ -4448,13 +4449,15 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
+        BackgroundTransparency = if isFlat then 1 else style.Alpha.Panel,
         BorderSizePixel = 0,
         Parent = targetColumn,
     })
-    instance.corner(panel, style.Radii.Panel)
-    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
-    instance.list(panel, { Padding = UDim.new(0, 6) })
+    if not isFlat then instance.corner(panel, style.Radii.Panel) end
+    local groupPad = if isFlat then 0 else style.Layout.GroupPadding
+    local groupGap = if isFlat then 2 else 6
+    instance.padding(panel, groupPad, groupPad, groupPad, groupPad)
+    instance.list(panel, { Padding = UDim.new(0, groupGap) })
     tb:bind(panel, "BackgroundColor3", "panel")
 
     local header = instance.create("TextButton", {
@@ -4464,6 +4467,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
         LayoutOrder = 1,
+        Visible = not isFlat,
         Parent = panel,
     })
     instance.corner(header, style.Radii.Control)
@@ -4512,7 +4516,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
+    instance.list(container, { Padding = UDim.new(0, if isFlat then 2 else style.Layout.ControlGap) })
 
     local self = setmetatable({
         _tab = parentTab,
@@ -12205,6 +12209,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local tabName = props.Title or props.title or props.Name or props.name or "Tab"
     local tabIconInput = props.Icon or props.icon
     local isSubTab = categoryParent ~= nil
+    local isFlat = props.Flat == true or props.flat == true
     local navHost = if isSubTab then categoryParent._subList else window._sidebarNav
 
     local navBtn = instance.create("TextButton", {
@@ -12273,8 +12278,10 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Parent = window._contentArea,
     }) :: ScrollingFrame
     tb:bind(page, "ScrollBarImageColor3", "muted")
-    instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
-    instance.list(page, { Padding = UDim.new(0, 12) })
+    local pagePad = if isFlat then 0 else style.Layout.PagePadding
+    local pageGap = if isFlat then 2 else 12
+    instance.padding(page, pagePad, pagePad, pagePad, pagePad)
+    instance.list(page, { Padding = UDim.new(0, pageGap) })
 
     -- Clear Page Heading & Navigation Hierarchy
     local catPrefix = if categoryParent then categoryParent._name else "Workspace"
@@ -12406,6 +12413,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _window = window,
         _category = categoryParent,
         _isSubTab = isSubTab,
+        _isFlat = isFlat,
         _isCustomIcon = isCustomIcon,
         _name = tabName,
         _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
@@ -12495,6 +12503,15 @@ function tab:Reflow()
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups
     if not hasGroups then return end
+    if self._isFlat then
+        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
+        self._leftStack.Position = UDim2.fromOffset(0, 0)
+        self._rightStack.Visible = false
+        for _, grp in ipairs(self._groups) do
+            if grp._panel then grp._panel.Parent = self._leftStack end
+        end
+        return
+    end
 
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local hasRight = #self._groups >= 2

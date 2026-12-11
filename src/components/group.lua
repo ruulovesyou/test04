@@ -41,6 +41,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local tb = window._themeBinder
     local titleText = props.Title or props.title or "Group"
     local iconInput = props.Icon or props.icon
+    local isFlat = parentTab._isFlat == true
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
     local targetColumn = parentTab:_nextStack(props.Column or props.column)
@@ -50,13 +51,15 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
+        BackgroundTransparency = if isFlat then 1 else style.Alpha.Panel,
         BorderSizePixel = 0,
         Parent = targetColumn,
     })
-    instance.corner(panel, style.Radii.Panel)
-    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
-    instance.list(panel, { Padding = UDim.new(0, 6) })
+    if not isFlat then instance.corner(panel, style.Radii.Panel) end
+    local groupPad = if isFlat then 0 else style.Layout.GroupPadding
+    local groupGap = if isFlat then 2 else 6
+    instance.padding(panel, groupPad, groupPad, groupPad, groupPad)
+    instance.list(panel, { Padding = UDim.new(0, groupGap) })
     tb:bind(panel, "BackgroundColor3", "panel")
 
     local header = instance.create("TextButton", {
@@ -66,6 +69,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
         LayoutOrder = 1,
+        Visible = not isFlat,
         Parent = panel,
     })
     instance.corner(header, style.Radii.Control)
@@ -114,7 +118,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
+    instance.list(container, { Padding = UDim.new(0, if isFlat then 2 else style.Layout.ControlGap) })
 
     local self = setmetatable({
         _tab = parentTab,
