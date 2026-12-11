@@ -9,7 +9,6 @@ local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
-local units = require(utility.units)
 local componentSettings = require(script.Parent.componentSettings)
 
 local input = {}
@@ -427,29 +426,10 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         syncPlaceholderAndClear()
     end
 
-    local unitDefs = props.Units or props.units
-    local defaultUnit = props.DefaultUnit or props.defaultUnit
-    local scrubbable = isNumeric and (props.Scrubbable == true or props.scrubbable == true)
-    local scrubSensitivity = tonumber(props.ScrubSensitivity or props.scrubSensitivity) or 1
-    local scrubPrecision = tonumber(props.ScrubPrecision or props.scrubPrecision) or (if typeof(step) == "number" and step > 0 then step else 1)
-
     local function commitValue(candidate: string)
         if isNumeric then
-            local num: number? = nil
-            if typeof(unitDefs) == "table" and #unitDefs > 0 then
-                local okU, parsed, errU = units.parse(candidate, unitDefs)
-                if okU and parsed ~= nil then
-                    num = parsed
-                else
-                    setError(tostring(errU or "Invalid unit"))
-                    local cur = registry:get(flag)
-                    setDisplayText(if typeof(cur) == "number" then units.format(cur, unitDefs, defaultUnit) else tostring(cur))
-                    return
-                end
-            else
-                num = tonumber((candidate:gsub("%s+", "")))
-            end
-            if num and num == num and num ~= math.huge and num ~= -math.huge then
+            local num = tonumber((candidate:gsub("%s+", "")))
+            if num then
                 local clamped = snapNumber(num)
                 if typeof(validator) == "function" then
                     local okVal, errMsg = validator(clamped)
@@ -459,11 +439,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                     end
                 end
                 setError(nil)
-                local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
-                    then units.format(clamped, unitDefs, defaultUnit)
-                    else tostring(clamped)
                 if clamped == registry:get(flag) then
-                    setDisplayText(disp)
+                    setDisplayText(tostring(clamped))
                 else
                     registry:set(flag, clamped)
                 end
@@ -540,56 +517,6 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         fieldHovered = false
         paintField(true)
     end)
-
-    if scrubbable and runtime.UserInputService then
-        local uis = runtime.UserInputService
-        local scrubbing = false
-        local scrubMoved = false
-        local scrubStartX = 0
-        local scrubStartVal = 0
-        local throttledScrub, scrubCtrl = runtime.frameThrottle(function(dx: number)
-            local nextVal = snapNumber(scrubStartVal + (dx * 0.25 * scrubSensitivity * scrubPrecision))
-            registry:set(flag, nextVal)
-        end, { flushOnCancel = true })
-
-        boxFrame.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 and instance.isInteractive(row) then
-                scrubbing = true
-                scrubMoved = false
-                scrubStartX = inp.Position.X
-                scrubStartVal = tonumber(registry:get(flag)) or 0
-            end
-        end)
-        instance.own(row, uis.InputChanged:Connect(function(inp)
-            if not scrubbing then return end
-            if inp.UserInputType == Enum.UserInputType.MouseMovement then
-                local dx = inp.Position.X - scrubStartX
-                if not scrubMoved and math.abs(dx) > 4 then
-                    scrubMoved = true
-                end
-                if scrubMoved then
-                    throttledScrub(dx)
-                end
-            end
-        end))
-        instance.own(row, uis.InputEnded:Connect(function(inp)
-            if not scrubbing then return end
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                scrubbing = false
-                if scrubMoved then
-                    scrubCtrl.flush()
-                end
-            end
-        end))
-        instance.own(row, uis.InputBegan:Connect(function(inp)
-            if scrubbing and inp.KeyCode == Enum.KeyCode.Escape then
-                scrubbing = false
-                scrubMoved = false
-                scrubCtrl.cancel()
-                registry:set(flag, scrubStartVal)
-            end
-        end))
-    end
 
     textBox.Focused:Connect(function()
         fieldFocused = true

@@ -64,8 +64,8 @@ function favoritesView.render(win: any)
             LayoutOrder = 1,
             Parent = win._favPage,
         })
-        instance.corner(emptyCard, 7)
-        tb:bind(emptyCard, "BackgroundColor3", "filledSection")
+        instance.corner(emptyCard, style.Radii.Panel)
+        tb:bind(emptyCard, "BackgroundColor3", "panel")
 
         local iconBadge = instance.create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0),

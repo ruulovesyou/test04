@@ -135,7 +135,20 @@ end
 local adaptiveFpsEnabled = true
 local smoothedFps = 60
 
--- Active-only FPS sampling via motionBudget; no idle RenderStepped loop.
+do
+    local rs = runtime.RunService
+    local sig = if rs then ((rs :: any).RenderStepped or (rs :: any).Heartbeat) else nil
+    if sig and typeof((sig :: any).Connect) == "function" then
+        pcall(function()
+            (sig :: any):Connect(function(dt: number)
+                if typeof(dt) == "number" and dt > 0.001 and dt < 0.25 then
+                    local instFps = math.clamp(1 / dt, 20, 120)
+                    smoothedFps = smoothedFps * 0.9 + instFps * 0.1
+                end
+            end)
+        end)
+    end
+end
 
 function runtime.setAdaptiveFPS(enabled: boolean)
     adaptiveFpsEnabled = (enabled == true)
@@ -341,133 +354,19 @@ function runtime.tween(
     return tw
 end
 
-function runtime.motionBudget(window: any?)
-    local degraded = false
-    local highCount = 0
-    local lowCount = 0
-    local avgDt = 1 / 60
-
-    local function sampleFrame(dt: number)
-        if typeof(dt) ~= "number" or dt <= 0 or dt ~= dt then
-            return
-        end
-        avgDt = avgDt * 0.8 + dt * 0.2
-        smoothedFps = math.clamp(1 / math.max(0.004, avgDt), 20, 120)
-        if not degraded then
-            if avgDt > 0.028 then
-                highCount += 1
-                if highCount >= 5 then
-                    degraded = true
-                    highCount = 0
-                    lowCount = 0
-                end
-            else
-                highCount = 0
-            end
-        else
-            if avgDt < 0.018 then
-                lowCount += 1
-                if lowCount >= 10 then
-                    degraded = false
-                    lowCount = 0
-                    highCount = 0
-                end
-            else
-                lowCount = 0
-            end
-        end
-    end
-
-    local function allowDecorative(): boolean
-        if window and window._animations == false then
-            return false
-        end
-        return not degraded
-    end
-
-    return {
-        sampleFrame = sampleFrame,
-        allowDecorative = allowDecorative,
-        isDegraded = function(): boolean
-            return degraded
-        end,
-    }
-end
-
-function runtime.checkPresentationCapability(kind: string): (boolean, string?)
-    if kind == "image" then
-        return true, nil
-    elseif kind == "clipboard" then
-        local fn = (setclipboard or toclipboard)
-        if typeof(fn) == "function" then
-            return true, nil
-        end
-        return false, "clipboard_unavailable"
-    elseif kind == "gamepadSink" then
-        local cas = safeGetService("ContextActionService")
-        if cas and typeof((cas :: any).BindActionAtPriority) == "function" then
-            return true, nil
-        end
-        return false, "context_action_service_unavailable"
-    elseif kind == "textBounds" then
-        local ts = runtime.TextService or safeGetService("TextService")
-        if ts and typeof((ts :: any).GetTextSize) == "function" then
-            return true, nil
-        end
-        return false, "text_service_unavailable"
-    end
-    return false, "unknown_capability"
-end
-
 -- Coalesces high-frequency pointer updates (e.g. 1000Hz mice) to at most once per render frame
-function runtime.frameThrottle(
-    fn: (...any) -> (),
-    opts: { scope: any?, flushOnCancel: boolean? }?
-): ((...any) -> (), { flush: () -> (), cancel: () -> () })
+function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
     if not stepSignal then
-        local noopCtrl = { flush = function() end, cancel = function() end }
-        return fn, noopCtrl
+        return fn
     end
 
     local scheduled = false
     local latestArgs: { any } = {}
     local argCount = 0
-    local activeConn: RBXScriptConnection? = nil
 
-    local function flush()
-        if not scheduled then
-            return
-        end
-        scheduled = false
-        if activeConn then
-            pcall(function() activeConn:Disconnect() end)
-            activeConn = nil
-        end
-        fn(table.unpack(latestArgs, 1, argCount))
-    end
-
-    local function cancel()
-        if not scheduled then
-            return
-        end
-        if opts and opts.flushOnCancel then
-            flush()
-            return
-        end
-        scheduled = false
-        if activeConn then
-            pcall(function() activeConn:Disconnect() end)
-            activeConn = nil
-        end
-    end
-
-    if opts and opts.scope and typeof(opts.scope.add) == "function" then
-        opts.scope:add(cancel)
-    end
-
-    local throttled = function(...: any)
+    return function(...: any)
         argCount = select("#", ...)
         for i = 1, argCount do
             latestArgs[i] = select(i, ...)
@@ -476,17 +375,13 @@ function runtime.frameThrottle(
             return
         end
         scheduled = true
-        activeConn = stepSignal:Connect(function()
-            if activeConn then
-                pcall(function() activeConn:Disconnect() end)
-                activeConn = nil
-            end
+        local conn: RBXScriptConnection
+        conn = stepSignal:Connect(function()
+            conn:Disconnect()
             scheduled = false
             fn(table.unpack(latestArgs, 1, argCount))
         end)
     end
-
-    return throttled, { flush = flush, cancel = cancel }
 end
 
 return runtime

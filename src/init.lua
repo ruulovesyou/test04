@@ -3,7 +3,6 @@
 -- Main entry point for SubUI / FrameworkV19 (Rayfield Gen2 modular architecture)
 
 local utility = require(script.utility)
-local componentDescriptor = require(script.utility.componentDescriptor)
 local themes = require(script.themes)
 local window = require(script.components.window)
 
@@ -50,7 +49,7 @@ pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {
-    Version = "20.0",
+    Version = "19.1",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
@@ -244,10 +243,6 @@ end
 
 function SubUI:GetStyle(name: string): { [string]: any }?
     return utility.ComponentStyle.getStyle(name)
-end
-
-function SubUI:RegisterComponent(desc: any): (boolean, string?)
-    return componentDescriptor.register(desc)
 end
 
 function SubUI:CreateModal(options: { [string]: any })

@@ -306,7 +306,7 @@ function componentSettings.open(
         hideScrollbar = true,
         rawBody = true,
         dimTransparency = 0.65,
-        duration = style.Timing.Overlay,
+        duration = 0.44,
         animType = "scale",
         scaleFade = true,
         easingStyle = Enum.EasingStyle.Sine,

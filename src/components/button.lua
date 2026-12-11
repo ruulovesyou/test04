@@ -235,48 +235,6 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         paintButton(false)
     end))
 
-    local secondaryActions = props.SecondaryActions or props.secondaryActions
-    if typeof(secondaryActions) == "table" and #secondaryActions > 0 then
-        local splitBtn = instance.create("TextButton", {
-            Name = "SplitChevron",
-            Size = UDim2.fromOffset(22, 28),
-            Position = UDim2.new(1, -22, 0.5, -14),
-            Text = "▾",
-            TextSize = 11,
-            AutoButtonColor = false,
-            BorderSizePixel = 0,
-            Parent = rowMeta.controlSlot,
-        }) :: TextButton
-        instance.corner(splitBtn, 6)
-        tb:bind(splitBtn, "BackgroundColor3", "row")
-        tb:bind(splitBtn, "TextColor3", "muted")
-        btn.Size = UDim2.new(1, -26, 0, 28)
-        splitBtn.MouseButton1Click:Connect(function()
-            if disabled or loading or not instance.isInteractive(rowMeta.row) then return end
-            local menuItems = {}
-            for _, act in ipairs(secondaryActions) do
-                if typeof(act) == "table" then
-                    table.insert(menuItems, {
-                        label = tostring(act.Title or act.label or "Action"),
-                        icon = act.Icon or act.icon,
-                        destructive = act.Danger == true or act.destructive == true,
-                        disabled = act.Disabled == true or act.disabled == true,
-                        confirm = act.Confirm or act.confirm,
-                        onClick = function()
-                            local cb = act.Callback or act.onClick
-                            if typeof(cb) == "function" then
-                                pcall(cb)
-                            end
-                        end,
-                    })
-                end
-            end
-            if #menuItems > 0 and window._popover and window._popover.OpenContextMenu then
-                window._popover:OpenContextMenu(splitBtn, menuItems, { elementMenu = true })
-            end
-        end)
-    end
-
     paintButton(false)
     return self
 end

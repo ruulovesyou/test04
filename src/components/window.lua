@@ -16,11 +16,6 @@ local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
-local inputModality = require(utility.inputModality)
-local focusNavigator = require(utility.focusNavigator)
-local panelManager = require(utility.panelManager)
-local uiDiagnostics = require(utility.uiDiagnostics)
-local themeStudio = require(script.Parent.themeStudio)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -37,31 +32,6 @@ local SIDEBAR_EXPANDED = style.Layout.SidebarExpanded
 local SIDEBAR_COLLAPSED = style.Layout.SidebarCollapsed
 local TOPBAR_HEIGHT = style.Layout.TopbarHeight
 local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
-
--- Client-side display roles only. Keep server-side authorization independent.
--- Add or remove UserIds here; the first matching role wins.
-local ROLE_WHITELIST: { [string]: { number } } = {
-    Developer = { 12162793849 },
-    Tester = {},
-    Pro = {},
-    Free = {},
-}
-local ROLE_PRIORITY = { "Developer", "Tester", "Pro", "Free" }
-
-local function resolveWhitelistedRole(userId: number): string
-    local assigned: { [string]: boolean } = {}
-    for _, roleName in ipairs(ROLE_PRIORITY) do
-        if not assigned[roleName] then
-            assigned[roleName] = true
-            for _, whitelistedUserId in ipairs(ROLE_WHITELIST[roleName] or {}) do
-                if tonumber(whitelistedUserId) == userId then
-                    return roleName
-                end
-            end
-        end
-    end
-    return "Free"
-end
 
 local function getViewportSize(): Vector2
     return runtime.getViewportSize()
@@ -134,32 +104,20 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
         BackgroundColor3 = Color3.fromRGB(16, 16, 16),
-        BackgroundTransparency = 1,
+        BackgroundTransparency = style.Alpha.Window,
         BorderSizePixel = 0,
         ClipsDescendants = false,
         ZIndex = 2,
         Parent = screenGui,
     })
     instance.corner(main, style.Radii.Window)
+    tb:bind(main, "BackgroundColor3", "main")
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
         Scale = startScale,
         Parent = main,
     }) :: UIScale
-
-    local surface = instance.create("Frame", {
-        Name = "WindowSurface",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Color3.fromRGB(16, 16, 16),
-        BackgroundTransparency = style.Alpha.Window,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        ZIndex = 2,
-        Parent = main,
-    })
-    instance.corner(surface, style.Radii.Window)
-    tb:bind(surface, "BackgroundColor3", "main")
 
     local top = instance.create("Frame", {
         Name = "TopBar",
@@ -168,7 +126,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ClipsDescendants = true,
         BorderSizePixel = 0,
         ZIndex = 10,
-        Parent = surface,
+        Parent = main,
     })
 
     local topFill = instance.create("Frame", {
@@ -339,9 +297,9 @@ function window.new(framework: any, props: { [string]: any }?)
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         ZIndex = 70,
-        Parent = surface,
+        Parent = main,
     })
-    instance.corner(searchPop, style.Radii.Overlay)
+    instance.corner(searchPop, 15)
     instance.padding(searchPop, 8, 8, 8, 8)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
@@ -371,7 +329,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        Parent = surface,
+        Parent = main,
     })
 
     local sidebar = instance.create("Frame", {
@@ -454,14 +412,10 @@ function window.new(framework: any, props: { [string]: any }?)
         developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
         premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
         tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
-        pro = { label = "Pro", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
         free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
     }
-    local configuredRole = props.Role or props.role or props.Plan or props.plan
-    local initialRoleName = if configuredRole ~= nil
-        then tostring(configuredRole)
-        else resolveWhitelistedRole(tonumber(profileUserId) or 0)
-    local roleSpec = ROLE_STYLES[string.lower(initialRoleName)] or ROLE_STYLES.free
+    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
@@ -635,7 +589,7 @@ function window.new(framework: any, props: { [string]: any }?)
         roleIcon.TextColor3 = roleSpec.color
     end
 
-    local roleLabel = instance.create("TextLabel", {
+    instance.create("TextLabel", {
         Name = "RoleLabel",
         Text = roleSpec.label,
         Font = Enum.Font.GothamMedium,
@@ -647,7 +601,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.new(1, -15, 0, 14),
         LayoutOrder = 2,
         Parent = roleRow,
-    }) :: TextLabel
+    })
 
     local function applyPrivacyState(masked: boolean)
         privacyOn = masked
@@ -705,7 +659,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.fromOffset(22, 22),
         Position = UDim2.new(1, -22, 1, -22),
         ZIndex = 20,
-        Parent = surface,
+        Parent = main,
     })
     local gripH = instance.create("Frame", {
         Size = UDim2.fromOffset(10, 2),
@@ -726,31 +680,6 @@ function window.new(framework: any, props: { [string]: any }?)
     tb:bind(gripH, "BackgroundColor3", "muted")
     tb:bind(gripV, "BackgroundColor3", "muted")
 
-    local resizeHandles = {
-        { Name = "ResizeLeft", Direction = "Left", Size = UDim2.new(0, 8, 1, -44), Position = UDim2.fromOffset(0, 22) },
-        { Name = "ResizeRight", Direction = "Right", Size = UDim2.new(0, 8, 1, -44), Position = UDim2.new(1, -8, 0, 22) },
-        { Name = "ResizeTop", Direction = "Top", Size = UDim2.new(1, -44, 0, 8), Position = UDim2.fromOffset(22, 0) },
-        { Name = "ResizeBottom", Direction = "Bottom", Size = UDim2.new(1, -44, 0, 8), Position = UDim2.new(0, 22, 1, -8) },
-        { Name = "ResizeTopLeft", Direction = "TopLeft", Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(0, 0) },
-        { Name = "ResizeTopRight", Direction = "TopRight", Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -22, 0, 0) },
-        { Name = "ResizeBottomLeft", Direction = "BottomLeft", Size = UDim2.fromOffset(22, 22), Position = UDim2.new(0, 0, 1, -22) },
-    }
-    local resizeEntries = { { handle = resizeGrip, direction = "BottomRight" } }
-    for _, spec in ipairs(resizeHandles) do
-        local handle = instance.create("TextButton", {
-            Name = spec.Name,
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Size = spec.Size,
-            Position = spec.Position,
-            ZIndex = 20,
-            Parent = surface,
-        }) :: TextButton
-        table.insert(resizeEntries, { handle = handle, direction = spec.Direction })
-    end
-
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
@@ -758,13 +687,13 @@ function window.new(framework: any, props: { [string]: any }?)
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(148, 34),
+        Size = UDim2.fromOffset(172, 36),
         Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 17)
+    instance.corner(reopen, 18)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -777,7 +706,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local reopenLead = icons.create(logoInput, {
         Name = "LeadIcon",
         Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 10, 0.5, -7),
+        Position = UDim2.new(0, 13, 0.5, -7),
         ZIndex = 91,
         Parent = reopen,
     })
@@ -792,17 +721,17 @@ function window.new(framework: any, props: { [string]: any }?)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(31, 0),
-        Size = UDim2.new(1, -58, 1, 0),
+        Position = UDim2.fromOffset(34, 0),
+        Size = UDim2.new(1, -64, 1, 0),
         ZIndex = 91,
         Parent = reopen,
-    }) :: TextLabel
+    })
     tb:bind(reopenLabel, "TextColor3", "text")
 
     local reopenMax = icons.create("maximize-2", {
         Name = "RestoreIcon",
         Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -23, 0.5, -6),
+        Position = UDim2.new(1, -24, 0.5, -6),
         ZIndex = 91,
         Parent = reopen,
     })
@@ -888,7 +817,6 @@ function window.new(framework: any, props: { [string]: any }?)
         _themeName = initialTheme,
         _density = "Standard",
         _collapsed = false,
-        _sidebarAutoCollapsed = false,
         _touch = false,
         _animations = true,
         Unloaded = false,
@@ -909,80 +837,6 @@ function window.new(framework: any, props: { [string]: any }?)
         _navOrderCounter = 1,
     }, window)
 
-    local function refreshProfileRole()
-        local player = runtime.getLocalPlayer()
-        local userId = if player then tonumber(player.UserId) or 0 else 0
-        local roleName = if configuredRole ~= nil
-            then tostring(configuredRole)
-            else resolveWhitelistedRole(userId)
-        local refreshedSpec = ROLE_STYLES[string.lower(roleName)] or ROLE_STYLES.free
-
-        self._profileRole = refreshedSpec.label
-        self._profileRoleUserId = userId
-        roleLabel.Text = refreshedSpec.label
-        roleLabel.TextColor3 = refreshedSpec.color
-        if roleIcon then
-            icons.setIcon(roleIcon, refreshedSpec.icon)
-            if roleIcon:IsA("ImageLabel") then
-                roleIcon.ImageColor3 = refreshedSpec.color
-            elseif roleIcon:IsA("TextLabel") then
-                roleIcon.TextColor3 = refreshedSpec.color
-            end
-        end
-    end
-    self._refreshProfileRole = refreshProfileRole
-    refreshProfileRole()
-
-    local playersService = runtime.Players
-    if playersService and typeof((playersService :: any).GetPropertyChangedSignal) == "function" then
-        local okPlayerSignal, playerSignal = pcall(function()
-            return (playersService :: any):GetPropertyChangedSignal("LocalPlayer")
-        end)
-        if okPlayerSignal and playerSignal then
-            initScope:add(playerSignal:Connect(refreshProfileRole))
-        end
-    end
-
-    local reopenOffset = Vector2.new(0, 18)
-    local function applyReopenOffset(offset: Vector2)
-        local viewport = getViewportSize()
-        local scale = self._reopenScaleTarget or 1
-        local halfW = (reopen.Size.X.Offset * scale) * 0.5
-        local height = reopen.Size.Y.Offset * scale
-        local minX = -viewport.X * 0.5 + halfW + 8
-        local maxX = viewport.X * 0.5 - halfW - 8
-        local minY = 8
-        local maxY = viewport.Y - height - 8
-        if maxX < minX then minX, maxX = 0, 0 end
-        if maxY < minY then minY, maxY = 0, 0 end
-        local clampedX = math.clamp(offset.X, minX, maxX)
-        local clampedY = math.clamp(offset.Y, minY, maxY)
-        reopenOffset = Vector2.new(clampedX, clampedY)
-        reopen.Position = UDim2.new(0.5, math.round(clampedX), 0, math.round(clampedY))
-        self._reopenOffset = reopenOffset
-    end
-    local function layoutReopenButton()
-        local viewport = getViewportSize()
-        local touchInput = runtime.UserInputService
-        local touchSized = self._touch or (touchInput ~= nil and touchInput.TouchEnabled == true)
-        local viewportScale = math.clamp(math.min(viewport.X / 1280, viewport.Y / 720), 0.85, 1.2)
-        local targetScale = viewportScale * (if touchSized then 1.06 else 1)
-
-        reopen.AnchorPoint = Vector2.new(0.5, 0)
-        reopen.Size = UDim2.fromOffset(if touchSized then 156 else 148, if touchSized then 38 else 34)
-        self._reopenScaleTarget = targetScale
-        applyReopenOffset(reopenOffset)
-        if reopen.Visible and self._animations then
-            runtime.tween(reopenScale, runtime.Presets.Spring, { Scale = targetScale }, true)
-        else
-            reopenScale.Scale = targetScale
-        end
-    end
-    self._setReopenOffset = applyReopenOffset
-    self._reopenOffset = reopenOffset
-    self._layoutReopenButton = layoutReopenButton
-    layoutReopenButton()
-
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
             return self._animations
@@ -1000,10 +854,6 @@ function window.new(framework: any, props: { [string]: any }?)
     self._popover = popMgr
     self._tooltip = tipMgr
     self._notification = notifStack
-    self._motionBudget = nil
-    self._inputModality = nil
-    self._focusNavigator = nil
-    self._panelManager = nil
 
     local ws = runtime.Workspace
     self._vpConn = nil
@@ -1018,15 +868,6 @@ function window.new(framework: any, props: { [string]: any }?)
             self._scale = computeAutoScale(self._baseW, self._baseH)
             self._uiScale.Scale = self._scale
         end
-        local availableWidth = getViewportSize().X / math.max(0.5, self._scale)
-        if availableWidth < 740 and not self._collapsed then
-            self._sidebarAutoCollapsed = true
-            self:SetCollapsed(true)
-        elseif availableWidth >= 820 and self._sidebarAutoCollapsed then
-            self._sidebarAutoCollapsed = false
-            self:SetCollapsed(false)
-        end
-        self._layoutReopenButton()
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         self._popover:Reflow()
     end
@@ -1045,7 +886,6 @@ function window.new(framework: any, props: { [string]: any }?)
     end
 
     if vp.X < 740 then
-        self._sidebarAutoCollapsed = true
         self:SetCollapsed(true)
     end
 
@@ -1062,36 +902,21 @@ function window.new(framework: any, props: { [string]: any }?)
         pcall(cleanupBrandDrag)
         pcall(cleanupTopDrag)
     end
-    local function reflowAfterResize()
-        for _, t in ipairs(self._tabs) do
-            if t._selected then t:Reflow() end
-        end
-        self._layoutSignal:Fire()
-        if self._panelManager and self._panelManager.Reflow then
-            self._panelManager:Reflow()
-        end
-        self._popover:Reflow()
-    end
-    local resizeCleanups = {}
-    for _, entry in ipairs(resizeEntries) do
-        local handle = entry.handle
-        local cleanup = drag.makeResizable(handle, main, Vector2.new(380, 280), {
-            direction = entry.direction,
-            scaleFn = function() return self._scale end,
-            canStart = function() return instance.isInteractive(handle) and popMgr:CanInteract(handle) end,
-            onResize = reflowAfterResize,
-            onEnd = function()
-                self._baseW = math.max(380, main.Size.X.Offset)
-                self._baseH = math.max(280, main.Size.Y.Offset)
-                if self._configManager then self._configManager:MarkDirty() end
-            end,
-        })
-        table.insert(resizeCleanups, cleanup)
-    end
-    self._cleanupResize = initScope:add(function()
-        for _, cleanup in ipairs(resizeCleanups) do pcall(cleanup) end
-        table.clear(resizeCleanups)
-    end)
+    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
+        scaleFn = function() return self._scale end,
+        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
+        onResize = function()
+            for _, t in ipairs(self._tabs) do
+                if t._selected then t:Reflow() end
+            end
+            self._popover:Reflow()
+        end,
+        onEnd = function()
+            self._baseW = math.max(380, main.Size.X.Offset)
+            self._baseH = math.max(280, main.Size.Y.Offset)
+            if self._configManager then self._configManager:MarkDirty() end
+        end,
+    }))
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -1118,11 +943,11 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
-    -- Draggable ReopenPill with tap-vs-drag threshold and persistent offset.
+    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
     local pillMoved = false
     do
         local pillDragStart = Vector2.zero
-        local pillStartOffset = reopenOffset
+        local pillStartPos = reopen.Position
         local pillDragging = false
         local pillUis = runtime.UserInputService
         local pillActiveConns: { RBXScriptConnection } = {}
@@ -1138,23 +963,23 @@ function window.new(framework: any, props: { [string]: any }?)
                 pillDragging = true
                 pillMoved = false
                 pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
-                pillStartOffset = reopenOffset
+                pillStartPos = reopen.Position
                 if pillUis then
-                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(chgInp)
+                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
                         if not pillDragging then return end
-                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp.UserInputType == Enum.UserInputType.Touch then
-                            local delta = Vector2.new(chgInp.Position.X, chgInp.Position.Y) - pillDragStart
+                        if cInp.UserInputType == Enum.UserInputType.MouseMovement or cInp.UserInputType == Enum.UserInputType.Touch then
+                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
                             if delta.Magnitude >= 6 then
                                 pillMoved = true
-                                self._setReopenOffset(Vector2.new(
-                                    pillStartOffset.X + delta.X / math.max(0.5, self._scale),
-                                    pillStartOffset.Y + delta.Y / math.max(0.5, self._scale)
-                                ))
+                                reopen.Position = UDim2.new(
+                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
+                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
+                                )
                             end
                         end
                     end))
-                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(endInp)
-                        if endInp.UserInputType == Enum.UserInputType.MouseButton1 or endInp.UserInputType == Enum.UserInputType.Touch then
+                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
+                        if eInp.UserInputType == Enum.UserInputType.MouseButton1 or eInp.UserInputType == Enum.UserInputType.Touch then
                             stopPillDrag()
                         end
                     end))
@@ -1163,9 +988,10 @@ function window.new(framework: any, props: { [string]: any }?)
         end)
         initScope:add(stopPillDrag)
     end
-
     reopen.MouseButton1Click:Connect(function()
-        if not pillMoved then self:SetVisible(true) end
+        if not pillMoved then
+            self:SetVisible(true)
+        end
         pillMoved = false
     end)
 
@@ -1706,17 +1532,6 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         end
     end
 
-    if typeof(ws.docks) == "table" then
-        self._docks = table.clone(ws.docks)
-        if self._panelManager and self._panelManager._panels then
-            for panelId, dock in pairs(self._docks) do
-                if self._panelManager._panels[panelId] then
-                    self._panelManager:DockPanel(panelId, dock.edge, dock.size)
-                end
-            end
-        end
-    end
-
     if typeof(ws.categories) == "table" then
         self._pendingCategories = table.clone(ws.categories)
         for _, cat in ipairs(self._categories) do
@@ -2096,14 +1911,8 @@ end
 
 function window:SetTouch(enabled: boolean)
     self._touch = enabled == true
-    if self._layoutReopenButton then self._layoutReopenButton() end
     self._layoutSignal:Fire()
     if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:RefreshRole(): string
-    if self._refreshProfileRole then self._refreshProfileRole() end
-    return self._profileRole or "Free"
 end
 
 function window:SetScale(scale: number?)
@@ -2115,7 +1924,6 @@ function window:SetScale(scale: number?)
         self._scale = math.clamp(scale, 0.5, 1.5)
     end
     self._uiScale.Scale = self._scale
-    if self._layoutReopenButton then self._layoutReopenButton() end
     drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
     self._popover:Reflow()
     if self._configManager then self._configManager:MarkDirty() end
@@ -2130,11 +1938,8 @@ function window:SetVisible(visible: boolean)
     self._searchBox.ZIndex = 13
     self._searchClearBtn.ZIndex = 14
     if visible then
-        if self._panelManager then self._panelManager:SetVisible(true) end
         if self._reopenBtn.Visible and self._animations then
-            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
-            self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
-            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
+            runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
             self._scope:delay(style.Timing.Tab, function()
                 if not self._destroyed and self._mainFrame.Visible then self._reopenBtn.Visible = false end
             end)
@@ -2150,18 +1955,19 @@ function window:SetVisible(visible: boolean)
             self._uiScale.Scale = self._scale
         end
     else
-        if self._panelManager then self._panelManager:SetVisible(false) end
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
         self._reopenBtn.Visible = true
-        if self._layoutReopenButton then self._layoutReopenButton() end
         if self._animations then
-            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
-            self._reopenScale.Scale = (self._reopenScaleTarget or 1) * 0.92
-            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = self._reopenScaleTarget or 1 }, true)
+            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, -44)
+            self._reopenScale.Scale = 0.92
+            runtime.tween(self._reopenBtn, TweenInfo.new(0.22, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0.5, 0, 0, 18),
+            }, true)
+            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, true)
         else
-            if self._setReopenOffset then self._setReopenOffset(self._reopenOffset or Vector2.new(0, 18)) end
-            self._reopenScale.Scale = self._reopenScaleTarget or 1
+            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, 18)
+            self._reopenScale.Scale = 1
         end
     end
 end
@@ -2234,56 +2040,8 @@ function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
-function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
-    return self._registry:transaction(fn)
-end
-
-function window:Subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
-    return self._registry:subscribe(flags, fn)
-end
-
-function window:Computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
-    return self._registry:computed(deps, computeFn)
-end
-
 function window:GetSecurityDiagnostics(): { [string]: any }
     return security.getDiagnostics(self._security)
-end
-
-function window:GetResourceCounts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
-    if self._lifecycle and typeof(self._lifecycle.counts) == "function" then
-        return self._lifecycle:counts()
-    end
-    return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
-end
-
-function window:_ensureInputModality()
-    if not self._inputModality then
-        self._inputModality = inputModality.new(self, self._lifecycle)
-    end
-    return self._inputModality
-end
-
-function window:_ensureFocusNavigator()
-    if not self._focusNavigator then
-        self._focusNavigator = focusNavigator.new(self, self._lifecycle, self:_ensureInputModality(), self._themeBinder)
-    end
-    return self._focusNavigator
-end
-
-function window:_ensurePanelManager()
-    if not self._panelManager then
-        self._panelManager = panelManager.new(self)
-    end
-    return self._panelManager
-end
-
-function window:GetInputModality(): string
-    return self:_ensureInputModality():Get()
-end
-
-function window:OnInputModalityChanged(fn: (mode: string) -> ()): () -> ()
-    return self:_ensureInputModality():OnChanged(fn)
 end
 
 function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
@@ -2291,83 +2049,6 @@ function window:AuditAssets(): { clean: boolean, count: number, violations: { an
         return { clean = true, count = 0, violations = {} }
     end
     return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
-end
-
-function window:StartTour(
-    steps: { { Target: any, Title: string?, Text: string?, Placement: string?, OnEnter: (() -> ())? } },
-    opts: { OnStep: ((idx: number, step: any) -> ())?, OnFinish: ((reason: string) -> ())? }?
-)
-    local o = opts or {}
-    local idx = 0
-    local finished = false
-    local tip = self._tooltip
-    local nav = self._focusNavigator
-
-    local function finish(reason: string)
-        if finished then return end
-        finished = true
-        if tip and tip.Unpin then tip:Unpin() end
-        if nav and nav.PopOverlay then nav:PopOverlay() end
-        if typeof(o.OnFinish) == "function" then
-            pcall(o.OnFinish, reason)
-        end
-    end
-
-    local function resolveTarget(rawTarget: any): GuiObject?
-        local t = if typeof(rawTarget) == "function" then rawTarget() else rawTarget
-        if t and typeof(t) == "table" or typeof(t) == "Instance" then
-            if (t :: any).Parent ~= nil and (t :: any).Visible ~= false then
-                return t :: GuiObject
-            end
-        end
-        return nil
-    end
-
-    local function advance(dir: number)
-        if finished then return end
-        local nextIdx = idx + dir
-        while nextIdx >= 1 and nextIdx <= #steps do
-            local st = steps[nextIdx]
-            local target = resolveTarget(st.Target)
-            if target then
-                idx = nextIdx
-                if typeof(st.OnEnter) == "function" then pcall(st.OnEnter) end
-                if typeof(o.OnStep) == "function" then pcall(o.OnStep, idx, st) end
-                if tip then
-                    tip:Show(target, tostring(st.Text or st.Title or ""), { Pinnable = true })
-                end
-                return
-            end
-            nextIdx += (if dir >= 0 then 1 else -1)
-        end
-        finish(if idx == 0 then "skipped" else "completed")
-    end
-
-    advance(1)
-
-    return {
-        Next = function() advance(1) end,
-        Back = function() advance(-1) end,
-        Skip = function() finish("skipped") end,
-        GetStep = function() return idx end,
-        Destroy = function() finish("destroyed") end,
-    }
-end
-
-function window:OpenThemeStudio()
-    return themeStudio.open(self)
-end
-
-function window:CollectUIDiagnostics(opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean? }?)
-    return uiDiagnostics.collect(self, opts)
-end
-
-function window:ExportIssueBundle(opts: { PreviewOnly: boolean?, Filename: string? }?)
-    return uiDiagnostics.exportIssueBundle(self, opts)
-end
-
-function window:DockPanel(panelOrId: any, edge: string, sizePx: number?): boolean
-    return self:_ensurePanelManager():DockPanel(panelOrId, edge, sizePx)
 end
 
 function window:Detach()
@@ -2388,11 +2069,6 @@ function window:Destroy()
     self._destroyed = true
     self.Unloaded = true
     self._detached = true
-
-    if self._panelManager then
-        pcall(function() self._panelManager:Destroy() end)
-        self._panelManager = nil
-    end
 
     if self._configManager then
         pcall(function() self._configManager:Destroy() end)

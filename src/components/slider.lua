@@ -8,7 +8,6 @@ local runtime = require(utility.runtime)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
-local units = require(utility.units)
 local componentSettings = require(script.Parent.componentSettings)
 
 local slider = {}
@@ -550,21 +549,12 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             end
             updateHoverAccessories(true)
             if syncingInput then return end
-            local unitDefs = props.Units or props.units
-            local num: number? = nil
-            if typeof(unitDefs) == "table" and #unitDefs > 0 then
-                local okU, parsed = units.parse(valueInput.Text, unitDefs)
-                if okU and parsed ~= nil then
-                    num = parsed
-                end
-            else
-                local cleaned = (valueInput.Text:gsub("%s+", ""))
-                if unit ~= "" then
-                    cleaned = cleaned:gsub(unit:gsub("([^%w])", "%%%1") .. "$", "")
-                end
-                num = tonumber(cleaned)
+            local cleaned = (valueInput.Text:gsub("%s+", ""))
+            if unit ~= "" then
+                cleaned = cleaned:gsub(unit:gsub("([^%w])", "%%%1") .. "$", "")
             end
-            if num and num == num and num ~= math.huge and num ~= -math.huge then
+            local num = tonumber(cleaned)
+            if num then
                 local nextVal = snapVal(num)
                 if nextVal == registry:get(flag) then
                     updateDisplay(nextVal, false)
