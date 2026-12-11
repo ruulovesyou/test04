@@ -27,7 +27,6 @@ local Window = SubUI:CreateWindow({
     Scale = SubUI.Scale.Window,
     TextSize = 14,
     Theme = "Original",
-    SecurityProfile = "Balanced",
 })
 
 local function note(group, title, content)
@@ -66,7 +65,7 @@ ShorthandGroup:CreateButton({ Flag = "api_create_button", Title = "CreateButton"
 ShorthandGroup:AddButton("api_add_button", "AddButton", "Positional", function() print("AddButton callback") end)
 ShorthandGroup:CreateToggle({ Flag = "api_create_toggle", Title = "CreateToggle", Default = true, Callback = function(value) print("CreateToggle:", value) end })
 ShorthandGroup:AddToggle("api_add_toggle", "AddToggle", false, function(value) print("AddToggle:", value) end)
-ShorthandGroup:CreateParagraph({ Title = "API note", Content = "All flags in this showcase are unique so state and persistence can be inspected independently." })
+ShorthandGroup:CreateParagraph({ Title = "API note", Text = "All flags in this showcase are unique so state and persistence can be inspected independently." })
 
 -- 2. Core Inputs ------------------------------------------------------------
 local InputsCategory = Window:CreateCategory("Core Inputs", "sliders-horizontal")
@@ -134,11 +133,11 @@ local TooltipTab = DisplayCategory:CreateTab("Tooltips")
 local TextGroup = TextTab:CreateGroup("Text primitives", "type")
 note(TextGroup, "Label, Paragraph, Divider, StatusBadge", "Text primitives establish hierarchy without adding interaction. Status and stat rows make compact state readable at a glance.")
 TextGroup:CreateText({ Text = "Label: a short, single-line design reference." })
-TextGroup:CreateParagraph({ Title = "Paragraph", Content = "Paragraph content wraps naturally and is useful for API descriptions, empty-state guidance, and long copy inspection." })
+TextGroup:CreateParagraph({ Title = "Paragraph", Text = "Paragraph content wraps naturally and is useful for API descriptions, empty-state guidance, and long copy inspection." })
 TextGroup:CreateDivider({ rule = true })
 TextGroup:AddStatus("display_status", "Status badge", "Operational", "circle-check")
 TextGroup:CreateStat({ Title = "Stat", Value = 144, Unit = " FPS", Icon = "activity" })
-TextGroup:CreateProgress({ Title = "Progress state", Value = 0.72, Icon = "gauge" })
+TextGroup:CreateProgress({ Title = "Progress state", Value = 72, Min = 0, Max = 100, Icon = "gauge" })
 
 local MediaGroup = MediaTab:CreateGroup("Media components", "image")
 note(MediaGroup, "Console and ImageViewer", "Console is a compact log surface. ImageViewer accepts numeric rbxassetid assets only; the placeholder asset keeps this example safe and local.")
@@ -193,7 +192,7 @@ PanelGroup:AddButton("panel_repeat", "Repeated detach check", "Call twice", func
     panelHandle = first
     print("Same panel returned:", first == second)
 end)
-PanelGroup:CreateParagraph({ Title = "Manual drag test", Content = "Use the group header itself to test mouse and touch detachment, drop-zone preview, snap animation, and scroll preservation." })
+PanelGroup:CreateParagraph({ Title = "Manual drag test", Text = "Use the group header itself to test mouse and touch detachment, drop-zone preview, snap animation, and scroll preservation." })
 
 -- 6. State, Modals & Themes -----------------------------------------------
 local StateCategory = Window:CreateCategory("State, Modals & Themes", "settings-2")
