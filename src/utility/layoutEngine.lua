@@ -8,6 +8,111 @@ local layoutEngine = {}
 
 local HYSTERESIS_PX = 8
 
+local function isGuiObject(value: any): boolean
+    local ok, result = pcall(function() return value and value:IsA("GuiObject") end)
+    return ok and result == true
+end
+
+local function childHeight(child: any): number
+    local ok, size = pcall(function() return child.AbsoluteSize end)
+    if ok and size and typeof(size.Y) == "number" then
+        return math.max(0, size.Y)
+    end
+    return 0
+end
+
+-- Resolve vertical content once at the layout boundary. AutomaticSize on every
+-- ancestor creates a feedback loop when a row changes width or visibility.
+-- This helper leaves X sizing untouched and owns only the Y offset.
+function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListLayout, paddingY: number?): () -> ()
+    local pad = math.max(0, paddingY or 0)
+    local syncing = false
+
+    local function sync()
+        if syncing or not target then return end
+        syncing = true
+        local listSize = listLayout.AbsoluteContentSize
+        local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
+        local content = if target.Visible then (measured + pad) else 0
+        if target.Visible then
+            -- UIListLayout implementations may retain invisible children in
+            -- AbsoluteContentSize. Remove their measured height defensively.
+            for _, child in ipairs(target:GetChildren()) do
+                if isGuiObject(child) and not child.Visible then
+                    content -= childHeight(child)
+                end
+            end
+        end
+        if content <= 0 and target.Visible then
+            local fallback = 0
+            local visibleCount = 0
+            for _, child in ipairs(target:GetChildren()) do
+                if isGuiObject(child) and child.Visible then
+                    fallback += childHeight(child)
+                    visibleCount += 1
+                end
+            end
+            if visibleCount > 0 then content = fallback + pad end
+        end
+        target.AutomaticSize = Enum.AutomaticSize.None
+        target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.max(0, math.ceil(content)))
+        syncing = false
+    end
+
+    if typeof(listLayout.GetPropertyChangedSignal) == "function" then
+        local signal = listLayout:GetPropertyChangedSignal("AbsoluteContentSize")
+        if signal and typeof(signal.Connect) == "function" then signal:Connect(sync) end
+    end
+    if typeof(target.GetPropertyChangedSignal) == "function" then
+        local visibleSignal = target:GetPropertyChangedSignal("Visible")
+        local sizeSignal = target:GetPropertyChangedSignal("AbsoluteSize")
+        if visibleSignal and typeof(visibleSignal.Connect) == "function" then visibleSignal:Connect(sync) end
+        if sizeSignal and typeof(sizeSignal.Connect) == "function" then sizeSignal:Connect(sync) end
+        local childAdded = target.ChildAdded
+        if childAdded and typeof(childAdded.Connect) == "function" then childAdded:Connect(function(child)
+            if isGuiObject(child) and typeof(child.GetPropertyChangedSignal) == "function" then
+                local childVisible = child:GetPropertyChangedSignal("Visible")
+                local childSize = child:GetPropertyChangedSignal("Size")
+                if childVisible and typeof(childVisible.Connect) == "function" then childVisible:Connect(sync) end
+                if childSize and typeof(childSize.Connect) == "function" then childSize:Connect(sync) end
+            end
+            sync()
+        end) end
+        local childRemoved = target.ChildRemoved
+        if childRemoved and typeof(childRemoved.Connect) == "function" then childRemoved:Connect(sync) end
+    end
+    sync()
+    return sync
+end
+
+function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, paddingY: number?): () -> ()
+    local pad = math.max(0, paddingY or 0)
+    local syncing = false
+    local function sync()
+        if syncing or not target then return end
+        syncing = true
+        local maxHeight = 0
+        for _, child in ipairs(children) do
+            if child and child.Visible then
+                maxHeight = math.max(maxHeight, child.AbsoluteSize.Y)
+            end
+        end
+        target.AutomaticSize = Enum.AutomaticSize.None
+        target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.ceil(maxHeight + pad))
+        syncing = false
+    end
+    for _, child in ipairs(children) do
+        if child and typeof(child.GetPropertyChangedSignal) == "function" then
+            local sizeSignal = child:GetPropertyChangedSignal("AbsoluteSize")
+            local visibleSignal = child:GetPropertyChangedSignal("Visible")
+            if sizeSignal and typeof(sizeSignal.Connect) == "function" then sizeSignal:Connect(sync) end
+            if visibleSignal and typeof(visibleSignal.Connect) == "function" then visibleSignal:Connect(sync) end
+        end
+    end
+    sync()
+    return sync
+end
+
 function layoutEngine.createBreakpointEvaluator(breakpoints: { [string]: number }?)
     local bp = breakpoints or { sm = 420, md = 680, lg = 960 }
     local ordered: { { name: string, minW: number } } = {}

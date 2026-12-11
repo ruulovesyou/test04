@@ -8,6 +8,7 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local icons = if script and script.Parent then require(script.Parent.icons) else require("./icons")
 local style = if script and script.Parent then require(script.Parent.style) else require("./style")
 local cs = if script and script.Parent then require(script.Parent.componentStyle) else require("./componentStyle")
+local layoutEngine = if script and script.Parent then require(script.Parent.layoutEngine) else require("./layoutEngine")
 
 local componentRow = {}
 
@@ -133,7 +134,8 @@ function componentRow.create(
     }) :: Frame
     instance.corner(row, style.Radii.Control)
     instance.padding(row, padV, padH, padV, padH)
-    instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
+    local rowLayout = instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
+    local syncRowHeight = layoutEngine.bindVerticalContent(row, rowLayout)
 
     if o.hoverSurface ~= false and p.HoverSurface ~= false then
         instance.attachRowHover(row, tb, runtime, function() return window._animations end)
@@ -423,6 +425,7 @@ function componentRow.create(
         local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
         nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        syncRowHeight()
     end
 
     local function syncFavVisibility(animated: boolean)

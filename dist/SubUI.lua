@@ -2292,11 +2292,13 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         HorizontalAlignment = hAlign,
         VerticalAlignment = vAlign,
     })
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
     if p.Wrap == true then
         pcall(function()
             (listLayout :: any).Wraps = true
         end)
     end
+    syncFrameHeight()
 
     layoutEngine.applyConstraints(frame, {
         MinSize = p.MinSize,
@@ -2332,6 +2334,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = frame,
     }) :: UIGridLayout
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
 
     local function reflowGrid()
         local w = frame.AbsoluteSize.X
@@ -2345,6 +2348,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid)
     end
     reflowGrid()
+    syncFrameHeight()
 
     return createProxyGroup(parentGroup, frame)
 end
@@ -4404,6 +4408,7 @@ local utility = script.Parent.Parent.utility
 local container = require(script.Parent.container)
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local layoutEngine = require(utility.layoutEngine)
 local icons = require(utility.icons)
 local style = require(utility.style)
 
@@ -4457,7 +4462,8 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local groupPad = if isFlat then 0 else style.Layout.GroupPadding
     local groupGap = if isFlat then 2 else 6
     instance.padding(panel, groupPad, groupPad, groupPad, groupPad)
-    instance.list(panel, { Padding = UDim.new(0, groupGap) })
+    local panelLayout = instance.list(panel, { Padding = UDim.new(0, groupGap) })
+    local syncPanelHeight = layoutEngine.bindVerticalContent(panel, panelLayout, groupPad * 2)
     tb:bind(panel, "BackgroundColor3", "panel")
 
     local header = instance.create("TextButton", {
@@ -4516,7 +4522,8 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, if isFlat then 2 else style.Layout.ControlGap) })
+    local containerLayout = instance.list(container, { Padding = UDim.new(0, if isFlat then 2 else style.Layout.ControlGap) })
+    local syncContainerHeight = layoutEngine.bindVerticalContent(container, containerLayout)
 
     local self = setmetatable({
         _tab = parentTab,
@@ -4530,6 +4537,10 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _chevron = chevron,
         _folded = false,
         _elements = {},
+        _syncLayout = function()
+            syncContainerHeight()
+            syncPanelHeight()
+        end,
     }, group)
 
     if window and window._ensurePanelManager then
@@ -4550,6 +4561,7 @@ end
 function group:SetFolded(folded: boolean)
     self._folded = folded
     self._container.Visible = not folded
+    if self._syncLayout then self._syncLayout() end
     if self._chevron then
         runtime.tween(
             self._chevron,
@@ -12193,6 +12205,7 @@ __modules["src/components/tab"] = function(script, require)
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local layoutEngine = require(utility.layoutEngine)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local group = require(script.Parent.group)
@@ -12281,7 +12294,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local pagePad = if isFlat then 0 else style.Layout.PagePadding
     local pageGap = if isFlat then 2 else 12
     instance.padding(page, pagePad, pagePad, pagePad, pagePad)
-    instance.list(page, { Padding = UDim.new(0, pageGap) })
+    local pageLayout = instance.list(page, { Padding = UDim.new(0, pageGap) })
 
     -- Clear Page Heading & Navigation Hierarchy
     local catPrefix = if categoryParent then categoryParent._name else "Workspace"
@@ -12396,7 +12409,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         BackgroundTransparency = 1,
         Parent = columns,
     })
-    instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+    local leftLayout = instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
     local rightStack = instance.create("Frame", {
         Name = "RightStack",
@@ -12407,7 +12420,15 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Visible = false,
         Parent = columns,
     })
-    instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+    local rightLayout = instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+    local syncLeftHeight = layoutEngine.bindVerticalContent(leftStack, leftLayout)
+    local syncRightHeight = layoutEngine.bindVerticalContent(rightStack, rightLayout)
+    local syncColumnsHeight = layoutEngine.bindMaxHeight(columns, { leftStack, rightStack })
+    local function syncTabLayout()
+        syncLeftHeight()
+        syncRightHeight()
+        syncColumnsHeight()
+    end
 
     local self = setmetatable({
         _window = window,
@@ -12432,6 +12453,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _groups = {},
         _selected = false,
         _hovered = false,
+        _syncLayout = syncTabLayout,
     }, tab)
 
     local function applyNavVisual(animated: boolean)
@@ -12504,12 +12526,13 @@ function tab:Reflow()
     self._columns.Visible = hasGroups
     if not hasGroups then return end
     if self._isFlat then
-        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
+        self._leftStack.Size = UDim2.new(1, 0, 0, self._leftStack.Size.Y.Offset)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel then grp._panel.Parent = self._leftStack end
         end
+        if self._syncLayout then self._syncLayout() end
         return
     end
 
@@ -12517,10 +12540,10 @@ function tab:Reflow()
     local hasRight = #self._groups >= 2
     local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
     if useTwoCols then
-        self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
+        self._leftStack.Size = UDim2.new(0.5, -6, 0, self._leftStack.Size.Y.Offset)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
-        self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
+        self._rightStack.Size = UDim2.new(0.5, -6, 0, self._rightStack.Size.Y.Offset)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
             if grp._panel then
@@ -12532,7 +12555,7 @@ function tab:Reflow()
             end
         end
     else
-        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
+        self._leftStack.Size = UDim2.new(1, 0, 0, self._leftStack.Size.Y.Offset)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
@@ -12541,6 +12564,7 @@ function tab:Reflow()
             end
         end
     end
+    if self._syncLayout then self._syncLayout() end
 end
 
 function tab:Select(noAnimation: boolean?)
@@ -17163,6 +17187,7 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local icons = if script and script.Parent then require(script.Parent.icons) else require("./icons")
 local style = if script and script.Parent then require(script.Parent.style) else require("./style")
 local cs = if script and script.Parent then require(script.Parent.componentStyle) else require("./componentStyle")
+local layoutEngine = if script and script.Parent then require(script.Parent.layoutEngine) else require("./layoutEngine")
 
 local componentRow = {}
 
@@ -17288,7 +17313,8 @@ function componentRow.create(
     }) :: Frame
     instance.corner(row, style.Radii.Control)
     instance.padding(row, padV, padH, padV, padH)
-    instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
+    local rowLayout = instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
+    local syncRowHeight = layoutEngine.bindVerticalContent(row, rowLayout)
 
     if o.hoverSurface ~= false and p.HoverSurface ~= false then
         instance.attachRowHover(row, tb, runtime, function() return window._animations end)
@@ -17578,6 +17604,7 @@ function componentRow.create(
         local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
         nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        syncRowHeight()
     end
 
     local function syncFavVisibility(animated: boolean)
@@ -23598,6 +23625,111 @@ local instance = if script and script.Parent then require(script.Parent.instance
 local layoutEngine = {}
 
 local HYSTERESIS_PX = 8
+
+local function isGuiObject(value: any): boolean
+    local ok, result = pcall(function() return value and value:IsA("GuiObject") end)
+    return ok and result == true
+end
+
+local function childHeight(child: any): number
+    local ok, size = pcall(function() return child.AbsoluteSize end)
+    if ok and size and typeof(size.Y) == "number" then
+        return math.max(0, size.Y)
+    end
+    return 0
+end
+
+-- Resolve vertical content once at the layout boundary. AutomaticSize on every
+-- ancestor creates a feedback loop when a row changes width or visibility.
+-- This helper leaves X sizing untouched and owns only the Y offset.
+function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListLayout, paddingY: number?): () -> ()
+    local pad = math.max(0, paddingY or 0)
+    local syncing = false
+
+    local function sync()
+        if syncing or not target then return end
+        syncing = true
+        local listSize = listLayout.AbsoluteContentSize
+        local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
+        local content = if target.Visible then (measured + pad) else 0
+        if target.Visible then
+            -- UIListLayout implementations may retain invisible children in
+            -- AbsoluteContentSize. Remove their measured height defensively.
+            for _, child in ipairs(target:GetChildren()) do
+                if isGuiObject(child) and not child.Visible then
+                    content -= childHeight(child)
+                end
+            end
+        end
+        if content <= 0 and target.Visible then
+            local fallback = 0
+            local visibleCount = 0
+            for _, child in ipairs(target:GetChildren()) do
+                if isGuiObject(child) and child.Visible then
+                    fallback += childHeight(child)
+                    visibleCount += 1
+                end
+            end
+            if visibleCount > 0 then content = fallback + pad end
+        end
+        target.AutomaticSize = Enum.AutomaticSize.None
+        target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.max(0, math.ceil(content)))
+        syncing = false
+    end
+
+    if typeof(listLayout.GetPropertyChangedSignal) == "function" then
+        local signal = listLayout:GetPropertyChangedSignal("AbsoluteContentSize")
+        if signal and typeof(signal.Connect) == "function" then signal:Connect(sync) end
+    end
+    if typeof(target.GetPropertyChangedSignal) == "function" then
+        local visibleSignal = target:GetPropertyChangedSignal("Visible")
+        local sizeSignal = target:GetPropertyChangedSignal("AbsoluteSize")
+        if visibleSignal and typeof(visibleSignal.Connect) == "function" then visibleSignal:Connect(sync) end
+        if sizeSignal and typeof(sizeSignal.Connect) == "function" then sizeSignal:Connect(sync) end
+        local childAdded = target.ChildAdded
+        if childAdded and typeof(childAdded.Connect) == "function" then childAdded:Connect(function(child)
+            if isGuiObject(child) and typeof(child.GetPropertyChangedSignal) == "function" then
+                local childVisible = child:GetPropertyChangedSignal("Visible")
+                local childSize = child:GetPropertyChangedSignal("Size")
+                if childVisible and typeof(childVisible.Connect) == "function" then childVisible:Connect(sync) end
+                if childSize and typeof(childSize.Connect) == "function" then childSize:Connect(sync) end
+            end
+            sync()
+        end) end
+        local childRemoved = target.ChildRemoved
+        if childRemoved and typeof(childRemoved.Connect) == "function" then childRemoved:Connect(sync) end
+    end
+    sync()
+    return sync
+end
+
+function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, paddingY: number?): () -> ()
+    local pad = math.max(0, paddingY or 0)
+    local syncing = false
+    local function sync()
+        if syncing or not target then return end
+        syncing = true
+        local maxHeight = 0
+        for _, child in ipairs(children) do
+            if child and child.Visible then
+                maxHeight = math.max(maxHeight, child.AbsoluteSize.Y)
+            end
+        end
+        target.AutomaticSize = Enum.AutomaticSize.None
+        target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.ceil(maxHeight + pad))
+        syncing = false
+    end
+    for _, child in ipairs(children) do
+        if child and typeof(child.GetPropertyChangedSignal) == "function" then
+            local sizeSignal = child:GetPropertyChangedSignal("AbsoluteSize")
+            local visibleSignal = child:GetPropertyChangedSignal("Visible")
+            if sizeSignal and typeof(sizeSignal.Connect) == "function" then sizeSignal:Connect(sync) end
+            if visibleSignal and typeof(visibleSignal.Connect) == "function" then visibleSignal:Connect(sync) end
+        end
+    end
+    sync()
+    return sync
+end
 
 function layoutEngine.createBreakpointEvaluator(breakpoints: { [string]: number }?)
     local bp = breakpoints or { sm = 420, md = 680, lg = 960 }

@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.utility
 local container = require(script.Parent.container)
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local layoutEngine = require(utility.layoutEngine)
 local icons = require(utility.icons)
 local style = require(utility.style)
 
@@ -59,7 +60,8 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local groupPad = if isFlat then 0 else style.Layout.GroupPadding
     local groupGap = if isFlat then 2 else 6
     instance.padding(panel, groupPad, groupPad, groupPad, groupPad)
-    instance.list(panel, { Padding = UDim.new(0, groupGap) })
+    local panelLayout = instance.list(panel, { Padding = UDim.new(0, groupGap) })
+    local syncPanelHeight = layoutEngine.bindVerticalContent(panel, panelLayout, groupPad * 2)
     tb:bind(panel, "BackgroundColor3", "panel")
 
     local header = instance.create("TextButton", {
@@ -118,7 +120,8 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, if isFlat then 2 else style.Layout.ControlGap) })
+    local containerLayout = instance.list(container, { Padding = UDim.new(0, if isFlat then 2 else style.Layout.ControlGap) })
+    local syncContainerHeight = layoutEngine.bindVerticalContent(container, containerLayout)
 
     local self = setmetatable({
         _tab = parentTab,
@@ -132,6 +135,10 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _chevron = chevron,
         _folded = false,
         _elements = {},
+        _syncLayout = function()
+            syncContainerHeight()
+            syncPanelHeight()
+        end,
     }, group)
 
     if window and window._ensurePanelManager then
@@ -152,6 +159,7 @@ end
 function group:SetFolded(folded: boolean)
     self._folded = folded
     self._container.Visible = not folded
+    if self._syncLayout then self._syncLayout() end
     if self._chevron then
         runtime.tween(
             self._chevron,

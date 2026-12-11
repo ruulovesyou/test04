@@ -63,11 +63,13 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         HorizontalAlignment = hAlign,
         VerticalAlignment = vAlign,
     })
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
     if p.Wrap == true then
         pcall(function()
             (listLayout :: any).Wraps = true
         end)
     end
+    syncFrameHeight()
 
     layoutEngine.applyConstraints(frame, {
         MinSize = p.MinSize,
@@ -103,6 +105,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = frame,
     }) :: UIGridLayout
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
 
     local function reflowGrid()
         local w = frame.AbsoluteSize.X
@@ -116,6 +119,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid)
     end
     reflowGrid()
+    syncFrameHeight()
 
     return createProxyGroup(parentGroup, frame)
 end

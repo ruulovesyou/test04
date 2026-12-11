@@ -5,6 +5,7 @@
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
+local layoutEngine = require(utility.layoutEngine)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local group = require(script.Parent.group)
@@ -93,7 +94,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local pagePad = if isFlat then 0 else style.Layout.PagePadding
     local pageGap = if isFlat then 2 else 12
     instance.padding(page, pagePad, pagePad, pagePad, pagePad)
-    instance.list(page, { Padding = UDim.new(0, pageGap) })
+    local pageLayout = instance.list(page, { Padding = UDim.new(0, pageGap) })
 
     -- Clear Page Heading & Navigation Hierarchy
     local catPrefix = if categoryParent then categoryParent._name else "Workspace"
@@ -208,7 +209,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         BackgroundTransparency = 1,
         Parent = columns,
     })
-    instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+    local leftLayout = instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
     local rightStack = instance.create("Frame", {
         Name = "RightStack",
@@ -219,7 +220,15 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Visible = false,
         Parent = columns,
     })
-    instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+    local rightLayout = instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+    local syncLeftHeight = layoutEngine.bindVerticalContent(leftStack, leftLayout)
+    local syncRightHeight = layoutEngine.bindVerticalContent(rightStack, rightLayout)
+    local syncColumnsHeight = layoutEngine.bindMaxHeight(columns, { leftStack, rightStack })
+    local function syncTabLayout()
+        syncLeftHeight()
+        syncRightHeight()
+        syncColumnsHeight()
+    end
 
     local self = setmetatable({
         _window = window,
@@ -244,6 +253,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _groups = {},
         _selected = false,
         _hovered = false,
+        _syncLayout = syncTabLayout,
     }, tab)
 
     local function applyNavVisual(animated: boolean)
@@ -316,12 +326,13 @@ function tab:Reflow()
     self._columns.Visible = hasGroups
     if not hasGroups then return end
     if self._isFlat then
-        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
+        self._leftStack.Size = UDim2.new(1, 0, 0, self._leftStack.Size.Y.Offset)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel then grp._panel.Parent = self._leftStack end
         end
+        if self._syncLayout then self._syncLayout() end
         return
     end
 
@@ -329,10 +340,10 @@ function tab:Reflow()
     local hasRight = #self._groups >= 2
     local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
     if useTwoCols then
-        self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
+        self._leftStack.Size = UDim2.new(0.5, -6, 0, self._leftStack.Size.Y.Offset)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
-        self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
+        self._rightStack.Size = UDim2.new(0.5, -6, 0, self._rightStack.Size.Y.Offset)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
             if grp._panel then
@@ -344,7 +355,7 @@ function tab:Reflow()
             end
         end
     else
-        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
+        self._leftStack.Size = UDim2.new(1, 0, 0, self._leftStack.Size.Y.Offset)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
@@ -353,6 +364,7 @@ function tab:Reflow()
             end
         end
     end
+    if self._syncLayout then self._syncLayout() end
 end
 
 function tab:Select(noAnimation: boolean?)
