@@ -1,6 +1,6 @@
 # SubUI V19 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-09T16:53:20.151Z
+- **Generated At (UTC):** 2026-12-11T14:02:07.221Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 2 passed | 8 failed | 3 unverified (total 13)
 - **Findings:** 8 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -9,7 +9,7 @@
 
 | Check | Category | Status | Details |
 | :--- | :--- | :--- | :--- |
-| Static Analysis (55 Luau modules) | `static_analysis` | **PASSED** | Scanned 55 files, confirmed defects=0 |
+| Static Analysis (70 Luau modules) | `static_analysis` | **PASSED** | Scanned 70 files, confirmed defects=0 |
 | Core Unit Suite (verify.luau) | `unit_testing` | **FAILED** | Exit null |
 | Overlay & Theme Contract (verify-overlay-contract.ps1) | `layout_validation` | **PASSED** | All assertions passed |
 | SecureMode V2 Suite (run-security.mjs) | `security_runtime` | **FAILED** | Exit 1 |
@@ -133,14 +133,14 @@ _None detected._
 - **Evidence:** `src/components/dropdown.lua has 925 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-011 [INFO] Large module (1979 lines exceeds 800-line maintainability guideline)
+### QA-011 [INFO] Large module (1985 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `popover` — `src/components/popover.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/popover.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1979 lines
-- **Evidence:** `src/components/popover.lua has 1979 lines`
+- **Actual:** 1985 lines
+- **Evidence:** `src/components/popover.lua has 1985 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-012 [INFO] Large module (1487 lines exceeds 800-line maintainability guideline)
@@ -153,14 +153,14 @@ _None detected._
 - **Evidence:** `src/components/settingsModal.lua has 1487 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-013 [INFO] Large module (2139 lines exceeds 800-line maintainability guideline)
+### QA-013 [INFO] Large module (2463 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 2139 lines
-- **Evidence:** `src/components/window.lua has 2139 lines`
+- **Actual:** 2463 lines
+- **Evidence:** `src/components/window.lua has 2463 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-014 [INFO] Large module (981 lines exceeds 800-line maintainability guideline)
@@ -173,14 +173,14 @@ _None detected._
 - **Evidence:** `src/utility/componentStyle.lua has 981 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-015 [INFO] Large module (1225 lines exceeds 800-line maintainability guideline)
+### QA-015 [INFO] Large module (1298 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `configManager` — `src/utility/configManager.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/utility/configManager.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1225 lines
-- **Evidence:** `src/utility/configManager.lua has 1225 lines`
+- **Actual:** 1298 lines
+- **Evidence:** `src/utility/configManager.lua has 1298 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-016 [INFO] Large module (1793 lines exceeds 800-line maintainability guideline)

@@ -341,7 +341,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 70,
         Parent = surface,
     })
-    instance.corner(searchPop, 15)
+    instance.corner(searchPop, style.Radii.Overlay)
     instance.padding(searchPop, 8, 8, 8, 8)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")

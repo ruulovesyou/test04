@@ -6,14 +6,26 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 
 local drag = {}
 
-local function getViewportSize(): Vector2
+local function getViewportSize(target: GuiObject?): Vector2
+    -- A panel's overlay parent is the authoritative logical viewport for
+    -- UIScale-aware dragging. The camera fallback is retained for controls
+    -- that are not parented to a GuiObject yet.
+    local parent = target and target.Parent
+    local parentSize = if parent then parent.AbsoluteSize else Vector2.zero
+    local targetFits = if target and target.Position and target.Size then
+        parentSize.X >= target.Position.X.Offset + target.Size.X.Offset
+            and parentSize.Y >= target.Position.Y.Offset + target.Size.Y.Offset
+        else false
+    if parentSize.X > 0 and parentSize.Y > 0 and targetFits then
+        return parentSize
+    end
     return runtime.getViewportSize()
 end
 
 function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
     local min = minSize or Vector2.new(380, 280)
     local s = if scaleFn then math.max(0.5, scaleFn()) else 1
-    local vp = getViewportSize()
+    local vp = getViewportSize(target)
     local vw = vp.X / s
     local vh = vp.Y / s
 
@@ -85,10 +97,13 @@ function drag.makeDraggable(
             dragging = true
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            local vp = getViewportSize()
+            local vp = getViewportSize(target)
             cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
             cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
-            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            -- InputChanged.Position is the authoritative screen-space point for
+            -- both Roblox mouse and touch input. Polling GetMouseLocation can
+            -- return a stale/zero point under UIScale and in headless clients.
+            useMousePoll = false
             if useMousePoll and uis then
                 dragStart = (uis :: any):GetMouseLocation()
             else
@@ -243,8 +258,10 @@ function drag.makeResizable(
             resizing = true
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            cachedViewport = getViewportSize()
-            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            cachedViewport = getViewportSize(target)
+            -- Keep resize coordinates on the same InputChanged path as drag;
+            -- GetMouseLocation can disagree with UIScale-aware input events.
+            useMousePoll = false
             if useMousePoll and uis then
                 resizeStart = (uis :: any):GetMouseLocation()
             else

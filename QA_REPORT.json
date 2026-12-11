@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T16:53:20.151Z",
+  "generatedAt": "2026-12-11T14:02:07.221Z",
   "project": "SubUI V19",
   "environment": {
     "node": "v22.23.5",
@@ -18,11 +18,11 @@
   },
   "checks": [
     {
-      "name": "Static Analysis (55 Luau modules)",
+      "name": "Static Analysis (70 Luau modules)",
       "category": "static_analysis",
       "status": "passed",
-      "details": "Scanned 55 files, confirmed defects=0",
-      "durationMs": 50
+      "details": "Scanned 70 files, confirmed defects=0",
+      "durationMs": 51
     },
     {
       "name": "Core Unit Suite (verify.luau)",
@@ -36,56 +36,56 @@
       "category": "layout_validation",
       "status": "passed",
       "details": "All assertions passed",
-      "durationMs": 908
+      "durationMs": 1121
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 127
+      "durationMs": 140
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 116
+      "durationMs": 129
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 101
+      "durationMs": 144
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "failed",
       "details": "Exit null",
-      "durationMs": 9
+      "durationMs": 21
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
       "status": "failed",
       "details": "Exit null",
-      "durationMs": 13
+      "durationMs": 25
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
       "status": "failed",
       "details": "Exit 1",
-      "durationMs": 103
+      "durationMs": 158
     },
     {
       "name": "Deep QA Probe (verify-qa.luau)",
       "category": "interaction_testing",
       "status": "failed",
       "details": "Probe crashed",
-      "durationMs": 10
+      "durationMs": 20
     },
     {
       "name": "Live Roblox Client GPU Pixel-Diff Visual Regression",
@@ -309,13 +309,13 @@
       "component": "popover",
       "file": "src/components/popover.lua",
       "line": 1,
-      "summary": "Large module (1979 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1985 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/popover.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1979 lines",
-      "evidence": "src/components/popover.lua has 1979 lines",
+      "actual": "1985 lines",
+      "evidence": "src/components/popover.lua has 1985 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -347,13 +347,13 @@
       "component": "window",
       "file": "src/components/window.lua",
       "line": 1,
-      "summary": "Large module (2139 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (2463 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/window.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "2139 lines",
-      "evidence": "src/components/window.lua has 2139 lines",
+      "actual": "2463 lines",
+      "evidence": "src/components/window.lua has 2463 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -385,13 +385,13 @@
       "component": "configManager",
       "file": "src/utility/configManager.lua",
       "line": 1,
-      "summary": "Large module (1225 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1298 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/utility/configManager.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1225 lines",
-      "evidence": "src/utility/configManager.lua has 1225 lines",
+      "actual": "1298 lines",
+      "evidence": "src/utility/configManager.lua has 1298 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1

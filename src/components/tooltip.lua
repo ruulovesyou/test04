@@ -14,24 +14,22 @@ local cs = require(utility.componentStyle)
 local tooltip = {}
 tooltip.__index = tooltip
 
-local function resolveLightTooltipColors(tb: any): (Color3, Color3)
+local function resolveDarkTooltipColors(tb: any): (Color3, Color3)
     local isLight = cs.isLightTheme(tb)
     if isLight then
-        return Color3.fromRGB(236, 236, 236), Color3.fromRGB(24, 24, 24)
+        return Color3.fromRGB(38, 38, 38), Color3.fromRGB(248, 248, 248)
     end
-    local accent = tb:get("accent")
-    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
-    local ink = tb:get("ink")
-    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
-    return surface, darkText
+    local surface = tb:get("ink") or Color3.fromRGB(32, 32, 32)
+    local text = tb:get("text") or Color3.fromRGB(248, 248, 248)
+    return surface, text
 end
 
 function tooltip.new(window: any)
     local tb = window._themeBinder
     local root = window._overlayRoot or window._mainFrame
     local resolved = cs.resolve(window, "tooltip", nil)
-    local bgCol, txtCol = resolveLightTooltipColors(tb)
-    local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
+    local bgCol, txtCol = resolveDarkTooltipColors(tb)
+    local bgTrans = 0
 
     local secCtx = window._security or security.getContextFor(root, nil)
     local frame = instance.create("Frame", {
@@ -48,23 +46,8 @@ function tooltip.new(window: any)
         Parent = root,
     }) :: Frame
     pcall(function() (frame :: any).Interactable = false end)
-    instance.corner(frame, cs.resolveRadius(resolved.radius, 6))
-    instance.padding(frame, 4, 6, 4, 6)
-
-    -- Subtle shadow layer (borderless, asset-free)
-    local subtleShadow = instance.create("Frame", {
-        Name = "TooltipDropShadow",
-        Size = UDim2.new(1, 4, 1, 4),
-        Position = UDim2.fromOffset(-2, 2),
-        BackgroundColor3 = Color3.new(0, 0, 0),
-        BackgroundTransparency = 0.82,
-        BorderSizePixel = 0,
-        Active = false,
-        ZIndex = 94,
-        Parent = frame,
-    }) :: Frame
-    pcall(function() (subtleShadow :: any).Interactable = false end)
-    instance.corner(subtleShadow, 7)
+    instance.corner(frame, 6)
+    instance.padding(frame, 6, 8, 6, 8)
 
     local tipScale = instance.create("UIScale", {
         Name = "TooltipScale",
@@ -120,7 +103,6 @@ function tooltip.new(window: any)
     local self = setmetatable({
         _window = window,
         _frame = frame,
-        _shadow = subtleShadow,
         _scale = tipScale,
         _arrowWrap = arrowWrap,
         _arrowDiamond = arrowDiamond,
@@ -135,7 +117,7 @@ function tooltip.new(window: any)
     }, tooltip)
 
     local function syncTheme()
-        local sCol, tCol = resolveLightTooltipColors(tb)
+        local sCol, tCol = resolveDarkTooltipColors(tb)
         frame.BackgroundColor3 = sCol
         arrowDiamond.BackgroundColor3 = sCol
         label.TextColor3 = tCol
@@ -213,11 +195,11 @@ function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?
     self._activeTarget = target
     self._label.Text = displayText
     local textSizePx = self._label.TextSize
-    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(256, 10000))
+    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(244, 10000))
     local baseLine = math.max(12, textSizePx + 2)
     local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
-    local boxW = math.max(48, math.min(268, math.ceil(bounds.X) + 14))
-    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 8)
+    local boxW = math.max(48, math.min(260, math.ceil(bounds.X) + 16))
+    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 12)
     local gap = if resolved.offset == "none" then 0 elseif resolved.offset == "wide" then 10 else 6
     local showArrow = (resolved.arrow ~= "none" and resolved.arrow ~= false)
 

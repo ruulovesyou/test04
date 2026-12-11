@@ -1896,7 +1896,7 @@ function componentSettings.open(
         hideScrollbar = true,
         rawBody = true,
         dimTransparency = 0.65,
-        duration = 0.44,
+        duration = style.Timing.Overlay,
         animType = "scale",
         scaleFade = true,
         easingStyle = Enum.EasingStyle.Sine,
@@ -8975,11 +8975,12 @@ end
 __getNode("src/components/priorityList")
 __modules["src/components/priorityList"] = function(script, require)
 -- src/components/priorityList.lua
--- Ordered permutation Priority List with normalization and keyboard/button Up/Down reorder
+-- Ordered permutation Priority List with direct mouse/touch drag reorder.
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local componentRow = require(utility.componentRow)
+local runtime = require(utility.runtime)
 
 local priorityList = {}
 priorityList.__index = priorityList
@@ -9005,6 +9006,14 @@ local function normalizePermutation(val: any, declaredIds: { string }): { string
         end
     end
     return out
+end
+
+local function sameOrder(a: { string }, b: { string }): boolean
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i] ~= b[i] then return false end
+    end
+    return true
 end
 
 function priorityList.new(parentGroup: any, props: { [string]: any }?)
@@ -9043,22 +9052,26 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
 
+    local dragCleanup: (() -> ())? = nil
+
     local function render(order: { string })
+        if dragCleanup then dragCleanup(); dragCleanup = nil end
         for _, ch in ipairs(listFrame:GetChildren()) do
             if ch:IsA("GuiObject") then ch:Destroy() end
         end
+
         for idx, id in ipairs(order) do
             local itemRow = instance.create("Frame", {
                 Name = "Prio_" .. id,
                 Size = UDim2.new(1, 0, 0, 26),
                 BorderSizePixel = 0,
-                LayoutOrder = idx,
+                Active = true,
                 Parent = listFrame,
             }) :: Frame
             instance.corner(itemRow, 6)
             tb:bind(itemRow, "BackgroundColor3", "row")
             local lbl = instance.create("TextLabel", {
-                Size = UDim2.new(1, -56, 1, 0),
+                Size = UDim2.new(1, -16, 1, 0),
                 Position = UDim2.fromOffset(8, 0),
                 BackgroundTransparency = 1,
                 Text = tostring(idx) .. ". " .. (labels[id] or id),
@@ -9068,43 +9081,71 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
 
-            local upBtn = instance.create("TextButton", {
-                Size = UDim2.fromOffset(22, 22),
-                Position = UDim2.new(1, -48, 0.5, -11),
-                Text = "▲",
-                TextSize = 10,
-                AutoButtonColor = false,
-                BorderSizePixel = 0,
-                Parent = itemRow,
-            }) :: TextButton
-            tb:bind(upBtn, "BackgroundColor3", "input")
-            tb:bind(upBtn, "TextColor3", "muted")
-            upBtn.MouseButton1Click:Connect(function()
-                if idx > 1 then
-                    local nextOrder = table.clone(order)
-                    nextOrder[idx], nextOrder[idx - 1] = nextOrder[idx - 1], nextOrder[idx]
-                    reg:set(flag, nextOrder)
-                end
-            end)
+            local uis = runtime.UserInputService
+            if uis then
+                itemRow.InputBegan:Connect(function(inp: InputObject)
+                    if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+                    local preview = table.clone(order)
+                    local startY = inp.Position.Y
+                    local dragging = false
+                    local moveConn: RBXScriptConnection? = nil
+                    local endConn: RBXScriptConnection? = nil
 
-            local dnBtn = instance.create("TextButton", {
-                Size = UDim2.fromOffset(22, 22),
-                Position = UDim2.new(1, -24, 0.5, -11),
-                Text = "▼",
-                TextSize = 10,
-                AutoButtonColor = false,
-                BorderSizePixel = 0,
-                Parent = itemRow,
-            }) :: TextButton
-            tb:bind(dnBtn, "BackgroundColor3", "input")
-            tb:bind(dnBtn, "TextColor3", "muted")
-            dnBtn.MouseButton1Click:Connect(function()
-                if idx < #order then
-                    local nextOrder = table.clone(order)
-                    nextOrder[idx], nextOrder[idx + 1] = nextOrder[idx + 1], nextOrder[idx]
-                    reg:set(flag, nextOrder)
-                end
-            end)
+                    local function stopDrag()
+                        if moveConn then pcall(function() (moveConn :: RBXScriptConnection):Disconnect() end); moveConn = nil end
+                        if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
+                        if dragging and itemRow.Parent then
+                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0 }, win._animations)
+                        end
+                        if dragCleanup == stopDrag then dragCleanup = nil end
+                    end
+                    dragCleanup = stopDrag
+
+                    local function updatePreview(pointerY: number)
+                        local currentIndex = table.find(preview, id)
+                        if not currentIndex then return end
+                        local targetIndex = 1
+                        for _, child in ipairs(listFrame:GetChildren()) do
+                            if child:IsA("GuiObject") and child ~= itemRow then
+                                local center = child.AbsolutePosition.Y + child.AbsoluteSize.Y * 0.5
+                                if pointerY > center then targetIndex += 1 end
+                            end
+                        end
+                        targetIndex = math.clamp(targetIndex, 1, #preview)
+                        if currentIndex == targetIndex then return end
+                        table.remove(preview, currentIndex)
+                        table.insert(preview, targetIndex, id)
+                        for previewIndex, previewId in ipairs(preview) do
+                            local child = listFrame:FindFirstChild("Prio_" .. previewId)
+                            if child and child:IsA("GuiObject") then
+                                child.LayoutOrder = previewIndex
+                                runtime.tween(child, runtime.Presets.Fast, {
+                                    BackgroundTransparency = if previewId == id then 0.15 else 0,
+                                }, win._animations)
+                            end
+                        end
+                    end
+
+                    moveConn = uis.InputChanged:Connect(function(change: InputObject)
+                        local isMouseMove = change.UserInputType == Enum.UserInputType.MouseMovement
+                        local isTouchMove = change.UserInputType == Enum.UserInputType.Touch and change == inp
+                        if not isMouseMove and not isTouchMove then return end
+                        local pointerY = change.Position.Y
+                        if not dragging and math.abs(pointerY - startY) >= 6 then
+                            dragging = true
+                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0.15 }, win._animations)
+                        end
+                        if dragging then updatePreview(pointerY) end
+                    end)
+                    endConn = uis.InputEnded:Connect(function(ended: InputObject)
+                        if ended ~= inp and ended.UserInputType ~= Enum.UserInputType.MouseButton1 and ended.UserInputType ~= Enum.UserInputType.Touch then return end
+                        local finalOrder = table.clone(preview)
+                        local changed = dragging and not sameOrder(finalOrder, order)
+                        stopDrag()
+                        if changed then reg:set(flag, finalOrder) end
+                    end)
+                end)
+            end
         end
     end
 
@@ -9121,7 +9162,10 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
     function self:Set(v: any) reg:set(flag, normalizePermutation(v, declaredIds)) end
     function self:Get(): { string } return normalizePermutation(reg:get(flag), declaredIds) end
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
-    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    function self:Destroy()
+        if dragCleanup then dragCleanup(); dragCleanup = nil end
+        pcall(function() rowMeta.row:Destroy() end)
+    end
     parentGroup:_registerElement(self, flag, title, "PriorityList", p)
     return self
 end
@@ -12984,24 +13028,22 @@ local cs = require(utility.componentStyle)
 local tooltip = {}
 tooltip.__index = tooltip
 
-local function resolveLightTooltipColors(tb: any): (Color3, Color3)
+local function resolveDarkTooltipColors(tb: any): (Color3, Color3)
     local isLight = cs.isLightTheme(tb)
     if isLight then
-        return Color3.fromRGB(236, 236, 236), Color3.fromRGB(24, 24, 24)
+        return Color3.fromRGB(38, 38, 38), Color3.fromRGB(248, 248, 248)
     end
-    local accent = tb:get("accent")
-    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
-    local ink = tb:get("ink")
-    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
-    return surface, darkText
+    local surface = tb:get("ink") or Color3.fromRGB(32, 32, 32)
+    local text = tb:get("text") or Color3.fromRGB(248, 248, 248)
+    return surface, text
 end
 
 function tooltip.new(window: any)
     local tb = window._themeBinder
     local root = window._overlayRoot or window._mainFrame
     local resolved = cs.resolve(window, "tooltip", nil)
-    local bgCol, txtCol = resolveLightTooltipColors(tb)
-    local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
+    local bgCol, txtCol = resolveDarkTooltipColors(tb)
+    local bgTrans = 0
 
     local secCtx = window._security or security.getContextFor(root, nil)
     local frame = instance.create("Frame", {
@@ -13018,23 +13060,8 @@ function tooltip.new(window: any)
         Parent = root,
     }) :: Frame
     pcall(function() (frame :: any).Interactable = false end)
-    instance.corner(frame, cs.resolveRadius(resolved.radius, 6))
-    instance.padding(frame, 4, 6, 4, 6)
-
-    -- Subtle shadow layer (borderless, asset-free)
-    local subtleShadow = instance.create("Frame", {
-        Name = "TooltipDropShadow",
-        Size = UDim2.new(1, 4, 1, 4),
-        Position = UDim2.fromOffset(-2, 2),
-        BackgroundColor3 = Color3.new(0, 0, 0),
-        BackgroundTransparency = 0.82,
-        BorderSizePixel = 0,
-        Active = false,
-        ZIndex = 94,
-        Parent = frame,
-    }) :: Frame
-    pcall(function() (subtleShadow :: any).Interactable = false end)
-    instance.corner(subtleShadow, 7)
+    instance.corner(frame, 6)
+    instance.padding(frame, 6, 8, 6, 8)
 
     local tipScale = instance.create("UIScale", {
         Name = "TooltipScale",
@@ -13090,7 +13117,6 @@ function tooltip.new(window: any)
     local self = setmetatable({
         _window = window,
         _frame = frame,
-        _shadow = subtleShadow,
         _scale = tipScale,
         _arrowWrap = arrowWrap,
         _arrowDiamond = arrowDiamond,
@@ -13105,7 +13131,7 @@ function tooltip.new(window: any)
     }, tooltip)
 
     local function syncTheme()
-        local sCol, tCol = resolveLightTooltipColors(tb)
+        local sCol, tCol = resolveDarkTooltipColors(tb)
         frame.BackgroundColor3 = sCol
         arrowDiamond.BackgroundColor3 = sCol
         label.TextColor3 = tCol
@@ -13183,11 +13209,11 @@ function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?
     self._activeTarget = target
     self._label.Text = displayText
     local textSizePx = self._label.TextSize
-    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(256, 10000))
+    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(244, 10000))
     local baseLine = math.max(12, textSizePx + 2)
     local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
-    local boxW = math.max(48, math.min(268, math.ceil(bounds.X) + 14))
-    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 8)
+    local boxW = math.max(48, math.min(260, math.ceil(bounds.X) + 16))
+    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 12)
     local gap = if resolved.offset == "none" then 0 elseif resolved.offset == "wide" then 10 else 6
     local showArrow = (resolved.arrow ~= "none" and resolved.arrow ~= false)
 
@@ -14056,7 +14082,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 70,
         Parent = surface,
     })
-    instance.corner(searchPop, 15)
+    instance.corner(searchPop, style.Radii.Overlay)
     instance.padding(searchPop, 8, 8, 8, 8)
     instance.list(searchPop, { Padding = UDim.new(0, 2) })
     tb:bind(searchPop, "BackgroundColor3", "pop")
@@ -17278,13 +17304,15 @@ function componentRow.create(
     local isFavorited = false
     local rowHovered = false
     local touchRevealed = false
+    local accessoryRevealed = false
     local touchHideToken = 0
     local repaintFav: ((boolean) -> ())? = nil
     local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
+    local extraHeaderButtons: { { button: TextButton, icon: GuiObject?, hiddenByDefault: boolean } } = {}
 
     local function isFavVisible(): boolean
         if not showFav then return false end
-        return isFavorited or rowHovered or touchRevealed
+        return isFavorited or rowHovered or touchRevealed or accessoryRevealed
     end
 
     if showFav then
@@ -17297,7 +17325,7 @@ function componentRow.create(
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
             Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
-            Visible = false,
+            Visible = true,
             ZIndex = 5,
             Parent = topRow,
         }) :: TextButton
@@ -17539,8 +17567,10 @@ function componentRow.create(
         if not showFav or not favBtn then return end
         local visible = isFavVisible()
         local fb = favBtn :: TextButton
-        fb.Visible = visible
-        local activeFavW = if visible then favColumnW else 0
+        fb.Visible = true
+        fb.Active = visible
+        pcall(function() (fb :: any).Interactable = visible end)
+        local activeFavW = favColumnW
         local scale = math.max(0.5, window._scale or 1)
         local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
         local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
@@ -17563,6 +17593,12 @@ function componentRow.create(
         else
             nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
             nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        end
+        if favStarOutline then
+            pcall(function() (favStarOutline :: any).ImageTransparency = if visible then 0 else 1 end)
+        end
+        if favStarFilled then
+            favStarFilled.TextTransparency = if visible then 0 else 1
         end
     end
 
@@ -17592,8 +17628,39 @@ function componentRow.create(
         end
 
         instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
-            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
+            if inp.UserInputType ~= Enum.UserInputType.Touch and inp.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
             if not instance.isInteractive(row) then return end
+            accessoryRevealed = true
+            if window._activeAccessoryHide and window._activeAccessoryRow ~= row then
+                pcall(window._activeAccessoryHide)
+            end
+            window._activeAccessoryRow = row
+            window._activeAccessoryHide = function()
+                accessoryRevealed = false
+                syncFavVisibility(true)
+                for _, entry in ipairs(extraHeaderButtons) do
+                    if entry.hiddenByDefault then
+                        entry.button.Active = false
+                        pcall(function() (entry.button :: any).Interactable = false end)
+                        if entry.icon then
+                            pcall(function() (entry.icon :: any).ImageTransparency = 1 end)
+                            pcall(function() (entry.icon :: any).TextTransparency = 1 end)
+                        end
+                    end
+                end
+            end
+            syncFavVisibility(true)
+            for _, entry in ipairs(extraHeaderButtons) do
+                if entry.hiddenByDefault then
+                    entry.button.Active = true
+                    pcall(function() (entry.button :: any).Interactable = true end)
+                    if entry.icon then
+                        pcall(function() (entry.icon :: any).ImageTransparency = 0 end)
+                        pcall(function() (entry.icon :: any).TextTransparency = 0 end)
+                    end
+                end
+            end
+            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
             local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
             local released = false
             local moved = false
@@ -17712,6 +17779,16 @@ function componentRow.create(
         if ic then tb:bind(ic, "ImageColor3", "muted") end
         instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
         b.MouseButton1Click:Connect(onClick)
+        local hiddenByDefault = string.find(btnName, "Desc", 1, true) ~= nil
+        table.insert(extraHeaderButtons, { button = b, icon = ic, hiddenByDefault = hiddenByDefault })
+        if hiddenByDefault then
+            b.Active = false
+            pcall(function() (b :: any).Interactable = false end)
+            if ic then
+                pcall(function() (ic :: any).ImageTransparency = 1 end)
+                pcall(function() (ic :: any).TextTransparency = 1 end)
+            end
+        end
         return b
     end
 
@@ -17727,6 +17804,20 @@ function componentRow.create(
         gearBtn = gearBtn,
         setFavorited = setFavorited,
         setSettingsActive = setSettingsActive,
+        setAccessoryVisibility = function(visible: boolean)
+            accessoryRevealed = visible == true
+            syncFavVisibility(true)
+            for _, entry in ipairs(extraHeaderButtons) do
+                if entry.hiddenByDefault then
+                    entry.button.Active = accessoryRevealed
+                    pcall(function() (entry.button :: any).Interactable = accessoryRevealed end)
+                    if entry.icon then
+                        pcall(function() (entry.icon :: any).ImageTransparency = if accessoryRevealed then 0 else 1 end)
+                        pcall(function() (entry.icon :: any).TextTransparency = if accessoryRevealed then 0 else 1 end)
+                    end
+                end
+            end
+        end,
         setStatusActive = setStatusActive,
         addStatusDot = addStatusDot,
         addHeaderButton = addHeaderButton,
@@ -20030,14 +20121,26 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 
 local drag = {}
 
-local function getViewportSize(): Vector2
+local function getViewportSize(target: GuiObject?): Vector2
+    -- A panel's overlay parent is the authoritative logical viewport for
+    -- UIScale-aware dragging. The camera fallback is retained for controls
+    -- that are not parented to a GuiObject yet.
+    local parent = target and target.Parent
+    local parentSize = if parent then parent.AbsoluteSize else Vector2.zero
+    local targetFits = if target and target.Position and target.Size then
+        parentSize.X >= target.Position.X.Offset + target.Size.X.Offset
+            and parentSize.Y >= target.Position.Y.Offset + target.Size.Y.Offset
+        else false
+    if parentSize.X > 0 and parentSize.Y > 0 and targetFits then
+        return parentSize
+    end
     return runtime.getViewportSize()
 end
 
 function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
     local min = minSize or Vector2.new(380, 280)
     local s = if scaleFn then math.max(0.5, scaleFn()) else 1
-    local vp = getViewportSize()
+    local vp = getViewportSize(target)
     local vw = vp.X / s
     local vh = vp.Y / s
 
@@ -20109,10 +20212,13 @@ function drag.makeDraggable(
             dragging = true
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            local vp = getViewportSize()
+            local vp = getViewportSize(target)
             cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
             cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
-            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            -- InputChanged.Position is the authoritative screen-space point for
+            -- both Roblox mouse and touch input. Polling GetMouseLocation can
+            -- return a stale/zero point under UIScale and in headless clients.
+            useMousePoll = false
             if useMousePoll and uis then
                 dragStart = (uis :: any):GetMouseLocation()
             else
@@ -20267,8 +20373,10 @@ function drag.makeResizable(
             resizing = true
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
-            cachedViewport = getViewportSize()
-            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
+            cachedViewport = getViewportSize(target)
+            -- Keep resize coordinates on the same InputChanged path as drag;
+            -- GetMouseLocation can disagree with UIScale-aware input events.
+            useMousePoll = false
             if useMousePoll and uis then
                 resizeStart = (uis :: any):GetMouseLocation()
             else
@@ -24392,6 +24500,28 @@ function panelManager:_mainRect(): (Vector2, Vector2)
     return main.AbsolutePosition, Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
 end
 
+function panelManager:_hostMetrics(): (Vector2, Vector2, number)
+    local win = self._window
+    local host = win._overlayRoot or win._mainFrame
+    local scale = math.max(0.5, win._scale or 1)
+    local viewport = runtime.getViewportSize()
+    local rootPos = if host then host.AbsolutePosition else Vector2.zero
+    local logicalSize = Vector2.new(
+        viewport.X / scale,
+        viewport.Y / scale
+    )
+    return rootPos, logicalSize, scale
+end
+
+function panelManager:_clampPosition(position: Vector2, size: Vector2): Vector2
+    local _, hostSize = self:_hostMetrics()
+    local margin = 0
+    return Vector2.new(
+        math.clamp(position.X, margin, math.max(margin, hostSize.X - size.X - margin)),
+        math.clamp(position.Y, margin, math.max(margin, hostSize.Y - size.Y - margin))
+    )
+end
+
 function panelManager:_setDropPreview(panel: any, visible: boolean)
     local zone = panel and panel._dropZone
     if not zone then return end
@@ -24435,7 +24565,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         local point = readPoint(input)
         local delta = point - pending.start
         if not dragged then
-            if delta.Magnitude < 8 then return end
+            if math.max(math.abs(delta.X), math.abs(delta.Y)) < 8 then return end
             local mainPos, mainSize = self:_mainRect()
             if pointInRect(point, mainPos, mainSize) then return end
             local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
@@ -24592,21 +24722,68 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         local zoneSize = dropZone.Size
         local framePos = floatWin.Position
         local frameSize = floatWin.Size
-        local overlaps = framePos.X.Offset < zonePos.X.Offset + zoneSize.X.Offset
-            and framePos.X.Offset + frameSize.X.Offset > zonePos.X.Offset
-            and framePos.Y.Offset < zonePos.Y.Offset + zoneSize.Y.Offset
-            and framePos.Y.Offset + frameSize.Y.Offset > zonePos.Y.Offset
-        panelObj._dropTargeted = overlaps
-        mgr:_setDropPreview(panelObj, overlaps)
+        local centerX = framePos.X.Offset + frameSize.X.Offset * 0.5
+        local centerY = framePos.Y.Offset + frameSize.Y.Offset * 0.5
+        local targeted = centerX >= zonePos.X.Offset
+            and centerX <= zonePos.X.Offset + zoneSize.X.Offset
+            and centerY >= zonePos.Y.Offset
+            and centerY <= zonePos.Y.Offset + zoneSize.Y.Offset
+        panelObj._dropTargeted = targeted
+        mgr:_setDropPreview(panelObj, targeted)
+    end
+    local dragOrigin = Vector2.zero
+    local dragMoved = false
+    local function movedTowardDockTarget(): boolean
+        local zonePos = dropZone.Position
+        local zoneSize = dropZone.Size
+        local targetCenter = Vector2.new(
+            zonePos.X.Offset + zoneSize.X.Offset * 0.5,
+            zonePos.Y.Offset + zoneSize.Y.Offset * 0.5
+        )
+        local currentCenter = Vector2.new(
+            floatWin.Position.X.Offset + floatWin.Size.X.Offset * 0.5,
+            floatWin.Position.Y.Offset + floatWin.Size.Y.Offset * 0.5
+        )
+        local originCenter = Vector2.new(
+            dragOrigin.X + floatWin.Size.X.Offset * 0.5,
+            dragOrigin.Y + floatWin.Size.Y.Offset * 0.5
+        )
+        local currentDx = currentCenter.X - targetCenter.X
+        local currentDy = currentCenter.Y - targetCenter.Y
+        local originDx = originCenter.X - targetCenter.X
+        local originDy = originCenter.Y - targetCenter.Y
+        return currentDx * currentDx + currentDy * currentDy < originDx * originDx + originDy * originDy
     end
     local stopDrag = drag.makeDraggable(header, floatWin, {
         scaleFn = function() return win._scale or 1 end,
-        onMove = updateFloatingPreview,
+        onStart = function()
+            dragOrigin = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            dragMoved = false
+            panelObj._snapPending = false
+            mgr:_setDropPreview(panelObj, false)
+        end,
+        onMove = function()
+            local current = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            if not dragMoved and math.max(math.abs(current.X - dragOrigin.X), math.abs(current.Y - dragOrigin.Y)) > 0.5 then
+                dragMoved = true
+                if panelObj._getEdge() ~= "Float" then
+                    panelObj._setEdge("Float")
+                end
+            end
+            updateFloatingPreview()
+        end,
         onEnd = function()
             floatPosition = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
             floatSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
             updateFloatingPreview()
-            if panelObj._dropTargeted then panelObj:SnapBack() else mgr:_setDropPreview(panelObj, false) end
+            if dragMoved and panelObj._dropTargeted and movedTowardDockTarget()
+                and (math.abs(floatWin.Position.X.Offset - dragOrigin.X) > 1
+                    or math.abs(floatWin.Position.Y.Offset - dragOrigin.Y) > 1) then
+                panelObj:SnapBack()
+            else
+                mgr:_setDropPreview(panelObj, false)
+            end
+            dragMoved = false
         end,
     })
 
@@ -24630,8 +24807,11 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     function panelObj:Reattach()
         if not detached then return end
         detached = false
+        self._snapPending = false
+        self._dropTargeted = false
         if dropZone then dropZone.Visible = false end
         if stopDrag then pcall(stopDrag) end
+        runtime.cancelTweens(floatWin)
         if viewFrame and origParent then
             viewFrame.Parent = origParent
             viewFrame.LayoutOrder = origOrder
@@ -24674,13 +24854,31 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     panelObj._frame = floatWin
     panelObj._dropZone = dropZone
+    panelObj._reflow = function()
+        if not detached then return end
+        local _, hostSize, scale = mgr:_hostMetrics()
+        local currentSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+        local clamped = mgr:_clampPosition(Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset), currentSize)
+        floatWin.Position = UDim2.fromOffset(clamped.X, clamped.Y)
+        if dropZone then
+            local mainPos = win._mainFrame.AbsolutePosition
+            local slotOffset = origAbsPos - (if win._mainFrame then mainPos else Vector2.zero)
+            local slotPos = mgr:_overlayPoint(mainPos + slotOffset)
+            local slotSize = Vector2.new(math.max(160, origAbsSize.X / scale), math.max(120, origAbsSize.Y / scale))
+            dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)
+            dropZone.Size = UDim2.fromOffset(slotSize.X, slotSize.Y)
+        end
+    end
     panelObj._getEdge = function() return edge end
     panelObj._setEdge = function(e: string) edge = e end
     self._panels[panelId] = panelObj
     self._groupPanels[group] = panelObj
+    panelObj._reflow()
     local savedDock = win._docks and win._docks[panelId]
     if savedDock then
+        panelObj._suppressFloatCapture = true
         self:DockPanel(panelObj, savedDock.edge, savedDock.size)
+        panelObj._suppressFloatCapture = false
     end
     return panelObj
 end
@@ -24692,29 +24890,18 @@ function panelManager:SetVisible(visible: boolean)
 end
 
 function panelManager:Reflow()
-    local win = self._window
-    local scale = math.max(0.5, win._scale or 1)
-    local viewport = runtime.getViewportSize()
-    local maxW = viewport.X / scale
-    local maxH = viewport.Y / scale
     for _, panel in pairs(self._panels) do
+        if panel._reflow then panel._reflow() end
         local frame = panel._frame
-        if frame then
-            local edge = panel._getEdge()
-            if edge == "Float" then
-                local width = frame.Size.X.Offset
-                local height = frame.Size.Y.Offset
-                frame.Position = UDim2.fromOffset(
-                    math.clamp(frame.Position.X.Offset, 0, math.max(0, maxW - width)),
-                    math.clamp(frame.Position.Y.Offset, 0, math.max(0, maxH - height))
-                )
-            elseif edge == "Left" then
+        if frame and panel._getEdge() ~= "Float" then
+            local host = self._window._overlayRoot or self._window._mainFrame
+            if panel._getEdge() == "Left" then
                 frame.Position = UDim2.fromOffset(0, 0)
-            elseif edge == "Right" then
+            elseif panel._getEdge() == "Right" then
                 frame.Position = UDim2.new(1, -frame.Size.X.Offset, 0, 0)
-            elseif edge == "Top" then
+            elseif panel._getEdge() == "Top" then
                 frame.Position = UDim2.fromOffset(0, 0)
-            elseif edge == "Bottom" then
+            elseif panel._getEdge() == "Bottom" then
                 frame.Position = UDim2.new(0, 0, 1, -frame.Size.Y.Offset)
             end
         end
@@ -24742,15 +24929,17 @@ function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: numb
         return false
     end
     local win = self._window
-    local host = win._overlayRoot or win._mainFrame
     local scale = math.max(0.5, win._scale or 1)
-    local vp = runtime.getViewportSize()
-    local hostW = if host and host.AbsoluteSize.X > 0 then host.AbsoluteSize.X / scale else vp.X / scale
-    local hostH = if host and host.AbsoluteSize.Y > 0 then host.AbsoluteSize.Y / scale else vp.Y / scale
+    local _, hostSize = self:_hostMetrics()
+    local hostW = hostSize.X
+    local hostH = hostSize.Y
     local clampedSize = math.clamp(sizePx or 280, 160, 640)
 
     local f = panel._frame :: Frame
-    if panel._getEdge() == "Float" then
+    if panel._getEdge() == "Float" and not panel._suppressFloatCapture then
+        panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
+        panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
+    elseif panel._getEdge() ~= "Float" and targetEdge ~= "Float" and panel._floatPosition == nil then
         panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
         panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
     end
@@ -28695,15 +28884,15 @@ local style = {
 
     -- Glassmorphism & Surface Opacities (opaque enough to isolate gameplay behind the UI)
     Alpha = {
-        Window = 0.06,
-        Topbar = 0.04,
-        Sidebar = 0.05,
-        Panel = 0.04,
-        Overlay = 0.03,
+        Window = 0.02,
+        Topbar = 0.02,
+        Sidebar = 0.02,
+        Panel = 0.02,
+        Overlay = 0.02,
         OverlayBackdrop = 0.5,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
         RowHover = 0.18,
-        Input = 0.05,
+        Input = 0.02,
         Border = 0.22,
         OverlayBorder = 0.18,
         Divider = 0.35,

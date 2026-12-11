@@ -166,13 +166,15 @@ function componentRow.create(
     local isFavorited = false
     local rowHovered = false
     local touchRevealed = false
+    local accessoryRevealed = false
     local touchHideToken = 0
     local repaintFav: ((boolean) -> ())? = nil
     local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
+    local extraHeaderButtons: { { button: TextButton, icon: GuiObject?, hiddenByDefault: boolean } } = {}
 
     local function isFavVisible(): boolean
         if not showFav then return false end
-        return isFavorited or rowHovered or touchRevealed
+        return isFavorited or rowHovered or touchRevealed or accessoryRevealed
     end
 
     if showFav then
@@ -185,7 +187,7 @@ function componentRow.create(
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
             Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
-            Visible = false,
+            Visible = true,
             ZIndex = 5,
             Parent = topRow,
         }) :: TextButton
@@ -427,8 +429,10 @@ function componentRow.create(
         if not showFav or not favBtn then return end
         local visible = isFavVisible()
         local fb = favBtn :: TextButton
-        fb.Visible = visible
-        local activeFavW = if visible then favColumnW else 0
+        fb.Visible = true
+        fb.Active = visible
+        pcall(function() (fb :: any).Interactable = visible end)
+        local activeFavW = favColumnW
         local scale = math.max(0.5, window._scale or 1)
         local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
         local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
@@ -451,6 +455,12 @@ function componentRow.create(
         else
             nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
             nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        end
+        if favStarOutline then
+            pcall(function() (favStarOutline :: any).ImageTransparency = if visible then 0 else 1 end)
+        end
+        if favStarFilled then
+            favStarFilled.TextTransparency = if visible then 0 else 1
         end
     end
 
@@ -480,8 +490,39 @@ function componentRow.create(
         end
 
         instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
-            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
+            if inp.UserInputType ~= Enum.UserInputType.Touch and inp.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
             if not instance.isInteractive(row) then return end
+            accessoryRevealed = true
+            if window._activeAccessoryHide and window._activeAccessoryRow ~= row then
+                pcall(window._activeAccessoryHide)
+            end
+            window._activeAccessoryRow = row
+            window._activeAccessoryHide = function()
+                accessoryRevealed = false
+                syncFavVisibility(true)
+                for _, entry in ipairs(extraHeaderButtons) do
+                    if entry.hiddenByDefault then
+                        entry.button.Active = false
+                        pcall(function() (entry.button :: any).Interactable = false end)
+                        if entry.icon then
+                            pcall(function() (entry.icon :: any).ImageTransparency = 1 end)
+                            pcall(function() (entry.icon :: any).TextTransparency = 1 end)
+                        end
+                    end
+                end
+            end
+            syncFavVisibility(true)
+            for _, entry in ipairs(extraHeaderButtons) do
+                if entry.hiddenByDefault then
+                    entry.button.Active = true
+                    pcall(function() (entry.button :: any).Interactable = true end)
+                    if entry.icon then
+                        pcall(function() (entry.icon :: any).ImageTransparency = 0 end)
+                        pcall(function() (entry.icon :: any).TextTransparency = 0 end)
+                    end
+                end
+            end
+            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
             local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
             local released = false
             local moved = false
@@ -600,6 +641,16 @@ function componentRow.create(
         if ic then tb:bind(ic, "ImageColor3", "muted") end
         instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
         b.MouseButton1Click:Connect(onClick)
+        local hiddenByDefault = string.find(btnName, "Desc", 1, true) ~= nil
+        table.insert(extraHeaderButtons, { button = b, icon = ic, hiddenByDefault = hiddenByDefault })
+        if hiddenByDefault then
+            b.Active = false
+            pcall(function() (b :: any).Interactable = false end)
+            if ic then
+                pcall(function() (ic :: any).ImageTransparency = 1 end)
+                pcall(function() (ic :: any).TextTransparency = 1 end)
+            end
+        end
         return b
     end
 
@@ -615,6 +666,20 @@ function componentRow.create(
         gearBtn = gearBtn,
         setFavorited = setFavorited,
         setSettingsActive = setSettingsActive,
+        setAccessoryVisibility = function(visible: boolean)
+            accessoryRevealed = visible == true
+            syncFavVisibility(true)
+            for _, entry in ipairs(extraHeaderButtons) do
+                if entry.hiddenByDefault then
+                    entry.button.Active = accessoryRevealed
+                    pcall(function() (entry.button :: any).Interactable = accessoryRevealed end)
+                    if entry.icon then
+                        pcall(function() (entry.icon :: any).ImageTransparency = if accessoryRevealed then 0 else 1 end)
+                        pcall(function() (entry.icon :: any).TextTransparency = if accessoryRevealed then 0 else 1 end)
+                    end
+                end
+            end
+        end,
         setStatusActive = setStatusActive,
         addStatusDot = addStatusDot,
         addHeaderButton = addHeaderButton,

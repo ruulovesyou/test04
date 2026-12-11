@@ -1,10 +1,11 @@
 --!strict
 -- src/components/priorityList.lua
--- Ordered permutation Priority List with normalization and keyboard/button Up/Down reorder
+-- Ordered permutation Priority List with direct mouse/touch drag reorder.
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local componentRow = require(utility.componentRow)
+local runtime = require(utility.runtime)
 
 local priorityList = {}
 priorityList.__index = priorityList
@@ -30,6 +31,14 @@ local function normalizePermutation(val: any, declaredIds: { string }): { string
         end
     end
     return out
+end
+
+local function sameOrder(a: { string }, b: { string }): boolean
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i] ~= b[i] then return false end
+    end
+    return true
 end
 
 function priorityList.new(parentGroup: any, props: { [string]: any }?)
@@ -68,22 +77,26 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
     }) :: Frame
     instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
 
+    local dragCleanup: (() -> ())? = nil
+
     local function render(order: { string })
+        if dragCleanup then dragCleanup(); dragCleanup = nil end
         for _, ch in ipairs(listFrame:GetChildren()) do
             if ch:IsA("GuiObject") then ch:Destroy() end
         end
+
         for idx, id in ipairs(order) do
             local itemRow = instance.create("Frame", {
                 Name = "Prio_" .. id,
                 Size = UDim2.new(1, 0, 0, 26),
                 BorderSizePixel = 0,
-                LayoutOrder = idx,
+                Active = true,
                 Parent = listFrame,
             }) :: Frame
             instance.corner(itemRow, 6)
             tb:bind(itemRow, "BackgroundColor3", "row")
             local lbl = instance.create("TextLabel", {
-                Size = UDim2.new(1, -56, 1, 0),
+                Size = UDim2.new(1, -16, 1, 0),
                 Position = UDim2.fromOffset(8, 0),
                 BackgroundTransparency = 1,
                 Text = tostring(idx) .. ". " .. (labels[id] or id),
@@ -93,43 +106,71 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
 
-            local upBtn = instance.create("TextButton", {
-                Size = UDim2.fromOffset(22, 22),
-                Position = UDim2.new(1, -48, 0.5, -11),
-                Text = "▲",
-                TextSize = 10,
-                AutoButtonColor = false,
-                BorderSizePixel = 0,
-                Parent = itemRow,
-            }) :: TextButton
-            tb:bind(upBtn, "BackgroundColor3", "input")
-            tb:bind(upBtn, "TextColor3", "muted")
-            upBtn.MouseButton1Click:Connect(function()
-                if idx > 1 then
-                    local nextOrder = table.clone(order)
-                    nextOrder[idx], nextOrder[idx - 1] = nextOrder[idx - 1], nextOrder[idx]
-                    reg:set(flag, nextOrder)
-                end
-            end)
+            local uis = runtime.UserInputService
+            if uis then
+                itemRow.InputBegan:Connect(function(inp: InputObject)
+                    if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+                    local preview = table.clone(order)
+                    local startY = inp.Position.Y
+                    local dragging = false
+                    local moveConn: RBXScriptConnection? = nil
+                    local endConn: RBXScriptConnection? = nil
 
-            local dnBtn = instance.create("TextButton", {
-                Size = UDim2.fromOffset(22, 22),
-                Position = UDim2.new(1, -24, 0.5, -11),
-                Text = "▼",
-                TextSize = 10,
-                AutoButtonColor = false,
-                BorderSizePixel = 0,
-                Parent = itemRow,
-            }) :: TextButton
-            tb:bind(dnBtn, "BackgroundColor3", "input")
-            tb:bind(dnBtn, "TextColor3", "muted")
-            dnBtn.MouseButton1Click:Connect(function()
-                if idx < #order then
-                    local nextOrder = table.clone(order)
-                    nextOrder[idx], nextOrder[idx + 1] = nextOrder[idx + 1], nextOrder[idx]
-                    reg:set(flag, nextOrder)
-                end
-            end)
+                    local function stopDrag()
+                        if moveConn then pcall(function() (moveConn :: RBXScriptConnection):Disconnect() end); moveConn = nil end
+                        if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
+                        if dragging and itemRow.Parent then
+                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0 }, win._animations)
+                        end
+                        if dragCleanup == stopDrag then dragCleanup = nil end
+                    end
+                    dragCleanup = stopDrag
+
+                    local function updatePreview(pointerY: number)
+                        local currentIndex = table.find(preview, id)
+                        if not currentIndex then return end
+                        local targetIndex = 1
+                        for _, child in ipairs(listFrame:GetChildren()) do
+                            if child:IsA("GuiObject") and child ~= itemRow then
+                                local center = child.AbsolutePosition.Y + child.AbsoluteSize.Y * 0.5
+                                if pointerY > center then targetIndex += 1 end
+                            end
+                        end
+                        targetIndex = math.clamp(targetIndex, 1, #preview)
+                        if currentIndex == targetIndex then return end
+                        table.remove(preview, currentIndex)
+                        table.insert(preview, targetIndex, id)
+                        for previewIndex, previewId in ipairs(preview) do
+                            local child = listFrame:FindFirstChild("Prio_" .. previewId)
+                            if child and child:IsA("GuiObject") then
+                                child.LayoutOrder = previewIndex
+                                runtime.tween(child, runtime.Presets.Fast, {
+                                    BackgroundTransparency = if previewId == id then 0.15 else 0,
+                                }, win._animations)
+                            end
+                        end
+                    end
+
+                    moveConn = uis.InputChanged:Connect(function(change: InputObject)
+                        local isMouseMove = change.UserInputType == Enum.UserInputType.MouseMovement
+                        local isTouchMove = change.UserInputType == Enum.UserInputType.Touch and change == inp
+                        if not isMouseMove and not isTouchMove then return end
+                        local pointerY = change.Position.Y
+                        if not dragging and math.abs(pointerY - startY) >= 6 then
+                            dragging = true
+                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0.15 }, win._animations)
+                        end
+                        if dragging then updatePreview(pointerY) end
+                    end)
+                    endConn = uis.InputEnded:Connect(function(ended: InputObject)
+                        if ended ~= inp and ended.UserInputType ~= Enum.UserInputType.MouseButton1 and ended.UserInputType ~= Enum.UserInputType.Touch then return end
+                        local finalOrder = table.clone(preview)
+                        local changed = dragging and not sameOrder(finalOrder, order)
+                        stopDrag()
+                        if changed then reg:set(flag, finalOrder) end
+                    end)
+                end)
+            end
         end
     end
 
@@ -146,7 +187,10 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
     function self:Set(v: any) reg:set(flag, normalizePermutation(v, declaredIds)) end
     function self:Get(): { string } return normalizePermutation(reg:get(flag), declaredIds) end
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
-    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    function self:Destroy()
+        if dragCleanup then dragCleanup(); dragCleanup = nil end
+        pcall(function() rowMeta.row:Destroy() end)
+    end
     parentGroup:_registerElement(self, flag, title, "PriorityList", p)
     return self
 end

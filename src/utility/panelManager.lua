@@ -42,6 +42,28 @@ function panelManager:_mainRect(): (Vector2, Vector2)
     return main.AbsolutePosition, Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
 end
 
+function panelManager:_hostMetrics(): (Vector2, Vector2, number)
+    local win = self._window
+    local host = win._overlayRoot or win._mainFrame
+    local scale = math.max(0.5, win._scale or 1)
+    local viewport = runtime.getViewportSize()
+    local rootPos = if host then host.AbsolutePosition else Vector2.zero
+    local logicalSize = Vector2.new(
+        viewport.X / scale,
+        viewport.Y / scale
+    )
+    return rootPos, logicalSize, scale
+end
+
+function panelManager:_clampPosition(position: Vector2, size: Vector2): Vector2
+    local _, hostSize = self:_hostMetrics()
+    local margin = 0
+    return Vector2.new(
+        math.clamp(position.X, margin, math.max(margin, hostSize.X - size.X - margin)),
+        math.clamp(position.Y, margin, math.max(margin, hostSize.Y - size.Y - margin))
+    )
+end
+
 function panelManager:_setDropPreview(panel: any, visible: boolean)
     local zone = panel and panel._dropZone
     if not zone then return end
@@ -85,7 +107,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         local point = readPoint(input)
         local delta = point - pending.start
         if not dragged then
-            if delta.Magnitude < 8 then return end
+            if math.max(math.abs(delta.X), math.abs(delta.Y)) < 8 then return end
             local mainPos, mainSize = self:_mainRect()
             if pointInRect(point, mainPos, mainSize) then return end
             local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
@@ -242,21 +264,68 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         local zoneSize = dropZone.Size
         local framePos = floatWin.Position
         local frameSize = floatWin.Size
-        local overlaps = framePos.X.Offset < zonePos.X.Offset + zoneSize.X.Offset
-            and framePos.X.Offset + frameSize.X.Offset > zonePos.X.Offset
-            and framePos.Y.Offset < zonePos.Y.Offset + zoneSize.Y.Offset
-            and framePos.Y.Offset + frameSize.Y.Offset > zonePos.Y.Offset
-        panelObj._dropTargeted = overlaps
-        mgr:_setDropPreview(panelObj, overlaps)
+        local centerX = framePos.X.Offset + frameSize.X.Offset * 0.5
+        local centerY = framePos.Y.Offset + frameSize.Y.Offset * 0.5
+        local targeted = centerX >= zonePos.X.Offset
+            and centerX <= zonePos.X.Offset + zoneSize.X.Offset
+            and centerY >= zonePos.Y.Offset
+            and centerY <= zonePos.Y.Offset + zoneSize.Y.Offset
+        panelObj._dropTargeted = targeted
+        mgr:_setDropPreview(panelObj, targeted)
+    end
+    local dragOrigin = Vector2.zero
+    local dragMoved = false
+    local function movedTowardDockTarget(): boolean
+        local zonePos = dropZone.Position
+        local zoneSize = dropZone.Size
+        local targetCenter = Vector2.new(
+            zonePos.X.Offset + zoneSize.X.Offset * 0.5,
+            zonePos.Y.Offset + zoneSize.Y.Offset * 0.5
+        )
+        local currentCenter = Vector2.new(
+            floatWin.Position.X.Offset + floatWin.Size.X.Offset * 0.5,
+            floatWin.Position.Y.Offset + floatWin.Size.Y.Offset * 0.5
+        )
+        local originCenter = Vector2.new(
+            dragOrigin.X + floatWin.Size.X.Offset * 0.5,
+            dragOrigin.Y + floatWin.Size.Y.Offset * 0.5
+        )
+        local currentDx = currentCenter.X - targetCenter.X
+        local currentDy = currentCenter.Y - targetCenter.Y
+        local originDx = originCenter.X - targetCenter.X
+        local originDy = originCenter.Y - targetCenter.Y
+        return currentDx * currentDx + currentDy * currentDy < originDx * originDx + originDy * originDy
     end
     local stopDrag = drag.makeDraggable(header, floatWin, {
         scaleFn = function() return win._scale or 1 end,
-        onMove = updateFloatingPreview,
+        onStart = function()
+            dragOrigin = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            dragMoved = false
+            panelObj._snapPending = false
+            mgr:_setDropPreview(panelObj, false)
+        end,
+        onMove = function()
+            local current = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            if not dragMoved and math.max(math.abs(current.X - dragOrigin.X), math.abs(current.Y - dragOrigin.Y)) > 0.5 then
+                dragMoved = true
+                if panelObj._getEdge() ~= "Float" then
+                    panelObj._setEdge("Float")
+                end
+            end
+            updateFloatingPreview()
+        end,
         onEnd = function()
             floatPosition = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
             floatSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
             updateFloatingPreview()
-            if panelObj._dropTargeted then panelObj:SnapBack() else mgr:_setDropPreview(panelObj, false) end
+            if dragMoved and panelObj._dropTargeted and movedTowardDockTarget()
+                and (math.abs(floatWin.Position.X.Offset - dragOrigin.X) > 1
+                    or math.abs(floatWin.Position.Y.Offset - dragOrigin.Y) > 1) then
+                panelObj:SnapBack()
+            else
+                mgr:_setDropPreview(panelObj, false)
+            end
+            dragMoved = false
         end,
     })
 
@@ -280,8 +349,11 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     function panelObj:Reattach()
         if not detached then return end
         detached = false
+        self._snapPending = false
+        self._dropTargeted = false
         if dropZone then dropZone.Visible = false end
         if stopDrag then pcall(stopDrag) end
+        runtime.cancelTweens(floatWin)
         if viewFrame and origParent then
             viewFrame.Parent = origParent
             viewFrame.LayoutOrder = origOrder
@@ -324,13 +396,31 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     panelObj._frame = floatWin
     panelObj._dropZone = dropZone
+    panelObj._reflow = function()
+        if not detached then return end
+        local _, hostSize, scale = mgr:_hostMetrics()
+        local currentSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+        local clamped = mgr:_clampPosition(Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset), currentSize)
+        floatWin.Position = UDim2.fromOffset(clamped.X, clamped.Y)
+        if dropZone then
+            local mainPos = win._mainFrame.AbsolutePosition
+            local slotOffset = origAbsPos - (if win._mainFrame then mainPos else Vector2.zero)
+            local slotPos = mgr:_overlayPoint(mainPos + slotOffset)
+            local slotSize = Vector2.new(math.max(160, origAbsSize.X / scale), math.max(120, origAbsSize.Y / scale))
+            dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)
+            dropZone.Size = UDim2.fromOffset(slotSize.X, slotSize.Y)
+        end
+    end
     panelObj._getEdge = function() return edge end
     panelObj._setEdge = function(e: string) edge = e end
     self._panels[panelId] = panelObj
     self._groupPanels[group] = panelObj
+    panelObj._reflow()
     local savedDock = win._docks and win._docks[panelId]
     if savedDock then
+        panelObj._suppressFloatCapture = true
         self:DockPanel(panelObj, savedDock.edge, savedDock.size)
+        panelObj._suppressFloatCapture = false
     end
     return panelObj
 end
@@ -342,29 +432,18 @@ function panelManager:SetVisible(visible: boolean)
 end
 
 function panelManager:Reflow()
-    local win = self._window
-    local scale = math.max(0.5, win._scale or 1)
-    local viewport = runtime.getViewportSize()
-    local maxW = viewport.X / scale
-    local maxH = viewport.Y / scale
     for _, panel in pairs(self._panels) do
+        if panel._reflow then panel._reflow() end
         local frame = panel._frame
-        if frame then
-            local edge = panel._getEdge()
-            if edge == "Float" then
-                local width = frame.Size.X.Offset
-                local height = frame.Size.Y.Offset
-                frame.Position = UDim2.fromOffset(
-                    math.clamp(frame.Position.X.Offset, 0, math.max(0, maxW - width)),
-                    math.clamp(frame.Position.Y.Offset, 0, math.max(0, maxH - height))
-                )
-            elseif edge == "Left" then
+        if frame and panel._getEdge() ~= "Float" then
+            local host = self._window._overlayRoot or self._window._mainFrame
+            if panel._getEdge() == "Left" then
                 frame.Position = UDim2.fromOffset(0, 0)
-            elseif edge == "Right" then
+            elseif panel._getEdge() == "Right" then
                 frame.Position = UDim2.new(1, -frame.Size.X.Offset, 0, 0)
-            elseif edge == "Top" then
+            elseif panel._getEdge() == "Top" then
                 frame.Position = UDim2.fromOffset(0, 0)
-            elseif edge == "Bottom" then
+            elseif panel._getEdge() == "Bottom" then
                 frame.Position = UDim2.new(0, 0, 1, -frame.Size.Y.Offset)
             end
         end
@@ -392,15 +471,17 @@ function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: numb
         return false
     end
     local win = self._window
-    local host = win._overlayRoot or win._mainFrame
     local scale = math.max(0.5, win._scale or 1)
-    local vp = runtime.getViewportSize()
-    local hostW = if host and host.AbsoluteSize.X > 0 then host.AbsoluteSize.X / scale else vp.X / scale
-    local hostH = if host and host.AbsoluteSize.Y > 0 then host.AbsoluteSize.Y / scale else vp.Y / scale
+    local _, hostSize = self:_hostMetrics()
+    local hostW = hostSize.X
+    local hostH = hostSize.Y
     local clampedSize = math.clamp(sizePx or 280, 160, 640)
 
     local f = panel._frame :: Frame
-    if panel._getEdge() == "Float" then
+    if panel._getEdge() == "Float" and not panel._suppressFloatCapture then
+        panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
+        panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
+    elseif panel._getEdge() ~= "Float" and targetEdge ~= "Float" and panel._floatPosition == nil then
         panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
         panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
     end

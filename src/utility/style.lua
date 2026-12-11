@@ -74,15 +74,15 @@ local style = {
 
     -- Glassmorphism & Surface Opacities (opaque enough to isolate gameplay behind the UI)
     Alpha = {
-        Window = 0.06,
-        Topbar = 0.04,
-        Sidebar = 0.05,
-        Panel = 0.04,
-        Overlay = 0.03,
+        Window = 0.02,
+        Topbar = 0.02,
+        Sidebar = 0.02,
+        Panel = 0.02,
+        Overlay = 0.02,
         OverlayBackdrop = 0.5,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
         RowHover = 0.18,
-        Input = 0.05,
+        Input = 0.02,
         Border = 0.22,
         OverlayBorder = 0.18,
         Divider = 0.35,
