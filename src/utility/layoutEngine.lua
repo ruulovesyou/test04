@@ -27,6 +27,8 @@ end
 function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListLayout, paddingY: number?): () -> ()
     local pad = math.max(0, paddingY or 0)
     local syncing = false
+    local syncScheduled = false
+    local connections: { RBXScriptConnection } = {}
 
     local function sync()
         if syncing or not target then return end
@@ -59,28 +61,43 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
         syncing = false
     end
 
+    local function requestSync()
+        if syncScheduled then return end
+        syncScheduled = true
+        task.defer(function()
+            syncScheduled = false
+            sync()
+        end)
+    end
+
     if typeof(listLayout.GetPropertyChangedSignal) == "function" then
         local signal = listLayout:GetPropertyChangedSignal("AbsoluteContentSize")
-        if signal and typeof(signal.Connect) == "function" then signal:Connect(sync) end
+        if signal and typeof(signal.Connect) == "function" then table.insert(connections, signal:Connect(requestSync)) end
     end
     if typeof(target.GetPropertyChangedSignal) == "function" then
         local visibleSignal = target:GetPropertyChangedSignal("Visible")
         local sizeSignal = target:GetPropertyChangedSignal("AbsoluteSize")
-        if visibleSignal and typeof(visibleSignal.Connect) == "function" then visibleSignal:Connect(sync) end
-        if sizeSignal and typeof(sizeSignal.Connect) == "function" then sizeSignal:Connect(sync) end
+        if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(connections, visibleSignal:Connect(requestSync)) end
+        if sizeSignal and typeof(sizeSignal.Connect) == "function" then table.insert(connections, sizeSignal:Connect(requestSync)) end
         local childAdded = target.ChildAdded
-        if childAdded and typeof(childAdded.Connect) == "function" then childAdded:Connect(function(child)
+        if childAdded and typeof(childAdded.Connect) == "function" then table.insert(connections, childAdded:Connect(function(child)
             if isGuiObject(child) and typeof(child.GetPropertyChangedSignal) == "function" then
                 local childVisible = child:GetPropertyChangedSignal("Visible")
                 local childSize = child:GetPropertyChangedSignal("Size")
-                if childVisible and typeof(childVisible.Connect) == "function" then childVisible:Connect(sync) end
-                if childSize and typeof(childSize.Connect) == "function" then childSize:Connect(sync) end
+                if childVisible and typeof(childVisible.Connect) == "function" then table.insert(connections, childVisible:Connect(requestSync)) end
+                if childSize and typeof(childSize.Connect) == "function" then table.insert(connections, childSize:Connect(requestSync)) end
             end
-            sync()
-        end) end
+            requestSync()
+        end)) end
         local childRemoved = target.ChildRemoved
-        if childRemoved and typeof(childRemoved.Connect) == "function" then childRemoved:Connect(sync) end
+        if childRemoved and typeof(childRemoved.Connect) == "function" then table.insert(connections, childRemoved:Connect(requestSync)) end
     end
+    instance.own(target, function()
+        for _, connection in ipairs(connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(connections)
+    end)
     sync()
     return sync
 end
@@ -88,6 +105,8 @@ end
 function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, paddingY: number?): () -> ()
     local pad = math.max(0, paddingY or 0)
     local syncing = false
+    local syncScheduled = false
+    local connections: { RBXScriptConnection } = {}
     local function sync()
         if syncing or not target then return end
         syncing = true
@@ -101,14 +120,29 @@ function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, 
         target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.ceil(maxHeight + pad))
         syncing = false
     end
+
+    local function requestSync()
+        if syncScheduled then return end
+        syncScheduled = true
+        task.defer(function()
+            syncScheduled = false
+            sync()
+        end)
+    end
     for _, child in ipairs(children) do
         if child and typeof(child.GetPropertyChangedSignal) == "function" then
             local sizeSignal = child:GetPropertyChangedSignal("AbsoluteSize")
             local visibleSignal = child:GetPropertyChangedSignal("Visible")
-            if sizeSignal and typeof(sizeSignal.Connect) == "function" then sizeSignal:Connect(sync) end
-            if visibleSignal and typeof(visibleSignal.Connect) == "function" then visibleSignal:Connect(sync) end
+            if sizeSignal and typeof(sizeSignal.Connect) == "function" then table.insert(connections, sizeSignal:Connect(requestSync)) end
+            if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(connections, visibleSignal:Connect(requestSync)) end
         end
     end
+    instance.own(target, function()
+        for _, connection in ipairs(connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(connections)
+    end)
     sync()
     return sync
 end

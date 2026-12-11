@@ -112,11 +112,14 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         if w <= 0 then return end
         local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
         local cellW = math.floor((w - gap * (cols - 1)) / cols)
-        gridLayout.CellSize = UDim2.fromOffset(math.max(40, cellW), cellH)
+        local nextCellSize = UDim2.fromOffset(math.max(40, cellW), cellH)
+        if gridLayout.CellSize ~= nextCellSize then
+            gridLayout.CellSize = nextCellSize
+        end
     end
 
     if typeof((frame :: any).GetPropertyChangedSignal) == "function" then
-        frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid)
+        instance.own(frame, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid))
     end
     reflowGrid()
     syncFrameHeight()
