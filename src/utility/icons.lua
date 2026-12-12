@@ -2123,7 +2123,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
                     end
                 elseif k == "ImageTransparency" then
                     config.TextTransparency = v
-                elseif k ~= "ScaleType" and k ~= "Image" and k ~= "ZeroAsset" and k ~= "ForceAsset" then
+                elseif k ~= "ScaleType" and k ~= "Image" and k ~= "ZeroAsset" and k ~= "ForceAsset" and k ~= "Role" then
                     config[k] = v
                 end
             end
@@ -2141,7 +2141,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     }
     if props then
         for k, v in pairs(props) do
-            if k ~= "ZeroAsset" and k ~= "ForceAsset" and not (isCustom and k == "ImageColor3") then
+            if k ~= "ZeroAsset" and k ~= "ForceAsset" and k ~= "Role" and not (isCustom and k == "ImageColor3") then
                 config[k] = v
             end
         end
