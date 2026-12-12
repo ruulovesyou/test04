@@ -95,12 +95,19 @@ lines.push("return __require(__getNode('src'))");
 lines.push("");
 
 const bundle = lines.join("\n");
+const example = read("example.lua");
+const showcase = [
+  "-- Generated SubUI V" + version + " reading desk",
+  "local library = (function()", bundle, "end)()",
+  "local function showcase(...)", example, "end", "return showcase(library)", ""
+].join("\n");
 const manifest = {
+  exampleSha256: sha(example), showcaseSha256: sha(showcase),
   version, bundleSha256: sha(bundle),
   modules: modules.map(({id, sha256, requires}) => ({id, sha256, requires})),
 };
 const verify = process.argv.includes("--check");
-const outputs = new Map([[outFile, bundle], [path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n"]]);
+const outputs = new Map([[outFile, bundle], [path.join(outDir, 'Showcase.lua'), showcase], [path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n"]]);
 if (!verify) fs.mkdirSync(outDir, {recursive:true});
 for (const [file, value] of outputs) {
   if (verify) {

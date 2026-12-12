@@ -1,5 +1,26 @@
 # SubUI V20.0 Documentation
 
+## V20.0 recovery
+
+[Showcase.lua](dist/Showcase.lua) contains the library and reading desk. [SubUI.lua](dist/SubUI.lua) returns the library alone. Use a reviewed local copy. The upstream branch may still contain an older build.
+
+```lua
+local ui = assert(loadstring(readfile("dist/SubUI.lua")))()
+local demo = assert(loadstring(readfile("example.lua")))(ui)
+```
+
+The example accepts the library as its first argument. The standalone showcase needs no file reads to load its source. Runtime parenting and optional storage depend on client capabilities. Without filesystem support, changes can remain session-only. Live rendering and executor behavior require separate verification.
+
+Use `node bundle.mjs` with Luau and luau-compile available. Set LUAU_BIN and LUAU_COMPILE to select local binaries. `node bundle.mjs --check` verifies canonical LF sources, resolved dependencies, version markers and both generated artifacts. Run `node tests/run-qa.mjs` to regenerate the reports.
+
+### API conventions
+
+Use `tab:CreateToggle({Flag="focus", Title="Focus", Default=false})` for named options. The positional form is `group:AddToggle("focus", "Focus", false)`. Direct tab methods create a group when needed. These are SubUI APIs with Gen2-style conveniences. Use unique flags, `Persist=false` for transient controls, `Lock()` and `Unlock()` for interaction, and `Remove()` to dispose of a row. The full library supports `Destroy()`, and individual windows support `Unload()`.
+
+Ctrl+K focuses search. Type > for registered commands. Drag group headers out and back to change panel ownership. Assign a stable PanelId to persist docking. The window property RolesByUserId maps numeric IDs to Developer, Premium, Tester or Free for display only. Use the settings gear to manage profiles. See [the feature index](Features.md) for additions.
+
+### Legacy reference
+
 Complete reference for booting SubUI V20.0, building windows, tabs, sections, and components, managing flags and configurations, configuring `SecureMode V3.0`, and using live GitHub updates.
 
 ---
@@ -17,7 +38,7 @@ local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulove
 ```lua
 local Window = SubUI:CreateWindow({
     Name = "SubUI Hub",
-    Subtitle = "V19",
+    Subtitle = "V20.0",
     Theme = "Original", -- Original, Obsidian, Graphite, Midnight, Titanium, Porcelain
     Size = UDim2.fromOffset(980, 640),
     ToggleKey = Enum.KeyCode.RightShift,
@@ -223,7 +244,7 @@ local Picker = Section:CreateColorPicker({
 ```lua
 Section:CreateParagraph({
     Title = "Information",
-    Content = "SubUI V19 uses a borderless monochrome Obsidian Glass design.",
+    Content = "SubUI V20.0 uses a borderless monochrome Obsidian Glass design.",
 })
 
 Section:CreateText({ Text = "Plain status line" })

@@ -687,6 +687,7 @@ for (const [name, args] of [
   ["Hash and version parity", ["bundle.mjs", "--check"]],
   ["V20 headless features (8 suites)", ["tests/run-v20.mjs","1","2","3","4","5","6","7","8"]],
   ["Recovery and example (10 suites)", ["tests/run-recovery.mjs"]],
+  ["Standalone showcase execution", ["tests/run-standalone.mjs"]],
   ["Luau syntax", ["tests/check-syntax.mjs"]],
 ]) runSubprocessSuite({name, category:"integration", cmd:process.execPath, args, file:args[0]});
 const dedupedIssues = deduplicateFindings(rawFindings);
@@ -702,7 +703,7 @@ console.log("Generated: QA_REPORT.json, QA_REPORT.md");
 const blocking = dedupedIssues.filter(
   (i) => i.classification === "confirmed_defect" && (i.severity === "critical" || i.severity === "high")
 );
-if (report.summary.failed > 0 && blocking.length > 0) {
+if (report.summary.failed > 0 || blocking.length > 0) {
   process.exit(1);
 }
 process.exit(0);

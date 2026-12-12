@@ -1,4 +1,6 @@
 {
+  "exampleSha256": "cccb99094601d0e17836e76dc1ee909403b69d2197528549c9d95428832a36fc",
+  "showcaseSha256": "e370efdc7e626d086ab62d189cc69ae2560828dbfb41ea1d160c2211d4c0dbcf",
   "version": "20.0",
   "bundleSha256": "e5e9ba6fb90bf71757d1ff1e8f36e773b6725cf0b1391a4a889074f1c49c6cb3",
   "modules": [

@@ -1,3 +1,7 @@
+# SubUI V20.0 recovery
+
+Recovered from V19.1 with subsystem commits. Repaired focus routing, panel ownership, restore positioning, config flushes, silent refreshes and resource disposal. Added the [41 requested upgrades](Features.md), a self-contained reading desk and reproducible source and distribution hashes. Four live checks remain unverified.
+
 # Changelog
 
 ## SubUI V19.1 — SecureMode V3.0 (Zero Trust) & Review Remediation

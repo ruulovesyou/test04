@@ -1,55 +1,26 @@
-# SubUI V20.0 (FrameworkV19 Modular)
+# SubUI V20.0
 
-Modular, code-built Roblox Luau UI library with a borderless monochrome design, 1,835 Lucide icons (plus pure-code Zero-Asset mode), 6 themes (`Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, `Porcelain`), persistent configs, 30–60 FPS adaptive animations, and SecureMode V3.0 (Zero Trust).
+A client-side Luau interface library with movable windows, searchable controls, themes and saved profiles.
 
-- **Complete Documentation:** [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)
-- **Full Showcase:** [example.lua](example.lua)
+[API reference](Documentation.md) · [Feature index](Features.md) · [Bug audit](BUG_AUDIT.md) · [QA results](QA_REPORT.md)
 
-## Quick Start (GitHub Raw)
+## V20.0 recovery
+
+[Showcase.lua](dist/Showcase.lua) contains the library and reading desk. [SubUI.lua](dist/SubUI.lua) returns the library alone. Use a reviewed local copy. The upstream branch may still contain an older build.
 
 ```lua
-getgenv().SecureMode = true -- Optional: Zero-Asset, randomized names, isolated mount, silent logs
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
-
-local window = SubUI:CreateWindow({
-    name = "UI Framework V19",
-    size = UDim2.fromOffset(920, 590),
-    toggleKey = Enum.KeyCode.RightShift,
-})
-
-local tab = window:CreateTab({ name = "Configuration", icon = "sliders" })
-
-tab:CreateToggle({
-    name = "Autofarm",
-    flag = "autofarm",
-    default = false,
-    callback = function(val)
-        -- handle value
-    end,
-})
-
-window:Notify({ title = "SubUI V19", content = "Loaded successfully." })
+local ui = assert(loadstring(readfile("dist/SubUI.lua")))()
+local demo = assert(loadstring(readfile("example.lua")))(ui)
 ```
 
-See [example.lua](example.lua) for a full showcase.
+The example accepts the library as its first argument. The standalone showcase needs no file reads to load its source. Runtime parenting and optional storage depend on client capabilities. Without filesystem support, changes can remain session-only. Live rendering and executor behavior require separate verification.
 
-## Rebuilding `dist/SubUI.lua`
+Use `node bundle.mjs` with Luau and luau-compile available. Set LUAU_BIN and LUAU_COMPILE to select local binaries. `node bundle.mjs --check` verifies canonical LF sources, resolved dependencies, version markers and both generated artifacts. Run `node tests/run-qa.mjs` to regenerate the reports.
 
-After editing files inside `src/`, regenerate the single-file bundle:
+## Basic usage
 
-```bash
-node bundle.mjs
+```lua
+local window = ui:CreateWindow({Name = "Reader", Theme = "Original"})
+local tab = window:CreateTab("Today")
+tab:CreateToggle({Title = "Focus mode", Flag = "focus", Default = false})
 ```
-
-Before publishing, run `tests/verify-loadstring.luau` in a Roblox client with
-`loadstring` available, passing the bundle source to its returned function. It
-compiles the bundle, creates and destroys a test window, and checks toggle state
-and interrupted theme changes. The PowerShell contract checks do not compile Luau.
-
-## Project Layout
-
-- `src/init.lua`: Entrypoint returning `SubUI` (`CreateWindow`, `Notify`, `SetFlag`, `GetFlag`, `SaveConfig`, `LoadConfig`, `SetStorageAdapter`).
-- `src/utility/`: Instance helpers, Signal, Registry, Runtime (`gethui`/`CoreGui`/`PlayerGui`), Storage (`StorageAdapter`), ConfigManager (debounced auto-save, schema v2, profiles), Lifecycle, ThemeBinder, Drag, PositionEngine, MotionEngine, Style, and Lucide Icons (`icons.lua`).
-- `src/themes/`: `original.lua`, `obsidian.lua`, `graphite.lua`, `midnight.lua`, `titanium.lua`, `porcelain.lua`, `color.lua`.
-- `src/components/`: `window.lua`, `tab.lua`, `group.lua`, `favoritesView.lua`, `paragraph.lua`, `toggle.lua`, `checkbox.lua`, `segmented.lua`, `input.lua`, `display.lua`, `slider.lua`, `dualSlider.lua`, `dropdown.lua`, `colorpicker.lua`, `keybind.lua`, `button.lua`, `popover.lua`, `tooltip.lua`, `notification.lua`.
-- `dist/SubUI.lua`: Generated single-file build for `loadstring(game:HttpGet(...))()`.
