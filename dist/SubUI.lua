@@ -2965,6 +2965,7 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
 
     local function focusSearch()
         if not filterBox.Parent or not filterBox.Visible or not filterBox.Active then return end
+        if filterBox:IsFocused() then return end
         pcall(function()
             filterBox:CaptureFocus()
         end)
@@ -2983,6 +2984,12 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
         end
         return true
     end
+
+    instance.own(wrap, wrap.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            focusSearch()
+        end
+    end))
 
     instance.own(filterBox, filterBox.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
