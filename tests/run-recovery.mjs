@@ -10,7 +10,8 @@ const files = fs.readdirSync("tests").filter(f=>/^regression-.*\.luau$/.test(f))
 for (const file of files) {
   const base = file.includes("config") ? disk : harness;
   if (!base.includes(marker)) throw Error("Missing harness boundary");
-  const source = base.replace(marker, () => "local SubUI = (function()\n"+bundle+"\nend)()") + "\n" + read("tests/"+file);
+  const example = file === "regression-showcase.luau" ? "local function launch(...)\n" + read("example.lua") + "\nend\n" : "";
+  const source = base.replace(marker, () => "local SubUI = (function()\n"+bundle+"\nend)()") + "\n" + example + read("tests/"+file);
   const tmp = "build/"+process.pid+"-"+file;
   fs.mkdirSync("build",{recursive:true});
   fs.writeFileSync(tmp, source, {flag:"wx"});

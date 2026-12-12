@@ -1,275 +1,117 @@
---[[
-    Sub UI / UI Framework V20.0 - Full Live Prototype Showcase
-    Supports any Lucide icon name (https://lucide.dev/icons/) OR custom "rbxassetid://..."
-]]
-
-local source = game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua")
-local chunk, compileError = loadstring(source, "@SubUI")
-assert(chunk, compileError)
-local SubUI = chunk()
-
--- 1. Create the main window (auto-scales cleanly for PC & Mobile when Scale = SubUI.Scale.Window or omitted)
-local Window = SubUI:CreateWindow({
-    Name = "SubUI V20.0",
-    Logo = "layout-grid",
-    Keybind = Enum.KeyCode.RightShift,
-    Scale = SubUI.Scale.Window,
-    TextSize = 14,
-    Theme = "Original",
+-- SubUI V20.0 · A small workspace for planning a reading session
+-- Pass the library to this chunk, or use the standalone Showcase.lua.
+local SubUI = ...
+assert(SubUI and SubUI.Version == "20.0", "Pass the matching SubUI library")
+local win = SubUI:CreateWindow({
+    Name = "Reading desk", Logo = "book-open", Theme = "Original",
+    Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",
 })
+local desk = win:CreateCategory("Library", "library")
+local home = desk:CreateTab("Today", "book-open")
+local library = desk:CreateTab("Collection", "list")
+local lab = win:CreateTab("Workspace", "layout-grid")
+local review = win:CreateTab("Review", "history")
+local setup = win:CreateTab("Preferences", "settings")
 
--- 2. Categories carry Lucide icons while sub-tabs show the clean V20.0 double-dot indicator
-local CatFarming = Window:CreateCategory("Farming", "zap")
-local TabGeneral = CatFarming:CreateTab("General")
-local TabFeatures = CatFarming:CreateTab("Features")
-local TabAdv = CatFarming:CreateTab("Advanced")
+local function note(message)
+    return win:Notify({Title = "Reading desk", Content = message})
+end
 
-local CatPlayer = Window:CreateCategory("Player", "user")
-local TabPrefs = CatPlayer:CreateTab("Preferences")
-local TabControls = CatPlayer:CreateTab("Controls")
-
-local CatUtils = Window:CreateCategory("Utilities", "wrench")
-local TabTools = CatUtils:CreateTab("Tools")
-local TabNested = CatUtils:CreateTab("Nested")
-
-local CatMisc = Window:CreateCategory("Miscellaneous", "sparkles")
-local TabStatus = CatMisc:CreateTab("Status")
-
--- 3. General tab (2-column layout showcasing upgraded monochrome components)
-local GroupConfig = TabGeneral:CreateGroup("Configuration", "sliders")
-
-GroupConfig:AddDropdown("mode", "Mode", "Default", { "Default", "Automatic", "Manual", "Balanced", "Precision", "Stealth", "Custom" }, function(val)
-    print("Mode changed to:", val)
-end, nil, {
-    Description = "More than 6 options automatically enables live search inside the dropdown.",
+local plan = home:CreateSection({Title = "Reading session", Id = "session", Column = "Left"})
+local focus = plan:CreateToggle({
+    Title = "Focus mode", Flag = "focus", Default = false,
+    Description = "Use a quieter reading layout.", Tooltip = "Star this control to keep it in Favorites.",
+    Settings = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}},
 })
-
-GroupConfig:AddToggle("autofarm", "Autofarm", false, function(val)
-    print("Autofarm:", val)
-end, nil, {
-    Description = "Automates target collection when enabled. Click + to expand or use the gear icon for sub-settings.",
-    Tooltip = "Automates target collection when enabled.",
-    Shortcut = "RightShift",
-    Settings = true,
-    StatusDot = true,
+local pages = plan:CreateSlider({Title = "Page goal", Flag = "pages", Min = 1, Max = 100, Default = 20})
+plan:CreateDual({Title = "Page range", Flag = "range", Min = 1, Max = 200, Default = {12, 32}})
+plan:CreateInput({Title = "Timer", Flag = "minutes", Mode = "number", Default = 25, Scrubbable = true,
+    Units = {{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}})
+plan:CreateTextbox({Title = "Bookmark", Flag = "bookmark", Default = "Chapter one", Persist = true})
+plan:AddKeybind("markKey", "Mark a page", {key = "F8", mode = "Toggle"}, nil, function() note("Page marked") end)
+plan:CreateCheckbox({Title = "Take notes", Flag = "notes", Default = true})
+plan:CreateColorPicker({Title = "Highlight color", Flag = "highlight", Default = Color3.fromRGB(136, 175, 163)})
+local meter = home:CreateGroup({Title = "Session progress", Column = "Right", PanelId = "meter"})
+local bar = meter:CreateProgressBar({Title = "Pages read", Flag = "read", Min = 0, Max = 100, Default = 0})
+meter:CreateStatus({Title = "Reader", Flag = "reader", Text = "Ready", Active = true})
+meter:CreateStat({Title = "Weekly goal", Value = 120, Unit = " pages"})
+local badge = meter:CreateBadge({Title = "Session", Text = "Planned"})
+local function advance()
+    bar:Set(math.min(100, bar:Get() + 1))
+    badge:Set(if bar:Get() >= pages:Get() then "Complete" else "Reading")
+end
+meter:CreateButton({ Title = "Log reading", ButtonText = "One page", Callback = advance,
+    SecondaryActions = {{Title = "Finish goal", Callback = function() bar:Set(pages:Get()); badge:Set("Complete") end}},
 })
+meter:CreateInlineConfirm({Title = "Reset session", ButtonText = "Reset", Callback = function()
+    bar:Set(0); badge:Set("Planned")
+end})
+meter:CreateButton({Title = "Distraction-free view", ButtonText = "Lock goal", Callback = function()
+    if pages.Locked then pages:Unlock() else pages:Lock("Goal locked") end
+end})
+meter:CreateNote("Drag this section by its heading to float it. Drag it back to return.")
+local titles = {"The Garden", "Field Notes", "Journeys", "The Night Sky", "Woodlands"}
+library:CreateSearchableDropdown({Title = "Current book", Flag = "book", Options = titles, Default = titles[1]})
+library:CreateMultiSelectDropdown({Title = "Reading list", Flag = "queue", Options = titles, Default = {titles[2]}})
+library:CreateDropdown({Title = "Order by", Flag = "sort", Options = {"Author","Title"}})
+library:CreateAutocomplete({Title = "Find a book", Flag = "lookup", Suggestions = titles})
+library:CreateTagInput({Title = "Tags", Flag = "tags", Default = {"Summer", "Nature"}})
+library:CreateFilterChips({Title = "Format", Flag = "formats", Options = {"Print","Digital","Audio"}})
+local shelf = library:CreateGroup({Title = "Shelf", Column = "Right"})
+shelf:CreateRadioGroup({Title = "Location", Flag = "location", Options = {"Home","Library"}})
+shelf:CreateCheckboxGroup({Title = "Reminders", Flag = "alerts", Options = {"Morning","Evening"}})
+shelf:CreatePriorityList({Title = "Next up", Flag = "next", Items = titles})
+shelf:CreateImageViewer({Title = "Cover preview", Asset = "rbxassetid://6031280882"})
 
-GroupConfig:AddToggle("feature_b", "Feature B", false, function(val)
-    print("Feature B:", val)
-end, nil, {
-    Description = "Secondary automation pass with configurable adjustment.",
-    Settings = true,
-})
+local actions = lab:CreateGroup({Title = "Quick actions", Column = "Full"})
+local mark = {Title = "Log page", Callback = advance}
+local undo = {Title = "Undo", Callback = function() bar:Set(math.max(0, bar:Get()-1)) end}
+win:RegisterCommand(mark)
+win:RegisterCommand(undo)
+actions:CreateBreadcrumbs({Items = {{Title="Today", Tab=home},{Title="Collection", Tab=library}}})
+actions:CreateHotbar({Actions = {mark, undo}})
+actions:CreateButton({Title="Commands", ButtonText="Search", Callback=function() win:OpenCommandPalette() end})
+local grid = actions:CreateGrid({MinCellWidth=210, MaxColumns=2, CellHeight=52})
+grid:AddToggle("wrap", "Wrap text", true)
+grid:AddToggle("lines", "Line numbers", false)
+local stack = actions:CreateContainer({Direction="Vertical"})
+stack:CreateSegmented({Title="Page layout", Flag="layout", Options={"Single","Spread"}, Default="Single"})
+local nested = actions:CreateNested({Title="Annotations", Tabs={"Notes","Quotes"}})
+nested:GetTab("Notes"):AddInput("memo", "Note", "")
+nested:GetTab("Quotes"):AddToggle("citation", "Include citation", true)
+actions:CreateDivider()
+actions:CreateLabel({Title="Keyboard",Text="Ctrl+K opens search. Type > to see commands."})
+actions:CreateButton({Title="Float this page", ButtonText="Detach", Callback=function() lab:Detach() end})
+actions:CreateButton({Title="Dock window", ButtonText="Left", Callback=function() win:Dock("Left") end,
+    SecondaryActions={{Title="Center",Callback=function() win:Dock("Center") end},{Title="Restore",Callback=function() win:Undock() end}}})
 
-GroupConfig:AddMulti(
-    "selection",
-    "Selection",
-    { "Option A", "Option C" },
-    { "Option A", "Option B", "Option C", "Option D" },
-    function(val)
-        print("Selection updated:", table.concat(val, ", "))
-    end,
-    nil,
-    {
-        Description = "Select multiple targets or use Select All / Clear All.",
-    }
-)
-
-local GroupAdd = TabGeneral:CreateGroup("Additional features", "zap")
-
-GroupAdd:AddToggle("feature_c", "Feature C", true, function(val)
-    print("Feature C:", val)
-end, nil, {
-    Settings = true,
-})
-
-GroupAdd:AddSlider("adjustment", "Adjustment", 65, 0, 100, 1, function(val)
-    print("Adjustment:", val .. "%")
-end, "%", nil, {
-    Description = "Hover the slider to reveal min/max limits and the reset button.",
-})
-
-GroupAdd:AddDual("range", "Range", { 20, 80 }, 0, 100, 1, function(val)
-    print("Range set to:", val[1], "to", val[2])
-end)
-
-GroupAdd:AddInput("profile_tag", "Profile tag", "", function(val)
-    print("Profile tag:", val)
-end, nil, {
-    Description = "Uses element name as dim italic placeholder; hover to clear.",
-    Validate = function(v)
-        if #v > 24 then return false, "Keep under 24 characters" end
-        return true
-    end,
-})
-
-GroupAdd:AddNumber("value", "Value", 10, 0, 1000, 1, function(val)
-    print("Value:", val)
-end)
-
-local GroupPrefs = TabGeneral:CreateGroup("Preferences", "palette")
-
-GroupPrefs:AddCheckbox("indicators", "Show indicators", true, function(val)
-    print("Indicators:", val)
-end)
-
-GroupPrefs:AddDropdown("display", "Display", "Standard", { "Standard", "Minimal" }, function(val)
-    print("Display mode:", val)
-end)
-
-GroupPrefs:AddSegment("layout", "Layout", "Grid", { "Grid", "List" }, function(val)
-    print("Layout:", val)
-end)
-
-GroupPrefs:AddColor("display_color", "Display color", "#bbbbbb", function(val)
-    print("Color changed to:", val)
-end, nil, {
-    Description = "Click swatch for 240px floating HSV/RGB/HEX & opacity picker with recent colors.",
-})
-
-GroupPrefs:AddInput("api_token", "Access token", "", function(val)
-    print("Token updated (length):", #val)
-end, nil, {
-    Password = true,
-    Description = "Password values are masked with a visibility toggle and excluded from saved configs.",
-})
-
-local GroupInfo = TabGeneral:CreateGroup("Information", "info")
-
-GroupInfo:AddParagraph(
-    "info",
-    "Configuration overview",
-    "Customize individual features and their behavior across all six themes. Click the star icon on any control to pin it to Favorites, or click the gear icon to open its dedicated settings popup. Press Ctrl+K at any time to jump directly to any control.",
-    "info",
-    {
-        Badge = "New",
-    }
-)
-
--- 4. Features & Advanced tabs (with live reactive Depends reveal)
-local GroupFeatExtra = TabFeatures:CreateGroup("Extended options", "sparkles")
-GroupFeatExtra:AddToggle("feat_extra", "Enable extended automation", false, function(val)
-    print("Extended automation:", val)
-end, nil, {
-    Tooltip = "Unlocks extended multi-target scanning.",
-})
-
-local GroupAdv = TabAdv:CreateGroup("Advanced", "wrench")
-
-GroupAdv:AddToggle("advanced", "Advanced option", false, function(val)
-    print("Advanced option:", val)
-end, nil, {
-    Tooltip = "Reveals Delay, Intensity and Range below",
-    Settings = true,
-})
-
-GroupAdv:AddSlider("delay", "Delay", 250, 0, 1000, 25, function(val)
-    print("Delay:", val .. "ms")
-end, "ms", nil, {
-    Depends = { flag = "advanced", equals = true },
-})
-
-GroupAdv:AddSlider("intensity", "Intensity", 3, 1, 5, 1, function(val)
-    print("Intensity:", val)
-end, "", nil, {
-    Depends = { flag = "advanced", equals = true },
-})
-
-GroupAdv:AddDual("delay_range", "Range", { 150, 750 }, 0, 1000, 25, function(val)
-    print("Range:", val[1], "-", val[2])
-end, "ms", nil, {
-    Depends = { flag = "advanced", equals = true },
-})
-
--- 5. Player -> Preferences & Controls
-local GroupPlayerPrefs = TabPrefs:CreateGroup("Display", "sliders-horizontal")
-GroupPlayerPrefs:AddCheckbox("notif_enabled", "Show notifications", true, function(val)
-    print("Notifications enabled:", val)
-end)
-GroupPlayerPrefs:AddStepper("quantity", "Quantity", 10, 1, 100, 1, function(val)
-    print("Quantity:", val)
-end)
-
-local GroupInputs = TabControls:CreateGroup("Input bindings", "keyboard")
-GroupInputs:AddSegment("input_mode", "Input mode", "Auto", { "Auto", "Manual" }, function(val)
-    print("Input mode:", val)
-end)
-local shortcutStatus = GroupInputs:AddStatus("shortcut_status", "Shortcut status", "Idle")
-GroupInputs:AddKeybind("hotkey", "Action shortcut", { key = "F8", mode = "Toggle" }, nil, nil, {
-    OnActivated = function(active)
-        shortcutStatus:Set(if active then "Active" else "Idle", active)
-        print("Hotkey triggered! Active:", active)
-    end,
-})
-
--- 6. Utilities -> Tools (live animated progress bar) & Nested inline sub-tabs
-local GroupTools = TabTools:CreateGroup("Actions", "play")
-local demoProgress = GroupTools:AddProgress("demo_progress", "Processing", 0, 0, 100)
-local demoRunning = false
-GroupTools:AddButton("run_demo", "Demo task", "Run demo", function()
-    if demoRunning then return end
-    demoRunning = true
-    demoProgress:Set(0)
-    task.spawn(function()
-        for pct = 0, 100, 10 do
-            demoProgress:Set(pct)
-            task.wait(0.08)
-        end
-        demoRunning = false
-        SubUI:Notify({
-            Title = "Demo complete",
-            Content = "Processing reached 100%.",
-            Duration = 3,
-            Icon = "check",
-        })
-    end)
-end)
-GroupTools:AddButton("reset_all", "Restore defaults", "Reset", function()
-    SubUI:Notify("Defaults restored")
-end, nil, {
-    Destructive = true,
-    Confirm = {
-        Title = "Reset configuration?",
-        Body = "This restores default values for the active session.",
-        ConfirmText = "Reset",
-        CancelText = "Cancel",
-    },
-})
-
-local GroupNested = TabNested:CreateGroup("Inline Sub-Tabs", "layers")
-local nestedCard = GroupNested:CreateNested({ Title = "Sections", Tabs = { "General", "Advanced" } })
-local nestedGen = nestedCard:GetTab("General")
-nestedGen:AddToggle("nested_enable", "Enable sub-module", true, function(v) print("Nested enable:", v) end)
-nestedGen:AddInput("nested_label", "Profile tag", "v18-live", function(v) print("Profile tag:", v) end)
-local nestedAdv = nestedCard:GetTab("Advanced")
-nestedAdv:AddStepper("nested_threads", "Worker count", 4, 1, 16, 1, function(v) print("Workers:", v) end)
-
--- 7. Miscellaneous -> Status
-local GroupStatus = TabStatus:CreateGroup("System", "activity")
-GroupStatus:AddStatus("ui_state", "Framework state", "Live", true)
-GroupStatus:AddParagraph("about", "UI Framework V20.0", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
-
--- Gen2 Ergonomics Showcase (direct tab:Create*, Stat, stepped Progress, Console, Divider)
-local TabGen2 = Window:CreateTab({ name = "Gen2 API", icon = "terminal" })
-local genStat = TabGen2:CreateStat({ name = "Active FPS", value = 60, unit = " FPS", icon = "activity" })
-local genSteps = TabGen2:CreateProgress({ name = "Pipeline Stage", steps = 4, value = 3, icon = "layers" })
-TabGen2:CreateDivider({ rule = true })
-local genConsole = TabGen2:CreateConsole({ name = "Runtime Console", height = 110, follow = true, timestamps = true, maxLines = 100 })
-genConsole:Info("SubUI V20.0 Gen2 API initialized")
-genConsole:Success("Zero-Asset & SecureMode V2 ready")
-TabGen2:CreateButton({
-    name = "Log Test Event",
-    buttonText = "Append",
-    callback = function()
-        genStat:Set(math.round(SubUI.Utility.Runtime.getFPS()))
-        genSteps:Set(4)
-        genConsole:Info("Button triggered via direct tab:CreateButton")
-    end,
-})
-
-SubUI.Notifier.new({
-    Title = "SubUI V20.0",
-    Content = "Obsidian Glass loaded. Press RightShift to toggle, Ctrl+K to search.",
-    Duration = 5,
-    Icon = "sparkles",
-})
+local flags = {"focus","pages","read"}
+local before = win:Snapshot()
+review:CreateLivePreview({Title="Live progress", Flags=flags, Format=function(v)
+    return tostring(v.read) .. " of " .. tostring(v.pages) .. " pages"
+end})
+review:CreateHistoryPanel({Title="Recent edits", Flags=flags})
+review:CreateDiffViewer({Title="Proposed goal", Before={pages=pages:Get()}, After={pages=30}})
+review:CreateSnapshotCompare({Title="Since opening", Before=before})
+local log = review:CreateConsole({Title="Log", Height=96})
+local stop = win:Subscribe(flags, function(_, changed) log:Append(table.concat(changed, ", ")) end)
+local function preset()
+    win:Transaction(function(tx) tx:Set("pages", 30); tx:Set("focus", true) end)
+    win:Notify({Title="Goal updated",Content="30 pages",Actions={undo}})
+end
+review:CreateButton({Title="Reading preset", ButtonText="Apply", Callback=preset})
+focus:Set(focus:Get(), true)
+local options = setup:CreateSection({Title="Appearance", Column="Full"})
+options:CreateDropdown({Title="Theme", Flag="appearance", Options={"Original","Obsidian","Graphite","Midnight","Titanium","Porcelain"},
+    Default="Original", Persist=false, Callback=function(name) win:SetTheme(name) end})
+options:CreateButton({Title="Theme Studio", ButtonText="Edit", Callback=function() win:OpenThemeStudio() end})
+options:CreateParagraph({Title="Saved workspaces", Text="Open the settings gear to manage configs and autoload. Right-click a control for its context menu."})
+options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=function()
+    local report = win:CollectUIDiagnostics({Layout=true, Contrast=true})
+    note(tostring(#report.contrastIssues) .. " contrast findings")
+end})
+options:CreateButton({Title="Hide workspace", ButtonText="Hide", Callback=function() win:SetVisible(false) end})
+options:CreateInlineConfirm({Title="Close workspace", ButtonText="Unload", Callback=function() stop(); win:Unload() end})
+home:Select()
+win:Notify({Title="Reading desk",Content="Use the star to save your favorite controls.",Actions={{Title="Review", Callback=function() review:Select() end}}})
+return win
