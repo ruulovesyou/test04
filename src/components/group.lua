@@ -644,4 +644,23 @@ function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, 
 function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
 group.CreateProgressBar = group.CreateProgress
 
+function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    return self:CreateRadioGroup(p)
+end
+function group:AddCheckboxGroup(flag: string, label: string, default: { string }, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    return self:CreateCheckboxGroup(p)
+end
+function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Items = items
+    if callback ~= nil then p.OnReorder = callback end
+    return self:CreatePriorityList(p)
+end
+
 return group

@@ -1,4 +1,4 @@
-# SubUI V19.1 (FrameworkV19 Modular)
+# SubUI V20.0 (FrameworkV19 Modular)
 
 Modular, code-built Roblox Luau UI library with a borderless monochrome design, 1,835 Lucide icons (plus pure-code Zero-Asset mode), 6 themes (`Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, `Porcelain`), persistent configs, 30–60 FPS adaptive animations, and SecureMode V3.0 (Zero Trust).
 

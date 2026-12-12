@@ -50,7 +50,7 @@ pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {
-    Version = "19.1",
+    Version = "20.0",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,

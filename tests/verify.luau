@@ -118,7 +118,7 @@ print(string.format("  ✓ Icons tests passed (%d icons loaded)!", #Icons.list()
 
 print("[5/5] Testing bundled dist/SubUI.lua...")
 local SubUI = require("../dist/SubUI")
-assertEq(SubUI.Version, "19.1", "Bundle version")
+assertEq(SubUI.Version, "20.0", "Bundle version")
 assertEq(SubUI.Style ~= nil, true, "Centralized Style constants exported")
 assertEq(SubUI.Style.Text.PageTitle, 18, "PageTitle = 18px")
 assertEq(SubUI.Style.Text.CardTitle, 14, "CardTitle = 14px")

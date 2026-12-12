@@ -1,0 +1,100 @@
+--!strict
+-- src/utility/uiDiagnostics.lua
+-- Shared on-demand diagnostics for Contrast (#36), Layout Inspector (#39), and Issue Bundle (#40)
+
+local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local themeTools = if script and script.Parent then require(script.Parent.themeTools) else require("./themeTools")
+local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
+
+local uiDiagnostics = {}
+
+local MAX_RECORDS = 64
+
+function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean? }?): { [string]: any }
+    local o = opts or { Layout = true, Contrast = true, Resources = true }
+    local report: { [string]: any } = {
+        layoutIssues = {},
+        contrastIssues = {},
+        contrastUncertain = {},
+        resources = if o.Resources ~= false and window.GetResourceCounts then window:GetResourceCounts() else nil,
+    }
+
+    if o.Contrast ~= false and window._themeBinder and window._themeBinder.palette then
+        local pal = window._themeBinder:palette()
+        if pal then
+            local cRes = themeTools.auditContrast(pal)
+            report.contrastIssues = cRes.issues
+            report.contrastUncertain = cRes.uncertain
+        end
+    end
+
+    if o.Layout ~= false and window._mainFrame then
+        local root = window._mainFrame
+        local okDesc, descs = pcall(function() return root:GetDescendants() end)
+        if okDesc and typeof(descs) == "table" then
+            for _, inst in ipairs(descs) do
+                if #report.layoutIssues >= MAX_RECORDS then break end
+                if inst:IsA("GuiObject") and inst.Visible then
+                    local isIntentional = inst:GetAttribute("SubUIIntentionalOverlay") == true
+                        or inst:IsA("ScrollingFrame")
+                    if not isIntentional then
+                        local sz = inst.AbsoluteSize
+                        if sz.X <= 0 or sz.Y <= 0 then
+                            table.insert(report.layoutIssues, {
+                                code = "zero_size_visible",
+                                name = trustEngine.redact(inst.Name),
+                            })
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return report
+end
+
+function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boolean?, Filename: string? }?): (boolean, any)
+    local o = opts or {}
+    local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
+    local secDiag = if window.GetSecurityDiagnostics then window:GetSecurityDiagnostics() else {}
+    local payload = {
+        version = "20.0",
+        securityProfile = secDiag.profile or "Balanced",
+        resources = diag.resources,
+        layoutIssueCount = #diag.layoutIssues,
+        contrastIssueCount = #diag.contrastIssues,
+        layoutIssues = diag.layoutIssues,
+        contrastIssues = diag.contrastIssues,
+    }
+
+    local okEnc, jsonStr = pcall(function()
+        local http = runtime.HttpService
+        return if http then http:JSONEncode(payload) else nil
+    end)
+    if not okEnc or typeof(jsonStr) ~= "string" then
+        jsonStr = string.format('{"version":"20.0","layoutIssueCount":%d,"contrastIssueCount":%d}',
+            #diag.layoutIssues, #diag.contrastIssues)
+    end
+    local redacted = trustEngine.redact(jsonStr)
+
+    if o.PreviewOnly == true then
+        return true, { json = redacted, fields = { "version", "securityProfile", "resources", "layoutIssues", "contrastIssues" } }
+    end
+
+    local filename = o.Filename or "subui_issue_bundle.json"
+    local okPath, relErr = storageGuardian.validateRelativePath(filename)
+    if not okPath then
+        return false, relErr or "invalid_path"
+    end
+    local adapter = storage.resolve(nil)
+    local okW, wErr = adapter:write(filename, redacted)
+    if not okW then
+        return false, wErr or "write_failed"
+    end
+    return true, { json = redacted, path = filename, fields = { "version", "securityProfile", "resources", "layoutIssues", "contrastIssues" } }
+end
+
+return uiDiagnostics

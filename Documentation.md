@@ -1,6 +1,6 @@
-# SubUI V19.1 Documentation
+# SubUI V20.0 Documentation
 
-Complete reference for booting SubUI V19.1, building windows, tabs, sections, and components, managing flags and configurations, configuring `SecureMode V3.0`, and using live GitHub updates.
+Complete reference for booting SubUI V20.0, building windows, tabs, sections, and components, managing flags and configurations, configuring `SecureMode V3.0`, and using live GitHub updates.
 
 ---
 

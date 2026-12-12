@@ -1,6 +1,6 @@
-Version: 19.1
+Version: 20.0
 Date: 2026-12-09
-Title: SubUI V19.1 — UI Polish & SecureMode V3.0
+Title: SubUI V20.0 — UI Polish & SecureMode V3.0
 
 ## Announcements
 - **UI & UX Polish:** Redesigned bottom sidebar profile (circular avatar, privacy toggle, role badge), smoothed window dragging, hover/touch favorite reveal, and refined Settings / Configs / Component Settings layouts.

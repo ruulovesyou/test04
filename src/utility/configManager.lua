@@ -120,6 +120,27 @@ local function cloneTable(t: any): any
     return copy
 end
 
+local function validateTheme(value: any)
+    if typeof(value) ~= "table" or typeof(value.tokens) ~= "table" then return nil end
+    local base = if typeof(value.base) == "string" then themes.get(value.base) else themes.get("Original")
+    local tokens = {}
+    for key, hex in pairs(value.tokens) do
+        if base[key] and key ~= "name" and key ~= "isLight" and typeof(hex) == "string" and hex:match("^#%x%x%x%x%x%x$") then
+            tokens[key] = hex
+        end
+    end
+    if not next(tokens) then return nil end
+    return {base = base.name, tokens = tokens}
+end
+
+function configManager:SetCustomTheme(value: any): boolean
+    local saved = validateTheme(value)
+    if not saved then return false end
+    self._window._savedTheme = saved
+    self:MarkDirty()
+    return true
+end
+
 local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw) ~= "table" then
         return {}
@@ -182,6 +203,7 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    ws.customTheme = validateTheme(raw.customTheme)
     if typeof(raw.docks) == "table" then
         local docks: { [string]: { edge: string, size: number } } = {}
         for id, pref in pairs(raw.docks) do
@@ -608,7 +630,8 @@ function configManager:_captureWorkspaceState(): { [string]: any }
     local mainPos = win._mainFrame.Position
     local mainSize = win._mainFrame.Size
     return {
-        theme = win._themeName or "Original",
+        theme = if win._savedTheme then win._savedTheme.base else win._themeName or "Original",
+        customTheme = win._savedTheme,
         scale = math.round((win._scale or 1) * 100) / 100,
         autoScale = win._autoScale == true,
         density = win._density or "Standard",

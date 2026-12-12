@@ -1,5 +1,5 @@
 // tests/run-qa.mjs
-// Unified Automated QA & Issue Detection Runner for SubUI V19.
+// Unified Automated QA & Issue Detection Runner for SubUI V20.0.
 // Orchestrates static analysis, existing test/bench suites, and deep Luau QA probes,
 // then generates deduplicated QA_REPORT.json and QA_REPORT.md.
 
@@ -423,7 +423,7 @@ function generateReports(issues) {
 
   const report = {
     generatedAt: new Date().toISOString(),
-    project: "SubUI V19",
+    project: "SubUI V20.0",
     environment: {
       node: process.version,
       platform: process.platform,
@@ -447,7 +447,7 @@ function generateReports(issues) {
   fs.writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\n", "utf8");
 
   const md = [];
-  md.push("# SubUI V19 Automated QA Report");
+  md.push("# SubUI V20.0 Automated QA Report");
   md.push("");
   md.push(`- **Generated At (UTC):** ${report.generatedAt}`);
   md.push(`- **Runtime:** Node ${process.version} (${process.platform}) + Headless Luau`);
@@ -550,7 +550,7 @@ function generateReports(issues) {
 // ============================================================================
 // MAIN EXECUTION
 // ============================================================================
-console.log("=== SubUI V19 Automated QA & Issue Detection ===");
+console.log("=== SubUI V20.0 Automated QA & Issue Detection ===");
 runStaticAnalysis();
 
 runSubprocessSuite({

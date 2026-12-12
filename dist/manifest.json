@@ -1,6 +1,6 @@
 {
-  "version": "19.1",
-  "bundleSha256": "9348e3e9ee6f8ca54ebdd99e164bfd652a4f5c8834d5f30482cc2facf8594b36",
+  "version": "20.0",
+  "bundleSha256": "725f0fd7616fcf0e78126df1fa3c0e1d715efd646568eaa49ca56747c62d350d",
   "modules": [
     {
       "id": "src/components/autocomplete",
@@ -141,7 +141,7 @@
     },
     {
       "id": "src/components/group",
-      "sha256": "e64645f4382b91466229cb2566d080ad25c39c4d1e3b302773abc727d089462e",
+      "sha256": "da06cd3c5f21954b310afbf0f95319649c53f1912be0623c8754e26f6a568e38",
       "requires": [
         "src/components/autocomplete",
         "src/components/button",
@@ -340,6 +340,14 @@
       ]
     },
     {
+      "id": "src/components/themeStudio",
+      "sha256": "7e8c6b7cda5f6b26d340a3f9a6383cc38bd1a39c7e5004ed1335de85349b23bf",
+      "requires": [
+        "src/themes/color",
+        "src/utility/themeTools"
+      ]
+    },
+    {
       "id": "src/components/toggle",
       "sha256": "342869516407cbb468ab853468eb026bbebd9ee1c4928f718c855fa73fe90c2f",
       "requires": [
@@ -378,18 +386,21 @@
     },
     {
       "id": "src/components/window",
-      "sha256": "827040933e9f04a8ec6970e6326fef648e9cff7f1fc83a985471bf9decbf6454",
+      "sha256": "b2c312c9f13b5b095cddf10cbf84a10718106b31f7faca40dfd353a89fc6b8b8",
       "requires": [
         "src/components/favoritesView",
         "src/components/notification",
         "src/components/popover",
         "src/components/searchPortal",
         "src/components/tab",
+        "src/components/themeStudio",
         "src/components/tooltip",
         "src/themes",
+        "src/themes/color",
         "src/utility/componentStyle",
         "src/utility/configManager",
         "src/utility/drag",
+        "src/utility/focusNavigator",
         "src/utility/icons",
         "src/utility/inputModality",
         "src/utility/instance",
@@ -401,12 +412,13 @@
         "src/utility/security",
         "src/utility/signal",
         "src/utility/style",
-        "src/utility/themeBinder"
+        "src/utility/themeBinder",
+        "src/utility/uiDiagnostics"
       ]
     },
     {
       "id": "src",
-      "sha256": "63b6919a9df1bc4290109d5a744a24c2605ef9009a6acb442c42d8502cbc90f2",
+      "sha256": "5a27e5e3f34d4b025c80d7e336d86e1df852244cd0b8a618e6dd29f1dcfea88b",
       "requires": [
         "src/components/button",
         "src/components/checkbox",
@@ -519,7 +531,7 @@
     },
     {
       "id": "src/utility/configManager",
-      "sha256": "efdba1857f989f4c209edb7160aaaf44d8dcc0eb904cc9ad08b8a77b638415ce",
+      "sha256": "e0399676b219f2c2f15f4f19870824d286a11db1bfbdf1b227c8eb7c2b1a8e5a",
       "requires": [
         "src/themes",
         "src/utility/runtime",
@@ -532,6 +544,15 @@
       "sha256": "8c180c80d95cc48d0abc7f4fa459e707ddbcd9f6d19a795de3bb7d39d2300315",
       "requires": [
         "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/utility/focusNavigator",
+      "sha256": "cbb35b5af7d16e191638f89644ab83970483dc632181dd53fd424fca831fd92a",
+      "requires": [
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/security"
       ]
     },
     {
@@ -652,7 +673,7 @@
     },
     {
       "id": "src/utility/security",
-      "sha256": "78874f72f5bd2af1104d4567964f5c3fbf4245bb852795ff11dff257804affb0",
+      "sha256": "898c99e4faf67ee2ff81c07443b9366f039dc107be4eb5b7ddb8e80e0559632a",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",
@@ -694,9 +715,25 @@
       ]
     },
     {
+      "id": "src/utility/themeTools",
+      "sha256": "5183c3f181d5e2cb809e887a8a77d4ead24b74fc918335980112b460efe760d9",
+      "requires": []
+    },
+    {
       "id": "src/utility/trustEngine",
       "sha256": "898cc87a126ca292b7aa80c2c663e7a5b87ed39bdd6790c80c2e67f16e1ae35a",
       "requires": []
+    },
+    {
+      "id": "src/utility/uiDiagnostics",
+      "sha256": "34814250b2f83cea9421d3b4890360283e9ae8f958012f28713432da3413cd49",
+      "requires": [
+        "src/utility/runtime",
+        "src/utility/storage",
+        "src/utility/storageGuardian",
+        "src/utility/themeTools",
+        "src/utility/trustEngine"
+      ]
     },
     {
       "id": "src/utility/units",

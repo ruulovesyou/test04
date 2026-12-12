@@ -19,6 +19,10 @@ local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
 
+local focusNavigator = require(utility.focusNavigator)
+local uiDiagnostics = require(utility.uiDiagnostics)
+local themeStudio = require(script.Parent.themeStudio)
+local color = require(script.Parent.Parent.themes.color)
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
 local popover = require(script.Parent.popover)
@@ -1093,6 +1097,7 @@ function window.new(framework: any, props: { [string]: any }?)
                     return
                 end
             end
+            if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
                 for _, kb in ipairs(self._keybinds) do
@@ -1554,6 +1559,12 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         self:SetTheme(ws.theme)
     elseif self._themeBinder:palette() == nil then
         self:SetTheme(self._themeName or "Original")
+    end
+    if ws.customTheme then
+        local palette = table.clone(themes.get(ws.customTheme.base))
+        for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
+        self._savedTheme, self._customTheme = ws.customTheme, palette
+        self._themeBinder:apply(palette, false)
     end
     if ws.autoScale == true then
         self:SetScale(nil)
@@ -2062,6 +2073,7 @@ function window:SetVisible(visible: boolean)
 end
 
 function window:SetTheme(themeNameOrTable: any)
+    self._customTheme, self._savedTheme = nil, nil
     if typeof(themeNameOrTable) == "string" then
         self._themeName = themeNameOrTable
     else
@@ -2186,6 +2198,34 @@ function window:GetResourceCounts(): { connections: number, instances: number, t
         return self._scope:counts()
     end
     return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
+end
+
+function window:OpenThemeStudio()
+    return themeStudio.open(self)
+end
+
+function window:CollectUIDiagnostics(opts: any?)
+    return uiDiagnostics.collect(self, opts)
+end
+
+function window:ExportIssueBundle(opts: any?)
+    return uiDiagnostics.exportIssueBundle(self, opts)
+end
+
+function window:_ensureFocusNavigator()
+    if not self._focusNavigator then
+        self._focusNavigator = focusNavigator.new(self, self._scope, self:_ensureInputModality(), self._themeBinder)
+    end
+    return self._focusNavigator
+end
+
+function window:EnableKeyboardNavigation()
+    local nav = self:_ensureFocusNavigator()
+    if not self._keyboardNavigation then
+        self._keyboardNavigation = true
+        for _, t in ipairs(self._tabs) do nav:RegisterGroup(self._scope, {t._navBtn}, "tabs") end
+    end
+    return nav
 end
 
 function window:_ensureInputModality()
