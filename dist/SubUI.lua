@@ -2962,6 +2962,25 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
     }) :: TextBox
     tb:bind(filterBox, "TextColor3", "text")
     tb:bind(filterBox, "PlaceholderColor3", "muted")
+
+    local function focusSearch()
+        if not filterBox.Parent or not filterBox.Visible or not filterBox.Active then return end
+        pcall(function()
+            filterBox:CaptureFocus()
+        end)
+    end
+
+    instance.own(filterBox, filterBox.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            focusSearch()
+        end
+    end))
+
+    if task and task.defer then
+        task.defer(focusSearch)
+    else
+        focusSearch()
+    end
     return filterBox
 end
 
