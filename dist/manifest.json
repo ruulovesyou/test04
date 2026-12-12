@@ -1,6 +1,6 @@
 {
   "version": "19.1",
-  "bundleSha256": "970aed1bfd5063dd47d5c3739dafc2c4ea5b12a5c86cd49a23d2a186564bf54b",
+  "bundleSha256": "9810cc53ae12d1813b3bad555b3b868ba907a3dcb1e33ad965e0e61a44f47561",
   "modules": [
     {
       "id": "src/components/button",
@@ -115,7 +115,7 @@
     },
     {
       "id": "src/components/group",
-      "sha256": "784933bb30833f319f3fbbf93d5a857348d13ff798100830d14aabf2db7a2676",
+      "sha256": "fd821f77e767185d876ee846769a162ed5ca504efef52600077684768d5bbd70",
       "requires": [
         "src/components/button",
         "src/components/checkbox",
@@ -130,8 +130,10 @@
         "src/components/segmented",
         "src/components/slider",
         "src/components/toggle",
+        "src/utility/componentDescriptor",
         "src/utility/icons",
         "src/utility/instance",
+        "src/utility/lifecycle",
         "src/utility/runtime",
         "src/utility/style"
       ]
@@ -248,7 +250,7 @@
     },
     {
       "id": "src/components/tab",
-      "sha256": "2383abfdb8e83220127f1d4f2a6e40868f5274b0e0ae18bad10403d101b9b266",
+      "sha256": "e121fb2935fd4f83cf4370c85f6b3f051cfc806bdff7ab137e103d4612666157",
       "requires": [
         "src/components/group",
         "src/utility/icons",
@@ -295,7 +297,7 @@
     },
     {
       "id": "src/components/window",
-      "sha256": "204bd1ed6527cbb2d4b079a1d80cb6aeeb7ca82ad344a08d7f1e3b346c1e18df",
+      "sha256": "7875d15f230d75058068f2c871317fe0d57ba3a2884b55737993303f8d51d9d4",
       "requires": [
         "src/components/favoritesView",
         "src/components/notification",
@@ -308,6 +310,7 @@
         "src/utility/configManager",
         "src/utility/drag",
         "src/utility/icons",
+        "src/utility/inputModality",
         "src/utility/instance",
         "src/utility/lifecycle",
         "src/utility/panelManager",
@@ -322,7 +325,7 @@
     },
     {
       "id": "src",
-      "sha256": "ecfd424966239510dd9e1994c3f44088711d6e1cf346015facb2c82d15f943d8",
+      "sha256": "63b6919a9df1bc4290109d5a744a24c2605ef9009a6acb442c42d8502cbc90f2",
       "requires": [
         "src/components/button",
         "src/components/checkbox",
@@ -344,7 +347,8 @@
         "src/components/tooltip",
         "src/components/window",
         "src/themes",
-        "src/utility"
+        "src/utility",
+        "src/utility/componentDescriptor"
       ]
     },
     {
@@ -404,6 +408,13 @@
       "sha256": "febec061c33680a38b3153da11da568a134c21166fdf30ca7ea98f17a3c44323",
       "requires": [
         "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/utility/componentDescriptor",
+      "sha256": "74996d8ed725e98e1fa01317bc693f57288181f6c2684e2171816b721606a9aa",
+      "requires": [
+        "src/utility/instance"
       ]
     },
     {
@@ -478,6 +489,14 @@
       ]
     },
     {
+      "id": "src/utility/inputModality",
+      "sha256": "c8ca135a9775729ea63a7d5cc87572428e065c963c80913348d143f497a584fe",
+      "requires": [
+        "src/utility/runtime",
+        "src/utility/signal"
+      ]
+    },
+    {
       "id": "src/utility/instance",
       "sha256": "3d23adf8a6e875f94cc9cca97e24245e007af949633e4680cb775e3d08109443",
       "requires": [
@@ -493,7 +512,7 @@
     },
     {
       "id": "src/utility/lifecycle",
-      "sha256": "54cfb52a0075e29e4cddcc20c1acfcc4e7a18bfd45d6a666c34380f884f4844d",
+      "sha256": "29b9d3db7011e11bdb5c10260a081c3cc15fbe5d3327b3f27f52e74d2eb02556",
       "requires": [
         "src/utility/security"
       ]
@@ -531,14 +550,14 @@
     },
     {
       "id": "src/utility/registry",
-      "sha256": "3a395089b75698c2dcf7bd66ee1d7433b3698e24815caf70c2081eb802b98d87",
+      "sha256": "94f0327c7e7161ddd694cfb6ec033cbe1898deebf0f192aba133b023e7be6eeb",
       "requires": [
         "src/utility/signal"
       ]
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "c0508d7c34902984cf52fd2b4608a36f2a05c9972fe1c45323b0be82e68e8f1a",
+      "sha256": "cab9751e61c424495053f1456d595a761f747a1859b572e5af11bb2af84c5db6",
       "requires": [
         "src/utility/security"
       ]

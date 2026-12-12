@@ -22,6 +22,8 @@ local keybind = require(script.Parent.keybind)
 local paragraph = require(script.Parent.paragraph)
 local console = require(script.Parent.console)
 
+local componentDescriptor = require(utility.componentDescriptor)
+local lifecycle = require(utility.lifecycle)
 local group = {}
 group.__index = group
 
@@ -473,6 +475,70 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
     if callback ~= nil then p.Callback = callback end
     if icon ~= nil then p.Icon = icon end
     return self:CreateButton(p)
+end
+
+local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
+    Paragraph = true, Text = true, Stat = true, Status = true,
+    Progress = true, Console = true, Divider = true, ImageViewer = true,
+}
+
+function group:CreateCustom(kind: string, props: { [string]: any }?)
+    local desc = componentDescriptor.get(kind)
+    if not desc then
+        error("unknown_component_kind:" .. tostring(kind))
+    end
+    local win = self._window
+    local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
+    return componentDescriptor.mountWithBoundary(desc, function(vs)
+        return {
+            window = win,
+            group = self,
+            parent = self._container,
+            scope = vs,
+            theme = win._themeBinder,
+            registry = win._registry,
+            role = "primary",
+            inputModality = win._inputModality,
+            focusNavigator = win._focusNavigator,
+        }
+    end, props or {}, scope)
+end
+
+function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
+    local o = opts or {}
+    local flagsToReset: { string } = {}
+    local function collect(grp: any)
+        for _, item in ipairs(grp._elements or {}) do
+            local f = item.flag or item._flag
+            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
+                if self._window._registry:getSpec(f) then
+                    table.insert(flagsToReset, f)
+                end
+            end
+        end
+        if o.IncludeNested == true and grp._nestedGroups then
+            for _, childGrp in ipairs(grp._nestedGroups) do
+                collect(childGrp)
+            end
+        end
+    end
+    collect(self)
+    if #flagsToReset == 0 then
+        return 0
+    end
+    local function doReset()
+        self._window:Transaction(function(tx)
+            for _, f in ipairs(flagsToReset) do
+                tx:Reset(f)
+            end
+        end)
+    end
+    if o.Confirm == true and self._window and self._window._popover and typeof(self._window._popover.Confirm) == "function" then
+        self._window._popover:Confirm("Reset Controls", o.ConfirmText or "Reset all controls in this group to their defaults?", doReset)
+        return 0
+    end
+    doReset()
+    return #flagsToReset
 end
 
 return group

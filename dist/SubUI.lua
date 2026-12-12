@@ -4072,6 +4072,8 @@ local keybind = require(script.Parent.keybind)
 local paragraph = require(script.Parent.paragraph)
 local console = require(script.Parent.console)
 
+local componentDescriptor = require(utility.componentDescriptor)
+local lifecycle = require(utility.lifecycle)
 local group = {}
 group.__index = group
 
@@ -4523,6 +4525,70 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
     if callback ~= nil then p.Callback = callback end
     if icon ~= nil then p.Icon = icon end
     return self:CreateButton(p)
+end
+
+local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
+    Paragraph = true, Text = true, Stat = true, Status = true,
+    Progress = true, Console = true, Divider = true, ImageViewer = true,
+}
+
+function group:CreateCustom(kind: string, props: { [string]: any }?)
+    local desc = componentDescriptor.get(kind)
+    if not desc then
+        error("unknown_component_kind:" .. tostring(kind))
+    end
+    local win = self._window
+    local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
+    return componentDescriptor.mountWithBoundary(desc, function(vs)
+        return {
+            window = win,
+            group = self,
+            parent = self._container,
+            scope = vs,
+            theme = win._themeBinder,
+            registry = win._registry,
+            role = "primary",
+            inputModality = win._inputModality,
+            focusNavigator = win._focusNavigator,
+        }
+    end, props or {}, scope)
+end
+
+function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
+    local o = opts or {}
+    local flagsToReset: { string } = {}
+    local function collect(grp: any)
+        for _, item in ipairs(grp._elements or {}) do
+            local f = item.flag or item._flag
+            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
+                if self._window._registry:getSpec(f) then
+                    table.insert(flagsToReset, f)
+                end
+            end
+        end
+        if o.IncludeNested == true and grp._nestedGroups then
+            for _, childGrp in ipairs(grp._nestedGroups) do
+                collect(childGrp)
+            end
+        end
+    end
+    collect(self)
+    if #flagsToReset == 0 then
+        return 0
+    end
+    local function doReset()
+        self._window:Transaction(function(tx)
+            for _, f in ipairs(flagsToReset) do
+                tx:Reset(f)
+            end
+        end)
+    end
+    if o.Confirm == true and self._window and self._window._popover and typeof(self._window._popover.Confirm) == "function" then
+        self._window._popover:Confirm("Reset Controls", o.ConfirmText or "Reset all controls in this group to their defaults?", doReset)
+        return 0
+    end
+    doReset()
+    return #flagsToReset
 end
 
 return group
@@ -11618,6 +11684,10 @@ function tab:CreateDual(props: { [string]: any })
     return self:_ensureTargetGroup():CreateDual(props)
 end
 
+function tab:CreateCustom(kind: string, props: any?)
+    return self:_ensureTargetGroup():CreateCustom(kind, props)
+end
+
 return tab
 end
 
@@ -12667,6 +12737,7 @@ local security = require(utility.security)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
+local inputModality = require(utility.inputModality)
 local panelManager = require(utility.panelManager)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
@@ -14734,13 +14805,47 @@ end
 function window:Notify(props: any) self._notification:Notify(props) end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
-function window:Set(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end
 function window:GetFlag(flag: string): any return self._registry:get(flag) end
 function window:SetFlag(flag: string, value: any): any return self._registry:set(flag, value) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
+
+function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
+    return self._registry:transaction(fn)
+end
+
+function window:Subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
+    return self._registry:subscribe(flags, fn)
+end
+
+function window:Computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
+    return self._registry:computed(deps, computeFn)
+end
+
+function window:GetResourceCounts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
+    if self._scope and typeof(self._scope.counts) == "function" then
+        return self._scope:counts()
+    end
+    return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
+end
+
+function window:_ensureInputModality()
+    if not self._inputModality then
+        self._inputModality = inputModality.new(self, self._scope)
+    end
+    return self._inputModality
+end
+
+function window:GetInputModality(): string
+    return self:_ensureInputModality():Get()
+end
+
+function window:OnInputModalityChanged(fn: (mode: string) -> ()): () -> ()
+    return self:_ensureInputModality():OnChanged(fn)
+end
 
 function window:GetSecurityDiagnostics(): { [string]: any }
     return security.getDiagnostics(self._security)
@@ -14846,6 +14951,7 @@ __modules["src"] = function(script, require)
 -- Main entry point for SubUI / FrameworkV19 (Rayfield Gen2 modular architecture)
 
 local utility = require(script.utility)
+local componentDescriptor = require(script.utility.componentDescriptor)
 local themes = require(script.themes)
 local window = require(script.components.window)
 
@@ -15086,6 +15192,10 @@ end
 
 function SubUI:GetStyle(name: string): { [string]: any }?
     return utility.ComponentStyle.getStyle(name)
+end
+
+function SubUI:RegisterComponent(desc: any): (boolean, string?)
+    return componentDescriptor.register(desc)
 end
 
 function SubUI:CreateModal(options: { [string]: any })
@@ -15425,6 +15535,346 @@ return {
     fill = fromHex("#c8d1d5"),
     rail = fromHex("#2e3336"),
 }
+end
+
+__getNode("src/utility/componentDescriptor")
+__modules["src/utility/componentDescriptor"] = function(script, require)
+-- src/utility/componentDescriptor.lua
+-- Internal component descriptor registry, error boundary, 1x recovery, lazy mounting, and view context
+
+local instance = require(script.Parent.instance)
+
+local componentDescriptor = {}
+
+export type ViewRole = "primary" | "favorite" | "detached"
+
+export type ViewContext = {
+    window: any,
+    group: any,
+    parent: GuiObject,
+    scope: any,
+    theme: any,
+    registry: any,
+    role: ViewRole,
+    inputModality: any,
+    focusNavigator: any,
+}
+
+export type MountedView = {
+    root: GuiObject,
+    focusables: { GuiObject }?,
+    update: ((value: any) -> ())?,
+    destroy: (() -> ())?,
+}
+
+export type ComponentDescriptor = {
+    kind: string,
+    normalize: ((props: { [string]: any }) -> { [string]: any })?,
+    flagSpec: ((props: { [string]: any }) -> any)?,
+    mount: (ctx: ViewContext, props: { [string]: any }) -> MountedView,
+    clone: (((ctx: ViewContext, props: { [string]: any }) -> MountedView) | "navigate")?,
+    searchText: ((props: { [string]: any }) -> string)?,
+    resettable: boolean?,
+}
+
+local _descriptors: { [string]: ComponentDescriptor } = {}
+
+local function validateKind(kind: any): (boolean, string?)
+    if typeof(kind) ~= "string" or kind == "" then
+        return false, "empty_kind"
+    end
+    if #kind < 2 or #kind > 48 or not string.match(kind, "^[A-Za-z][A-Za-z0-9_%-]*$") then
+        return false, "invalid_kind_format"
+    end
+    return true, nil
+end
+
+function componentDescriptor.register(desc: ComponentDescriptor): (boolean, string?)
+    if typeof(desc) ~= "table" then
+        error("invalid_descriptor:expected_table")
+    end
+    local okKind, kindErr = validateKind(desc.kind)
+    if not okKind then
+        error("invalid_descriptor:" .. tostring(kindErr))
+    end
+    if _descriptors[desc.kind] ~= nil then
+        error("descriptor_exists:" .. desc.kind)
+    end
+    if typeof(desc.mount) ~= "function" then
+        error("invalid_descriptor:missing_mount")
+    end
+    _descriptors[desc.kind] = desc
+    return true, nil
+end
+
+function componentDescriptor.registerBuiltIn(desc: ComponentDescriptor)
+    if typeof(desc) == "table" and typeof(desc.kind) == "string" and _descriptors[desc.kind] == nil then
+        _descriptors[desc.kind] = desc
+    end
+end
+
+function componentDescriptor.get(kind: string): ComponentDescriptor?
+    return _descriptors[kind]
+end
+
+function componentDescriptor.has(kind: string): boolean
+    return _descriptors[kind] ~= nil
+end
+
+function componentDescriptor.listKinds(): { string }
+    local out: { string } = {}
+    for k in pairs(_descriptors) do
+        table.insert(out, k)
+    end
+    table.sort(out)
+    return out
+end
+
+local function buildErrorPlaceholder(parent: GuiObject, theme: any, title: string, canRetry: boolean, onRetry: (() -> ())?): GuiObject
+    local box = instance.create("Frame", {
+        Name = "ComponentErrorPlaceholder",
+        Size = UDim2.new(1, 0, 0, 36),
+        BorderSizePixel = 0,
+        Parent = parent,
+    }) :: Frame
+    instance.corner(box, 6)
+    instance.padding(box, 6, 10, 6, 10)
+    if theme and typeof(theme.bind) == "function" then
+        theme:bind(box, "BackgroundColor3", "filledSection")
+    end
+
+    local lbl = instance.create("TextLabel", {
+        Name = "ErrorText",
+        Size = UDim2.new(1, if canRetry then -64 else 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Parent = box,
+    }) :: TextLabel
+    if theme and typeof(theme.bind) == "function" then
+        theme:bind(lbl, "TextColor3", "muted")
+    end
+
+    if canRetry and onRetry then
+        local retryBtn = instance.create("TextButton", {
+            Name = "RetryButton",
+            Size = UDim2.fromOffset(56, 24),
+            Position = UDim2.new(1, -56, 0.5, -12),
+            Text = "Retry",
+            TextSize = 11,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            Parent = box,
+        }) :: TextButton
+        instance.corner(retryBtn, 5)
+        if theme and typeof(theme.bind) == "function" then
+            theme:bind(retryBtn, "BackgroundColor3", "row")
+            theme:bind(retryBtn, "TextColor3", "text")
+        end
+        retryBtn.MouseButton1Click:Connect(onRetry)
+    end
+
+    return box
+end
+
+-- Mounts a descriptor with error boundary, 1x automatic recovery, and optional lazy mounting.
+function componentDescriptor.mountWithBoundary(
+    desc: ComponentDescriptor,
+    ctxFactory: (viewScope: any) -> ViewContext,
+    rawProps: { [string]: any },
+    logicalScope: any
+): { [string]: any }
+    local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps or {})
+    local onError = props.OnError or props.onError
+    local lazy = props.Lazy == true or props.lazy == true
+    local flag = props.Flag or props.flag
+
+    local spec = if desc.flagSpec then desc.flagSpec(props) else nil
+    local reg = nil :: any
+    local placeholderCtx = ctxFactory(logicalScope)
+    reg = placeholderCtx.registry
+
+    if spec and reg and typeof(reg.register) == "function" then
+        reg:register(spec)
+    end
+
+    local state = "Unmounted" -- "Unmounted" | "Mounted" | "Recovering" | "Failed"
+    local autoRecoveries = 0
+    local currentViewScope: any = nil
+    local currentView: MountedView? = nil
+    local placeholderInst: GuiObject? = nil
+    local destroyed = false
+
+    local function reportError(source: "internal" | "callback", msg: string)
+        if typeof(onError) == "function" then
+            pcall(onError, { source = source, message = tostring(msg) })
+        end
+    end
+
+    local function clearPlaceholder()
+        if placeholderInst then
+            pcall(function() placeholderInst:Destroy() end)
+            placeholderInst = nil
+        end
+    end
+
+    local function unmountView()
+        if currentView and typeof(currentView.destroy) == "function" then
+            pcall(currentView.destroy)
+        end
+        currentView = nil
+        if currentViewScope and typeof(currentViewScope.clean) == "function" then
+            currentViewScope:clean()
+        end
+        currentViewScope = nil
+    end
+
+    local mountNow: () -> boolean
+
+    local function showFailurePlaceholder(msg: string)
+        clearPlaceholder()
+        local ctx = ctxFactory(logicalScope)
+        placeholderInst = buildErrorPlaceholder(
+            ctx.parent,
+            ctx.theme,
+            "Component unavailable (" .. tostring(desc.kind) .. ")",
+            true,
+            function()
+                if not destroyed then
+                    mountNow()
+                end
+            end
+        )
+        if currentViewScope then
+            currentViewScope:track("instance", placeholderInst)
+        end
+    end
+
+    mountNow = function(): boolean
+        if destroyed then
+            return false
+        end
+        if state == "Mounted" and currentView ~= nil then
+            return true
+        end
+        clearPlaceholder()
+        unmountView()
+
+        currentViewScope = logicalScope:child("view:" .. desc.kind)
+        local ctx = ctxFactory(currentViewScope)
+        local ok, viewOrErr = pcall(function()
+            return desc.mount(ctx, props)
+        end)
+
+        if ok and typeof(viewOrErr) == "table" and (viewOrErr :: any).root then
+            currentView = viewOrErr :: MountedView
+            if currentView.root then
+                currentViewScope:track("instance", currentView.root)
+            end
+            state = "Mounted"
+            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.registerGroup) == "function" then
+                ctx.focusNavigator:registerGroup(currentViewScope, currentView.focusables)
+            end
+            return true
+        end
+
+        local errMsg = tostring(viewOrErr)
+        reportError("internal", errMsg)
+        unmountView()
+
+        if autoRecoveries < 1 then
+            autoRecoveries += 1
+            state = "Recovering"
+            currentViewScope = logicalScope:child("view:" .. desc.kind .. ":recover")
+            local rCtx = ctxFactory(currentViewScope)
+            local ok2, view2 = pcall(function()
+                return desc.mount(rCtx, props)
+            end)
+            if ok2 and typeof(view2) == "table" and (view2 :: any).root then
+                currentView = view2 :: MountedView
+                if currentView.root then
+                    currentViewScope:track("instance", currentView.root)
+                end
+                state = "Mounted"
+                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.registerGroup) == "function" then
+                    rCtx.focusNavigator:registerGroup(currentViewScope, currentView.focusables)
+                end
+                return true
+            end
+            unmountView()
+        end
+
+        state = "Failed"
+        currentViewScope = logicalScope:child("view:" .. desc.kind .. ":failed")
+        showFailurePlaceholder(errMsg)
+        return false
+    end
+
+    if not lazy then
+        mountNow()
+    end
+
+    local handle: { [string]: any } = {
+        _kind = desc.kind,
+        _flag = flag,
+        _props = props,
+        _isLazy = lazy,
+        _getState = function() return state end,
+        _ensureMounted = mountNow,
+        _reportCallbackError = function(msg: string)
+            reportError("callback", msg)
+        end,
+    }
+
+    function handle:Set(val: any)
+        if flag and reg then
+            reg:set(flag, val)
+        elseif currentView and currentView.update then
+            currentView.update(val)
+        end
+    end
+
+    function handle:Get(): any
+        if flag and reg then
+            return reg:get(flag)
+        end
+        return nil
+    end
+
+    function handle:OnChanged(fn: (val: any, old: any, meta: any?) -> ())
+        if flag and reg then
+            return logicalScope:add(reg:on(flag, fn))
+        end
+        return function() end
+    end
+
+    function handle:SetVisible(vis: boolean)
+        if not currentView and vis then
+            mountNow()
+        end
+        if currentView and currentView.root then
+            currentView.root.Visible = vis == true
+        end
+    end
+
+    function handle:Destroy()
+        if destroyed then
+            return
+        end
+        destroyed = true
+        clearPlaceholder()
+        unmountView()
+        if logicalScope and typeof(logicalScope.clean) == "function" then
+            logicalScope:clean()
+        end
+    end
+
+    return handle
+end
+
+return componentDescriptor
 end
 
 __getNode("src/utility/componentRow")
@@ -20787,6 +21237,142 @@ return {
 }
 end
 
+__getNode("src/utility/inputModality")
+__modules["src/utility/inputModality"] = function(script, require)
+-- src/utility/inputModality.lua
+-- Shared window-level input modality detection (MouseKeyboard, Touch, Gamepad)
+
+local runtime = require(script.Parent.runtime)
+local signal = require(script.Parent.signal)
+
+local inputModality = {}
+inputModality.__index = inputModality
+
+export type Modality = "MouseKeyboard" | "Touch" | "Gamepad"
+
+local GAMEPAD_DEADZONE = 0.35
+local MOUSE_JITTER_PX = 4
+
+local function isGamepadType(inputType: any): boolean
+    if typeof(inputType) ~= "EnumItem" and typeof(inputType) ~= "table" then
+        return false
+    end
+    local name = (inputType :: any).Name
+    return typeof(name) == "string" and string.sub(name, 1, 7) == "Gamepad"
+end
+
+local function isTouchType(inputType: any): boolean
+    if not inputType then return false end
+    return (inputType :: any).Name == "Touch"
+end
+
+local function isKeyboardOrMouseType(inputType: any): boolean
+    if not inputType then return false end
+    local name = (inputType :: any).Name
+    return name == "Keyboard"
+        or name == "MouseButton1"
+        or name == "MouseButton2"
+        or name == "MouseButton3"
+        or name == "MouseWheel"
+        or name == "MouseMovement"
+end
+
+function inputModality.new(window: any, scope: any, userInputService: any?)
+    local uis = userInputService or runtime.UserInputService
+    local initial: Modality = if window and window._touchMode == true then "Touch" else "MouseKeyboard"
+    local self = setmetatable({
+        _mode = initial :: Modality,
+        _window = window,
+        _changed = signal.new(),
+        _lastMousePos = nil :: Vector2?,
+    }, inputModality)
+
+    if scope and typeof(scope.add) == "function" then
+        scope:add(function()
+            self._changed:Destroy()
+        end)
+    end
+
+    local function setMode(nextMode: Modality)
+        if self._mode == nextMode then
+            return
+        end
+        self._mode = nextMode
+        self._changed:Fire(nextMode)
+    end
+
+    local function processInput(inp: any, isMove: boolean)
+        if not inp then return end
+        local it = inp.UserInputType
+        if isTouchType(it) then
+            setMode("Touch")
+            return
+        end
+        if isGamepadType(it) then
+            local pos = inp.Position
+            local kc = inp.KeyCode
+            local kcName = if kc then kc.Name else ""
+            if kcName == "Thumbstick1" or kcName == "Thumbstick2" then
+                if pos and math.max(math.abs(pos.X or 0), math.abs(pos.Y or 0)) < GAMEPAD_DEADZONE then
+                    return
+                end
+            end
+            setMode("Gamepad")
+            return
+        end
+        if isKeyboardOrMouseType(it) then
+            if isMove and (it :: any).Name == "MouseMovement" then
+                local pos = inp.Position
+                if pos then
+                    local v = Vector2.new(pos.X or 0, pos.Y or 0)
+                    if self._lastMousePos then
+                        local delta = (v - self._lastMousePos).Magnitude
+                        if delta < MOUSE_JITTER_PX then
+                            return
+                        end
+                    end
+                    self._lastMousePos = v
+                end
+            end
+            setMode("MouseKeyboard")
+        end
+    end
+
+    if uis and typeof(uis.InputBegan) ~= "nil" and scope then
+        scope:connect(uis.InputBegan, function(inp)
+            processInput(inp, false)
+        end)
+        if typeof(uis.InputChanged) ~= "nil" then
+            scope:connect(uis.InputChanged, function(inp)
+                processInput(inp, true)
+            end)
+        end
+    end
+
+    self._processInput = processInput
+    self._setMode = setMode
+    return self
+end
+
+function inputModality:Get(): Modality
+    return self._mode
+end
+
+function inputModality:OnChanged(fn: (mode: Modality) -> ()): () -> ()
+    local conn = self._changed:Connect(fn)
+    return function()
+        conn:Disconnect()
+    end
+end
+
+-- Exposed for deterministic headless tests
+function inputModality:SimulateInput(inp: { UserInputType: any, KeyCode: any?, Position: any? }, isMove: boolean?)
+    self._processInput(inp, isMove == true)
+end
+
+return inputModality
+end
+
 __getNode("src/utility/instance")
 __modules["src/utility/instance"] = function(script, require)
 -- src/utility/instance.lua
@@ -21317,14 +21903,81 @@ local function disposeResource(resource: any)
     end
 end
 
-function lifecycle.new(securityCtx: any?): Scope
+function lifecycle.new(securityCtx: any?, name: string?): Scope
     local self = setmetatable({
         _items = {} :: { any },
+        _children = nil :: { any }?,
+        _parent = nil :: any,
+        _name = name,
+        _tracked = nil :: { [any]: string }?,
         _destroyed = false,
         _boundConn = nil :: any,
         _securityCtx = securityCtx,
     }, lifecycle)
     return (self :: any) :: Scope
+end
+
+function lifecycle:child(name: string?): Scope
+    local childScope = lifecycle.new(self._securityCtx, name)
+    if self._destroyed then
+        childScope:clean()
+        return childScope
+    end
+    local cs: any = childScope
+    cs._parent = self
+    if not self._children then
+        self._children = {}
+    end
+    table.insert(self._children :: { any }, childScope)
+    return childScope
+end
+
+function lifecycle:track(kind: string, resource: any): any
+    if resource == nil then
+        return nil
+    end
+    if self._destroyed then
+        disposeResource(resource)
+        return resource
+    end
+    local tracked = self._tracked
+    if not tracked then
+        tracked = {}
+        self._tracked = tracked
+    end
+    tracked[resource] = kind
+    table.insert(self._items, resource)
+    return resource
+end
+
+function lifecycle:counts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
+    local c = { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
+    if self._destroyed then
+        return c
+    end
+    if self._tracked then
+        for _, kind in pairs(self._tracked :: { [any]: string }) do
+            if kind == "connection" then c.connections += 1
+            elseif kind == "instance" then c.instances += 1
+            elseif kind == "timer" then c.timers += 1
+            elseif kind == "tween" then c.tweens += 1
+            end
+        end
+    end
+    if self._children then
+        for _, childScope in ipairs(self._children :: { any }) do
+            if not childScope._destroyed then
+                c.children += 1
+                local cc = childScope:counts()
+                c.connections += cc.connections
+                c.instances += cc.instances
+                c.timers += cc.timers
+                c.tweens += cc.tweens
+                c.children += cc.children
+            end
+        end
+    end
+    return c
 end
 
 function lifecycle:setSecurityContext(ctx: any)
@@ -21352,7 +22005,7 @@ function lifecycle:connect(signal: any, fn: (...any) -> ()): any
         return nil
     end
     local conn = signal:Connect(fn)
-    return self:add(conn)
+    return self:track("connection", conn)
 end
 
 function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
@@ -21380,7 +22033,7 @@ function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
             pcall((task :: any).cancel, handle)
         end
     end
-    self:add(cancel)
+    self:track("timer", cancel)
     local boundFn = security.bindCallback(fn, self._securityCtx)
     handle = task.delay(seconds, function()
         if cancelled or self._destroyed then
@@ -21418,7 +22071,7 @@ function lifecycle:spawn(fn: () -> ()): () -> ()
             pcall((task :: any).cancel, handle)
         end
     end
-    self:add(cancel)
+    self:track("timer", cancel)
     local boundFn = security.bindCallback(fn, self._securityCtx)
     handle = task.spawn(function()
         if cancelled or self._destroyed then
@@ -21453,17 +22106,40 @@ function lifecycle:clean()
         return
     end
     self._destroyed = true
+    if self._parent and not self._parent._destroyed then
+        local siblings = self._parent._children
+        local idx = if siblings then table.find(siblings, self) else nil
+        if idx then
+            table.remove(siblings, idx)
+        end
+    end
+    self._parent = nil
     if self._boundConn then
         local bc = self._boundConn
         self._boundConn = nil
         disposeResource(bc)
+    end
+    local chList = self._children
+    if chList then
+        for i = #chList, 1, -1 do
+            local ch = chList[i]
+            chList[i] = nil
+            if ch and typeof(ch.clean) == "function" then
+                ch:clean()
+            end
+        end
     end
     for i = #self._items, 1, -1 do
         local item = self._items[i]
         self._items[i] = nil
         disposeResource(item)
     end
+    if self._tracked then
+        table.clear(self._tracked :: { [any]: string })
+    end
 end
+
+lifecycle.destroy = lifecycle.clean
 
 return lifecycle
 end
@@ -22931,6 +23607,12 @@ function registry.new(): Registry
         _pendingValues = {} :: { [string]: any },
         _signals = {} :: { [string]: any },
         _globalSignal = signal.new(),
+        _subscribers = {} :: { any },
+        _computeds = {} :: { any },
+        _inTx = false,
+        _dispatching = false,
+        _reentrantQueue = {} :: { any },
+        _activeFlags = {} :: { [string]: boolean },
     }, registry)
     return (self :: any) :: Registry
 end
@@ -23182,13 +23864,17 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
 
     local validated = self:validate(spec, value)
     local old = self._values[flag]
+    if self._activeFlags[flag] then return old end
     self._values[flag] = validated
 
     if not silent and (force or not valuesEqual(old, validated)) then
+        self._activeFlags[flag] = true
         if self._signals[flag] then
             self._signals[flag]:Fire(validated, old, meta)
         end
         self._globalSignal:Fire(flag, validated, old, meta)
+        self:_notify({[flag] = true})
+        self._activeFlags[flag] = nil
     end
     return validated
 end
@@ -23281,7 +23967,236 @@ function registry:restore(data: { [string]: any }, opts: RestoreOptions?)
     end
 end
 
+function registry:_notify(changedSet: { [string]: boolean })
+    -- Notify computed values
+    for _, comp in ipairs(table.clone(self._computeds)) do
+        if not comp._destroyed then
+            local hit = false
+            for _, dep in ipairs(comp._deps) do
+                if changedSet[dep] then hit = true break end
+            end
+            if hit then
+                comp:_recompute()
+            end
+        end
+    end
+
+    -- Notify Subscribe callbacks once per transaction
+    for _, sub in ipairs(table.clone(self._subscribers)) do
+        if not sub._destroyed then
+            local hitFlags: { string } = {}
+            local vals: { [string]: any } = {}
+            for _, f in ipairs(sub.flags) do
+                vals[f] = self._values[f]
+                if changedSet[f] then
+                    table.insert(hitFlags, f)
+                end
+            end
+            if #hitFlags > 0 then
+                pcall(sub.fn, vals, hitFlags)
+            end
+        end
+    end
+end
+
+function registry:validateStrict(spec: ControlSpec, val: any): (boolean, any, string?)
+    if not spec then
+        return false, nil, "unknown_flag"
+    end
+    local t = spec.type
+    if t == "boolean" or t == "toggle" or t == "checkbox" then
+        if typeof(val) ~= "boolean" then
+            return false, nil, "expected_boolean"
+        end
+        return true, val, nil
+    elseif t == "number" or t == "slider" then
+        if typeof(val) ~= "number" or val ~= val or val == math.huge or val == -math.huge then
+            return false, nil, "invalid_number"
+        end
+        if spec.min and val < spec.min then return false, nil, "below_min" end
+        if spec.max and val > spec.max then return false, nil, "above_max" end
+        return true, val, nil
+    elseif t == "string" or t == "input" or t == "dropdown" or t == "segmented" then
+        if typeof(val) ~= "string" then
+            return false, nil, "expected_string"
+        end
+        if spec.options and #spec.options > 0 and not table.find(spec.options, val) then
+            return false, nil, "invalid_option"
+        end
+        return true, val, nil
+    elseif t == "multi" or t == "table" then
+        if typeof(val) ~= "table" then
+            return false, nil, "expected_table"
+        end
+        return true, cloneValue(val), nil
+    end
+    return true, self:validate(spec, val), nil
+end
+
+function registry:transaction(fn: (tx: any) -> ()): (boolean, string?)
+    if typeof(fn) ~= "function" then
+        return false, "invalid_transaction_fn"
+    end
+    if self._dispatching then
+        if #self._reentrantQueue >= 64 then
+            return false, "transaction_reentrant_limit"
+        end
+        table.insert(self._reentrantQueue, fn)
+        return true, nil
+    end
+
+    local staged: { { flag: string, value: any } } = {}
+    local stagedMap: { [string]: any } = {}
+    local txObj = {
+        Set = function(_, flag: string, val: any)
+            local spec = self._controls[flag]
+            if not spec then
+                error("unknown_flag:" .. tostring(flag))
+            end
+            local ok, norm, err = self:validateStrict(spec, val)
+            if not ok then
+                error("validation_failed:" .. tostring(err))
+            end
+            if stagedMap[flag] == nil then
+                table.insert(staged, { flag = flag, value = norm })
+            else
+                for _, item in ipairs(staged) do
+                    if item.flag == flag then
+                        item.value = norm
+                        break
+                    end
+                end
+            end
+            stagedMap[flag] = norm
+        end,
+        Reset = function(selfTx, flag: string)
+            local spec = self._controls[flag]
+            if not spec then
+                error("unknown_flag:" .. tostring(flag))
+            end
+            selfTx:Set(flag, spec.default)
+        end,
+    }
+
+    local co = coroutine.create(function()
+        fn(txObj)
+    end)
+    local okRun, errRun = coroutine.resume(co)
+    if not okRun then
+        return false, tostring(errRun)
+    end
+    if coroutine.status(co) == "suspended" then
+        return false, "transaction_yield"
+    end
+
+    -- Commit all values first so every observer sees the full state
+    local changedList: { { flag: string, old: any, new: any } } = {}
+    local changedSet: { [string]: boolean } = {}
+    for _, item in ipairs(staged) do
+        local old = self._values[item.flag]
+        if not valuesEqual(old, item.value) then
+            self._values[item.flag] = item.value
+            table.insert(changedList, { flag = item.flag, old = old, new = item.value })
+            changedSet[item.flag] = true
+        end
+    end
+
+    self._dispatching = true
+    local meta: SetMeta = { source = "transaction" }
+    for _, ch in ipairs(changedList) do
+        if self._signals[ch.flag] then
+            self._signals[ch.flag]:Fire(ch.new, ch.old, meta)
+        end
+        self._globalSignal:Fire(ch.flag, ch.new, ch.old, meta)
+    end
+
+    self:_notify(changedSet)
+    self._dispatching = false
+
+    if not self._draining then
+        self._draining = true
+        for _ = 1, 64 do
+            local nextFn = table.remove(self._reentrantQueue, 1)
+            if not nextFn then break end
+            self:transaction(nextFn)
+        end
+        self._draining = false
+        if #self._reentrantQueue > 0 then
+            table.clear(self._reentrantQueue)
+            return false, "transaction_reentrant_limit"
+        end
+    end
+    return true, nil
+end
+
+function registry:subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
+    if typeof(flags) ~= "table" or #flags == 0 or typeof(fn) ~= "function" then
+        error("invalid_subscription")
+    end
+    for _, f in ipairs(flags) do
+        if self._activeFlags[f] then
+            error("subscription_cycle:" .. tostring(f))
+        end
+    end
+    local sub = { flags = table.clone(flags), fn = fn, _destroyed = false }
+    table.insert(self._subscribers, sub)
+    return function()
+        sub._destroyed = true
+        local idx = table.find(self._subscribers, sub)
+        if idx then table.remove(self._subscribers, idx) end
+    end
+end
+
+function registry:computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
+    if typeof(deps) ~= "table" or typeof(computeFn) ~= "function" then
+        error("invalid_computed")
+    end
+    for _, d in ipairs(deps) do
+        if self._activeFlags[d] then
+            error("computed_cycle:" .. tostring(d))
+        end
+    end
+    local sig = signal.new()
+    local comp = {
+        _deps = table.clone(deps),
+        _fn = computeFn,
+        _sig = sig,
+        _destroyed = false,
+        _value = nil :: any,
+    }
+    -- Bind to registry instance
+    comp._recompute = function(selfComp: any)
+        if selfComp._destroyed then return end
+        local vals: { [string]: any } = {}
+        for _, d in ipairs(selfComp._deps) do
+            vals[d] = self:get(d)
+        end
+        local ok, res = pcall(selfComp._fn, vals)
+        if ok and not valuesEqual(selfComp._value, res) then
+            local old = selfComp._value
+            selfComp._value = res
+            selfComp._sig:Fire(res, old)
+        end
+    end
+    comp:_recompute()
+    table.insert(self._computeds, comp)
+    return {
+        Get = function() return comp._value end,
+        OnChanged = function(_, cb) return comp._sig:Connect(cb) end,
+        Destroy = function()
+            comp._destroyed = true
+            comp._sig:Destroy()
+            local idx = table.find(self._computeds, comp)
+            if idx then table.remove(self._computeds, idx) end
+        end,
+    }
+end
+
 function registry:destroy()
+    for _, comp in ipairs(self._computeds) do comp._sig:Destroy() end
+    table.clear(self._computeds)
+    table.clear(self._subscribers)
+    table.clear(self._reentrantQueue)
     for _, sig in pairs(self._signals) do
         sig:Destroy()
     end
@@ -23666,19 +24581,133 @@ function runtime.tween(
     return tw
 end
 
+function runtime.motionBudget(window: any?)
+    local degraded = false
+    local highCount = 0
+    local lowCount = 0
+    local avgDt = 1 / 60
+
+    local function sampleFrame(dt: number)
+        if typeof(dt) ~= "number" or dt <= 0 or dt ~= dt then
+            return
+        end
+        avgDt = avgDt * 0.8 + dt * 0.2
+        smoothedFps = math.clamp(1 / math.max(0.004, avgDt), 20, 120)
+        if not degraded then
+            if avgDt > 0.028 then
+                highCount += 1
+                if highCount >= 5 then
+                    degraded = true
+                    highCount = 0
+                    lowCount = 0
+                end
+            else
+                highCount = 0
+            end
+        else
+            if avgDt < 0.018 then
+                lowCount += 1
+                if lowCount >= 10 then
+                    degraded = false
+                    lowCount = 0
+                    highCount = 0
+                end
+            else
+                lowCount = 0
+            end
+        end
+    end
+
+    local function allowDecorative(): boolean
+        if window and window._animations == false then
+            return false
+        end
+        return not degraded
+    end
+
+    return {
+        sampleFrame = sampleFrame,
+        allowDecorative = allowDecorative,
+        isDegraded = function(): boolean
+            return degraded
+        end,
+    }
+end
+
+function runtime.checkPresentationCapability(kind: string): (boolean, string?)
+    if kind == "image" then
+        return true, nil
+    elseif kind == "clipboard" then
+        local fn = (setclipboard or toclipboard)
+        if typeof(fn) == "function" then
+            return true, nil
+        end
+        return false, "clipboard_unavailable"
+    elseif kind == "gamepadSink" then
+        local cas = safeGetService("ContextActionService")
+        if cas and typeof((cas :: any).BindActionAtPriority) == "function" then
+            return true, nil
+        end
+        return false, "context_action_service_unavailable"
+    elseif kind == "textBounds" then
+        local ts = runtime.TextService or safeGetService("TextService")
+        if ts and typeof((ts :: any).GetTextSize) == "function" then
+            return true, nil
+        end
+        return false, "text_service_unavailable"
+    end
+    return false, "unknown_capability"
+end
+
 -- Coalesces high-frequency pointer updates (e.g. 1000Hz mice) to at most once per render frame
-function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
+function runtime.frameThrottle(
+    fn: (...any) -> (),
+    opts: { scope: any?, flushOnCancel: boolean? }?
+): ((...any) -> (), { flush: () -> (), cancel: () -> () })
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
     if not stepSignal then
-        return fn
+        local noopCtrl = { flush = function() end, cancel = function() end }
+        return fn, noopCtrl
     end
 
     local scheduled = false
     local latestArgs: { any } = {}
     local argCount = 0
+    local activeConn: RBXScriptConnection? = nil
 
-    return function(...: any)
+    local function flush()
+        if not scheduled then
+            return
+        end
+        scheduled = false
+        if activeConn then
+            pcall(function() activeConn:Disconnect() end)
+            activeConn = nil
+        end
+        fn(table.unpack(latestArgs, 1, argCount))
+    end
+
+    local function cancel()
+        if not scheduled then
+            return
+        end
+        if opts and opts.flushOnCancel then
+            flush()
+            return
+        end
+        scheduled = false
+        if activeConn then
+            pcall(function() activeConn:Disconnect() end)
+            activeConn = nil
+        end
+    end
+
+    if opts and opts.scope and typeof(opts.scope.add) == "function" then
+        opts.scope:add(cancel)
+    end
+
+    local throttled = function(...: any)
         argCount = select("#", ...)
         for i = 1, argCount do
             latestArgs[i] = select(i, ...)
@@ -23687,13 +24716,17 @@ function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
             return
         end
         scheduled = true
-        local conn: RBXScriptConnection
-        conn = stepSignal:Connect(function()
-            conn:Disconnect()
+        activeConn = stepSignal:Connect(function()
+            if activeConn then
+                pcall(function() activeConn:Disconnect() end)
+                activeConn = nil
+            end
             scheduled = false
             fn(table.unpack(latestArgs, 1, argCount))
         end)
     end
+
+    return throttled, { flush = flush, cancel = cancel }
 end
 
 return runtime

@@ -474,4 +474,8 @@ function tab:CreateDual(props: { [string]: any })
     return self:_ensureTargetGroup():CreateDual(props)
 end
 
+function tab:CreateCustom(kind: string, props: any?)
+    return self:_ensureTargetGroup():CreateCustom(kind, props)
+end
+
 return tab

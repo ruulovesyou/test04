@@ -9,6 +9,7 @@ local security = require(utility.security)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
+local inputModality = require(utility.inputModality)
 local panelManager = require(utility.panelManager)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
@@ -2076,13 +2077,47 @@ end
 function window:Notify(props: any) self._notification:Notify(props) end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
-function window:Set(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end
 function window:GetFlag(flag: string): any return self._registry:get(flag) end
 function window:SetFlag(flag: string, value: any): any return self._registry:set(flag, value) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
+
+function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
+    return self._registry:transaction(fn)
+end
+
+function window:Subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
+    return self._registry:subscribe(flags, fn)
+end
+
+function window:Computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
+    return self._registry:computed(deps, computeFn)
+end
+
+function window:GetResourceCounts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
+    if self._scope and typeof(self._scope.counts) == "function" then
+        return self._scope:counts()
+    end
+    return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
+end
+
+function window:_ensureInputModality()
+    if not self._inputModality then
+        self._inputModality = inputModality.new(self, self._scope)
+    end
+    return self._inputModality
+end
+
+function window:GetInputModality(): string
+    return self:_ensureInputModality():Get()
+end
+
+function window:OnInputModalityChanged(fn: (mode: string) -> ()): () -> ()
+    return self:_ensureInputModality():OnChanged(fn)
+end
 
 function window:GetSecurityDiagnostics(): { [string]: any }
     return security.getDiagnostics(self._security)
