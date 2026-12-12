@@ -110,17 +110,15 @@ function componentRow.create(
     local hasSettings = (not hideAcc) and (o.hasSettings == true)
     local showFav = not hideAcc
     local forceStacked = o.stacked == true
-    local disableStack = (o.stacked == false or p.DisableStack == true or p.Inline == true)
     local adaptiveField = o.adaptiveField ~= false
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
-    local fieldMinW = if disableStack then math.min(o.controlMinWidth or style.Layout.FieldMinWidth, 96) else (o.controlMinWidth or style.Layout.FieldMinWidth)
+    local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
-    local padH = if p.Compact == true then 2 else style.Layout.RowPadH
-    local padV = if p.Compact == true then 2 else style.Layout.RowPadV
+    local padH = style.Layout.RowPadH
+    local padV = style.Layout.RowPadV
     local ctrlH = o.controlHeight or 0
-    local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
-    local minH = math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
-    local innerMinH = math.max(22, minH - padV * 2, ctrlH)
+    local minH = math.max(o.minHeight or style.Layout.RowHeight, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local innerMinH = math.max(24, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -135,7 +133,7 @@ function componentRow.create(
     instance.padding(row, padV, padH, padV, padH)
     instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
 
-    if o.hoverSurface ~= false and p.HoverSurface ~= false then
+    if o.hoverSurface ~= false then
         instance.attachRowHover(row, tb, runtime, function() return window._animations end)
     end
 
@@ -159,21 +157,13 @@ function componentRow.create(
         Parent = row,
     }) :: Frame
 
-    -- 1. Left-Aligned Favorite Star (hover-revealed on mouse, tap/long-press revealed on touch, always visible when favorited)
+    -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
     local favBtn: TextButton? = nil
     local favStarOutline: GuiObject? = nil
     local favStarFilled: TextLabel? = nil
     local isFavorited = false
-    local rowHovered = false
-    local touchRevealed = false
-    local touchHideToken = 0
     local repaintFav: ((boolean) -> ())? = nil
     local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
-
-    local function isFavVisible(): boolean
-        if not showFav then return false end
-        return isFavorited or rowHovered or touchRevealed
-    end
 
     if showFav then
         favBtn = instance.create("TextButton", {
@@ -185,7 +175,6 @@ function componentRow.create(
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
             Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
-            Visible = false,
             ZIndex = 5,
             Parent = topRow,
         }) :: TextButton
@@ -234,11 +223,11 @@ function componentRow.create(
         )
     end
 
-    -- 2. Left Name Container (slides right when Favorite star is visible, truncates with Ellipsis)
+    -- 2. Left Name Container (starts right after fixed Favorite column, truncates with Ellipsis)
     local nameContainer = instance.create("Frame", {
         Name = "NameRegion",
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(1, 0, 1, 0),
+        Position = UDim2.fromOffset(favColumnW, 0),
+        Size = UDim2.new(1, -favColumnW, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = topRow,
@@ -371,7 +360,7 @@ function componentRow.create(
         lastRightW = rightW
 
         if not forceStacked then
-            local shouldStack = (not disableStack) and (availW < style.Layout.ResponsiveBreakpoint)
+            local shouldStack = availW < style.Layout.ResponsiveBreakpoint
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then
@@ -417,112 +406,8 @@ function componentRow.create(
             end
         end
         local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local activeFavW = if isFavVisible() then favColumnW else 0
-        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
-        nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
+        local nameW = math.max(0, math.floor(availW - favColumnW - effRightW - gapW))
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
-    end
-
-    local function syncFavVisibility(animated: boolean)
-        if not showFav or not favBtn then return end
-        local visible = isFavVisible()
-        local fb = favBtn :: TextButton
-        fb.Visible = visible
-        local activeFavW = if visible then favColumnW else 0
-        local scale = math.max(0.5, window._scale or 1)
-        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local effRightW = rightW
-        if effRightW == 0 then
-            if hasSettings then
-                effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
-            end
-            if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
-                effRightW += controlSlot.Size.X.Offset
-            end
-        end
-        local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
-        if animated and window._animations then
-            runtime.tween(nameContainer, tweenInfo, {
-                Position = UDim2.fromOffset(activeFavW, 0),
-                Size = UDim2.new(0, nameW, 1, 0),
-            }, true)
-        else
-            nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
-            nameContainer.Size = UDim2.new(0, nameW, 1, 0)
-        end
-    end
-
-    if showFav then
-        instance.own(row, row.MouseEnter:Connect(function()
-            if not instance.isInteractive(row) then return end
-            rowHovered = true
-            syncFavVisibility(true)
-        end))
-        instance.own(row, row.MouseLeave:Connect(function()
-            rowHovered = false
-            syncFavVisibility(true)
-        end))
-
-        -- Mobile / touch support: tap or long-press on row reveals the favorite star for 3.5s
-        local function revealForTouch(durationSec: number)
-            touchRevealed = true
-            touchHideToken += 1
-            local myTok = touchHideToken
-            syncFavVisibility(true)
-            task.delay(durationSec, function()
-                if touchHideToken == myTok and row.Parent then
-                    touchRevealed = false
-                    syncFavVisibility(true)
-                end
-            end)
-        end
-
-        instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
-            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
-            if not instance.isInteractive(row) then return end
-            local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
-            local released = false
-            local moved = false
-            local endConn: RBXScriptConnection? = nil
-            local chgConn: RBXScriptConnection? = nil
-            local uis = runtime.UserInputService
-
-            local function cleanupTouch()
-                if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
-                if chgConn then pcall(function() (chgConn :: RBXScriptConnection):Disconnect() end); chgConn = nil end
-            end
-
-            if uis then
-                chgConn = uis.InputChanged:Connect(function(c)
-                    if c == inp then
-                        if (Vector2.new(c.Position.X, c.Position.Y) - startPos).Magnitude > 12 then
-                            moved = true
-                            cleanupTouch()
-                        end
-                    end
-                end)
-                endConn = uis.InputEnded:Connect(function(e)
-                    if e == inp then
-                        released = true
-                        cleanupTouch()
-                        if not moved then
-                            revealForTouch(3.5)
-                        end
-                    end
-                end)
-            else
-                revealForTouch(3.5)
-            end
-
-            task.delay(0.45, function()
-                if not released and not moved and row.Parent then
-                    cleanupTouch()
-                    revealForTouch(4.5)
-                end
-            end)
-        end))
     end
 
     instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
@@ -536,7 +421,6 @@ function componentRow.create(
         isFavorited = (state == true)
         if favStarOutline then favStarOutline.Visible = not isFavorited end
         if favStarFilled then favStarFilled.Visible = isFavorited end
-        syncFavVisibility(true)
         if repaintFav then repaintFav(true) end
     end
 

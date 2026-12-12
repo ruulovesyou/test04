@@ -6,7 +6,6 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
-local updateManager = require(utility.updateManager)
 
 local updatesModal = {}
 
@@ -15,13 +14,13 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local tb = win._themeBinder
     local fw = win._framework
 
-    popMgr:Open("Updates", anchor, "update", 370, 304, function(body)
+    popMgr:Open("Updates", anchor, "update", 370, 294, function(body)
         if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
         local verCard = instance.create("Frame", {
             Name = "VersionBlock",
-            Size = UDim2.new(1, 0, 0, 62),
+            Size = UDim2.new(1, 0, 0, 56),
             BackgroundColor3 = tb:get("filledSection"),
             BorderSizePixel = 0,
             LayoutOrder = 1,
@@ -33,62 +32,42 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(verCard, "BackgroundColor3", "filledSection")
 
         local verTitle = instance.create("TextLabel", {
-            Name = "VersionTitle",
             Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
             TextSize = 13,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Size = UDim2.new(0.50, 0, 0, 18),
+            Size = UDim2.new(0.55, 0, 0, 18),
             ZIndex = 64,
             Parent = verCard,
         })
         tb:bind(verTitle, "TextColor3", "text")
 
         local verMeta = instance.create("TextLabel", {
-            Name = "VersionMeta",
-            Text = "Obsidian Glass  •  V19.1",
+            Text = "Obsidian Glass  •  V19",
             Font = Enum.Font.Gotham,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 20),
-            Size = UDim2.new(1, 0, 0, 14),
+            Position = UDim2.fromOffset(0, 19),
+            Size = UDim2.new(0.65, 0, 0, 14),
             ZIndex = 64,
             Parent = verCard,
         })
         tb:bind(verMeta, "TextColor3", "muted")
 
-        local lastRefreshLabel = instance.create("TextLabel", {
-            Name = "LastRefreshLabel",
-            Text = "Last updated: Never",
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 35),
-            Size = UDim2.new(1, 0, 0, 12),
-            ZIndex = 64,
-            Parent = verCard,
-        }) :: TextLabel
-        tb:bind(lastRefreshLabel, "TextColor3", "muted")
-
         local statusText = instance.create("TextLabel", {
             Name = "UpdateStatus",
-            Text = "Checking for updates...",
+            Text = if popMgr._updateState == "Up to date" then "Up to date" elseif popMgr._updateState == "Update available" then "Update available" else "Status unknown",
             Font = Enum.Font.GothamMedium,
             TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
-            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
-            Position = UDim2.new(0.45, 0, 0, 2),
-            Size = UDim2.new(0.55, 0, 0, 16),
+            Position = UDim2.new(0.55, 0, 0, 2),
+            Size = UDim2.new(0.45, 0, 0, 16),
             ZIndex = 64,
             Parent = verCard,
         }) :: TextLabel
@@ -97,7 +76,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         -- Filled Surface 2: Scrollable Release Notes block (#252525)
         local notesCard = instance.create("Frame", {
             Name = "ReleaseNotesBlock",
-            Size = UDim2.new(1, 0, 0, 138),
+            Size = UDim2.new(1, 0, 0, 134),
             BackgroundColor3 = tb:get("filledSection"),
             BorderSizePixel = 0,
             LayoutOrder = 2,
@@ -109,7 +88,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(notesCard, "BackgroundColor3", "filledSection")
 
         local notesHdr = instance.create("TextLabel", {
-            Name = "ReleaseNotesHeader",
             Text = "Release notes",
             Font = Enum.Font.GothamBold,
             TextSize = 12,
@@ -123,7 +101,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(notesHdr, "TextColor3", "text")
 
         local notesScroll = instance.create("ScrollingFrame", {
-            Name = "ReleaseNotesScroll",
             Position = UDim2.fromOffset(0, 22),
             Size = UDim2.new(1, 0, 1, -22),
             BackgroundTransparency = 1,
@@ -133,69 +110,26 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ZIndex = 64,
             Parent = notesCard,
-        }) :: ScrollingFrame
+        })
         tb:bind(notesScroll, "ScrollBarImageColor3", "muted")
-        instance.list(notesScroll, { Padding = UDim.new(0, 4) })
 
-        local renderedLabels: { TextLabel } = {}
-
-        local function clearRenderedNotes()
-            for _, lbl in ipairs(renderedLabels) do
-                pcall(function() lbl:Destroy() end)
-            end
-            table.clear(renderedLabels)
-        end
-
-        local function renderMarkdownBlocks(blocks: { any }, fallbackMsg: string?)
-            clearRenderedNotes()
-            if not blocks or #blocks == 0 then
-                local emptyLbl = instance.create("TextLabel", {
-                    Name = "NotesFallback",
-                    Text = fallbackMsg or "Loading release notes...",
-                    Font = Enum.Font.Gotham,
-                    TextSize = 11,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    TextYAlignment = Enum.TextYAlignment.Top,
-                    TextWrapped = true,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, -6, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    LayoutOrder = 1,
-                    ZIndex = 65,
-                    Parent = notesScroll,
-                }) :: TextLabel
-                tb:bind(emptyLbl, "TextColor3", "muted")
-                table.insert(renderedLabels, emptyLbl)
-                return
-            end
-
-            for idx, blk in ipairs(blocks) do
-                local isHeading = (blk.kind == "heading")
-                local token = if isHeading then "text" else "muted"
-                local fontSize = if isHeading then (if blk.level == 1 then 12 else 11) else 11
-                local lbl = instance.create("TextLabel", {
-                    Name = "NoteBlock_" .. tostring(idx),
-                    Text = blk.richText or blk.rawText or "",
-                    RichText = true,
-                    Font = if isHeading then Enum.Font.GothamBold else Enum.Font.Gotham,
-                    TextSize = fontSize,
-                    LineHeight = 1.25,
-                    TextColor3 = tb:get(token),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    TextYAlignment = Enum.TextYAlignment.Top,
-                    TextWrapped = true,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, -6, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    LayoutOrder = idx,
-                    ZIndex = 65,
-                    Parent = notesScroll,
-                }) :: TextLabel
-                tb:bind(lbl, "TextColor3", token)
-                table.insert(renderedLabels, lbl)
-            end
-        end
+        local defaultNotes = "• SecureMode V2: Standard/Balanced/Strict profiles, 3-layer ZeroAsset (incl. FontFace & VideoFrame), cloneref service isolation, and transactional re-execution cleanup\n• Gen2 API & Elements: Console, Stat, Divider, Progress steps, Lock/MoveTo, and lazy section grouping\n• Performance & UI: 30-60 FPS adaptive motion, invisible scrollbars, wider dropdowns, and full lifecycle disposal"
+        local notesBody = instance.create("TextLabel", {
+            Text = if fw and typeof(fw.ReleaseNotes) == "string" and fw.ReleaseNotes ~= "" then fw.ReleaseNotes else defaultNotes,
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
+            LineHeight = 1.35,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -4, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            ZIndex = 65,
+            Parent = notesScroll,
+        }) :: TextLabel
+        tb:bind(notesBody, "TextColor3", "muted")
 
         -- Footer
         local foot = instance.create("Frame", {
@@ -207,6 +141,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Parent = body,
         })
 
+        local checking = false
         local checkBtn = instance.create("TextButton", {
             Name = "CheckUpdatesBtn",
             Text = "Check updates",
@@ -224,77 +159,50 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(checkBtn, "TextColor3", "text")
         instance.attachHover(checkBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
 
-        local function applyState(st: any)
-            if not body.Parent then
-                return
-            end
-            statusText.Text = tostring(st.status or "Checking for updates...")
-            popMgr._updateState = statusText.Text
-
-            if st.checking then
-                checkBtn.Active = false
-                checkBtn.Text = "Checking..."
-            else
-                checkBtn.Active = true
-                checkBtn.Text = "Check updates"
-            end
-
-            local metaParts: { string } = {}
-            if st.title and st.title ~= "" then
-                table.insert(metaParts, st.title)
-            else
-                table.insert(metaParts, "Obsidian Glass • V19.1")
-            end
-            if st.remoteVersion and st.remoteVersion ~= "" then
-                table.insert(metaParts, "Latest v" .. st.remoteVersion)
-            end
-            if st.releaseDate and st.releaseDate ~= "" then
-                table.insert(metaParts, st.releaseDate)
-            end
-            verMeta.Text = table.concat(metaParts, "  •  ")
-
-            if st.lastRefreshedAt and st.lastRefreshedAt ~= "" then
-                lastRefreshLabel.Text = "Last updated: " .. st.lastRefreshedAt .. (if st.fromCache then " (cached)" else "")
-            else
-                lastRefreshLabel.Text = "Last updated: Never"
-            end
-
-            local fallbackMsg = if st.status == "Unable to connect"
-                then "Unable to connect to GitHub. Click Check updates to retry."
-                elseif st.checking then "Checking for updates..."
-                else "No release notes available."
-            renderMarkdownBlocks(st.blocks, fallbackMsg)
-        end
-
-        applyState(updateManager.getState())
-
-        local stateConn = updateManager.onChanged(function(st)
-            applyState(st)
-        end)
-
-        local destConn
-        destConn = body.Destroying:Connect(function()
-            if stateConn then pcall(function() stateConn:Disconnect() end) end
-            if destConn then pcall(function() destConn:Disconnect() end) end
-            clearRenderedNotes()
-        end)
-
         checkBtn.MouseButton1Click:Connect(function()
-            if fw and typeof(fw.CheckUpdates) == "function" then
-                updateManager.setFetcher(function(_url)
-                    local ok, res = pcall(fw.CheckUpdates, versionStr)
+            if checking then return end
+            checking = true
+            checkBtn.Active = false
+            checkBtn.Text = "Checking..."
+            statusText.Text = "Checking..."
+            popMgr._updateState = "Checking"
+
+            task.spawn(function()
+                local checkFn = if fw and typeof(fw.CheckUpdates) == "function" then fw.CheckUpdates else nil
+                if checkFn then
+                    local ok, res = pcall(checkFn, versionStr)
+                    if not body.Parent then return end
+                    checking = false
+                    checkBtn.Active = true
                     if ok and typeof(res) == "table" then
-                        return string.format(
-                            "Version: %s\nTitle: %s\n\n%s",
-                            tostring(res.latest or res.version or versionStr),
-                            tostring(res.title or "SubUI Update"),
-                            tostring(res.notes or "- Up to date")
-                        )
+                        local latest = tostring(res.latest or res.version or versionStr)
+                        if latest == versionStr then
+                            popMgr._updateState = "Up to date"
+                            statusText.Text = "Up to date"
+                            checkBtn.Text = "Check updates"
+                        else
+                            popMgr._updateState = "Update available"
+                            statusText.Text = "v" .. latest .. " available"
+                            checkBtn.Text = "Check updates"
+                            if typeof(res.notes) == "string" and res.notes ~= "" then
+                                notesBody.Text = res.notes
+                            end
+                        end
+                    else
+                        popMgr._updateState = "Failed"
+                        statusText.Text = "Check failed"
+                        checkBtn.Text = "Retry"
                     end
-                    error("check_failed")
-                end)
-            end
-            updateManager.checkUpdates({ force = true })
+                else
+                    task.wait(0.15)
+                    if not body.Parent then return end
+                    checking = false
+                    checkBtn.Active = true
+                    popMgr._updateState = "Failed"
+                    statusText.Text = "Service unavailable"
+                    checkBtn.Text = "Retry"
+                end
+            end)
         end)
 
         local doneBtn = instance.create("TextButton", {

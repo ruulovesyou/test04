@@ -16,7 +16,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
     end
     local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
     local subItems: { any } = specTbl.Controls or specTbl.controls or {
-        { type = "dropdown", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+        { type = "segmented", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
         { type = "slider", flag = parentFlag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
         { type = "checkbox", flag = parentFlag .. "_extra", title = "Additional option", default = false },
     }
@@ -107,12 +107,12 @@ function componentSettings.open(
         pcall(onActiveChanged, true)
     end
 
-    local padVal = 10
-    local headerH = 18
-    local footerH = 22
-    local contentGap = 4
-    local estContentH = math.max(32, #items * 34)
-    local maxAvailH = math.max(160, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
+    local padVal = style.Layout.SettingsPopupPadding
+    local headerH = 22
+    local footerH = 26
+    local contentGap = style.Layout.SettingsPopupGap
+    local estContentH = math.max(36, #items * 44)
+    local maxAvailH = math.max(180, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
     local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
 
     local function onPopupClosed()
@@ -184,9 +184,6 @@ function componentSettings.open(
                 ButtonText = item.buttonText or item.ButtonText,
                 Placeholder = item.placeholder or item.Placeholder,
                 HideAccessories = true,
-                HoverSurface = false,
-                Inline = true,
-                Compact = true,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",
@@ -194,9 +191,11 @@ function componentSettings.open(
                 },
             }
 
-            if kind == "dropdown" or kind == "multi" or kind == "segmented" then
+            if kind == "dropdown" or kind == "multi" then
                 subProps.Multi = (kind == "multi")
                 dropdown.new(proxyGroup, subProps)
+            elseif kind == "segmented" then
+                segmented.new(proxyGroup, subProps)
             elseif kind == "slider" then
                 slider.new(proxyGroup, subProps)
             elseif kind == "number" or kind == "stepper" or kind == "input" or kind == "textbox" or kind == "text" then

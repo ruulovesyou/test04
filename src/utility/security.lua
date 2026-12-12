@@ -5,14 +5,9 @@
 -- context inheritance, transactional window replacement, lifecycle-only respawn persistence, and
 -- bounded diagnostic telemetry.
 
-local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
-local integrityEngine = if script and script.Parent then require(script.Parent.integrityEngine) else require("./integrityEngine")
-local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
-local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
-
 local security = {}
 
-security.VERSION = "3.0"
+security.VERSION = "2.0"
 
 local MAX_ATTEMPTS = 16
 local MAX_FALLBACKS = 16
@@ -1741,26 +1736,27 @@ function security.attachRespawnPersistence(
     end
 end
 
--- Environment & Hook Integrity Check (delegated to IntegrityEngine)
-function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string }, limitations: { string }? }
-    return integrityEngine.checkRuntime(security.getService)
-end
-
-local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityReport)
-    local unsupported: { string } = {}
-    for k, entry in pairs(caps :: any) do
-        if typeof(entry) == "table" and entry.validated == false then
-            table.insert(unsupported, tostring(k))
+-- Environment & Hook Integrity Check
+function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string } }
+    local issues: { string } = {}
+    if game == nil then
+        table.insert(issues, "missing_game")
+    else
+        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
+        if not okGs then table.insert(issues, "invalid_GetService") end
+    end
+    if Instance == nil or typeof((Instance :: any).new) ~= "function" then
+        table.insert(issues, "invalid_Instance_new")
+    end
+    for _, svcName in ipairs({ "Players", "TweenService", "UserInputService" }) do
+        if security.getService(svcName) == nil then
+            table.insert(issues, "missing_service:" .. svcName)
         end
     end
-    table.sort(unsupported)
-    snap.securityVersion = security.VERSION
-    snap.subuiVersion = "19.1"
-    snap.networkPolicy = networkGuardian.getPolicyStatus()
-    snap.storagePolicy = storageGuardian.getStatus()
-    snap.policyViolations = trustEngine.getViolations()
-    snap.unsupportedCapabilities = unsupported
-    snap.limitations = integrityEngine.CLIENT_LIMITATIONS
+    return {
+        ok = (#issues == 0),
+        issues = issues,
+    }
 end
 
 -- Deep-cloned read-only diagnostics snapshots
@@ -1768,7 +1764,6 @@ function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     if ctx and ctx._diag then
         local snap = deepClone(ctx._diag)
         snap.integrity = security.checkEnvironmentIntegrity()
-        attachV3Diagnostics(snap, snap.capabilities or security.probeCapabilities(false))
         return snap
     end
     local caps = security.probeCapabilities(false)
@@ -1778,7 +1773,6 @@ function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     snap.integrity = security.checkEnvironmentIntegrity()
     snap.recentFailures = deepClone(globalFailures)
     snap.totalGlobalFailures = globalFailureTotal
-    attachV3Diagnostics(snap, caps)
     return snap
 end
 

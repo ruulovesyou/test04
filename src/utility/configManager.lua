@@ -4,7 +4,6 @@
 
 local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
-local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
 local themes = if script and script.Parent and script.Parent.Parent then require(script.Parent.Parent.themes) else require("../themes")
 
 local configManager = {}
@@ -14,10 +13,6 @@ local SCHEMA_VERSION = 2
 local MAX_CONFIG_NAME_LEN = 48
 
 local function encodeJson(tbl: any): (boolean, string?)
-    local okSchema, schemaErr = storageGuardian.validateConfigSchema(tbl)
-    if not okSchema then
-        return false, schemaErr or "invalid_config_schema"
-    end
     local http = runtime.HttpService
     if http and typeof((http :: any).JSONEncode) == "function" then
         local ok, res = pcall(function()
@@ -40,10 +35,7 @@ local function decodeJson(raw: string): (boolean, any)
             return http:JSONDecode(raw)
         end)
         if ok and typeof(res) == "table" then
-            local okSchema = storageGuardian.validateConfigSchema(res)
-            if okSchema then
-                return true, res
-            end
+            return true, res
         end
     end
     return false, nil
@@ -61,8 +53,6 @@ local function serializeValue(v: any): any
             b = b,
             hex = string.format("#%02x%02x%02x", r, g, b),
         }
-    elseif typeof(v) == "EnumItem" then
-        return tostring(v)
     elseif typeof(v) == "table" then
         local out = {}
         for k, item in pairs(v) do
@@ -629,26 +619,14 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
     end
 
     local currentForce = force == true
-    if typeof(self._doc) == "table" and typeof(self._doc.profiles) == "table" then
-        for _, profile in pairs(self._doc.profiles) do
-            if typeof(profile) == "table" and typeof(profile.controls) == "table" then
-                for k, v in pairs(profile.controls) do
-                    if typeof(v) == "Color3" or typeof(v) == "EnumItem" then
-                        profile.controls[k] = serializeValue(v)
-                    end
-                end
-            end
-        end
-    end
     local passes = 0
     while passes < 2 do
         passes += 1
         local okEnc, encoded = encodeJson(self._doc)
         if not okEnc or not encoded then
-            local errReason = if not okEnc and typeof(encoded) == "string" then encoded else "json_encode_failed"
-            self._lastError = errReason
+            self._lastError = "json_encode_failed"
             self._queuedSave = false
-            return false, errReason
+            return false, "json_encode_failed"
         end
 
         local okDedup, dedupJson = encodeDedupJson(self._doc)
@@ -969,62 +947,6 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
         elseif wroteFile then "file:" .. tostring(cleanPath)
         else "json"
     return true, encoded, targetInfo
-end
-
-function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?)
-    if typeof(rawJson) ~= "string" then
-        return false, nil, "JSON must be a string"
-    end
-    local trimmed = rawJson:gsub("^%s+", ""):gsub("%s+$", "")
-    if trimmed == "" then
-        return false, nil, "Paste config JSON"
-    end
-    if #trimmed > 262144 then
-        return false, nil, "JSON exceeds 256 KB limit"
-    end
-    local okDec, decoded = decodeJson(trimmed)
-    if not okDec or typeof(decoded) ~= "table" then
-        return false, nil, "Invalid JSON syntax"
-    end
-    if typeof(decoded.profiles) == "table" then
-        local active = if typeof(decoded.activeProfile) == "string" then decoded.activeProfile else nil
-        local prof = if active and typeof(decoded.profiles[active]) == "table" then decoded.profiles[active] else nil
-        if not prof then
-            for _, v in pairs(decoded.profiles) do
-                if typeof(v) == "table" then
-                    prof = v
-                    break
-                end
-            end
-        end
-        if typeof(prof) ~= "table" then
-            return false, nil, "JSON contains no valid config profile"
-        end
-        return true, prof, nil
-    end
-    if typeof(decoded.flags) == "table" or typeof(decoded.ui) == "table" then
-        return true, decoded, nil
-    end
-    return false, nil, "Unrecognized SubUI config schema"
-end
-
-function configManager:ImportConfigJson(targetName: string, rawJson: string): (boolean, string?)
-    local okName, cleanName, nameErr = self:ValidateConfigName(targetName)
-    if not okName or not cleanName then
-        return false, nameErr or "invalid_name"
-    end
-    local okVal, profileData, valErr = self:ValidateConfigJson(rawJson)
-    if not okVal or not profileData then
-        return false, valErr or "invalid_json"
-    end
-    self._doc.profiles[cleanName] = cloneTable(profileData)
-    self:_syncWindowProfileCache()
-    self:MarkDirty()
-    local okSave, saveErr = self:SaveNow(true)
-    if not okSave then
-        return false, saveErr
-    end
-    return true, nil
 end
 
 function configManager:RefreshConfigs(): (boolean, string?)

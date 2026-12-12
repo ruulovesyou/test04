@@ -76,8 +76,7 @@ function popover.new(window: any)
 
     local function syncWindowBounds(target: GuiObject)
         if not mainWin or not mainWin.Parent then return end
-        local rootScaleObj = root:FindFirstChildOfClass("UIScale")
-        local s = if rootScaleObj then math.max(0.5, rootScaleObj.Scale) else 1
+        local s = math.max(0.5, window._scale or 1)
         local rootPos = root.AbsolutePosition
         local mPos = mainWin.AbsolutePosition
         local mSize = mainWin.AbsoluteSize
@@ -90,13 +89,8 @@ function popover.new(window: any)
     end
 
     local function syncDimmerBounds()
-        if not dimmer.Visible and (not dialogMask or not dialogMask.Visible) then
-            return
-        end
-        if dimmer.Visible then
-            syncWindowBounds(dimmer)
-        end
-        if dialogMask and dialogMask.Visible then
+        syncWindowBounds(dimmer)
+        if dialogMask then
             syncWindowBounds(dialogMask)
         end
     end
@@ -374,8 +368,8 @@ function popover:_refreshDimmer()
     self:_syncInput(anyActive)
 
     if minTrans ~= nil and anyActive then
-        self._dimmer.Visible = true
         self._syncDimmerBounds()
+        self._dimmer.Visible = true
         runtime.tween(self._dimmer, runtime.Presets.Fast, { BackgroundTransparency = minTrans }, self._window._animations)
     else
         runtime.cancelTweens(self._dimmer)
@@ -787,19 +781,6 @@ function popover:Open(
     instance.corner(pop, radius)
     local padVal = if opts.padding ~= nil then opts.padding elseif hideHeader then 8 else 14
     local popPad = instance.padding(pop, padVal, padVal, padVal, padVal)
-    local clickBlocker = instance.create("TextButton", {
-        Name = "ClickBlocker",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Active = true,
-        Position = UDim2.fromOffset(-padVal, -padVal),
-        Size = UDim2.new(1, padVal * 2, 1, padVal * 2),
-        ZIndex = baseZ,
-        Parent = pop,
-    })
-    pcall(function() clickBlocker.InputSink = Enum.InputSink.All end)
     instance.shadow(pop, 28, style.Alpha.Shadow, self._root)
     tb:bind(pop, "BackgroundColor3", surfaceToken)
 
@@ -998,7 +979,7 @@ end
 function popover:OpenContextMenu(
     anchor: GuiObject,
     items: { { label: string, icon: string?, checked: boolean?, disabled: boolean?, destructive: boolean?, confirm: any?, onClick: () -> () } },
-    opts: { width: number?, rowHeight: number?, cornerRadius: number?, hideScrollbar: boolean?, keepStackOpen: boolean?, animated440: boolean?, elementMenu: boolean?, noBackdrop: boolean?, gap: number?, placement: string?, duration: number?, easingStyle: any?, easingDirection: any?, onClose: (() -> ())? }?
+    opts: { width: number?, keepStackOpen: boolean?, animated440: boolean?, elementMenu: boolean?, noBackdrop: boolean?, gap: number?, placement: string?, duration: number?, easingStyle: any?, easingDirection: any?, onClose: (() -> ())? }?
 )
     local keepStackOpen = opts ~= nil and opts.keepStackOpen == true
     local isElementMenu = opts ~= nil and opts.elementMenu == true
@@ -1024,20 +1005,15 @@ function popover:OpenContextMenu(
 
     local menuZ = if keepStackOpen then math.max(74, self._zCursor + 6) else 68
     local menuWidth = (opts and opts.width) or (if isElementMenu then 165 else 188)
-    local rowH = (opts and opts.rowHeight) or (if opts and opts.animated440 then 28 else 30)
+    local rowH = if opts and opts.animated440 then 28 else 30
     local padH = if (opts and opts.animated440) or isElementMenu then 4 else 6
-    local menuCorner = (opts and opts.cornerRadius) or style.Radii.Overlay
-    local rowCorner = (opts and opts.cornerRadius) or (if isElementMenu then 4 else style.Radii.Control)
-    local textSize = if isElementMenu or (opts and opts.rowHeight and opts.rowHeight <= 26) then 11 else 12
+    local rowCorner = if isElementMenu then 4 else style.Radii.Control
+    local textSize = if isElementMenu then 11 else 12
     local textFont = if isElementMenu then Enum.Font.Gotham else Enum.Font.GothamMedium
 
     self._menu.ZIndex = menuZ
-    self._menu.ScrollBarThickness = if (opts and opts.hideScrollbar == true) or isElementMenu then 0 else 2
+    self._menu.ScrollBarThickness = if isElementMenu then 0 else 2
     self._menu.BackgroundColor3 = if opts and opts.animated440 then tb:get("filledSection") else tb:get("pop")
-    local existingCorner = self._menu:FindFirstChildOfClass("UICorner")
-    if existingCorner and existingCorner:IsA("UICorner") then
-        existingCorner.CornerRadius = UDim.new(0, menuCorner)
-    end
     local existingPad = self._menu:FindFirstChildOfClass("UIPadding")
     if existingPad and existingPad:IsA("UIPadding") then
         existingPad.PaddingTop = UDim.new(0, padH)

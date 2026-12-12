@@ -2,8 +2,6 @@
 -- src/utility/storage.lua
 -- Explicit capability-aware StorageAdapter (Injected -> Sandboxed Host Filesystem -> Session Memory)
 
-local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
-
 local storage = {}
 
 export type StorageAdapter = {
@@ -80,22 +78,13 @@ function storage.createSessionAdapter(): StorageAdapter
     function adapter:sanitizeKey(k: string): string
         return storage.sanitizeKey(k)
     end
-    function adapter:ensureFolder(folder: string): (boolean, string?)
-        if not folder or folder == "" then return true, nil end
-        local okPath, pErr = storageGuardian.validateRelativePath(folder)
-        if not okPath then return false, pErr end
+    function adapter:ensureFolder(_folder: string): (boolean, string?)
         return true, nil
     end
     function adapter:exists(path: string): boolean
-        local okPath = storageGuardian.validateRelativePath(path)
-        if not okPath then return false end
         return sessionStore[path] ~= nil
     end
     function adapter:read(path: string): (boolean, string?, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then
-            return false, nil, pErr
-        end
         local data = sessionStore[path]
         if data == nil then
             return false, nil, "not_found"
@@ -103,22 +92,13 @@ function storage.createSessionAdapter(): StorageAdapter
         return true, data, nil
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then
-            return false, pErr
-        end
-        local okSize, sErr = storageGuardian.validatePayloadSize(content)
-        if not okSize then
-            return false, sErr
+        if typeof(content) ~= "string" then
+            return false, "invalid_payload"
         end
         sessionStore[path] = content
         return true, nil
     end
     function adapter:remove(path: string): (boolean, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then
-            return false, pErr
-        end
         sessionStore[path] = nil
         return true, nil
     end
@@ -138,8 +118,6 @@ function storage.createHostAdapter(): StorageAdapter?
     end
     function adapter:ensureFolder(folder: string): (boolean, string?)
         if not folder or folder == "" then return true, nil end
-        local okPath, pErr = storageGuardian.validateRelativePath(folder)
-        if not okPath then return false, pErr end
         if fsCaps.isfolder then
             local okCheck, exists = pcall(fsCaps.isfolder, folder)
             if okCheck and exists then return true, nil end
@@ -151,8 +129,6 @@ function storage.createHostAdapter(): StorageAdapter?
         return true, nil
     end
     function adapter:exists(path: string): boolean
-        local okPath = storageGuardian.validateRelativePath(path)
-        if not okPath then return false end
         if fsCaps.isfile then
             local ok, res = pcall(fsCaps.isfile, path)
             return ok and res == true
@@ -161,10 +137,6 @@ function storage.createHostAdapter(): StorageAdapter?
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then
-            return false, nil, pErr
-        end
         if fsCaps.isfile then
             local okIs, exists = pcall(fsCaps.isfile, path)
             if not okIs or not exists then
@@ -175,21 +147,9 @@ function storage.createHostAdapter(): StorageAdapter?
         if not ok or typeof(raw) ~= "string" then
             return false, nil, tostring(raw or "read_failed")
         end
-        local okSize, sErr = storageGuardian.validatePayloadSize(raw)
-        if not okSize then
-            return false, nil, sErr
-        end
         return true, raw, nil
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then
-            return false, pErr
-        end
-        local okSize, sErr = storageGuardian.validatePayloadSize(content)
-        if not okSize then
-            return false, sErr
-        end
         local folder = path:match("^([^/]+)/[^/]+$")
         if folder then
             self:ensureFolder(folder)
@@ -201,10 +161,6 @@ function storage.createHostAdapter(): StorageAdapter?
         return true, nil
     end
     function adapter:remove(path: string): (boolean, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then
-            return false, pErr
-        end
         if fsCaps.delfile then
             local ok, err = pcall(fsCaps.delfile, path)
             if not ok then
@@ -253,9 +209,6 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return storage.sanitizeKey(k)
     end
     function adapter:ensureFolder(folder: string): (boolean, string?)
-        if not folder or folder == "" then return true, nil end
-        local okPath, pErr = storageGuardian.validateRelativePath(folder)
-        if not okPath then return false, pErr end
         if typeof(custom.ensureFolder) == "function" then
             local ok, res, err = invokeCustom(custom.ensureFolder, custom, 1, folder)
             if not ok then return false, tostring(res) end
@@ -264,8 +217,6 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return true, nil
     end
     function adapter:exists(path: string): boolean
-        local okPath = storageGuardian.validateRelativePath(path)
-        if not okPath then return false end
         if typeof(custom.exists) == "function" then
             local ok, res = invokeCustom(custom.exists, custom, 1, path)
             return ok and res == true
@@ -274,27 +225,16 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return ok and typeof(raw) == "string"
     end
     function adapter:read(path: string): (boolean, string?, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then return false, nil, pErr end
         local ok, a, b, c = invokeCustom(custom.read, custom, 1, path)
         if not ok then return false, nil, tostring(a) end
-        local okRead, content, readErr = false, nil, "not_found"
         if typeof(a) == "boolean" then
-            okRead, content, readErr = a, b, c
+            return a, b, c
         elseif typeof(a) == "string" then
-            okRead, content, readErr = true, a, nil
+            return true, a, nil
         end
-        if okRead and typeof(content) == "string" then
-            local okSize, sErr = storageGuardian.validatePayloadSize(content)
-            if not okSize then return false, nil, sErr end
-        end
-        return okRead, content, readErr
+        return false, nil, "not_found"
     end
     function adapter:write(path: string, content: string): (boolean, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then return false, pErr end
-        local okSize, sErr = storageGuardian.validatePayloadSize(content)
-        if not okSize then return false, sErr end
         local ok, a, b = invokeCustom(custom.write, custom, 2, path, content)
         if not ok then return false, tostring(a) end
         if typeof(a) == "boolean" then
@@ -303,8 +243,6 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         return true, nil
     end
     function adapter:remove(path: string): (boolean, string?)
-        local okPath, pErr = storageGuardian.validateRelativePath(path)
-        if not okPath then return false, pErr end
         if typeof(custom.remove) == "function" then
             local ok, a, b = invokeCustom(custom.remove, custom, 1, path)
             if not ok then return false, tostring(a) end

@@ -176,39 +176,6 @@ function instance.list(parent: Instance, props: { [string]: any }?): UIListLayou
     return instance.create("UIListLayout", p) :: UIListLayout
 end
 
-local HOVER_TWEEN: TweenInfo? = nil
-local ROW_HOVER_TWEEN: TweenInfo? = nil
-local PRESS_DOWN_TWEEN: TweenInfo? = nil
-local PRESS_UP_TWEEN: TweenInfo? = nil
-
-local function getHoverTween(): TweenInfo
-    if not HOVER_TWEEN then
-        HOVER_TWEEN = TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-    end
-    return HOVER_TWEEN :: TweenInfo
-end
-
-local function getRowHoverTween(): TweenInfo
-    if not ROW_HOVER_TWEEN then
-        ROW_HOVER_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-    end
-    return ROW_HOVER_TWEEN :: TweenInfo
-end
-
-local function getPressDownTween(): TweenInfo
-    if not PRESS_DOWN_TWEEN then
-        PRESS_DOWN_TWEEN = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-    end
-    return PRESS_DOWN_TWEEN :: TweenInfo
-end
-
-local function getPressUpTween(): TweenInfo
-    if not PRESS_UP_TWEEN then
-        PRESS_UP_TWEEN = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-    end
-    return PRESS_UP_TWEEN :: TweenInfo
-end
-
 function instance.attachHover(
     btn: GuiObject,
     themeBinder: any,
@@ -233,7 +200,7 @@ function instance.attachHover(
         local targetTrans = if isTransparentRest then 1 else 0
 
         if runtimeMod then
-            runtimeMod.tween(btn, getHoverTween(), {
+            runtimeMod.tween(btn, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
             }, animated and (not animatedFn or animatedFn()))
@@ -254,25 +221,20 @@ function instance.attachHover(
         paint(true)
     end)
 
-    if not security.shouldIsolateAttributes(btn) then
-        btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-            hovered = false
-            paint(false)
-        end)
-    end
+    btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+        hovered = false
+        paint(false)
+    end)
     instance.own(btn, onBlockedChanged(btn, function()
         hovered = false
         paint(false)
     end))
 
-    local hadPalette = themeBinder:palette() ~= nil
     instance.own(btn, themeBinder:onChange(function()
         paint(false)
     end))
 
-    if not hadPalette then
-        paint(false)
-    end
+    paint(false)
     return paint
 end
 
@@ -292,7 +254,7 @@ function instance.attachRowHover(
         local targetTrans = if active then 0.15 elseif hovered then 0.3 else 1
 
         if runtimeMod then
-            runtimeMod.tween(row, getRowHoverTween(), {
+            runtimeMod.tween(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
             }, animated and (not animatedFn or animatedFn()))
@@ -313,25 +275,20 @@ function instance.attachRowHover(
         paint(true)
     end)
 
-    if not security.shouldIsolateAttributes(row) then
-        row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-            hovered = false
-            paint(false)
-        end)
-    end
+    row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
+        hovered = false
+        paint(false)
+    end)
     instance.own(row, onBlockedChanged(row, function()
         hovered = false
         paint(false)
     end))
 
-    local hadPalette = themeBinder:palette() ~= nil
     instance.own(row, themeBinder:onChange(function()
         paint(false)
     end))
 
-    if not hadPalette then
-        paint(false)
-    end
+    paint(false)
     return paint
 end
 
@@ -365,7 +322,7 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
             baseColor = btn.BackgroundColor3
             if animatedFn and not animatedFn() then return end
             local darkened = baseColor:Lerp(Color3.new(0, 0, 0), 0.12)
-            runtimeMod.tween(btn, getPressDownTween(), {
+            runtimeMod.tween(btn, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = darkened,
             }, true)
         end
@@ -378,7 +335,7 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
                 btn.BackgroundColor3 = restore
                 return
             end
-            runtimeMod.tween(btn, getPressUpTween(), {
+            runtimeMod.tween(btn, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 BackgroundColor3 = restore,
             }, true)
         end

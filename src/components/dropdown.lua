@@ -590,12 +590,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
             return
         end
-        local isNestedInPopup = (parentGroup._isSettingsPopup == true)
-        local menuResolved = resolved
-        if isNestedInPopup and menuResolved.menuWidth ~= "match" then
-            menuResolved = table.clone(resolved)
-            menuResolved.menuWidth = "match"
-        end
         if not isMulti then
             dropdown.openSingleMenu(
                 window,
@@ -605,8 +599,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 self._options,
                 function() return tostring(registry:get(flag) or "") end,
                 function(opt) registry:set(flag, opt) end,
-                isNestedInPopup,
-                menuResolved
+                false,
+                resolved
             )
             return
         end
@@ -853,7 +847,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             end
         end, cleanupMulti, {
             hideHeader = true,
-            nested = isNestedInPopup,
             hideScrollbar = (resolved.scrollbar == "none" or resolved.scrollbar == false),
             dimTransparency = 0.82,
             duration = dur,

@@ -6,57 +6,14 @@ local utility = require(script.utility)
 local themes = require(script.themes)
 local window = require(script.components.window)
 
-local SESSION_KEY = "__subui_session_guard"
-
-local function isWritableTable(tbl: any): boolean
-    if typeof(tbl) ~= "table" then
-        return false
-    end
-    local okFrozen, frozen = pcall(function()
-        return typeof(table.isfrozen) == "function" and table.isfrozen(tbl)
-    end)
-    return not (okFrozen and frozen == true)
-end
-
-local function getSharedSessionEnv(): { [any]: any }?
-    local okGenv, genv = pcall(function()
-        local g = (getgenv :: any)
-        return if typeof(g) == "function" then g() else nil
-    end)
-    if okGenv and isWritableTable(genv) then
-        return genv
-    end
-    if isWritableTable(_G) then
-        return _G
-    end
-    return nil
-end
-
-local function killPreviousSession()
-    local env = getSharedSessionEnv()
-    if not env then return end
-    local prev = env[SESSION_KEY]
-    if typeof(prev) == "table" and typeof(prev.destroy) == "function" then
-        pcall(prev.destroy)
-    elseif typeof(prev) == "function" then
-        pcall(prev)
-    end
-    pcall(function() env[SESSION_KEY] = nil end)
-end
-
--- Kill any previously executed SubUI instance before initializing a new one
-pcall(killPreviousSession)
-
 local SubUI: any
 SubUI = {
-    Version = "19.1",
+    Version = "19.0",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
     Security = utility.Security,
     Utility = utility,
-    UpdateManager = utility.UpdateManager,
-    UpdateUrl = utility.UpdateManager.DEFAULT_URL,
     Style = utility.Style,
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
@@ -139,47 +96,11 @@ function SubUI:GetSecurityDiagnostics(win: any?): { [string]: any }
     return utility.Security.getDiagnostics(nil)
 end
 
-local _sessionHandle: { destroy: () -> () }? = nil
-
-local function registerSessionHandle()
-    local env = getSharedSessionEnv()
-    if not env then return end
-    if not _sessionHandle then
-        _sessionHandle = {
-            destroy = function()
-                SubUI:Destroy()
-            end,
-        }
-    end
-    env[SESSION_KEY] = _sessionHandle
-end
-
-local function clearSessionHandle()
-    local env = getSharedSessionEnv()
-    if env and _sessionHandle and env[SESSION_KEY] == _sessionHandle then
-        env[SESSION_KEY] = nil
-    end
-end
-
-function SubUI:Destroy()
-    for _, win in ipairs(table.clone(self._windows)) do
-        pcall(function()
-            if typeof(win.Destroy) == "function" then
-                win:Destroy()
-            end
-        end)
-    end
-    table.clear(self._windows)
-    self._activeWindow = nil
-    clearSessionHandle()
-end
-
 function SubUI:CreateWindow(props: { [string]: any }?)
     local opts = props or {}
     local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win
-    registerSessionHandle()
     return win
 end
 
@@ -191,9 +112,6 @@ function SubUI:_unregisterWindow(win: any)
     end
     if self._activeWindow == win then
         self._activeWindow = self._windows[#self._windows]
-    end
-    if #self._windows == 0 then
-        clearSessionHandle()
     end
 end
 
@@ -301,10 +219,5 @@ function SubUI:LoadConfig(filename: string?): boolean
     end
     return false
 end
-
--- Trigger asynchronous non-blocking live update check on initialization
-pcall(function()
-    utility.UpdateManager.init(SubUI.Version)
-end)
 
 return SubUI
