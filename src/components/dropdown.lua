@@ -127,14 +127,46 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
         end)
     end
 
+    local function focusReady(): boolean
+        if not filterBox.Parent then return false end
+        local current: Instance? = filterBox
+        while current do
+            if current:IsA("GuiObject") then
+                if not current.Visible then return false end
+                local ok, interactable = pcall(function() return (current :: any).Interactable end)
+                if ok and interactable == false then return false end
+            end
+            current = current.Parent
+        end
+        return true
+    end
+
     instance.own(filterBox, filterBox.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             focusSearch()
         end
     end))
 
-    if task and task.defer then
-        task.defer(focusSearch)
+    local retrySignal = runtime.RunService and ((runtime.RunService :: any).RenderStepped or (runtime.RunService :: any).Heartbeat)
+    if retrySignal and typeof((retrySignal :: any).Connect) == "function" then
+        local attempts = 0
+        local retryConn: RBXScriptConnection
+        retryConn = (retrySignal :: any):Connect(function()
+            if not filterBox.Parent then
+                retryConn:Disconnect()
+                return
+            end
+            attempts += 1
+            if focusReady() then
+                focusSearch()
+                if filterBox:IsFocused() or attempts >= 8 then
+                    retryConn:Disconnect()
+                end
+            elseif attempts >= 8 then
+                retryConn:Disconnect()
+            end
+        end)
+        instance.own(filterBox, retryConn)
     else
         focusSearch()
     end
