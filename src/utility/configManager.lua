@@ -182,6 +182,29 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    local orderSource = if typeof(raw.favoriteOrder) == "table" then raw.favoriteOrder else raw.favorites
+    if typeof(orderSource) == "table" then
+        local order: { string } = {}
+        for _, flag in ipairs(orderSource) do
+            if typeof(flag) == "string" and flag ~= "" and not table.find(order, flag) then table.insert(order, flag) end
+        end
+        ws.favoriteOrder = order
+    end
+    if typeof(raw.favoriteCategories) == "table" then
+        local categories: { [string]: string } = {}
+        for flag, id in pairs(raw.favoriteCategories) do
+            if typeof(flag) == "string" and typeof(id) == "string" and id ~= "" then categories[flag] = id end
+        end
+        ws.favoriteCategories = categories
+    end
+    if typeof(raw.favoriteCategoryDefs) == "table" then
+        local defs: { [string]: any } = {}
+        for id, def in pairs(raw.favoriteCategoryDefs) do
+            if typeof(id) == "string" and typeof(def) == "table" and typeof(def.name) == "string" and def.name ~= "" then defs[id] = { name = string.sub(def.name, 1, 32) } end
+        end
+        ws.favoriteCategoryDefs = defs
+    end
+    if raw.favoriteLayout == "Grid" or raw.favoriteLayout == "List" then ws.favoriteLayout = raw.favoriteLayout end
     if typeof(raw.docks) == "table" then
         local docks: { [string]: { edge: string, size: number } } = {}
         for id, pref in pairs(raw.docks) do
@@ -581,7 +604,11 @@ function configManager:_captureWorkspaceState(): { [string]: any }
             table.insert(favs, flag)
         end
     end
-    table.sort(favs)
+    if typeof(win._favoriteOrder) == "table" and #win._favoriteOrder > 0 then
+        favs = table.clone(win._favoriteOrder)
+    else
+        table.sort(favs)
+    end
 
     local cats: { [string]: boolean } = {}
     for _, c in ipairs(win._categories or {}) do
@@ -620,6 +647,10 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        favoriteOrder = table.clone(win._favoriteOrder or favs),
+        favoriteCategories = cloneTable(win._favoriteCategories or {}),
+        favoriteCategoryDefs = cloneTable(win._favoriteCategoryDefs or {}),
+        favoriteLayout = if win._favoriteLayout == "Grid" then "Grid" else "List",
         docks = table.clone(win._docks or {}),
     }
 end

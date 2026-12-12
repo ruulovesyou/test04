@@ -4383,220 +4383,182 @@ end
 __getNode("src/components/favoritesView")
 __modules["src/components/favoritesView"] = function(script, require)
 -- src/components/favoritesView.lua
--- Extracted Favorites workspace renderer (empty state + synchronized live control clones)
+-- Favorites workspace with stable order, categories, pinned/regular sections, and grid/list layout.
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
-
 local favoritesView = {}
+local DEFAULT_CATEGORY = "uncategorized"
+
+local function dirty(win: any)
+    if win._configManager then win._configManager:MarkDirty() end
+end
+
+local function disconnectDrag(win: any)
+    for _, c in ipairs(win._favoriteDragConnections or {}) do pcall(function() c:Disconnect() end) end
+    win._favoriteDragConnections = {}
+end
+
+local function categoryId(label: string): string
+    local id = string.lower(string.gsub(label, "[^%w]+", "-"))
+    id = string.gsub(string.gsub(id, "^-+", ""), "-+$", "")
+    return if id == "" then DEFAULT_CATEGORY else id
+end
+
+local function ensureState(win: any)
+    win._favoriteOrder = win._favoriteOrder or {}
+    win._favoriteCategories = win._favoriteCategories or {}
+    win._favoriteCategoryDefs = win._favoriteCategoryDefs or { [DEFAULT_CATEGORY] = { name = "Uncategorized", builtIn = true } }
+    win._favoriteCategoryDefs[DEFAULT_CATEGORY] = win._favoriteCategoryDefs[DEFAULT_CATEGORY] or { name = "Uncategorized", builtIn = true }
+    win._favoriteLayout = if win._favoriteLayout == "Grid" then "Grid" else "List"
+    local seen: { [string]: boolean } = {}
+    local order: { string } = {}
+    for _, flag in ipairs(win._favoriteOrder) do
+        if typeof(flag) == "string" and flag ~= "" and not seen[flag] then table.insert(order, flag); seen[flag] = true end
+    end
+    for _, entry in ipairs(win._controlEntries or {}) do
+        if entry.flag and win._pins[entry.flag] and not seen[entry.flag] then table.insert(order, entry.flag); seen[entry.flag] = true end
+        if entry.flag and win._pins[entry.flag] and typeof(win._favoriteCategories[entry.flag]) ~= "string" then win._favoriteCategories[entry.flag] = DEFAULT_CATEGORY end
+    end
+    win._favoriteOrder = order
+end
+
+local function entriesFor(win: any, filter: string?): { any }
+    ensureState(win)
+    local byFlag: { [string]: any } = {}
+    for _, e in ipairs(win._controlEntries or {}) do if e.flag and win._pins[e.flag] then byFlag[e.flag] = e end end
+    local out = {}
+    for _, flag in ipairs(win._favoriteOrder) do
+        local e = byFlag[flag]
+        if e and (not filter or filter == "all" or win._favoriteCategories[flag] == filter) then table.insert(out, e) end
+    end
+    return out
+end
+
+local function replaceVisibleOrder(win: any, visible: { any })
+    local visibleSet: { [string]: boolean } = {}
+    for _, e in ipairs(visible) do visibleSet[e.flag] = true end
+    local n = 1
+    for i, flag in ipairs(win._favoriteOrder) do
+        if visibleSet[flag] then win._favoriteOrder[i] = visible[n].flag; n += 1 end
+    end
+end
+
+local function attachDrag(win: any, grip: TextButton, entry: any, visible: { any }, row: Frame)
+    if not runtime.UserInputService then return end
+    local active: InputObject? = nil
+    local origin: Vector3? = nil
+    local dragging = false
+    table.insert(win._favoriteDragConnections, grip.InputBegan:Connect(function(input: InputObject)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then active = input; origin = input.Position end
+    end))
+    table.insert(win._favoriteDragConnections, runtime.UserInputService.InputChanged:Connect(function(input: InputObject)
+        if not active or not origin or input ~= active then return end
+        local delta = input.Position - origin
+        if not dragging and math.abs(delta.Y) < 6 then return end
+        dragging = true
+        local target = 1
+        for i, other in ipairs(visible) do
+            local otherRow = win._favoriteRows[other.flag]
+            if otherRow and other.flag ~= entry.flag and input.Position.Y > otherRow.AbsolutePosition.Y + otherRow.AbsoluteSize.Y / 2 then target = i + 1 end
+        end
+        local current = table.find(visible, entry)
+        if current and current ~= target then
+            table.remove(visible, current)
+            if target > current then target -= 1 end
+            table.insert(visible, math.clamp(target, 1, #visible + 1), entry)
+            replaceVisibleOrder(win, visible)
+            for i, item in ipairs(visible) do if win._favoriteRows[item.flag] then win._favoriteRows[item.flag].LayoutOrder = i end end
+        end
+    end))
+    table.insert(win._favoriteDragConnections, runtime.UserInputService.InputEnded:Connect(function(input: InputObject)
+        if active and (input == active or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            active = nil; origin = nil; dragging = false; row.ZIndex = 1; dirty(win)
+        end
+    end))
+end
+
+local function renderCategories(win: any, parent: Frame, tb: any)
+    local filter = win._favoriteFilter or "all"
+    local row = instance.create("Frame", { Name = "CategoryFilters", Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = parent })
+    instance.list(row, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4) })
+    local function chip(id: string, label: string)
+        local btn = instance.create("TextButton", { Name = "Category_" .. id, Text = label, AutoButtonColor = false, BackgroundColor3 = tb:get(if id == filter then "selected" else "input"), TextColor3 = tb:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, Size = UDim2.fromOffset(math.max(52, #label * 7 + 16), 24), Parent = row }) :: TextButton
+        instance.corner(btn, style.Radii.Control)
+        btn.MouseButton1Click:Connect(function() win._favoriteFilter = id; favoritesView.render(win) end)
+    end
+    chip("all", "All")
+    for id, def in pairs(win._favoriteCategoryDefs) do if id ~= DEFAULT_CATEGORY then chip(id, tostring(def.name or id)) end end
+    chip(DEFAULT_CATEGORY, "Uncategorized")
+    local edit = instance.create("Frame", { Name = "CategoryEditor", Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = parent })
+    local box = instance.create("TextBox", { Name = "CategoryName", PlaceholderText = "New category...", Text = "", ClearTextOnFocus = false, BackgroundColor3 = tb:get("input"), TextColor3 = tb:get("text"), Font = Enum.Font.Gotham, TextSize = style.Text.Description, Size = UDim2.new(1, -170, 0, 26), Parent = edit }) :: TextBox
+    instance.corner(box, style.Radii.Control)
+    local function action(name: string, x: number, cb: () -> ())
+        local b = instance.create("TextButton", { Name = name, Text = name, AutoButtonColor = false, BackgroundColor3 = tb:get("input"), TextColor3 = tb:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.Description, Position = UDim2.new(1, x, 0, 0), Size = UDim2.fromOffset(54, 26), Parent = edit }) :: TextButton
+        instance.corner(b, style.Radii.Control); b.MouseButton1Click:Connect(cb)
+    end
+    action("Add", -166, function()
+        local label = string.gsub(string.gsub(box.Text, "^%s+", ""), "%s+$", "")
+        if label == "" then return end
+        local id, base, n = categoryId(label), categoryId(label), 2
+        while win._favoriteCategoryDefs[id] do id = base .. "-" .. tostring(n); n += 1 end
+        win._favoriteCategoryDefs[id] = { name = label }; win._favoriteFilter = id; box.Text = ""; dirty(win); favoritesView.render(win)
+    end)
+    action("Rename", -110, function()
+        local def = win._favoriteCategoryDefs[filter]
+        if def and filter ~= DEFAULT_CATEGORY and filter ~= "all" and box.Text ~= "" then def.name = box.Text; box.Text = ""; dirty(win); favoritesView.render(win) end
+    end)
+    action("Delete", -54, function()
+        if filter ~= DEFAULT_CATEGORY and filter ~= "all" and win._favoriteCategoryDefs[filter] then
+            win._favoriteCategoryDefs[filter] = nil
+            for flag, id in pairs(win._favoriteCategories) do if id == filter then win._favoriteCategories[flag] = DEFAULT_CATEGORY end end
+            win._favoriteFilter = "all"; dirty(win); favoritesView.render(win)
+        end
+    end)
+end
 
 function favoritesView.render(win: any)
+    ensureState(win); disconnectDrag(win); win._favoriteRows = {}
     local tb = win._themeBinder
-    for _, ch in ipairs(win._favPage:GetChildren()) do
-        if ch:IsA("GuiObject") then ch:Destroy() end
-    end
-
-    local pageHeader = instance.create("Frame", {
-        Name = "PageHeader",
-        Size = UDim2.new(1, 0, 0, 38),
-        BackgroundTransparency = 1,
-        LayoutOrder = 0,
-        Parent = win._favPage,
-    })
-    local crumb = instance.create("TextLabel", {
-        Text = "Workspace",
-        Font = Enum.Font.GothamMedium,
-        TextSize = win:_fontSize(-3),
-        TextColor3 = tb:get("muted"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 14),
-        Parent = pageHeader,
-    })
-    tb:bind(crumb, "TextColor3", "muted")
-    local pgTitle = instance.create("TextLabel", {
-        Text = "Favorites",
-        Font = Enum.Font.GothamBold,
-        TextSize = win:_fontSize(3),
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 15),
-        Size = UDim2.new(1, 0, 0, 20),
-        Parent = pageHeader,
-    })
-    tb:bind(pgTitle, "TextColor3", "text")
-
-    local pinnedList = {}
-    for _, entry in ipairs(win._controlEntries) do
-        if entry.flag and win._pins[entry.flag] then
-            table.insert(pinnedList, entry)
-        end
-    end
-
-    if #pinnedList == 0 then
-        local emptyCard = instance.create("Frame", {
-            Name = "EmptyState",
-            Size = UDim2.new(1, 0, 0, 154),
-            BackgroundColor3 = tb:get("panel"),
-            BackgroundTransparency = style.Alpha.Panel,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = win._favPage,
-        })
-        instance.corner(emptyCard, style.Radii.Panel)
-        tb:bind(emptyCard, "BackgroundColor3", "panel")
-
-        local iconBadge = instance.create("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0),
-            Position = UDim2.new(0.5, 0, 0, 28),
-            Size = UDim2.fromOffset(38, 38),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Parent = emptyCard,
-        })
-        instance.corner(iconBadge, style.Radii.Pill)
-        tb:bind(iconBadge, "BackgroundColor3", "input")
-
-        local starIcon = icons.create("star", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(18, 18),
-            Parent = iconBadge,
-        })
-        if starIcon then tb:bind(starIcon, "ImageColor3", "muted") end
-
-        local esTitle = instance.create("TextLabel", {
-            Text = "No pinned controls yet",
-            Font = Enum.Font.GothamBold,
-            TextSize = win:_fontSize(0),
-            TextColor3 = tb:get("text"),
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 76),
-            Size = UDim2.new(1, 0, 0, 18),
-            Parent = emptyCard,
-        })
-        tb:bind(esTitle, "TextColor3", "text")
-
-        local esSub = instance.create("TextLabel", {
-            Text = "Right-click any control to pin it here for quick access.",
-            Font = Enum.Font.Gotham,
-            TextSize = win:_fontSize(-2),
-            TextColor3 = tb:get("muted"),
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 98),
-            Size = UDim2.new(1, 0, 0, 16),
-            Parent = emptyCard,
-        })
-        tb:bind(esSub, "TextColor3", "muted")
+    for _, child in ipairs(win._favPage:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+    local header = instance.create("Frame", { Name = "PageHeader", Size = UDim2.new(1, 0, 0, 104), BackgroundTransparency = 1, LayoutOrder = 0, Parent = win._favPage })
+    instance.create("TextLabel", { Text = "Workspace", Font = Enum.Font.GothamMedium, TextSize = win:_fontSize(-3), TextColor3 = tb:get("muted"), BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), Parent = header })
+    instance.create("TextLabel", { Text = "Favorites", Font = Enum.Font.GothamBold, TextSize = style.Text.PageTitle, TextColor3 = tb:get("text"), BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 15), Size = UDim2.new(0.5, 0, 0, 20), Parent = header })
+    local layout = instance.create("TextButton", { Name = "LayoutToggle", Text = if win._favoriteLayout == "Grid" then "List" else "Grid", AutoButtonColor = false, BackgroundColor3 = tb:get("input"), TextColor3 = tb:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, Position = UDim2.new(1, -66, 0, 12), Size = UDim2.fromOffset(66, 24), Parent = header }) :: TextButton
+    instance.corner(layout, style.Radii.Control); layout.MouseButton1Click:Connect(function() win._favoriteLayout = if win._favoriteLayout == "Grid" then "List" else "Grid"; dirty(win); favoritesView.render(win) end)
+    renderCategories(win, header, tb)
+    local all = entriesFor(win, win._favoriteFilter or "all")
+    if #all == 0 then
+        instance.create("TextLabel", { Name = "EmptyState", Text = "No favorites yet\nUse the star on a control to add it here.", TextWrapped = true, Font = Enum.Font.Gotham, TextSize = style.Text.Description, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 64), LayoutOrder = 1, Parent = win._favPage })
         return
     end
-
-    local card = instance.create("Frame", {
-        Name = "FavoritesPanel",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = win._favPage,
-    })
-    instance.corner(card, style.Radii.Panel)
-    instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
-    instance.list(card, { Padding = UDim.new(0, style.Layout.ControlGap) })
-    tb:bind(card, "BackgroundColor3", "panel")
-
-    local hdr = instance.create("TextLabel", {
-        Text = "Pinned controls",
-        Font = Enum.Font.GothamBold,
-        TextSize = win:_fontSize(0),
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 26),
-        Parent = card,
-    })
-    tb:bind(hdr, "TextColor3", "text")
-
-    for favIdx, entry in ipairs(pinnedList) do
-        local renderedLive = false
-        if entry.props and entry.group and entry.group._buildLiveClone then
-            local cloneHolder = instance.create("Frame", {
-                Name = "FavLiveItem",
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                LayoutOrder = favIdx,
-                Parent = card,
-            })
-            local ok, cloned = pcall(function()
-                return entry.group:_buildLiveClone(cloneHolder, entry.kind, entry.props)
-            end)
-            if ok and cloned and cloned._row then
-                renderedLive = true
-                if cloned._rowMeta and cloned._rowMeta.favBtn then
-                    local rMeta = cloned._rowMeta
-                    if rMeta.setFavorited then
-                        rMeta.setFavorited(true)
-                    end
-                    rMeta.favBtn.MouseButton1Click:Connect(function()
-                        win._pins[entry.flag] = nil
-                        if entry._syncStar then entry._syncStar() end
-                        if win._configManager then win._configManager:MarkDirty() end
-                        win:_renderFavorites()
-                    end)
-                end
-            elseif cloneHolder and cloneHolder.Parent then
-                cloneHolder:Destroy()
+    local pinned, regular = {}, {}
+    for _, e in ipairs(all) do if win._pins[e.flag] then table.insert(pinned, e) else table.insert(regular, e) end end
+    local function section(name: string, items: { any }, order: number)
+        if #items == 0 then return end
+        local card = instance.create("Frame", { Name = name .. "Section", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = tb:get("panel"), BackgroundTransparency = style.Alpha.Panel, LayoutOrder = order, Parent = win._favPage })
+        instance.corner(card, style.Radii.Panel); instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+        instance.create("TextLabel", { Text = name, Font = Enum.Font.GothamBold, TextSize = style.Text.GroupTitle, TextColor3 = tb:get("text"), BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), Parent = card })
+        local list = instance.create("Frame", { Name = "Entries", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = card })
+        if win._favoriteLayout == "Grid" then instance.create("UIGridLayout", { CellSize = UDim2.new(0.5, -6, 0, 48), CellPadding = UDim2.fromOffset(8, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list) else instance.list(list, { Padding = UDim.new(0, 4) }) end
+        for i, entry in ipairs(items) do
+            local row = instance.create("Frame", { Name = "Favorite_" .. tostring(entry.flag), Size = if win._favoriteLayout == "Grid" then UDim2.new(0.5, -6, 0, 48) else UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, LayoutOrder = i, Parent = list }) :: Frame
+            win._favoriteRows[entry.flag] = row
+            local grip = instance.create("TextButton", { Name = "DragGrip", Text = "⋮⋮", AutoButtonColor = false, BackgroundTransparency = 1, TextColor3 = tb:get("muted"), Font = Enum.Font.GothamBold, TextSize = style.Text.ComponentValue, Size = UDim2.fromOffset(22, 28), Position = UDim2.fromOffset(0, 7), ZIndex = 10, Parent = row }) :: TextButton
+            local holder = instance.create("Frame", { Name = "Live", Size = UDim2.new(1, -22, 1, 0), Position = UDim2.fromOffset(22, 0), BackgroundTransparency = 1, Parent = row })
+            local live = false
+            if entry.group and entry.group._buildLiveClone then local ok, clone = pcall(function() return entry.group:_buildLiveClone(holder, entry.kind, entry.props) end); live = ok and clone ~= nil and clone._row ~= nil end
+            if not live then
+                local jump = instance.create("TextButton", { Name = "Jump", Text = entry.label, AutoButtonColor = false, BackgroundColor3 = tb:get("row"), TextColor3 = tb:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromScale(1, 1), Parent = holder }) :: TextButton
+                instance.corner(jump, style.Radii.Control); instance.padding(jump, 0, 8, 0, 8); instance.attachHover(jump, tb, "row", "hover", nil, runtime, function() return win._animations end); jump.MouseButton1Click:Connect(function() entry.group:SetFolded(false); entry.tab:Select() end)
             end
-        end
-
-        if not renderedLive then
-            local jumpRow = instance.create("TextButton", {
-                Text = "",
-                BackgroundColor3 = tb:get("row"),
-                Size = UDim2.new(1, 0, 0, 38),
-                Parent = card,
-            })
-            instance.corner(jumpRow, 5)
-            instance.padding(jumpRow, 0, 10, 0, 10)
-            instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return win._animations end)
-
-            local lbl = instance.create("TextLabel", {
-                Text = entry.label,
-                Font = Enum.Font.GothamMedium,
-                TextSize = win:_fontSize(0),
-                TextColor3 = tb:get("text"),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromScale(0.65, 1),
-                Parent = jumpRow,
-            })
-            tb:bind(lbl, "TextColor3", "text")
-
-            local tabLbl = instance.create("TextLabel", {
-                Text = entry.tab._name .. " >",
-                Font = Enum.Font.Gotham,
-                TextSize = win:_fontSize(-2),
-                TextColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Right,
-                BackgroundTransparency = 1,
-                Position = UDim2.fromScale(0.65, 0),
-                Size = UDim2.fromScale(0.35, 1),
-                Parent = jumpRow,
-            })
-            tb:bind(tabLbl, "TextColor3", "muted")
-
-            jumpRow.MouseButton1Click:Connect(function()
-                entry.group:SetFolded(false)
-                entry.tab:Select()
-            end)
+            attachDrag(win, grip, entry, items, row)
         end
     end
+    section("Pinned", pinned, 1); section("Favorites", regular, 2)
 end
 
 return favoritesView
@@ -4637,6 +4599,18 @@ local imageViewer = require(script.Parent.imageViewer)
 local group = {}
 group.__index = group
 
+local VALID_COLUMNS = { Left = true, Right = true, Auto = true, Full = true }
+
+local function normalizeColumn(value: any): string?
+    if typeof(value) ~= "string" then return nil end
+    local key = string.lower(value)
+    if key == "left" then return "Left" end
+    if key == "right" then return "Right" end
+    if key == "auto" then return "Auto" end
+    if key == "full" then return "Full" end
+    return nil
+end
+
 function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local props: { [string]: any } = if typeof(propsOrTitle) == "string"
         then { Title = propsOrTitle, Icon = optionalIcon }
@@ -4655,7 +4629,8 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local surface = if props.surface ~= nil then props.surface == true elseif props.Surface ~= nil then props.Surface == true else (not isNested or hasTitle)
     local panelPadding = if surface or hasTitle then style.Layout.GroupPadding else 0
 
-    local targetColumn = parentTab:_nextStack(props.Column or props.column)
+    local requestedColumn = normalizeColumn(props.Column or props.column)
+    local targetColumn = parentTab:_nextStack(requestedColumn)
     local rawPanelId = props.Id or props.id or props.PanelId or props.panelId
     local panelId = if typeof(rawPanelId) == "string" and rawPanelId ~= "" then rawPanelId
         elseif not isNested then string.gsub(tostring(parentTab._id or parentTab._name or "tab") .. "_" .. titleText, "[^%w_%-]", "_")
@@ -4690,6 +4665,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
 
     local groupIcon = icons.create(iconInput, {
         Name = "GroupIcon",
+        Role = "standard",
         Size = UDim2.fromOffset(15, 15),
         Position = UDim2.new(0, 0, 0.5, -7),
         Parent = header,
@@ -4702,7 +4678,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Name = "HeaderLabel",
         Text = titleText,
         Font = Enum.Font.GothamBold,
-        TextSize = style.Text.CardTitle,
+        TextSize = style.Text.GroupTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -4714,6 +4690,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
 
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
+        Role = "chevron",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Size = UDim2.fromOffset(14, 14),
         Position = UDim2.new(1, -8, 0.5, 0),
@@ -4748,7 +4725,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _panelId = panelId,
         _header = header,
         _surface = surface,
-        _columnPref = props.Column or props.column,
+        _columnPref = requestedColumn or "Legacy",
         _panel = panel,
         _container = container,
         _chevron = chevron,
@@ -4777,6 +4754,20 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     end
 
     return self
+end
+
+function group:SetColumn(column: string): boolean
+    local normalized = normalizeColumn(column)
+    if not normalized then return false end
+    self._columnPref = normalized
+    self._columnExplicit = true
+    if self._tab and self._tab.Reflow then self._tab:Reflow() end
+    if self._window._configManager then self._window._configManager:MarkDirty() end
+    return true
+end
+
+function group:GetColumn(): string
+    return if self._columnPref == "Legacy" then "Auto" else self._columnPref
 end
 
 function group:SetFolded(folded: boolean)
@@ -6626,7 +6617,7 @@ function notification:Notify(props: NotifyInput)
     local hasProgress = isTbl and (p.ProgressBar == true or variant == "progress")
     local leadW = if isCustomIcon then 32 else 27
     local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
-    local textBounds = runtime.getTextSize(plainText, 13, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
+    local textBounds = runtime.getTextSize(plainText, style.Text.NotificationTitle, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
     local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22) + (if #actions > 0 then 30 else 0) + (if hasProgress then 6 else 0)
     local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, slotH), BackgroundTransparency = 1, ZIndex = 50, Parent = self._holder })
     local toast = instance.create("Frame", {
@@ -6639,14 +6630,14 @@ function notification:Notify(props: NotifyInput)
     instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
     local iconSize = if isCustomIcon then 22 else 17
-    local leadIcon = icons.create(iconInput, { Name = "LeadIcon", Size = UDim2.fromOffset(iconSize, iconSize), Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = toast })
+    local leadIcon = icons.create(iconInput, { Name = "LeadIcon", Role = "notification", Size = UDim2.fromOffset(iconSize, iconSize), Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = toast })
     if leadIcon and not isCustomIcon then self._themeBinder:bind(leadIcon, "ImageColor3", "accent") end
     local textLeft = if leadIcon then (iconSize + 10) else 0
     local text = instance.create("TextLabel", {
         Name = "Message", Text = (if heading then "<b>" .. heading .. "</b>\n" else "") .. msg, RichText = true,
         TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
         TextColor3 = self._themeBinder:get("text"), TextTransparency = if animated then 1 else 0,
-        TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 13, LineHeight = 1.2, BackgroundTransparency = 1,
+        TextWrapped = true, Font = Enum.Font.Gotham, TextSize = style.Text.NotificationTitle, LineHeight = 1.2, BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0), Size = UDim2.new(1, -(textLeft + 22), 1, if #actions > 0 then -30 else 0), ZIndex = 52, Parent = toast,
     })
     self._themeBinder:bind(text, "TextColor3", "text")
@@ -6659,7 +6650,7 @@ function notification:Notify(props: NotifyInput)
         instance.list(actionBar, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Left, Padding = UDim.new(0, 6) })
         for i, action in ipairs(actions) do
             local title = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
-            local button = instance.create("TextButton", { Name = "Action" .. i, Text = title, AutoButtonColor = false, BackgroundColor3 = self._themeBinder:get("accent"), TextColor3 = self._themeBinder:get("text"), Font = Enum.Font.GothamMedium, TextSize = 12, Size = UDim2.fromOffset(math.max(54, #title * 7 + 20), 22), ZIndex = 54, Parent = actionBar })
+            local button = instance.create("TextButton", { Name = "Action" .. i, Text = title, AutoButtonColor = false, BackgroundColor3 = self._themeBinder:get("accent"), TextColor3 = self._themeBinder:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, Size = UDim2.fromOffset(math.max(54, #title * 7 + 20), 22), ZIndex = 54, Parent = actionBar })
             instance.corner(button, style.Radii.Control)
             self._themeBinder:bind(button, "BackgroundColor3", "accent")
             self._themeBinder:bind(button, "TextColor3", "text")
@@ -12281,6 +12272,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     if iconToRender ~= nil then
         navIcon = icons.create(iconToRender, {
             Name = "TabIcon",
+            Role = "standard",
             Size = UDim2.fromOffset(iconPx, iconPx),
             Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
             ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
@@ -12294,7 +12286,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Text = tabName,
         TextColor3 = tb:get("muted"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(if isSubTab then -1 else 0),
+        TextSize = math.max(style.Text.TabTitle, window:_fontSize(if isSubTab then -1 else 0)),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -12382,6 +12374,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     tb:bind(esIconWrap, "BackgroundColor3", "input")
 
     local esIcon = icons.create("layers", {
+        Role = "prominent",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(18, 18),
@@ -12455,6 +12448,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     })
     instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
+    local fullStack = instance.create("Frame", {
+        Name = "FullStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 3,
+        Parent = page,
+    })
+    instance.list(fullStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
     local self = setmetatable({
         _window = window,
         _category = categoryParent,
@@ -12476,6 +12480,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _nestedRoot = nestedRoot,
         _leftStack = leftStack,
         _rightStack = rightStack,
+        _fullStack = fullStack,
         _stack = leftStack,
         _groups = {},
         _selected = false,
@@ -12541,6 +12546,9 @@ function tab:_nextStack(preferredColumn: string?): Frame
     if self._layoutMode == "Nested" then
         return self._nestedRoot
     end
+    if preferredColumn == "Full" or preferredColumn == "full" then
+        return self._fullStack
+    end
     if preferredColumn == "Left" or preferredColumn == "left" then
         return self._leftStack
     elseif preferredColumn == "Right" or preferredColumn == "right" then
@@ -12554,6 +12562,7 @@ function tab:Reflow()
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
     self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
+    self._fullStack.Visible = false
     if not hasGroups then return end
 
     if self._layoutMode == "Nested" then
@@ -12562,21 +12571,36 @@ function tab:Reflow()
     end
 
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
-    local hasRight = #self._groups >= 2
+    local nonFullCount = 0
+    local fullCount = 0
+    for _, grp in ipairs(self._groups) do
+        if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
+    end
+    local hasRight = nonFullCount >= 2
     local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
+    self._fullStack.Visible = fullCount > 0
+    self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
         self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
+        local leftHeight = 0
+        local rightHeight = 0
         for i, grp in ipairs(self._groups) do
             if grp._panel then
-                local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
-                    then true
-                    elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
+                if grp._columnPref == "Full" then
+                    grp._panel.Parent = self._fullStack
+                else
+                    local wantRight = if grp._columnPref == "Right" then true
+                    elseif grp._columnPref == "Left" then false
+                    elseif grp._columnPref == "Auto" then rightHeight < leftHeight
                     else (i % 2) == 0
-                grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local panelH = grp._panel.AbsoluteSize.Y
+                    if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
+                end
             end
         end
     else
@@ -12585,7 +12609,7 @@ function tab:Reflow()
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel then
-                grp._panel.Parent = self._leftStack
+                grp._panel.Parent = if grp._columnPref == "Full" then self._fullStack else self._leftStack
             end
         end
     end
@@ -13111,6 +13135,7 @@ local lifecycle = require(utility.lifecycle)
 local positionEngine = require(utility.positionEngine)
 local motionEngine = require(utility.motionEngine)
 local cs = require(utility.componentStyle)
+local style = require(utility.style)
 
 local tooltip = {}
 tooltip.__index = tooltip
@@ -13204,7 +13229,7 @@ function tooltip.new(window: any)
         Name = "TipText",
         Text = "",
         Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+        TextSize = cs.resolveTextSize(resolved.fontSize, style.Text.Tooltip),
         LineHeight = 1.5,
         TextColor3 = txtCol,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -13512,6 +13537,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
+local icons = require(utility.icons)
 local updateManager = require(utility.updateManager)
 
 local updatesModal = {}
@@ -13521,7 +13547,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local tb = win._themeBinder
     local fw = win._framework
 
-    popMgr:Open("Updates", anchor, "update", 370, 304, function(body)
+    popMgr:Open("Updates", anchor, "update", 340, 304, function(body)
         if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
@@ -13542,7 +13568,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "VersionTitle",
             Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
-            TextSize = 13,
+            TextSize = style.Text.NotificationTitle,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -13554,9 +13580,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local verMeta = instance.create("TextLabel", {
             Name = "VersionMeta",
-            Text = "Obsidian Glass  •  V19.1",
+            Text = "Latest stable release",
             Font = Enum.Font.Gotham,
-            TextSize = 11,
+            TextSize = style.Text.Description,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13572,7 +13598,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "LastRefreshLabel",
             Text = "Last updated: Never",
             Font = Enum.Font.Gotham,
-            TextSize = 10,
+            TextSize = style.Text.Description,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13588,7 +13614,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "UpdateStatus",
             Text = "Checking for updates...",
             Font = Enum.Font.GothamMedium,
-            TextSize = 11,
+            TextSize = style.Text.ComponentValue,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13618,7 +13644,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "ReleaseNotesHeader",
             Text = "Release notes",
             Font = Enum.Font.GothamBold,
-            TextSize = 12,
+            TextSize = style.Text.NotificationTitle,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -13659,7 +13685,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                     Name = "NotesFallback",
                     Text = fallbackMsg or "Loading release notes...",
                     Font = Enum.Font.Gotham,
-                    TextSize = 11,
+                    TextSize = style.Text.Description,
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextYAlignment = Enum.TextYAlignment.Top,
@@ -13679,7 +13705,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             for idx, blk in ipairs(blocks) do
                 local isHeading = (blk.kind == "heading")
                 local token = if isHeading then "text" else "muted"
-                local fontSize = if isHeading then (if blk.level == 1 then 12 else 11) else 11
+                local fontSize = if isHeading then (if blk.level == 1 then style.Text.NotificationTitle else style.Text.Description) else style.Text.Description
                 local lbl = instance.create("TextLabel", {
                     Name = "NoteBlock_" .. tostring(idx),
                     Text = blk.richText or blk.rawText or "",
@@ -13715,18 +13741,20 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local checkBtn = instance.create("TextButton", {
             Name = "CheckUpdatesBtn",
-            Text = "Check updates",
+            Text = "",
             AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
-            TextSize = 12,
+            TextSize = style.Text.ComponentValue,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(112, 28),
-            Position = UDim2.new(0, 0, 0.5, -14),
+            Size = UDim2.fromOffset(24, 24),
+            Position = UDim2.new(1, -116, 0.5, -12),
             ZIndex = 64,
             Parent = foot,
         }) :: TextButton
         instance.corner(checkBtn, style.Radii.Control)
+        local refreshIcon = icons.create("rotate-cw", { Name = "RefreshIcon", Role = "inlineAction", Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = checkBtn })
+        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
         tb:bind(checkBtn, "TextColor3", "text")
         instance.attachHover(checkBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
 
@@ -13739,17 +13767,16 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
             if st.checking then
                 checkBtn.Active = false
-                checkBtn.Text = "Checking..."
+                if refreshIcon then refreshIcon.Rotation = 0 end
             else
                 checkBtn.Active = true
-                checkBtn.Text = "Check updates"
             end
 
             local metaParts: { string } = {}
             if st.title and st.title ~= "" then
                 table.insert(metaParts, st.title)
             else
-                table.insert(metaParts, "Obsidian Glass • V19.1")
+                table.insert(metaParts, "Latest stable release")
             end
             if st.remoteVersion and st.remoteVersion ~= "" then
                 table.insert(metaParts, "Latest v" .. st.remoteVersion)
@@ -13808,9 +13835,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Text = "Done",
             AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
-            TextSize = 12,
+            TextSize = style.Text.ComponentValue,
             TextColor3 = tb:get("ink"),
-            BackgroundColor3 = tb:get("accent"),
+            BackgroundTransparency = 1,
             Size = UDim2.fromOffset(68, 28),
             Position = UDim2.new(1, -68, 0.5, -14),
             ZIndex = 64,
@@ -13818,7 +13845,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         })
         instance.corner(doneBtn, style.Radii.Control)
         tb:bind(doneBtn, "TextColor3", "ink")
-        tb:bind(doneBtn, "BackgroundColor3", "accent")
         doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
     end, nil, {
         hideScrollbar = true,
@@ -14006,6 +14032,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local logoPx = if isCustomLogo then 20 else 18
     local brandIcon = icons.create(logoInput, {
         Name = "BrandIcon",
+        Role = "prominent",
         Size = UDim2.fromOffset(logoPx, logoPx),
         Position = UDim2.new(0, 0, 0.5, -math.floor(logoPx / 2)),
         ZIndex = 12,
@@ -14019,7 +14046,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "BrandTitle",
         Text = winTitle,
         Font = Enum.Font.GothamBold,
-        TextSize = math.max(14, textSize),
+        TextSize = math.max(style.Text.WindowTitle, textSize),
         TextColor3 = Color3.fromRGB(232, 232, 232),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -14656,6 +14683,12 @@ function window.new(framework: any, props: { [string]: any }?)
         _entriesByFlag = {} :: { [string]: any },
         _recentSearches = {} :: { any },
         _pins = {} :: { [string]: boolean },
+        _favoriteOrder = {} :: { string },
+        _favoriteCategories = {} :: { [string]: string },
+        _favoriteCategoryDefs = { uncategorized = { name = "Uncategorized", builtIn = true } } :: { [string]: any },
+        _favoriteLayout = "List",
+        _favoriteFilter = "all",
+        _favoriteDragConnections = {} :: { RBXScriptConnection },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
         _keybinds = {} :: { any },
@@ -15153,7 +15186,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     elseif anim then
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
-                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
                         self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
                         end)
@@ -15167,7 +15200,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.Visible = false
                     elseif anim then
                         row.ClipsDescendants = true
-                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, anim)
                         self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then
                                 row.Visible = false
@@ -15386,6 +15419,28 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
             if entry._syncStar then entry._syncStar() end
         end
     end
+
+    if typeof(ws.favoriteOrder) == "table" then
+        self._favoriteOrder = {}
+        for _, flag in ipairs(ws.favoriteOrder) do
+            if typeof(flag) == "string" and flag ~= "" and not table.find(self._favoriteOrder, flag) then table.insert(self._favoriteOrder, flag) end
+        end
+    end
+    if typeof(ws.favoriteCategories) == "table" then
+        self._favoriteCategories = {}
+        for flag, id in pairs(ws.favoriteCategories) do
+            if typeof(flag) == "string" and typeof(id) == "string" and id ~= "" then self._favoriteCategories[flag] = id end
+        end
+    end
+    if typeof(ws.favoriteCategoryDefs) == "table" then
+        self._favoriteCategoryDefs = { uncategorized = { name = "Uncategorized", builtIn = true } }
+        for id, def in pairs(ws.favoriteCategoryDefs) do
+            if typeof(id) == "string" and id ~= "" and typeof(def) == "table" and typeof(def.name) == "string" and def.name ~= "" and id ~= "uncategorized" then
+                self._favoriteCategoryDefs[id] = { name = string.sub(def.name, 1, 32) }
+            end
+        end
+    end
+    if ws.favoriteLayout == "Grid" or ws.favoriteLayout == "List" then self._favoriteLayout = ws.favoriteLayout end
 
     if typeof(ws.categories) == "table" then
         self._pendingCategories = table.clone(ws.categories)
@@ -16698,16 +16753,16 @@ local fromHex = (if script and script.Parent then require(script.Parent.color) e
 return {
     name = "Original",
     isLight = false,
-    outer = fromHex("#101010"),
-    main = fromHex("#101010"),
-    sidebar = fromHex("#191919"),
-    panel = fromHex("#202020"),
-    row = fromHex("#2A2A2A"),
-    input = fromHex("#262626"),
-    hover = fromHex("#2A2A2A"),
-    selected = fromHex("#303030"),
-    border = fromHex("#353535"),
-    text = fromHex("#EEEEEE"),
+    outer = fromHex("#202020"),
+    main = fromHex("#202020"),
+    sidebar = fromHex("#202020"),
+    panel = fromHex("#2A2A2A"),
+    row = fromHex("#3A3A3A"),
+    input = fromHex("#3A3A3A"),
+    hover = fromHex("#3D3D3D"),
+    selected = fromHex("#3D3D3D"),
+    border = fromHex("#2A2A2A"),
+    text = fromHex("#ECECEC"),
     muted = fromHex("#9A9A9A"),
     accent = fromHex("#DDDDDD"),
     statusActive = fromHex("#4ADE80"),
@@ -18925,6 +18980,29 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    local orderSource = if typeof(raw.favoriteOrder) == "table" then raw.favoriteOrder else raw.favorites
+    if typeof(orderSource) == "table" then
+        local order: { string } = {}
+        for _, flag in ipairs(orderSource) do
+            if typeof(flag) == "string" and flag ~= "" and not table.find(order, flag) then table.insert(order, flag) end
+        end
+        ws.favoriteOrder = order
+    end
+    if typeof(raw.favoriteCategories) == "table" then
+        local categories: { [string]: string } = {}
+        for flag, id in pairs(raw.favoriteCategories) do
+            if typeof(flag) == "string" and typeof(id) == "string" and id ~= "" then categories[flag] = id end
+        end
+        ws.favoriteCategories = categories
+    end
+    if typeof(raw.favoriteCategoryDefs) == "table" then
+        local defs: { [string]: any } = {}
+        for id, def in pairs(raw.favoriteCategoryDefs) do
+            if typeof(id) == "string" and typeof(def) == "table" and typeof(def.name) == "string" and def.name ~= "" then defs[id] = { name = string.sub(def.name, 1, 32) } end
+        end
+        ws.favoriteCategoryDefs = defs
+    end
+    if raw.favoriteLayout == "Grid" or raw.favoriteLayout == "List" then ws.favoriteLayout = raw.favoriteLayout end
     if typeof(raw.docks) == "table" then
         local docks: { [string]: { edge: string, size: number } } = {}
         for id, pref in pairs(raw.docks) do
@@ -19324,7 +19402,11 @@ function configManager:_captureWorkspaceState(): { [string]: any }
             table.insert(favs, flag)
         end
     end
-    table.sort(favs)
+    if typeof(win._favoriteOrder) == "table" and #win._favoriteOrder > 0 then
+        favs = table.clone(win._favoriteOrder)
+    else
+        table.sort(favs)
+    end
 
     local cats: { [string]: boolean } = {}
     for _, c in ipairs(win._categories or {}) do
@@ -19363,6 +19445,10 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        favoriteOrder = table.clone(win._favoriteOrder or favs),
+        favoriteCategories = cloneTable(win._favoriteCategories or {}),
+        favoriteCategoryDefs = cloneTable(win._favoriteCategoryDefs or {}),
+        favoriteLayout = if win._favoriteLayout == "Grid" then "Grid" else "List",
         docks = table.clone(win._docks or {}),
     }
 end
@@ -22555,6 +22641,22 @@ local function normalizeName(name: string): string
 end
 
 local icons = {}
+
+local ROLE_SIZES = {
+    chevron = 12,
+    close = 12,
+    accessory = 12,
+    inlineaction = 14,
+    standard = 16,
+    prominent = 20,
+    notification = 24,
+    notificationaction = 15,
+}
+
+function icons.roleSize(role: string?): number?
+    if typeof(role) ~= "string" then return nil end
+    return ROLE_SIZES[string.lower(role)]
+end
 icons.assets = assets
 icons.glyphs = glyphs
 
@@ -22652,6 +22754,14 @@ function icons.setIcon(inst: Instance?, icon: (string | number)?)
 end
 
 function icons.create(icon: (string | number)?, props: { [string]: any }?): any
+    if props and props.Role and props.Size == nil then
+        local rolePx = icons.roleSize(props.Role)
+        if rolePx then
+            local withRole = table.clone(props)
+            withRole.Size = UDim2.fromOffset(rolePx, rolePx)
+            props = withRole
+        end
+    end
     local assetId = icons.get(icon)
     if not assetId then
         return nil
@@ -23883,6 +23993,33 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local motionEngine = {}
 motionEngine.MODAL_DURATION = 0.44
 
+-- Internal interaction policy. These values are intentionally not public API;
+-- every caller still gates motion through the window's existing Animations setting.
+local PRESET_DURATIONS = {
+    WindowOpen = 0.44,
+    WindowClose = 0.44,
+    MinimizeRestore = 0.32,
+    TabSwitch = 0.24,
+    DropdownReveal = 0.22,
+    GroupReflow = 0.28,
+    ToggleSpring = 0.22,
+    ButtonPress = 0.16,
+    Modal = 0.44,
+    ContextMenu = 0.18,
+    Tooltip = 0.16,
+    Sidebar = 0.30,
+    Hover = 0.12,
+    DockSnap = 0.32,
+    NotificationEnter = 0.44,
+    NotificationExit = 0.24,
+    SliderFill = 0.10,
+    PriorityReorder = 0.24,
+}
+
+function motionEngine.duration(name: string): number
+    return PRESET_DURATIONS[name] or motionEngine.MODAL_DURATION
+end
+
 -- Weak-key cache of resting transparencies so rapid open/close never loses original values
 local restingCache: { [Instance]: { bg: number?, txt: number?, img: number? } } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -24085,7 +24222,7 @@ function motionEngine.openScaleFade(
     easingStyle: any?,
     easingDirection: any?
 )
-    local dur = durationSec or motionEngine.MODAL_DURATION
+    local dur = durationSec or motionEngine.duration("Modal")
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
@@ -24130,7 +24267,7 @@ function motionEngine.closeScaleFade(
     easingStyle: any?,
     easingDirection: any?
 )
-    local dur = durationSec or motionEngine.MODAL_DURATION
+    local dur = durationSec or motionEngine.duration("Modal")
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
@@ -28407,8 +28544,8 @@ __modules["src/utility/style"] = function(script, require)
 local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
     Radii = {
-        Window = 10,
-        Panel = 8,
+        Window = 7,
+        Panel = 5,
         Overlay = 8,
         SettingsPopup = 12,
         ResetDialog = 10,
@@ -28418,6 +28555,8 @@ local style = {
         Accessory = 5,
         Pill = 6,
         Thumb = 4,
+        MaterialWindow = 7,
+        MaterialInner = 5,
     },
 
     -- Typography Hierarchy
@@ -28428,6 +28567,25 @@ local style = {
         Label = 13,
         ComponentName = 12,
         Meta = 11,
+        WindowTitle = 15,
+        TabTitle = 12,
+        GroupTitle = 13,
+        ComponentTitle = 11,
+        Description = 10,
+        ComponentValue = 11,
+        NotificationTitle = 12,
+        Tooltip = 11,
+    },
+
+    Material = {
+        Neutral = {
+            Window = Color3.fromRGB(32, 32, 32),
+            Sidebar = Color3.fromRGB(32, 32, 32),
+            Group = Color3.fromRGB(42, 42, 42),
+            Control = Color3.fromRGB(58, 58, 58),
+            Selected = Color3.fromRGB(61, 61, 61),
+            PrimaryText = Color3.fromRGB(236, 236, 236),
+        },
     },
 
     -- Dimensions & Layout Spacing
@@ -28476,21 +28634,22 @@ local style = {
 
     -- Glassmorphism & Surface Opacities (prioritizing readability over transparency)
     Alpha = {
-        Window = 0.05,
-        Topbar = 0.06,
-        Sidebar = 0.06,
-        Panel = 0.07,
+        Window = 0,
+        Topbar = 0,
+        Sidebar = 0,
+        Panel = 0,
         Overlay = 0.05,
         OverlayBackdrop = 0.42,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
         RowHover = 0.25,
-        Input = 0.05,
+        Input = 0,
         Border = 0.15,
         OverlayBorder = 0.1,
         Divider = 0.45,
         Disabled = 0.45,
         Shadow = 0.52,
         TooltipShadow = 0.48,
+        MaterialSurface = 0,
     },
 
     -- Standardized 120-180ms smooth transition durations
@@ -29135,16 +29294,52 @@ export type UpdateState = {
     error: string?,
 }
 
+export type GameUpdate = {
+    Id: string,
+    Name: string,
+    Version: string,
+    Status: "New Support" | "Updated" | "Fixed" | "Maintenance",
+    Notes: { string },
+    Thumbnail: (string | number)?,
+    PublishedAt: string?,
+}
+
 local _stateChanged = signal.new()
 local _inFlight = false
 local _requestToken = 0
 local _initialized = false
 local _customFetcher: ((string) -> string)? = nil
 local _customUrl: string? = nil
+local _gameFeed = { enabled = false, entries = {} :: { GameUpdate } }
+
+local VALID_GAME_STATUS = { ["New Support"] = true, Updated = true, Fixed = true, Maintenance = true }
+
+local function validateGameFeed(config: any): { enabled: boolean, entries: { GameUpdate } }
+    if typeof(config) ~= "table" then return { enabled = false, entries = {} } end
+    local entries = {}
+    if typeof(config.Entries) == "table" then
+        for _, item in ipairs(config.Entries) do
+            if typeof(item) == "table" and typeof(item.Id) == "string" and item.Id ~= ""
+                and typeof(item.Name) == "string" and item.Name ~= ""
+                and typeof(item.Version) == "string" and item.Version ~= ""
+                and VALID_GAME_STATUS[item.Status] == true then
+                local notes = {}
+                if typeof(item.Notes) == "table" then
+                    for _, note in ipairs(item.Notes) do if typeof(note) == "string" and note ~= "" then table.insert(notes, string.sub(note, 1, 240)) end end
+                end
+                table.insert(entries, {
+                    Id = string.sub(item.Id, 1, 64), Name = string.sub(item.Name, 1, 64), Version = string.sub(item.Version, 1, 32),
+                    Status = item.Status, Notes = notes, Thumbnail = item.Thumbnail, PublishedAt = if typeof(item.PublishedAt) == "string" then string.sub(item.PublishedAt, 1, 32) else nil,
+                })
+            end
+        end
+    end
+    return { enabled = config.Enabled == true, entries = entries }
+end
 
 local _state: UpdateState = {
     status = "Checking for updates...",
-    localVersion = "19.0",
+    localVersion = "20.0",
     remoteVersion = nil,
     title = nil,
     releaseDate = nil,
@@ -29497,6 +29692,15 @@ function updateManager.setUrl(url: string?)
     _customUrl = url
 end
 
+function updateManager.setGameUpdates(config: any)
+    _gameFeed = validateGameFeed(config)
+    emitChanged()
+end
+
+function updateManager.getGameUpdates(): { enabled: boolean, entries: { GameUpdate } }
+    return deepClone(_gameFeed)
+end
+
 function updateManager.getState(): UpdateState
     return deepClone(_state)
 end
@@ -29619,7 +29823,7 @@ function updateManager._resetForTest(localVersion: string?)
     _initialized = false
     _state = {
         status = "Checking for updates...",
-        localVersion = localVersion or "19.0",
+        localVersion = localVersion or "20.0",
         remoteVersion = nil,
         title = nil,
         releaseDate = nil,

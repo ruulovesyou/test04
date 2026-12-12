@@ -57,6 +57,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     if iconToRender ~= nil then
         navIcon = icons.create(iconToRender, {
             Name = "TabIcon",
+            Role = "standard",
             Size = UDim2.fromOffset(iconPx, iconPx),
             Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
             ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
@@ -70,7 +71,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Text = tabName,
         TextColor3 = tb:get("muted"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(if isSubTab then -1 else 0),
+        TextSize = math.max(style.Text.TabTitle, window:_fontSize(if isSubTab then -1 else 0)),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -158,6 +159,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     tb:bind(esIconWrap, "BackgroundColor3", "input")
 
     local esIcon = icons.create("layers", {
+        Role = "prominent",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(18, 18),
@@ -231,6 +233,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     })
     instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
+    local fullStack = instance.create("Frame", {
+        Name = "FullStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 3,
+        Parent = page,
+    })
+    instance.list(fullStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
     local self = setmetatable({
         _window = window,
         _category = categoryParent,
@@ -252,6 +265,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _nestedRoot = nestedRoot,
         _leftStack = leftStack,
         _rightStack = rightStack,
+        _fullStack = fullStack,
         _stack = leftStack,
         _groups = {},
         _selected = false,
@@ -317,6 +331,9 @@ function tab:_nextStack(preferredColumn: string?): Frame
     if self._layoutMode == "Nested" then
         return self._nestedRoot
     end
+    if preferredColumn == "Full" or preferredColumn == "full" then
+        return self._fullStack
+    end
     if preferredColumn == "Left" or preferredColumn == "left" then
         return self._leftStack
     elseif preferredColumn == "Right" or preferredColumn == "right" then
@@ -330,6 +347,7 @@ function tab:Reflow()
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
     self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
+    self._fullStack.Visible = false
     if not hasGroups then return end
 
     if self._layoutMode == "Nested" then
@@ -338,21 +356,36 @@ function tab:Reflow()
     end
 
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
-    local hasRight = #self._groups >= 2
+    local nonFullCount = 0
+    local fullCount = 0
+    for _, grp in ipairs(self._groups) do
+        if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
+    end
+    local hasRight = nonFullCount >= 2
     local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
+    self._fullStack.Visible = fullCount > 0
+    self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
         self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
+        local leftHeight = 0
+        local rightHeight = 0
         for i, grp in ipairs(self._groups) do
             if grp._panel then
-                local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
-                    then true
-                    elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
+                if grp._columnPref == "Full" then
+                    grp._panel.Parent = self._fullStack
+                else
+                    local wantRight = if grp._columnPref == "Right" then true
+                    elseif grp._columnPref == "Left" then false
+                    elseif grp._columnPref == "Auto" then rightHeight < leftHeight
                     else (i % 2) == 0
-                grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local panelH = grp._panel.AbsoluteSize.Y
+                    if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
+                end
             end
         end
     else
@@ -361,7 +394,7 @@ function tab:Reflow()
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel then
-                grp._panel.Parent = self._leftStack
+                grp._panel.Parent = if grp._columnPref == "Full" then self._fullStack else self._leftStack
             end
         end
     end

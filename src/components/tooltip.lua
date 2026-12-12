@@ -10,6 +10,7 @@ local lifecycle = require(utility.lifecycle)
 local positionEngine = require(utility.positionEngine)
 local motionEngine = require(utility.motionEngine)
 local cs = require(utility.componentStyle)
+local style = require(utility.style)
 
 local tooltip = {}
 tooltip.__index = tooltip
@@ -103,7 +104,7 @@ function tooltip.new(window: any)
         Name = "TipText",
         Text = "",
         Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+        TextSize = cs.resolveTextSize(resolved.fontSize, style.Text.Tooltip),
         LineHeight = 1.5,
         TextColor3 = txtCol,
         TextXAlignment = Enum.TextXAlignment.Left,

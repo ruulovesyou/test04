@@ -32,6 +32,18 @@ local imageViewer = require(script.Parent.imageViewer)
 local group = {}
 group.__index = group
 
+local VALID_COLUMNS = { Left = true, Right = true, Auto = true, Full = true }
+
+local function normalizeColumn(value: any): string?
+    if typeof(value) ~= "string" then return nil end
+    local key = string.lower(value)
+    if key == "left" then return "Left" end
+    if key == "right" then return "Right" end
+    if key == "auto" then return "Auto" end
+    if key == "full" then return "Full" end
+    return nil
+end
+
 function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local props: { [string]: any } = if typeof(propsOrTitle) == "string"
         then { Title = propsOrTitle, Icon = optionalIcon }
@@ -50,7 +62,8 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local surface = if props.surface ~= nil then props.surface == true elseif props.Surface ~= nil then props.Surface == true else (not isNested or hasTitle)
     local panelPadding = if surface or hasTitle then style.Layout.GroupPadding else 0
 
-    local targetColumn = parentTab:_nextStack(props.Column or props.column)
+    local requestedColumn = normalizeColumn(props.Column or props.column)
+    local targetColumn = parentTab:_nextStack(requestedColumn)
     local rawPanelId = props.Id or props.id or props.PanelId or props.panelId
     local panelId = if typeof(rawPanelId) == "string" and rawPanelId ~= "" then rawPanelId
         elseif not isNested then string.gsub(tostring(parentTab._id or parentTab._name or "tab") .. "_" .. titleText, "[^%w_%-]", "_")
@@ -85,6 +98,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
 
     local groupIcon = icons.create(iconInput, {
         Name = "GroupIcon",
+        Role = "standard",
         Size = UDim2.fromOffset(15, 15),
         Position = UDim2.new(0, 0, 0.5, -7),
         Parent = header,
@@ -97,7 +111,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Name = "HeaderLabel",
         Text = titleText,
         Font = Enum.Font.GothamBold,
-        TextSize = style.Text.CardTitle,
+        TextSize = style.Text.GroupTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -109,6 +123,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
 
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
+        Role = "chevron",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Size = UDim2.fromOffset(14, 14),
         Position = UDim2.new(1, -8, 0.5, 0),
@@ -143,7 +158,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _panelId = panelId,
         _header = header,
         _surface = surface,
-        _columnPref = props.Column or props.column,
+        _columnPref = requestedColumn or "Legacy",
         _panel = panel,
         _container = container,
         _chevron = chevron,
@@ -172,6 +187,20 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     end
 
     return self
+end
+
+function group:SetColumn(column: string): boolean
+    local normalized = normalizeColumn(column)
+    if not normalized then return false end
+    self._columnPref = normalized
+    self._columnExplicit = true
+    if self._tab and self._tab.Reflow then self._tab:Reflow() end
+    if self._window._configManager then self._window._configManager:MarkDirty() end
+    return true
+end
+
+function group:GetColumn(): string
+    return if self._columnPref == "Legacy" then "Auto" else self._columnPref
 end
 
 function group:SetFolded(folded: boolean)

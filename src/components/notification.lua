@@ -60,7 +60,7 @@ function notification:Notify(props: NotifyInput)
     local hasProgress = isTbl and (p.ProgressBar == true or variant == "progress")
     local leadW = if isCustomIcon then 32 else 27
     local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
-    local textBounds = runtime.getTextSize(plainText, 13, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
+    local textBounds = runtime.getTextSize(plainText, style.Text.NotificationTitle, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
     local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22) + (if #actions > 0 then 30 else 0) + (if hasProgress then 6 else 0)
     local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, slotH), BackgroundTransparency = 1, ZIndex = 50, Parent = self._holder })
     local toast = instance.create("Frame", {
@@ -73,14 +73,14 @@ function notification:Notify(props: NotifyInput)
     instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
     local iconSize = if isCustomIcon then 22 else 17
-    local leadIcon = icons.create(iconInput, { Name = "LeadIcon", Size = UDim2.fromOffset(iconSize, iconSize), Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = toast })
+    local leadIcon = icons.create(iconInput, { Name = "LeadIcon", Role = "notification", Size = UDim2.fromOffset(iconSize, iconSize), Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = toast })
     if leadIcon and not isCustomIcon then self._themeBinder:bind(leadIcon, "ImageColor3", "accent") end
     local textLeft = if leadIcon then (iconSize + 10) else 0
     local text = instance.create("TextLabel", {
         Name = "Message", Text = (if heading then "<b>" .. heading .. "</b>\n" else "") .. msg, RichText = true,
         TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
         TextColor3 = self._themeBinder:get("text"), TextTransparency = if animated then 1 else 0,
-        TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 13, LineHeight = 1.2, BackgroundTransparency = 1,
+        TextWrapped = true, Font = Enum.Font.Gotham, TextSize = style.Text.NotificationTitle, LineHeight = 1.2, BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0), Size = UDim2.new(1, -(textLeft + 22), 1, if #actions > 0 then -30 else 0), ZIndex = 52, Parent = toast,
     })
     self._themeBinder:bind(text, "TextColor3", "text")
@@ -93,7 +93,7 @@ function notification:Notify(props: NotifyInput)
         instance.list(actionBar, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Left, Padding = UDim.new(0, 6) })
         for i, action in ipairs(actions) do
             local title = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
-            local button = instance.create("TextButton", { Name = "Action" .. i, Text = title, AutoButtonColor = false, BackgroundColor3 = self._themeBinder:get("accent"), TextColor3 = self._themeBinder:get("text"), Font = Enum.Font.GothamMedium, TextSize = 12, Size = UDim2.fromOffset(math.max(54, #title * 7 + 20), 22), ZIndex = 54, Parent = actionBar })
+            local button = instance.create("TextButton", { Name = "Action" .. i, Text = title, AutoButtonColor = false, BackgroundColor3 = self._themeBinder:get("accent"), TextColor3 = self._themeBinder:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, Size = UDim2.fromOffset(math.max(54, #title * 7 + 20), 22), ZIndex = 54, Parent = actionBar })
             instance.corner(button, style.Radii.Control)
             self._themeBinder:bind(button, "BackgroundColor3", "accent")
             self._themeBinder:bind(button, "TextColor3", "text")

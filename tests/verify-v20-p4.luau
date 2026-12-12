@@ -9,9 +9,42 @@ local function assertEq(a, b, msg)
     end
 end
 
+local style = require("./src/utility/style")
+local icons = SubUI.Icons
+local motion = require("./src/utility/motionEngine")
+local neutral = style.Material.Neutral
+local function channel255(color) return math.round(color.R * 255) end
+assertEq(channel255(neutral.Window), 32, "neutral window material")
+assertEq(channel255(neutral.Group), 42, "neutral group material")
+assertEq(channel255(neutral.Control), 58, "neutral control material")
+assertEq(channel255(neutral.Selected), 61, "neutral selected material")
+assertEq(channel255(neutral.PrimaryText), 236, "neutral primary text material")
+assertEq(style.Radii.MaterialWindow, 7, "neutral window radius")
+assertEq(style.Radii.MaterialInner, 5, "neutral inner radius")
+assertEq(style.Alpha.MaterialSurface, 0, "neutral resting surface is opaque")
+assertEq(style.Text.WindowTitle, 15, "compact window title token")
+assertEq(style.Text.TabTitle, 12, "compact tab title token")
+assertEq(style.Text.GroupTitle, 13, "compact group title token")
+assertEq(style.Text.ComponentTitle, 11, "compact component title token")
+assertEq(style.Text.Description, 10, "compact description token")
+assertEq(style.Text.ComponentValue, 11, "compact value token")
+assertEq(style.Text.NotificationTitle, 12, "compact notification title token")
+assertEq(style.Text.Tooltip, 11, "compact tooltip token")
+assertEq(icons.roleSize("chevron"), 12, "chevron icon role size")
+assertEq(icons.roleSize("inlineAction"), 14, "inline icon role size")
+assertEq(icons.roleSize("standard"), 16, "standard icon role size")
+assertEq(icons.roleSize("prominent"), 20, "prominent icon role size")
+assertEq(icons.roleSize("notification"), 24, "notification icon role size")
+assertEq(motion.duration("WindowOpen"), 0.44, "window motion preset")
+assertEq(motion.duration("TabSwitch"), 0.24, "tab motion preset")
+assertEq(motion.duration("GroupReflow"), 0.28, "group motion preset")
+assertEq(motion.duration("DockSnap"), 0.32, "dock motion preset")
+
 local win = SubUI:CreateWindow({ Name = "V20 P4 Test", Theme = "Obsidian" })
 local tab = win:CreateTab("P4")
 local grp = tab:CreateGroup("Controls")
+local groupLabel = grp._header:FindFirstChild("HeaderLabel")
+assertEq(groupLabel.TextSize, style.Text.GroupTitle, "group title uses compact typography token")
 
 -- 1. Split Action Button (#21)
 local primaryCalls = 0

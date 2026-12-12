@@ -5,8 +5,8 @@
 local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
     Radii = {
-        Window = 10,
-        Panel = 8,
+        Window = 7,
+        Panel = 5,
         Overlay = 8,
         SettingsPopup = 12,
         ResetDialog = 10,
@@ -16,6 +16,8 @@ local style = {
         Accessory = 5,
         Pill = 6,
         Thumb = 4,
+        MaterialWindow = 7,
+        MaterialInner = 5,
     },
 
     -- Typography Hierarchy
@@ -26,6 +28,25 @@ local style = {
         Label = 13,
         ComponentName = 12,
         Meta = 11,
+        WindowTitle = 15,
+        TabTitle = 12,
+        GroupTitle = 13,
+        ComponentTitle = 11,
+        Description = 10,
+        ComponentValue = 11,
+        NotificationTitle = 12,
+        Tooltip = 11,
+    },
+
+    Material = {
+        Neutral = {
+            Window = Color3.fromRGB(32, 32, 32),
+            Sidebar = Color3.fromRGB(32, 32, 32),
+            Group = Color3.fromRGB(42, 42, 42),
+            Control = Color3.fromRGB(58, 58, 58),
+            Selected = Color3.fromRGB(61, 61, 61),
+            PrimaryText = Color3.fromRGB(236, 236, 236),
+        },
     },
 
     -- Dimensions & Layout Spacing
@@ -74,21 +95,22 @@ local style = {
 
     -- Glassmorphism & Surface Opacities (prioritizing readability over transparency)
     Alpha = {
-        Window = 0.05,
-        Topbar = 0.06,
-        Sidebar = 0.06,
-        Panel = 0.07,
+        Window = 0,
+        Topbar = 0,
+        Sidebar = 0,
+        Panel = 0,
         Overlay = 0.05,
         OverlayBackdrop = 0.42,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
         RowHover = 0.25,
-        Input = 0.05,
+        Input = 0,
         Border = 0.15,
         OverlayBorder = 0.1,
         Divider = 0.45,
         Disabled = 0.45,
         Shadow = 0.52,
         TooltipShadow = 0.48,
+        MaterialSurface = 0,
     },
 
     -- Standardized 120-180ms smooth transition durations

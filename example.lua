@@ -292,4 +292,25 @@ AdvancedGroup:AddButton("diag_resources", "Resource counts", "Inspect", function
 AdvancedGroup:AddStatus("diag_modality", "Input modality", Window:GetInputModality(), "smartphone")
 Window:OnInputModalityChanged(function(mode) print("Input modality:", mode) end)
 
+-- 7. Updates, material, and motion -----------------------------------------
+local UpdatesCategory = Window:CreateCategory("Updates & Material", "refresh-cw")
+local UpdatesTab = UpdatesCategory:CreateTab("Updates")
+local UpdatesGroup = UpdatesTab:CreateGroup("Release feeds", "package")
+note(UpdatesGroup, "Library and optional game feed", "The Updates button in the title bar opens the validated library feed. This local game feed is inert display metadata and is independent from the library version.")
+if SubUI.UpdateManager and SubUI.UpdateManager.setGameUpdates then
+    SubUI.UpdateManager.setGameUpdates({
+        Enabled = true,
+        Entries = {
+            { Id = "showcase-game", Name = "Showcase Game", Version = "1.2.0", Status = "Updated", Notes = { "Local metadata example for the expandable game update row." } },
+            { Id = "showcase-support", Name = "New Support Example", Version = "1.0.0", Status = "New Support", Notes = { "Demonstrates a second validated status." } },
+        },
+    })
+end
+UpdatesGroup:AddButton("updates_refresh", "Refresh library feed", "Check", function()
+    if SubUI.UpdateManager then print("Update check started:", SubUI.UpdateManager.checkUpdates({ force = true })) end
+end)
+UpdatesGroup:AddStatus("updates_status", "Current state", "Open Updates from the title bar", "refresh-cw")
+UpdatesGroup:AddParagraph("material_reference", "Material 01B / Solid Neutral", "Neutral surfaces use #202020 window/sidebar, #2A2A2A groups, #3A3A3A controls, #3D3D3D selected, #ECECEC primary text, 7px outer corners, and 5px inner corners. Other themes remain selectable above.")
+UpdatesGroup:AddParagraph("motion_reference", "Global motion", "UI Settings → Animations is the only motion switch. Disable it to settle decorative transitions immediately while callbacks, input, dragging, timers, and progress remain functional.")
+
 print("SubUI V20 Component Lab loaded: every documented component family is ready for visual inspection.")

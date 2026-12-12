@@ -225,6 +225,37 @@ function dropdown.openSingleMenu(
         local dragFrom = 0
         local dragTo = 0
         local dragActive = false
+        local renderOpts: () -> ()
+
+        local function cancelRowTweens()
+            for _, item in ipairs(visibleBtns) do
+                runtime.cancelTweens(item.btn, { Position = true })
+                item.btn.Position = UDim2.fromOffset(0, 0)
+            end
+        end
+
+        local function syncMenuGeometry(filteredCount: number)
+            local rows = math.min(maxVisible, math.max(1, filteredCount))
+            local height = padVal * 2 + extraH + (rows * rowH) + math.max(0, rows - 1) * 2
+            window._popover:ResizeHeight(height)
+            body.CanvasPosition = Vector2.new(0, 0)
+        end
+
+        local function previewDrag()
+            if not dragActive or dragFrom == 0 or dragTo == 0 then return end
+            local step = rowH + 2
+            local animated = window._animations ~= false
+            for idx, item in ipairs(visibleBtns) do
+                local offset = 0
+                if idx ~= dragFrom then
+                    if dragFrom < dragTo and idx > dragFrom and idx <= dragTo then offset = -step end
+                    if dragTo < dragFrom and idx >= dragTo and idx < dragFrom then offset = step end
+                end
+                runtime.tween(item.btn, runtime.makeTweenInfo(dur, easeStyleName, easeDirName), {
+                    Position = UDim2.fromOffset(0, offset),
+                }, animated)
+            end
+        end
 
         local function finishDrag()
             if not dragActive then return end
@@ -238,9 +269,12 @@ function dropdown.openSingleMenu(
                     table.remove(options, fromIndex)
                     if fromIndex < targetIndex then targetIndex -= 1 end
                     table.insert(options, targetIndex, moving)
+                    cancelRowTweens()
+                    renderOpts()
                     onReorder(table.clone(options))
                 end
             end
+            cancelRowTweens()
             dragFrom = 0
             dragTo = 0
         end
@@ -273,7 +307,8 @@ function dropdown.openSingleMenu(
             end
         end
 
-        local function renderOpts()
+        renderOpts = function()
+            cancelRowTweens()
             table.clear(visibleBtns)
             focusIdx = 0
             for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -283,17 +318,18 @@ function dropdown.openSingleMenu(
             local q = if filterBox then filterBox.Text:lower() else ""
             local current = getValue()
 
-            for idx, opt in ipairs(options) do
+            for _, opt in ipairs(options) do
                 if q == "" or opt:lower():find(q, 1, true) then
+                    local visibleIndex = #visibleBtns + 1
                     local selected = (current == opt)
                     local optBtn = instance.create("TextButton", {
-                        Name = "Opt_" .. tostring(idx),
+                        Name = "Opt_" .. tostring(visibleIndex),
                         Text = "",
                         AutoButtonColor = false,
                         BackgroundColor3 = if selected then tb:get("selected") else tb:get("hover"),
                         BackgroundTransparency = if selected then 0 else 1,
                         Size = UDim2.new(1, 0, 0, rowH),
-                        LayoutOrder = idx,
+                        LayoutOrder = visibleIndex,
                         ZIndex = 66,
                         Parent = optsHolder,
                     }) :: TextButton
@@ -311,7 +347,7 @@ function dropdown.openSingleMenu(
 
                     local oLbl = instance.create("TextLabel", {
                         Name = "OptLabel",
-                        Text = if resolved.dragOrder == true then tostring(idx) .. ". " .. opt else opt,
+                        Text = if resolved.dragOrder == true then tostring(visibleIndex) .. ". " .. opt else opt,
                         Font = Enum.Font.Gotham,
                         TextSize = 11,
                         TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -362,6 +398,8 @@ function dropdown.openSingleMenu(
                 end
             end
 
+            syncMenuGeometry(#visibleBtns)
+
             if #visibleBtns == 0 then
                 local empty = instance.create("TextLabel", {
                     Name = "EmptyState",
@@ -395,7 +433,10 @@ function dropdown.openSingleMenu(
                     local center = item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y / 2
                     if math.abs(y - center) < distance then nearest = idx; distance = math.abs(y - center) end
                 end
-                dragTo = nearest
+                if nearest ~= dragTo then
+                    dragTo = nearest
+                    previewDrag()
+                end
             end)
             dragEndConn = runtime.UserInputService.InputEnded:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -813,6 +854,36 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local dragActive = false
             local renderOpts: () -> ()
 
+            local function cancelRowTweens()
+                for _, item in ipairs(rowItems) do
+                    runtime.cancelTweens(item.btn, { Position = true })
+                    item.btn.Position = UDim2.fromOffset(0, 0)
+                end
+            end
+
+            local function syncMenuGeometry(filteredCount: number)
+                local rows = math.min(maxVisible, math.max(1, filteredCount))
+                local height = padVal * 2 + extraH + (rows * rowH) + math.max(0, rows - 1) * 2
+                window._popover:ResizeHeight(height)
+                body.CanvasPosition = Vector2.new(0, 0)
+            end
+
+            local function previewDrag()
+                if not dragActive or dragFrom == 0 or dragTo == 0 then return end
+                local step = rowH + 2
+                local animated = window._animations ~= false
+                for idx, item in ipairs(rowItems) do
+                    local offset = 0
+                    if idx ~= dragFrom then
+                        if dragFrom < dragTo and idx > dragFrom and idx <= dragTo then offset = -step end
+                        if dragTo < dragFrom and idx >= dragTo and idx < dragFrom then offset = step end
+                    end
+                    runtime.tween(item.btn, runtime.makeTweenInfo(dur, easeStyleName, easeDirName), {
+                        Position = UDim2.fromOffset(0, offset),
+                    }, animated)
+                end
+            end
+
             local function finishMultiDrag()
                 if not dragActive then return end
                 dragActive = false
@@ -826,12 +897,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         if fromIndex < targetIndex then targetIndex -= 1 end
                         table.insert(self._options, targetIndex, moving)
                         registry:set(orderFlag, table.clone(self._options))
-                        pcall(props.OnReorder or props.onReorder or function() end, table.clone(self._options))
+                        cancelRowTweens()
                         renderOpts()
+                        pcall(props.OnReorder or props.onReorder or function() end, table.clone(self._options))
                     end
                 end
                 dragFrom = 0
                 dragTo = 0
+                cancelRowTweens()
             end
 
             local function syncRows()
@@ -933,6 +1006,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             end
 
             renderOpts = function()
+                cancelRowTweens()
                 table.clear(rowItems)
                 focusIdx = 0
                 for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -941,17 +1015,18 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 local q = if filterBox then filterBox.Text:lower() else ""
                 local current = registry:get(flag)
 
-                for idx, opt in ipairs(self._options) do
+                for _, opt in ipairs(self._options) do
                     if q == "" or opt:lower():find(q, 1, true) then
+                        local visibleIndex = #rowItems + 1
                         local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
                         local optBtn = instance.create("TextButton", {
-                            Name = "Opt_" .. tostring(idx),
+                            Name = "Opt_" .. tostring(visibleIndex),
                             Text = "",
                             AutoButtonColor = false,
                             BackgroundColor3 = if selected then tb:get("selected") else tb:get("hover"),
                             BackgroundTransparency = if selected then 0 else 1,
                             Size = UDim2.new(1, 0, 0, rowH),
-                            LayoutOrder = idx,
+                            LayoutOrder = visibleIndex,
                             ZIndex = 66,
                             Parent = optsHolder,
                         }) :: TextButton
@@ -1010,6 +1085,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     end
                 end
 
+                syncMenuGeometry(#rowItems)
+
                 if #rowItems == 0 then
                     local empty = instance.create("TextLabel", {
                         Name = "EmptyState",
@@ -1043,7 +1120,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         local center = item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y / 2
                         if math.abs(y - center) < distance then nearest = idx; distance = math.abs(y - center) end
                     end
+                if nearest ~= dragTo then
                     dragTo = nearest
+                    previewDrag()
+                end
                 end)
                 dragEndConn = runtime.UserInputService.InputEnded:Connect(function(input)
                     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then

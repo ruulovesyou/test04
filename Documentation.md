@@ -261,3 +261,40 @@ Window:Unload() -- or Window:Destroy()
 
 Unload disposes connections, timers, tweens, owned instances, panels, and diagnostic resources.
 
+## Favorites workspace
+
+The built-in Favorites navigation entry is a synchronized alternate view of pinned controls. It keeps the original flag registry as the source of truth, so callbacks, validation, resets, configuration loads, and programmatic `Window:Set` calls remain shared with the source control.
+
+Favorites supports a pinned section above regular entries, mouse/touch drag reordering from the grip area, custom categories with All and Uncategorized views, and a responsive Grid/List preference. Category/order/layout state is stored additively in schema v2; old `favorites` arrays migrate to the new order without changing control values. Deleting a category moves its entries to Uncategorized.
+
+## Updates and optional game feed
+
+The title-bar Updates action uses the existing validated `SubUI.UpdateManager` workflow. It distinguishes checking, up-to-date, new release, cached, offline, and invalid states; cached release notes remain visible when a refresh fails. Requests are single-flight and downloaded Markdown is display-only.
+
+An application may provide inert, local game metadata without adding network permissions or executable content:
+
+```lua
+SubUI.UpdateManager.setGameUpdates({
+    Enabled = true,
+    Entries = {
+        {
+            Id = "example-game",
+            Name = "Example Game",
+            Version = "1.0.0",
+            Status = "Updated", -- New Support, Updated, Fixed, Maintenance
+            Notes = { "Short validated release note." },
+            -- Optional Thumbnail and PublishedAt fields are display metadata.
+        },
+    },
+})
+local feed = SubUI.UpdateManager.getGameUpdates()
+```
+
+Invalid entries are omitted, the feed is independent of the SubUI version, and an absent/disabled feed is not rendered.
+
+## Material and global motion
+
+The approved Neutral material is solid and borderless: window/sidebar `#202020`, groups `#2A2A2A`, controls `#3A3A3A`, selected surfaces `#3D3D3D`, primary text `#ECECEC`, with 7px outer and 5px inner rectangular corners. Other built-in and custom themes retain their own palette contracts.
+
+UI Settings → Animations is the sole motion control. It gates the internal interaction presets for window, tabs, dropdowns, groups, toggles, buttons, overlays, tooltips, sidebar, docking, notifications, slider fills, and priority reordering. Turning it off settles decorative transitions immediately while input, callbacks, timers, dragging, progress, and persistence remain active.
+

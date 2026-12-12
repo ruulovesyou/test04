@@ -169,6 +169,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local logoPx = if isCustomLogo then 20 else 18
     local brandIcon = icons.create(logoInput, {
         Name = "BrandIcon",
+        Role = "prominent",
         Size = UDim2.fromOffset(logoPx, logoPx),
         Position = UDim2.new(0, 0, 0.5, -math.floor(logoPx / 2)),
         ZIndex = 12,
@@ -182,7 +183,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "BrandTitle",
         Text = winTitle,
         Font = Enum.Font.GothamBold,
-        TextSize = math.max(14, textSize),
+        TextSize = math.max(style.Text.WindowTitle, textSize),
         TextColor3 = Color3.fromRGB(232, 232, 232),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -819,6 +820,12 @@ function window.new(framework: any, props: { [string]: any }?)
         _entriesByFlag = {} :: { [string]: any },
         _recentSearches = {} :: { any },
         _pins = {} :: { [string]: boolean },
+        _favoriteOrder = {} :: { string },
+        _favoriteCategories = {} :: { [string]: string },
+        _favoriteCategoryDefs = { uncategorized = { name = "Uncategorized", builtIn = true } } :: { [string]: any },
+        _favoriteLayout = "List",
+        _favoriteFilter = "all",
+        _favoriteDragConnections = {} :: { RBXScriptConnection },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
         _keybinds = {} :: { any },
@@ -1316,7 +1323,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     elseif anim then
                         row.ClipsDescendants = true
                         row.Size = UDim2.new(1, 0, 0, 0)
-                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
                         self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
                         end)
@@ -1330,7 +1337,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                         row.Visible = false
                     elseif anim then
                         row.ClipsDescendants = true
-                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, anim)
                         self._scope:delay(style.Timing.Toggle + 0.02, function()
                             if row.Parent and entry._visibilityToken == token then
                                 row.Visible = false
@@ -1549,6 +1556,28 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
             if entry._syncStar then entry._syncStar() end
         end
     end
+
+    if typeof(ws.favoriteOrder) == "table" then
+        self._favoriteOrder = {}
+        for _, flag in ipairs(ws.favoriteOrder) do
+            if typeof(flag) == "string" and flag ~= "" and not table.find(self._favoriteOrder, flag) then table.insert(self._favoriteOrder, flag) end
+        end
+    end
+    if typeof(ws.favoriteCategories) == "table" then
+        self._favoriteCategories = {}
+        for flag, id in pairs(ws.favoriteCategories) do
+            if typeof(flag) == "string" and typeof(id) == "string" and id ~= "" then self._favoriteCategories[flag] = id end
+        end
+    end
+    if typeof(ws.favoriteCategoryDefs) == "table" then
+        self._favoriteCategoryDefs = { uncategorized = { name = "Uncategorized", builtIn = true } }
+        for id, def in pairs(ws.favoriteCategoryDefs) do
+            if typeof(id) == "string" and id ~= "" and typeof(def) == "table" and typeof(def.name) == "string" and def.name ~= "" and id ~= "uncategorized" then
+                self._favoriteCategoryDefs[id] = { name = string.sub(def.name, 1, 32) }
+            end
+        end
+    end
+    if ws.favoriteLayout == "Grid" or ws.favoriteLayout == "List" then self._favoriteLayout = ws.favoriteLayout end
 
     if typeof(ws.categories) == "table" then
         self._pendingCategories = table.clone(ws.categories)
