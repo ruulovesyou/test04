@@ -575,6 +575,30 @@ function tab:CreateGrid(props: { [string]: any })
     return self:_ensureTargetGroup():CreateGrid(props)
 end
 
+function tab:CreateRadioGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateRadioGroup(props)
+end
+function tab:CreateCheckboxGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
+end
+function tab:CreatePriorityList(props: { [string]: any })
+    return self:_ensureTargetGroup():CreatePriorityList(props)
+end
+function tab:CreateAutocomplete(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateAutocomplete(props)
+end
+function tab:CreateImageViewer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateImageViewer(props)
+end
+
+function tab:CreateTagInput(props: any?) return self:_ensureTargetGroup():CreateTagInput(props) end
+function tab:CreateInlineConfirm(props: any?) return self:_ensureTargetGroup():CreateInlineConfirm(props) end
+function tab:CreateFilterChips(props: any?) return self:_ensureTargetGroup():CreateFilterChips(props) end
+function tab:CreateSearchableDropdown(props: any?) return self:_ensureTargetGroup():CreateSearchableDropdown(props) end
+function tab:CreateTextbox(props: any?) return self:_ensureTargetGroup():CreateTextbox(props) end
+function tab:CreateLabel(props: any?) return self:_ensureTargetGroup():CreateLabel(props) end
+function tab:CreateMultiSelectDropdown(props: any?) return self:_ensureTargetGroup():CreateMultiSelectDropdown(props) end
+
 function tab:CreateCustom(kind: string, props: any?)
     return self:_ensureTargetGroup():CreateCustom(kind, props)
 end

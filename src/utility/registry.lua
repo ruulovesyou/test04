@@ -17,6 +17,7 @@ export type ControlSpec = {
     options: { string }?,
     unit: string?,
     persist: boolean?,
+    normalize: ((any) -> any)?,
 }
 
 export type SetMeta = {
@@ -158,6 +159,7 @@ local function toColor3Safe(val: any): any
 end
 
 function registry:validate(spec: ControlSpec, val: any): any
+    if spec.normalize then return spec.normalize(val) end
     local t = spec.type
     if t == "toggle" or t == "check" then
         return if typeof(val) == "boolean" then val else (spec.default == true)

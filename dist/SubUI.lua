@@ -36,6 +36,178 @@ local function __require(target)
     return result
 end
 
+__getNode("src/components/autocomplete")
+__modules["src/components/autocomplete"] = function(script, require)
+-- src/components/autocomplete.lua
+-- Autocomplete Input with debounced local suggestions and generation-based stale cancellation
+
+local utility = script.Parent.Parent.utility
+local runtime = require(utility.runtime)
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+
+local autocomplete = {}
+autocomplete.__index = autocomplete
+
+function autocomplete.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("autocomplete", p)
+    local title = tostring(p.Title or p.title or "Autocomplete")
+    local suggestionsProp = p.Suggestions or p.suggestions or {}
+    local maxResults = if typeof(p.MaxResults) == "number" then math.max(1, math.floor(p.MaxResults)) else 8
+    local cb = p.Callback or p.callback
+
+    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), persist = p.Persist ~= false and p.persist ~= false })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
+    instance.list(rowMeta.controlSlot, { Padding = UDim.new(0, 3) })
+    local box = instance.create("TextBox", {
+        Name = "AutocompleteBox",
+        Size = UDim2.new(1, 0, 0, 28),
+        Text = tostring(reg:get(flag) or ""),
+        PlaceholderText = tostring(p.Placeholder or "Type to search..."),
+        TextSize = 12,
+        ClearTextOnFocus = false, TextEditable = true, Active = true, Interactable = true,
+        BorderSizePixel = 0,
+        Parent = rowMeta.controlSlot,
+    }) :: TextBox
+    instance.corner(box, 6)
+    tb:bind(box, "BackgroundColor3", "input")
+    tb:bind(box, "TextColor3", "text")
+
+    local gen = 0
+    local function querySuggestions(q: string): { string }
+        gen += 1
+        local myGen = gen
+        local raw = suggestionsProp
+        if typeof(raw) == "function" then
+            local ok, result = pcall(raw, q)
+            raw = if ok then result else {}
+        end
+        if myGen ~= gen or typeof(raw) ~= "table" then
+            return {}
+        end
+        local out = {}
+        local ql = string.lower(q)
+        for _, item in ipairs(raw) do
+            local s = tostring(item)
+            if ql == "" or string.find(string.lower(s), ql, 1, true) then
+                table.insert(out, s)
+                if #out >= maxResults then break end
+            end
+        end
+        return out
+    end
+
+    local results = instance.create("Frame", {
+        Name = "Suggestions", LayoutOrder = 2, Visible = false, BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0), Parent = rowMeta.controlSlot,
+    })
+    instance.list(results, { Padding = UDim.new(0, 2) })
+    local matches, rows = {}, {}
+    local selected, editing, pressing = 1, false, false
+    local function paint()
+        for i, btn in ipairs(rows) do
+            btn.Visible = matches[i] ~= nil
+            btn.Text = matches[i] or ""
+            runtime.tween(btn, runtime.Presets.Component, {
+                BackgroundTransparency = if i == selected then 0 else 0.65,
+            }, win._animations)
+        end
+    end
+    local function finish(value)
+        editing, pressing = false, false
+        gen += 1
+        results.Visible = false
+        box.Text = value
+        reg:set(flag, value)
+        if runtime.focusedBox() == box then box:ReleaseFocus(false) end
+    end
+    local function refresh()
+        if not editing then return end
+        local ticket = gen + 1
+        local found = querySuggestions(box.Text)
+        if gen ~= ticket or not editing then return end
+        table.clear(matches)
+        for i, item in ipairs(found) do
+            matches[i] = item
+            if rows[i] then continue end
+            local btn = instance.create("TextButton", {
+                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), TextSize = 12,
+                AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i, Parent = results,
+            })
+            rows[i] = btn
+            instance.corner(btn, 5)
+            tb:bind(btn, "BackgroundColor3", "selected")
+            tb:bind(btn, "TextColor3", "text")
+            btn.MouseEnter:Connect(function() selected = i; paint() end)
+            btn.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    pressing = true
+                    if matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+                end
+            end)
+            btn.MouseButton1Click:Connect(function()
+                if editing and matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+            end)
+        end
+        selected = 1
+        results.Visible = #matches > 0
+        results.Size = UDim2.new(1, 0, 0, #matches * 26)
+        paint()
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(refresh)
+    box.Focused:Connect(function() editing = true; refresh() end)
+    box.FocusLost:Connect(function(enter)
+        if not editing then return end
+        if enter then finish(matches[selected] or box.Text); return end
+        local ticket = gen
+        task.defer(function()
+            if box.Parent and editing and not pressing and ticket == gen and runtime.focusedBox() ~= box then finish(box.Text) end
+        end)
+    end)
+    if runtime.UserInputService then
+        instance.own(rowMeta.row, runtime.UserInputService.InputBegan:Connect(function(inp)
+            if not editing or runtime.focusedBox() ~= box or not instance.isInteractive(box) then return end
+            local k = inp.KeyCode
+            if k == Enum.KeyCode.Escape then finish(reg:get(flag) or "")
+            elseif k == Enum.KeyCode.Return or k == Enum.KeyCode.KeypadEnter then finish(matches[selected] or box.Text)
+            elseif #matches > 0 and (k == Enum.KeyCode.Up or k == Enum.KeyCode.Down) then
+                selected = (selected - 1 + (if k == Enum.KeyCode.Up then -1 else 1)) % #matches + 1
+                paint()
+            end
+        end))
+    end
+    instance.own(rowMeta.row, function() gen += 1; editing = false end)
+
+    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
+        box.Text = tostring(val or "")
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, val, old)
+        end
+    end))
+
+    local self = setmetatable({
+        _flag = flag,
+        _row = rowMeta.row,
+        _window = win,
+        _query = querySuggestions, _textBox = box, _results = results, _matches = matches,
+    }, autocomplete)
+    function self:Set(v: any, silent: boolean?) reg:set(flag, tostring(v or ""), {silentCallback = silent}) end
+    function self:Get(): string return tostring(reg:get(flag) or "") end
+    function self:GetSuggestions(q: string): { string } return querySuggestions(q) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    parentGroup:_registerElement(self, flag, title, "Autocomplete", p)
+    return self
+end
+
+return autocomplete
+end
+
 __getNode("src/components/button")
 __modules["src/components/button"] = function(script, require)
 -- src/components/button.lua
@@ -243,12 +415,27 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    local armedAt: number? = nil
+    local function cancelInline()
+        if armedAt then armedAt = nil; btn.Text = savedText; paintButton(true) end
+    end
+    btn.MouseLeave:Connect(cancelInline)
     btn.MouseButton1Click:Connect(function()
         if disabled or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
             return
         end
         if loading and resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
             return
+        end
+        if props.InlineConfirm then
+            local now = os.clock()
+            if not armedAt or now - armedAt > 4 then
+                armedAt = now
+                btn.Text = props.ConfirmText or "Confirm?"
+                runtime.tween(btn, runtime.Presets.Component, { BackgroundColor3 = tb:get("hover") }, window._animations)
+                return
+            end
+            cancelInline()
         end
         if needsConfirm then
             local cTbl = if typeof(confirmCfg) == "table" then confirmCfg else {}
@@ -273,6 +460,48 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     instance.own(rowMeta.row, tb:onChange(function()
         paintButton(false)
     end))
+
+    local secondaryActions = props.SecondaryActions or props.secondaryActions
+    if typeof(secondaryActions) == "table" and #secondaryActions > 0 then
+        local splitBtn = instance.create("TextButton", {
+            Name = "SplitChevron",
+            Size = UDim2.fromOffset(22, 28),
+            Position = UDim2.new(1, -22, 0.5, -14),
+            Text = "▾",
+            TextSize = 11,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            Parent = rowMeta.controlSlot,
+        }) :: TextButton
+        instance.corner(splitBtn, 6)
+        tb:bind(splitBtn, "BackgroundColor3", "row")
+        tb:bind(splitBtn, "TextColor3", "muted")
+        btn.Size = UDim2.new(1, -26, 0, 28)
+        splitBtn.MouseButton1Click:Connect(function()
+            if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end
+            local menuItems = {}
+            for _, act in ipairs(secondaryActions) do
+                if typeof(act) == "table" then
+                    table.insert(menuItems, {
+                        label = tostring(act.Title or act.label or "Action"),
+                        icon = act.Icon or act.icon,
+                        destructive = act.Danger == true or act.destructive == true,
+                        disabled = act.Disabled == true or act.disabled == true,
+                        confirm = act.Confirm or act.confirm,
+                        onClick = function()
+                            local cb = act.Callback or act.onClick
+                            if typeof(cb) == "function" then
+                                pcall(cb)
+                            end
+                        end,
+                    })
+                end
+            end
+            if #menuItems > 0 and window._popover and window._popover.OpenContextMenu then
+                window._popover:OpenContextMenu(splitBtn, menuItems, { elementMenu = true })
+            end
+        end)
+    end
 
     paintButton(false)
     return self
@@ -432,6 +661,128 @@ function checkbox:Set(val: boolean) self._window._registry:set(self._flag, val) 
 function checkbox:Get(): boolean return self._window._registry:get(self._flag) end
 
 return checkbox
+end
+
+__getNode("src/components/checkboxGroup")
+__modules["src/components/checkboxGroup"] = function(script, require)
+-- src/components/checkboxGroup.lua
+-- Multi-select ordered unique Checkbox Group
+
+local utility = script.Parent.Parent.utility
+local runtime = require(utility.runtime)
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+
+local checkboxGroup = {}
+checkboxGroup.__index = checkboxGroup
+
+local function normalizeList(val: any, validSet: { [string]: boolean }): { string }
+    local out = {}
+    local seen = {}
+    if typeof(val) ~= "table" then return out end
+    for _, v in ipairs(val) do
+        local s = tostring(v)
+        if validSet[s] and not seen[s] then
+            seen[s] = true
+            table.insert(out, s)
+        end
+    end
+    return out
+end
+
+function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("checkboxGroup", p)
+    local title = tostring(p.Title or p.title or "Checkbox Group")
+    local rawOpts = p.Options or p.options or {}
+    local cb = p.Callback or p.callback
+
+    local options = {}
+    local validSet: { [string]: boolean } = {}
+    for _, item in ipairs(rawOpts) do
+        if typeof(item) == "string" then
+            table.insert(options, { Id = item, Title = item })
+            validSet[item] = true
+        elseif typeof(item) == "table" and (item.Id or item.id) then
+            local id = tostring(item.Id or item.id)
+            table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
+            validSet[id] = true
+        end
+    end
+
+    local def = normalizeList(p.Default or p.default or {}, validSet)
+    reg:register({ flag = flag, type = "checks", normalize = function(v) return normalizeList(v, validSet) end, default = def, persist = p.Persist ~= false and p.persist ~= false })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
+    local listFrame = instance.create("Frame", {
+        Name = "CheckboxOptions",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.list(listFrame, { FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+
+    local buttons: { [string]: TextButton } = {}
+    local function paint(arr: any)
+        local set = {}
+        if typeof(arr) == "table" then
+            for _, id in ipairs(arr) do set[id] = true end
+        end
+        for id, btn in pairs(buttons) do
+            tb:bind(btn, "BackgroundColor3", if set[id] then "selected" else "row")
+            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if set[id] then 0 else 0.32}, win._animations)
+            tb:bind(btn, "TextColor3", if set[id] then "text" else "muted")
+        end
+    end
+
+    for _, opt in ipairs(options) do
+        local btn = instance.create("TextButton", {
+            Name = "Check_" .. opt.Id,
+            Size = if p.Chips then UDim2.new(1 / #options, -5, 0, 26) else UDim2.new(1, 0, 0, 26),
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Text = opt.Title,
+            TextSize = 12,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            Parent = listFrame,
+        }) :: TextButton
+        instance.corner(btn, 6)
+        buttons[opt.Id] = btn
+        btn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
+            local cur = normalizeList(reg:get(flag), validSet)
+            local idx = table.find(cur, opt.Id)
+            if idx then
+                table.remove(cur, idx)
+            else
+                table.insert(cur, opt.Id)
+            end
+            reg:set(flag, cur)
+        end)
+    end
+
+    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
+        paint(val)
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, table.clone(val or {}), old)
+        end
+    end))
+    paint(reg:get(flag))
+
+    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, checkboxGroup)
+    function self:Set(v: any, silent: boolean?) reg:set(flag, normalizeList(v, validSet), {silentCallback = silent}) end
+    function self:Get(): { string } return table.clone(reg:get(flag) or {}) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    parentGroup:_registerElement(self, flag, title, "CheckboxGroup", p)
+    return self
+end
+
+return checkboxGroup
 end
 
 __getNode("src/components/colorpicker")
@@ -3022,6 +3373,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local registry = window._registry
     local resolved = table.clone(cs.resolve(window, "dropdown", props))
     local search = if props.Search ~= nil then props.Search else props.search
+    if search == nil then search = if props.Searchable ~= nil then props.Searchable else props.searchable end
     if search ~= nil then resolved.search = if search == true then "always" else search end
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
@@ -4222,6 +4574,12 @@ local console = require(script.Parent.console)
 local componentDescriptor = require(utility.componentDescriptor)
 local lifecycle = require(utility.lifecycle)
 local stackContainer = require(script.Parent.container)
+local radioGroup = require(script.Parent.radioGroup)
+local checkboxGroup = require(script.Parent.checkboxGroup)
+local priorityList = require(script.Parent.priorityList)
+local autocomplete = require(script.Parent.autocomplete)
+local imageViewer = require(script.Parent.imageViewer)
+local tagInput = require(script.Parent.tagInput)
 local group = {}
 group.__index = group
 
@@ -4428,6 +4786,12 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
                 local cur = table.find(grp._elements, elem)
                 if cur and cur < #grp._elements then elem:MoveTo(cur + 1) end
             end
+        end
+        if elem._row and not elem.Destroy then
+            function elem:Destroy() elem._row:Destroy() end
+        end
+        if elem._row and not elem.Remove then
+            function elem:Remove() elem:Destroy() end
         end
         if elem.Locked == nil then
             elem.Locked = false
@@ -4775,7 +5139,163 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
     return #flagsToReset
 end
 
+function group:_widgetFlag(kind: string, props: any): string
+    return table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+end
+
+function group:CreateRadioGroup(props: { [string]: any }?)
+    return radioGroup.new(self, props or {})
+end
+function group:CreateCheckboxGroup(props: { [string]: any }?)
+    return checkboxGroup.new(self, props or {})
+end
+function group:CreatePriorityList(props: { [string]: any }?)
+    return priorityList.new(self, props or {})
+end
+function group:CreateAutocomplete(props: { [string]: any }?)
+    return autocomplete.new(self, props or {})
+end
+function group:CreateImageViewer(props: { [string]: any }?)
+    return imageViewer.new(self, props or {})
+end
+
+function group:CreateTagInput(props: any?) return tagInput.new(self, props or {}) end
+function group:CreateInlineConfirm(props: any?)
+    local p = table.clone(props or {})
+    p.InlineConfirm = true
+    return self:CreateButton(p)
+end
+function group:CreateFilterChips(props: any?)
+    local p = table.clone(props or {})
+    p.Chips = true
+    return self:CreateCheckboxGroup(p)
+end
+function group:CreateSearchableDropdown(props: any?)
+    local p = table.clone(props or {})
+    p.Search = true
+    return self:CreateDropdown(p)
+end
+function group:CreateMultiSelectDropdown(props: any?)
+    local p = table.clone(props or {})
+    p.Multi = true
+    return self:CreateDropdown(p)
+end
+group.CreateTextbox = group.CreateInput
+group.CreateLabel = group.CreateText
+
 return group
+end
+
+__getNode("src/components/imageViewer")
+__modules["src/components/imageViewer"] = function(script, require)
+-- src/components/imageViewer.lua
+-- Display-only Image Viewer (radius 3, hover token / dark brightness 38, gap 5, ZeroAsset/asset guard)
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local componentRow = require(utility.componentRow)
+
+local imageViewer = {}
+imageViewer.__index = imageViewer
+
+local ASSET_SCHEME = "rbx" .. "assetid://"
+
+local function sanitizeAsset(raw: any, isZeroAsset: boolean): (boolean, string?)
+    if isZeroAsset then
+        return false, "zero_asset_mode"
+    end
+    if typeof(raw) == "number" and raw > 0 and raw == math.floor(raw) then
+        return true, ASSET_SCHEME .. tostring(raw)
+    end
+    if typeof(raw) == "string" then
+        local digits = string.match(raw, "^" .. ASSET_SCHEME .. "(%d+)$")
+        if digits then
+            return true, ASSET_SCHEME .. digits
+        end
+    end
+    return false, "denied_asset"
+end
+
+function imageViewer.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local title = tostring(p.Title or p.title or "Image Preview")
+    local height = if typeof(p.Height) == "number" then math.clamp(p.Height, 60, 420) else 160
+    local minZoom = if typeof(p.MinZoom) == "number" then math.max(0.5, p.MinZoom) else 1
+    local maxZoom = if typeof(p.MaxZoom) == "number" then math.max(minZoom, p.MaxZoom) else 4
+    local zoom = minZoom
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, { title = title, stacked = true })
+    local card = instance.create("Frame", {
+        Name = "ImageViewerCard",
+        Size = UDim2.new(1, 0, 0, height),
+        ClipsDescendants = true,
+        BorderSizePixel = 0,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.corner(card, 3)
+    tb:bind(card, "BackgroundColor3", "hover")
+
+    local okAsset, resolvedAsset = sanitizeAsset(p.Asset or p.asset, runtime.isZeroAsset(win._zeroAsset))
+    local img = instance.create("ImageLabel", {
+        Name = "PreviewImage",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Image = if okAsset and resolvedAsset then resolvedAsset else "",
+        ScaleType = Enum.ScaleType.Fit,
+        Visible = okAsset,
+        Parent = card,
+    }) :: ImageLabel
+
+    if not okAsset then
+        local ph = instance.create("TextLabel", {
+            Name = "Placeholder",
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            Text = "Image unavailable (" .. tostring(resolvedAsset) .. ")",
+            TextSize = 11,
+            Parent = card,
+        }) :: TextLabel
+        tb:bind(ph, "TextColor3", "muted")
+    end
+
+    local self = setmetatable({
+        _row = rowMeta.row,
+        _window = win,
+        _isPlaceholder = not okAsset,
+    }, imageViewer)
+    function self:SetZoom(z: number)
+        zoom = math.clamp(z, minZoom, maxZoom)
+        runtime.tween(img, runtime.Presets.Component, {Size = UDim2.fromScale(zoom, zoom)}, win._animations)
+        if p.Callback then pcall(p.Callback, zoom) end
+    end
+    function self:GetZoom(): number return zoom end
+    function self:IsPlaceholder(): boolean return not okAsset end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    if okAsset then
+        local zoomButton = instance.create("TextButton", {
+            Name = "Zoom", Text = "+", TextSize = 16, BorderSizePixel = 0,
+            Position = UDim2.new(1, -30, 0, 4), Size = UDim2.fromOffset(26, 26), Parent = card,
+        })
+        instance.corner(zoomButton, 6)
+        tb:bind(zoomButton, "BackgroundColor3", "panel")
+        tb:bind(zoomButton, "TextColor3", "text")
+        zoomButton.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) then return end
+            self:SetZoom(if zoom >= maxZoom then minZoom else zoom + 1)
+            zoomButton.Text = if zoom >= maxZoom then "−" else "+"
+        end)
+    end
+    parentGroup:_registerElement(self, nil, title, "ImageViewer", p)
+    return self
+end
+
+return imageViewer
 end
 
 __getNode("src/components/input")
@@ -4790,6 +5310,7 @@ local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
+local units = require(utility.units)
 local componentSettings = require(script.Parent.componentSettings)
 
 local input = {}
@@ -5207,10 +5728,29 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         syncPlaceholderAndClear()
     end
 
+    local unitDefs = props.Units or props.units
+    local defaultUnit = props.DefaultUnit or props.defaultUnit
+    local scrubbable = isNumeric and (props.Scrubbable == true or props.scrubbable == true)
+    local scrubSensitivity = tonumber(props.ScrubSensitivity or props.scrubSensitivity) or 1
+    local scrubPrecision = tonumber(props.ScrubPrecision or props.scrubPrecision) or (if typeof(step) == "number" and step > 0 then step else 1)
+
     local function commitValue(candidate: string)
         if isNumeric then
-            local num = tonumber((candidate:gsub("%s+", "")))
-            if num then
+            local num: number? = nil
+            if typeof(unitDefs) == "table" and #unitDefs > 0 then
+                local okU, parsed, errU = units.parse(candidate, unitDefs)
+                if okU and parsed ~= nil then
+                    num = parsed
+                else
+                    setError(tostring(errU or "Invalid unit"))
+                    local cur = registry:get(flag)
+                    setDisplayText(if typeof(cur) == "number" then units.format(cur, unitDefs, defaultUnit) else tostring(cur))
+                    return
+                end
+            else
+                num = tonumber((candidate:gsub("%s+", "")))
+            end
+            if num and num == num and num ~= math.huge and num ~= -math.huge then
                 local clamped = snapNumber(num)
                 if typeof(validator) == "function" then
                     local okVal, errMsg = validator(clamped)
@@ -5220,8 +5760,11 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                     end
                 end
                 setError(nil)
+                local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
+                    then units.format(clamped, unitDefs, defaultUnit)
+                    else tostring(clamped)
                 if clamped == registry:get(flag) then
-                    setDisplayText(tostring(clamped))
+                    setDisplayText(disp)
                 else
                     registry:set(flag, clamped)
                 end
@@ -5299,6 +5842,61 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         paintField(true)
     end)
 
+    if scrubbable and runtime.UserInputService then
+        local uis = runtime.UserInputService
+        local scrubbing = false
+        local pointer: InputObject? = nil
+        local scrubMoved = false
+        local scrubStartX = 0
+        local scrubStartVal = 0
+        local throttledScrub, scrubCtrl = runtime.frameThrottle(function(dx: number)
+            local nextVal = snapNumber(scrubStartVal + (dx * 0.25 * scrubSensitivity * scrubPrecision))
+            registry:set(flag, nextVal)
+        end, { flushOnCancel = false })
+        instance.own(row, scrubCtrl.cancel)
+
+        boxFrame.InputBegan:Connect(function(inp)
+            if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)
+                and not scrubbing and instance.isInteractive(row) and window._popover:CanInteract(row) then
+                pointer = inp
+                scrubbing = true
+                scrubMoved = false
+                scrubStartX = inp.Position.X
+                scrubStartVal = tonumber(registry:get(flag)) or 0
+            end
+        end)
+        instance.own(row, uis.InputChanged:Connect(function(inp)
+            if not scrubbing then return end
+            if inp == pointer or (pointer and pointer.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement) then
+                local dx = inp.Position.X - scrubStartX
+                if not scrubMoved and math.abs(dx) > 4 then
+                    scrubMoved = true
+                end
+                if scrubMoved then
+                    throttledScrub(dx)
+                end
+            end
+        end))
+        instance.own(row, uis.InputEnded:Connect(function(inp)
+            if not scrubbing then return end
+            if inp == pointer then
+                pointer = nil
+                scrubbing = false
+                if scrubMoved then
+                    scrubCtrl.flush()
+                end
+            end
+        end))
+        instance.own(row, uis.InputBegan:Connect(function(inp)
+            if scrubbing and inp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
+                scrubbing = false
+                scrubMoved = false
+                scrubCtrl.cancel()
+                registry:set(flag, scrubStartVal)
+            end
+        end))
+    end
+
     textBox.Focused:Connect(function()
         fieldFocused = true
         lastSubmitted = false
@@ -5331,7 +5929,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     instance.own(row, registry:on(flag, function(val, old, meta)
-        setDisplayText(tostring(val or ""))
+        setDisplayText(if typeof(val) == "number" and typeof(unitDefs) == "table" then units.format(val, unitDefs, defaultUnit) else tostring(val or ""))
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
@@ -8508,6 +9106,337 @@ end
 return popover
 end
 
+__getNode("src/components/priorityList")
+__modules["src/components/priorityList"] = function(script, require)
+-- src/components/priorityList.lua
+-- Ordered permutation Priority List with direct mouse/touch drag reorder.
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+local runtime = require(utility.runtime)
+
+local priorityList = {}
+priorityList.__index = priorityList
+
+local function normalizePermutation(val: any, declaredIds: { string }): { string }
+    local validSet: { [string]: boolean } = {}
+    for _, id in ipairs(declaredIds) do validSet[id] = true end
+    local out = {}
+    local seen = {}
+    if typeof(val) == "table" then
+        for _, v in ipairs(val) do
+            local s = tostring(v)
+            if validSet[s] and not seen[s] then
+                seen[s] = true
+                table.insert(out, s)
+            end
+        end
+    end
+    for _, id in ipairs(declaredIds) do
+        if not seen[id] then
+            seen[id] = true
+            table.insert(out, id)
+        end
+    end
+    return out
+end
+
+local function sameOrder(a: { string }, b: { string }): boolean
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i] ~= b[i] then return false end
+    end
+    return true
+end
+
+function priorityList.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("priorityList", p)
+    local title = tostring(p.Title or p.title or "Priority List")
+    local rawItems = p.Items or p.items or {}
+    local cb = p.Callback or p.callback
+
+    local declaredIds: { string } = {}
+    local labels: { [string]: string } = {}
+    for _, item in ipairs(rawItems) do
+        if typeof(item) == "string" then
+            table.insert(declaredIds, item)
+            labels[item] = item
+        elseif typeof(item) == "table" and (item.Id or item.id) then
+            local id = tostring(item.Id or item.id)
+            table.insert(declaredIds, id)
+            labels[id] = tostring(item.Title or item.title or id)
+        end
+    end
+
+    local def = normalizePermutation(p.Default or p.default, declaredIds)
+    reg:register({ flag = flag, type = "priority", normalize = function(v) return normalizePermutation(v, declaredIds) end, default = def, persist = p.Persist ~= false and p.persist ~= false })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
+    local listFrame = instance.create("Frame", {
+        Name = "PriorityItems",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+
+    local dragCleanup: (() -> ())? = nil
+    instance.own(rowMeta.row, function() if dragCleanup then dragCleanup() end end)
+
+    local function render(order: { string })
+        if dragCleanup then dragCleanup(); dragCleanup = nil end
+        for _, ch in ipairs(listFrame:GetChildren()) do
+            if ch:IsA("GuiObject") then ch:Destroy() end
+        end
+
+        for idx, id in ipairs(order) do
+            local itemRow = instance.create("Frame", {
+                Name = "Prio_" .. id,
+                Size = UDim2.new(1, 0, 0, 26),
+                BorderSizePixel = 0,
+                Active = true,
+                Parent = listFrame,
+            }) :: Frame
+            instance.corner(itemRow, 6)
+            tb:bind(itemRow, "BackgroundColor3", "row")
+            local lbl = instance.create("TextLabel", {
+                Size = UDim2.new(1, -16, 1, 0),
+                Position = UDim2.fromOffset(8, 0),
+                BackgroundTransparency = 1,
+                Text = tostring(idx) .. ". " .. (labels[id] or id),
+                TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = itemRow,
+            }) :: TextLabel
+            tb:bind(lbl, "TextColor3", "text")
+
+            local uis = runtime.UserInputService
+            if uis then
+                itemRow.InputBegan:Connect(function(inp: InputObject)
+                    if dragCleanup or not instance.isInteractive(itemRow) or not win._popover:CanInteract(itemRow) then return end
+                    if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+                    local preview = table.clone(order)
+                    local startY = inp.Position.Y
+                    local dragging = false
+                    local moveConn: RBXScriptConnection? = nil
+                    local endConn: RBXScriptConnection? = nil
+
+                    local function stopDrag()
+                        if moveConn then pcall(function() (moveConn :: RBXScriptConnection):Disconnect() end); moveConn = nil end
+                        if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
+                        if dragging and itemRow.Parent then
+                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0 }, win._animations)
+                        end
+                        if dragCleanup == stopDrag then dragCleanup = nil end
+                    end
+                    dragCleanup = stopDrag
+
+                    local function updatePreview(pointerY: number)
+                        local currentIndex = table.find(preview, id)
+                        if not currentIndex then return end
+                        local targetIndex = 1
+                        for _, child in ipairs(listFrame:GetChildren()) do
+                            if child:IsA("GuiObject") and child ~= itemRow then
+                                local center = child.AbsolutePosition.Y + child.AbsoluteSize.Y * 0.5
+                                if pointerY > center then targetIndex += 1 end
+                            end
+                        end
+                        targetIndex = math.clamp(targetIndex, 1, #preview)
+                        if currentIndex == targetIndex then return end
+                        table.remove(preview, currentIndex)
+                        table.insert(preview, targetIndex, id)
+                        for previewIndex, previewId in ipairs(preview) do
+                            local child = listFrame:FindFirstChild("Prio_" .. previewId)
+                            if child and child:IsA("GuiObject") then
+                                child.LayoutOrder = previewIndex
+                                runtime.tween(child, runtime.Presets.Fast, {
+                                    BackgroundTransparency = if previewId == id then 0.15 else 0,
+                                }, win._animations)
+                            end
+                        end
+                    end
+
+                    moveConn = uis.InputChanged:Connect(function(change: InputObject)
+                        local isMouseMove = inp.UserInputType == Enum.UserInputType.MouseButton1 and change.UserInputType == Enum.UserInputType.MouseMovement
+                        local isTouchMove = change.UserInputType == Enum.UserInputType.Touch and change == inp
+                        if not isMouseMove and not isTouchMove then return end
+                        local pointerY = change.Position.Y
+                        if not dragging and math.abs(pointerY - startY) >= 6 then
+                            dragging = true
+                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0.15 }, win._animations)
+                        end
+                        if dragging then updatePreview(pointerY) end
+                    end)
+                    endConn = uis.InputEnded:Connect(function(ended: InputObject)
+                        if ended ~= inp then return end
+                        local finalOrder = table.clone(preview)
+                        local changed = dragging and not sameOrder(finalOrder, order)
+                        stopDrag()
+                        if changed then reg:set(flag, finalOrder) end
+                    end)
+                end)
+            end
+        end
+    end
+
+    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
+        local norm = normalizePermutation(val, declaredIds)
+        render(norm)
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, table.clone(norm), old)
+        end
+    end))
+    render(normalizePermutation(reg:get(flag), declaredIds))
+
+    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, priorityList)
+    function self:Set(v: any, silent: boolean?) reg:set(flag, normalizePermutation(v, declaredIds), {silentCallback = silent}) end
+    function self:Get(): { string } return normalizePermutation(reg:get(flag), declaredIds) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy()
+        if dragCleanup then dragCleanup(); dragCleanup = nil end
+        pcall(function() rowMeta.row:Destroy() end)
+    end
+    parentGroup:_registerElement(self, flag, title, "PriorityList", p)
+    return self
+end
+
+return priorityList
+end
+
+__getNode("src/components/radioGroup")
+__modules["src/components/radioGroup"] = function(script, require)
+-- src/components/radioGroup.lua
+-- Single-select Radio Group (radius 6, hover token / dark brightness 40, gap 5)
+
+local utility = script.Parent.Parent.utility
+local runtime = require(utility.runtime)
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+
+local radioGroup = {}
+radioGroup.__index = radioGroup
+
+local function normalizeOptions(raw: any): { { Id: string, Title: string } }
+    local out = {}
+    if typeof(raw) ~= "table" then return out end
+    for _, item in ipairs(raw) do
+        if typeof(item) == "string" then
+            table.insert(out, { Id = item, Title = item })
+        elseif typeof(item) == "table" and (item.Id or item.id) then
+            local id = tostring(item.Id or item.id)
+            table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+        end
+    end
+    return out
+end
+
+function radioGroup.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("radioGroup", p)
+    local title = tostring(p.Title or p.title or "Radio Group")
+    local options = normalizeOptions(p.Options or p.options)
+    local allowNone = p.AllowNone == true or p.allowNone == true
+    local defaultVal = p.Default or p.default or (if not allowNone and options[1] then options[1].Id else nil)
+    local cb = p.Callback or p.callback
+
+    local optIds = {}
+    for _, o in ipairs(options) do table.insert(optIds, o.Id) end
+
+    reg:register({
+        flag = flag,
+        type = "radio",
+        normalize = function(v)
+            if allowNone and (v == nil or v == "") then return "" end
+            return if table.find(optIds, v) then v else optIds[1]
+        end,
+        default = defaultVal,
+        options = if #optIds > 0 then optIds else nil,
+        persist = p.Persist ~= false and p.persist ~= false,
+    })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, {
+        flag = flag,
+        title = title,
+        stacked = true,
+        hideAccessories = p.HideAccessories == true,
+    })
+
+    local listFrame = instance.create("Frame", {
+        Name = "RadioOptions",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+
+    local buttons: { [string]: TextButton } = {}
+    local function paint(selectedId: any)
+        for id, btn in pairs(buttons) do
+            local isSel = (id == selectedId)
+            tb:bind(btn, "BackgroundColor3", if isSel then "selected" else "hover")
+            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if isSel then 0 else 0.32}, win._animations)
+            tb:bind(btn, "TextColor3", if isSel then "text" else "muted")
+        end
+    end
+
+    for _, opt in ipairs(options) do
+        local btn = instance.create("TextButton", {
+            Name = "Radio_" .. opt.Id,
+            Size = UDim2.new(1, 0, 0, 26),
+            Text = opt.Title,
+            TextSize = 12,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            Parent = listFrame,
+        }) :: TextButton
+        instance.corner(btn, 6)
+        buttons[opt.Id] = btn
+        btn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
+            local cur = reg:get(flag)
+            if cur == opt.Id and allowNone then
+                reg:set(flag, nil)
+            else
+                reg:set(flag, opt.Id)
+            end
+        end)
+    end
+
+    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
+        paint(val)
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, val, old)
+        end
+    end))
+    paint(reg:get(flag))
+
+    local self = setmetatable({
+        _flag = flag,
+        _row = rowMeta.row,
+        _window = win,
+        _options = options,
+    }, radioGroup)
+    function self:Set(v: any, silent: boolean?) reg:set(flag, v, {silentCallback = silent}) end
+    function self:Get(): any return reg:get(flag) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    parentGroup:_registerElement(self, flag, title, "RadioGroup", p)
+    return self
+end
+
+return radioGroup
+end
+
 __getNode("src/components/searchPortal")
 __modules["src/components/searchPortal"] = function(script, require)
 -- src/components/searchPortal.lua
@@ -10782,6 +11711,7 @@ local runtime = require(utility.runtime)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
+local units = require(utility.units)
 local componentSettings = require(script.Parent.componentSettings)
 
 local slider = {}
@@ -11324,12 +12254,21 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             end
             updateHoverAccessories(true)
             if syncingInput then return end
-            local cleaned = (valueInput.Text:gsub("%s+", ""))
-            if unit ~= "" then
-                cleaned = cleaned:gsub(unit:gsub("([^%w])", "%%%1") .. "$", "")
+            local unitDefs = props.Units or props.units
+            local num: number? = nil
+            if typeof(unitDefs) == "table" and #unitDefs > 0 then
+                local okU, parsed = units.parse(valueInput.Text, unitDefs)
+                if okU and parsed ~= nil then
+                    num = parsed
+                end
+            else
+                local cleaned = (valueInput.Text:gsub("%s+", ""))
+                if unit ~= "" then
+                    cleaned = cleaned:gsub(unit:gsub("([^%w])", "%%%1") .. "$", "")
+                end
+                num = tonumber(cleaned)
             end
-            local num = tonumber(cleaned)
-            if num then
+            if num and num == num and num ~= math.huge and num ~= -math.huge then
                 local nextVal = snapVal(num)
                 if nextVal == registry:get(flag) then
                     updateDisplay(nextVal, false)
@@ -11969,11 +12908,123 @@ function tab:CreateGrid(props: { [string]: any })
     return self:_ensureTargetGroup():CreateGrid(props)
 end
 
+function tab:CreateRadioGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateRadioGroup(props)
+end
+function tab:CreateCheckboxGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
+end
+function tab:CreatePriorityList(props: { [string]: any })
+    return self:_ensureTargetGroup():CreatePriorityList(props)
+end
+function tab:CreateAutocomplete(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateAutocomplete(props)
+end
+function tab:CreateImageViewer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateImageViewer(props)
+end
+
+function tab:CreateTagInput(props: any?) return self:_ensureTargetGroup():CreateTagInput(props) end
+function tab:CreateInlineConfirm(props: any?) return self:_ensureTargetGroup():CreateInlineConfirm(props) end
+function tab:CreateFilterChips(props: any?) return self:_ensureTargetGroup():CreateFilterChips(props) end
+function tab:CreateSearchableDropdown(props: any?) return self:_ensureTargetGroup():CreateSearchableDropdown(props) end
+function tab:CreateTextbox(props: any?) return self:_ensureTargetGroup():CreateTextbox(props) end
+function tab:CreateLabel(props: any?) return self:_ensureTargetGroup():CreateLabel(props) end
+function tab:CreateMultiSelectDropdown(props: any?) return self:_ensureTargetGroup():CreateMultiSelectDropdown(props) end
+
 function tab:CreateCustom(kind: string, props: any?)
     return self:_ensureTargetGroup():CreateCustom(kind, props)
 end
 
 return tab
+end
+
+__getNode("src/components/tagInput")
+__modules["src/components/tagInput"] = function(script, require)
+-- Enter adds a unique tag. Each row removes its own value.
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local componentRow = require(utility.componentRow)
+local tagInput = {}
+
+function tagInput.new(group: any, p: any)
+    local win = group._window
+    local reg, tb = win._registry, win._themeBinder
+    local flag = p.Flag or p.flag or group:_widgetFlag("tags", p)
+    local title = p.Title or p.Name or "Tags"
+    local function normalize(values)
+        local list = {}
+        if typeof(values) == "table" then
+            for _, value in ipairs(values) do
+                if typeof(value) ~= "string" then continue end
+                local tag = value:match("^%s*(.-)%s*$")
+                if tag ~= "" and not table.find(list, tag) then table.insert(list, tag) end
+                if #list >= (p.MaxTags or 24) then break end
+            end
+        end
+        return list
+    end
+    reg:register({ flag = flag, type = "tags", normalize = normalize, default = p.Default or {},
+        persist = p.Persist ~= false and p.persist ~= false })
+    local row = componentRow.create(win, group._container, p, { flag = flag, title = title, stacked = true })
+    instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
+    local box = instance.create("TextBox", {
+        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", TextSize = 12,
+        Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
+        PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
+    })
+    instance.corner(box, 6)
+    tb:bind(box, "BackgroundColor3", "input")
+    tb:bind(box, "TextColor3", "text")
+    local self = { _row = row.row, _flag = flag, _textBox = box, _window = win }
+    function self:Get() return table.clone(reg:get(flag)) end
+    function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
+    function self:RemoveTag(tag)
+        local values = self:Get()
+        local index = table.find(values, tag)
+        if index then table.remove(values, index); self:Set(values) end
+    end
+    local rows = {}
+    local function paint(values)
+        for i, value in ipairs(values) do
+            if not rows[i] then
+                local item = instance.create("TextButton", {
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, TextSize = 12,
+                    TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
+                })
+                rows[i] = item
+                instance.corner(item, 5)
+                tb:bind(item, "BackgroundColor3", "hover")
+                tb:bind(item, "TextColor3", "text")
+                item.MouseButton1Click:Connect(function()
+                    if instance.isInteractive(item) then self:RemoveTag(self:Get()[i]) end
+                end)
+            end
+            rows[i].Visible = true
+            rows[i].Text = "×  " .. value
+            runtime.tween(rows[i], runtime.Presets.Component, {BackgroundTransparency = 0.3}, win._animations)
+        end
+        for i = #values + 1, #rows do rows[i].Visible = false end
+    end
+    box.FocusLost:Connect(function(enter)
+        if enter and instance.isInteractive(box) then
+            local values = self:Get()
+            table.insert(values, box.Text)
+            box.Text = ""
+            self:Set(values)
+        end
+    end)
+    instance.own(row.row, reg:on(flag, function(value, old, meta)
+        paint(value)
+        local cb = p.Callback or p.callback
+        if cb and not (meta and meta.silentCallback) then pcall(cb, table.clone(value), old) end
+    end))
+    paint(self:Get())
+    group:_registerElement(self, flag, title, "TagInput", p)
+    return self
+end
+return tagInput
 end
 
 __getNode("src/components/toggle")
@@ -14311,6 +15362,18 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         _disabledOverlay = nil :: TextButton?,
     }
     table.insert(self._controlEntries, entry)
+    instance.own(row, function()
+        local idx = table.find(self._controlEntries, entry)
+        if idx then table.remove(self._controlEntries, idx) end
+        if flag and self._entriesByFlag[flag] == entry then
+            self._entriesByFlag[flag] = nil
+            self._registry:unregister(flag)
+        end
+        if grp and grp._elements then
+            local i = table.find(grp._elements, elem)
+            if i then table.remove(grp._elements, i) end
+        end
+    end)
     if flag and flag ~= "" then
         self._entriesByFlag[flag] = entry
     end
@@ -15116,6 +16179,26 @@ end
 
 function window:CreateSection(propsOrTitle: any, optionalIcon: any)
     return self:CreateCategory(propsOrTitle, optionalIcon)
+end
+
+function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)
+    local index = 1
+    local options = opts or {}
+    local tour: any = {}
+    local function emitStep()
+        local step = steps[index]
+        if not step then return end
+        self:Notify({ Title = step.Title or "Guide", Content = step.Text, Text = step.Text })
+        if options.OnStep then pcall(options.OnStep, index, step) end
+    end
+    function tour:GetStep() return index end
+    function tour:Next()
+        if index < #steps then index += 1; emitStep() else if options.OnFinish then pcall(options.OnFinish, "completed") end end
+    end
+    function tour:Previous() index = math.max(1, index - 1); emitStep() end
+    function tour:Cancel() if options.OnFinish then pcall(options.OnFinish, "cancelled") end end
+    emitStep()
+    return tour
 end
 
 function window:Notify(props: any) self._notification:Notify(props) end
@@ -24174,6 +25257,7 @@ export type ControlSpec = {
     options: { string }?,
     unit: string?,
     persist: boolean?,
+    normalize: ((any) -> any)?,
 }
 
 export type SetMeta = {
@@ -24315,6 +25399,7 @@ local function toColor3Safe(val: any): any
 end
 
 function registry:validate(spec: ControlSpec, val: any): any
+    if spec.normalize then return spec.normalize(val) end
     local t = spec.type
     if t == "toggle" or t == "check" then
         return if typeof(val) == "boolean" then val else (spec.default == true)
@@ -28032,6 +29117,84 @@ function trustEngine.resetForTest()
 end
 
 return trustEngine
+end
+
+__getNode("src/utility/units")
+__modules["src/utility/units"] = function(script, require)
+-- src/utility/units.lua
+-- Canonical unit conversion and formatting shared by Input and Slider
+
+local units = {}
+
+export type UnitDef = {
+    Suffix: string,
+    Factor: number,
+    Label: string?,
+}
+
+function units.findCanonical(defs: { UnitDef }?): UnitDef?
+    if typeof(defs) ~= "table" then return nil end
+    for _, u in ipairs(defs) do
+        if typeof(u) == "table" and u.Factor == 1 then
+            return u
+        end
+    end
+    return defs[1]
+end
+
+function units.parse(raw: string, defs: { UnitDef }): (boolean, number?, string?)
+    if typeof(raw) ~= "string" then
+        return false, nil, "expected_string"
+    end
+    local trimmed = string.match(raw, "^%s*(.-)%s*$") or ""
+    if trimmed == "" then
+        return false, nil, "empty_input"
+    end
+    local numStr, suffix = string.match(trimmed, "^([%+%-]?%d*%.?%d+[eE]?[%+%-]?%d*)%s*(.*)$")
+    if not numStr then
+        return false, nil, "invalid_number"
+    end
+    local n = tonumber(numStr)
+    if n == nil or n ~= n or n == math.huge or n == -math.huge then
+        return false, nil, "non_finite_number"
+    end
+    if suffix == nil or suffix == "" then
+        local canon = units.findCanonical(defs)
+        local factor = if canon and typeof(canon.Factor) == "number" and canon.Factor > 0 then canon.Factor else 1
+        return true, n * factor, nil
+    end
+    for _, u in ipairs(defs) do
+        if typeof(u) == "table" and u.Suffix == suffix then
+            if typeof(u.Factor) ~= "number" or u.Factor <= 0 or u.Factor ~= u.Factor then
+                return false, nil, "invalid_unit_factor"
+            end
+            return true, n * u.Factor, nil
+        end
+    end
+    return false, nil, "unknown_unit_suffix"
+end
+
+function units.format(canonicalVal: number, defs: { UnitDef }, targetSuffix: string?, precision: number?): string
+    local chosen: UnitDef? = nil
+    if targetSuffix then
+        for _, u in ipairs(defs) do
+            if u.Suffix == targetSuffix then
+                chosen = u
+                break
+            end
+        end
+    end
+    chosen = chosen or units.findCanonical(defs)
+    local factor = if chosen and typeof(chosen.Factor) == "number" and chosen.Factor > 0 then chosen.Factor else 1
+    local suf = if chosen and chosen.Suffix then chosen.Suffix else ""
+    local display = canonicalVal / factor
+    if typeof(precision) == "number" and precision > 0 then
+        display = math.round(display / precision) * precision
+    end
+    return tostring(display) .. suf
+end
+
+return units
 end
 
 __getNode("src/utility/updateManager")

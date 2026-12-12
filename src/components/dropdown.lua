@@ -369,6 +369,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local registry = window._registry
     local resolved = table.clone(cs.resolve(window, "dropdown", props))
     local search = if props.Search ~= nil then props.Search else props.search
+    if search == nil then search = if props.Searchable ~= nil then props.Searchable else props.searchable end
     if search ~= nil then resolved.search = if search == true then "always" else search end
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")

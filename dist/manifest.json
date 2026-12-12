@@ -1,10 +1,19 @@
 {
   "version": "19.1",
-  "bundleSha256": "cb1d3797d87304158a4315ec408015f9a64399dc91ac4364441240203dc2e79e",
+  "bundleSha256": "0aae5f0aea6713328f3e62445c6132dd764028aeb3faa703c1427c5e36aaa269",
   "modules": [
     {
+      "id": "src/components/autocomplete",
+      "sha256": "7fc9d607c331236132997fd0041545ce2d4655c5c122706b3f81634b099a3b02",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
       "id": "src/components/button",
-      "sha256": "f9b93e67303f4714474023492a7cfd893aa46de508431745803ecf1e5f7696a3",
+      "sha256": "4981cdf3218e722cdbb56d4640c8c7e816f18612bdb7bc7e6021aaf1c43ca2cc",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",
@@ -21,6 +30,15 @@
         "src/utility/componentRow",
         "src/utility/componentStyle",
         "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/checkboxGroup",
+      "sha256": "7b6cd8d4a2d7ace733d1bd278fb6026d3d97d995a720bd2f6d330f4a2c742810",
+      "requires": [
+        "src/utility/componentRow",
         "src/utility/instance",
         "src/utility/runtime"
       ]
@@ -88,7 +106,7 @@
     },
     {
       "id": "src/components/dropdown",
-      "sha256": "4574cbc7e0d0a095dc955bb143068532798e86f1595e3206c96577582699ce5c",
+      "sha256": "302f17181c2f538384c66defa81806643c6c12e5073c934d7c3defe8b79459ed",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",
@@ -123,21 +141,27 @@
     },
     {
       "id": "src/components/group",
-      "sha256": "c619d498648a99a19feb1847654f561abb9a0b021b639c3920ea485c53f162b7",
+      "sha256": "531fff34f743036d2560b092249b764e8717a80cdef8ee037611a3bc27490959",
       "requires": [
+        "src/components/autocomplete",
         "src/components/button",
         "src/components/checkbox",
+        "src/components/checkboxGroup",
         "src/components/colorpicker",
         "src/components/console",
         "src/components/container",
         "src/components/display",
         "src/components/dropdown",
         "src/components/dualSlider",
+        "src/components/imageViewer",
         "src/components/input",
         "src/components/keybind",
         "src/components/paragraph",
+        "src/components/priorityList",
+        "src/components/radioGroup",
         "src/components/segmented",
         "src/components/slider",
+        "src/components/tagInput",
         "src/components/toggle",
         "src/utility/componentDescriptor",
         "src/utility/icons",
@@ -148,8 +172,17 @@
       ]
     },
     {
+      "id": "src/components/imageViewer",
+      "sha256": "23d3a74135f6f857b3bb88935af8a915ba349651c534f371c2d5fe31ebe896d8",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
       "id": "src/components/input",
-      "sha256": "0dd44b5aeefdfff7344a8bfcfcd7ebc3627b2bf4f8a1b2ffbfe736c7c709c17b",
+      "sha256": "4ccb1825d676c8ec42d61c4c7ea24ee69a8e0f457858d9247b5c77ed8ff1622c",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",
@@ -157,7 +190,8 @@
         "src/utility/icons",
         "src/utility/instance",
         "src/utility/runtime",
-        "src/utility/style"
+        "src/utility/style",
+        "src/utility/units"
       ]
     },
     {
@@ -213,6 +247,24 @@
       ]
     },
     {
+      "id": "src/components/priorityList",
+      "sha256": "60a76f738ce84c43d0ce0e50a4472663f6af97334db4484748bece0fbe08b2bc",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/radioGroup",
+      "sha256": "759382dd8d267fe7e0829c3529441559a258fe70e0db2d003107d4e257750302",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
       "id": "src/components/searchPortal",
       "sha256": "4314defa2af32b67fa5c91228a4f95e5c6874672f04c513cbe179a2dd5fa9321",
       "requires": [
@@ -247,19 +299,20 @@
     },
     {
       "id": "src/components/slider",
-      "sha256": "6d779a4950f43c1571ec7800f0189183b8868c4ac623e01e455166feb06e4055",
+      "sha256": "100e2ac6fbb882d980aaed4c5e5491c9af0c6de5a37950985a3b4518bbe4de20",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",
         "src/utility/componentStyle",
         "src/utility/instance",
         "src/utility/runtime",
-        "src/utility/style"
+        "src/utility/style",
+        "src/utility/units"
       ]
     },
     {
       "id": "src/components/tab",
-      "sha256": "0ce5fc43545f6bff2aade90a4b29b7f88390952f4696d87a7ad8ba7bcbf7ae2e",
+      "sha256": "4910c66f47381f01dd51c3ebcaa7bf8aa979e4719843e62bf1c46af05c3bf288",
       "requires": [
         "src/components/group",
         "src/utility/icons",
@@ -267,6 +320,15 @@
         "src/utility/layoutEngine",
         "src/utility/runtime",
         "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/tagInput",
+      "sha256": "7ce05f084458b6e98f7c87b9da0c58bdf7289b0319a06f1f076f85dac65ed12f",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
       ]
     },
     {
@@ -307,7 +369,7 @@
     },
     {
       "id": "src/components/window",
-      "sha256": "e9b612488b25dea0974f352d97d1ac2f092deb80a36a47ff851baf608ae84080",
+      "sha256": "1adf4fd7875eae7b1536d5f8cc5c278ed5993a4a7fd1b4fbe4613f8e147d37e4",
       "requires": [
         "src/components/favoritesView",
         "src/components/notification",
@@ -567,7 +629,7 @@
     },
     {
       "id": "src/utility/registry",
-      "sha256": "94f0327c7e7161ddd694cfb6ec033cbe1898deebf0f192aba133b023e7be6eeb",
+      "sha256": "555097ac9f8546ed3b1d2786545f0685a60af8882e9b769b583529791ee1b193",
       "requires": [
         "src/utility/signal"
       ]
@@ -625,6 +687,11 @@
     {
       "id": "src/utility/trustEngine",
       "sha256": "898cc87a126ca292b7aa80c2c663e7a5b87ed39bdd6790c80c2e67f16e1ae35a",
+      "requires": []
+    },
+    {
+      "id": "src/utility/units",
+      "sha256": "d1e90c919ca5199e55c70587010314c363511d3aa772b7d5bd9d3ac22be91286",
       "requires": []
     },
     {

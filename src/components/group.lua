@@ -25,6 +25,12 @@ local console = require(script.Parent.console)
 local componentDescriptor = require(utility.componentDescriptor)
 local lifecycle = require(utility.lifecycle)
 local stackContainer = require(script.Parent.container)
+local radioGroup = require(script.Parent.radioGroup)
+local checkboxGroup = require(script.Parent.checkboxGroup)
+local priorityList = require(script.Parent.priorityList)
+local autocomplete = require(script.Parent.autocomplete)
+local imageViewer = require(script.Parent.imageViewer)
+local tagInput = require(script.Parent.tagInput)
 local group = {}
 group.__index = group
 
@@ -231,6 +237,12 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
                 local cur = table.find(grp._elements, elem)
                 if cur and cur < #grp._elements then elem:MoveTo(cur + 1) end
             end
+        end
+        if elem._row and not elem.Destroy then
+            function elem:Destroy() elem._row:Destroy() end
+        end
+        if elem._row and not elem.Remove then
+            function elem:Remove() elem:Destroy() end
         end
         if elem.Locked == nil then
             elem.Locked = false
@@ -577,5 +589,49 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
     doReset()
     return #flagsToReset
 end
+
+function group:_widgetFlag(kind: string, props: any): string
+    return table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+end
+
+function group:CreateRadioGroup(props: { [string]: any }?)
+    return radioGroup.new(self, props or {})
+end
+function group:CreateCheckboxGroup(props: { [string]: any }?)
+    return checkboxGroup.new(self, props or {})
+end
+function group:CreatePriorityList(props: { [string]: any }?)
+    return priorityList.new(self, props or {})
+end
+function group:CreateAutocomplete(props: { [string]: any }?)
+    return autocomplete.new(self, props or {})
+end
+function group:CreateImageViewer(props: { [string]: any }?)
+    return imageViewer.new(self, props or {})
+end
+
+function group:CreateTagInput(props: any?) return tagInput.new(self, props or {}) end
+function group:CreateInlineConfirm(props: any?)
+    local p = table.clone(props or {})
+    p.InlineConfirm = true
+    return self:CreateButton(p)
+end
+function group:CreateFilterChips(props: any?)
+    local p = table.clone(props or {})
+    p.Chips = true
+    return self:CreateCheckboxGroup(p)
+end
+function group:CreateSearchableDropdown(props: any?)
+    local p = table.clone(props or {})
+    p.Search = true
+    return self:CreateDropdown(p)
+end
+function group:CreateMultiSelectDropdown(props: any?)
+    local p = table.clone(props or {})
+    p.Multi = true
+    return self:CreateDropdown(p)
+end
+group.CreateTextbox = group.CreateInput
+group.CreateLabel = group.CreateText
 
 return group

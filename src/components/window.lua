@@ -1298,6 +1298,18 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         _disabledOverlay = nil :: TextButton?,
     }
     table.insert(self._controlEntries, entry)
+    instance.own(row, function()
+        local idx = table.find(self._controlEntries, entry)
+        if idx then table.remove(self._controlEntries, idx) end
+        if flag and self._entriesByFlag[flag] == entry then
+            self._entriesByFlag[flag] = nil
+            self._registry:unregister(flag)
+        end
+        if grp and grp._elements then
+            local i = table.find(grp._elements, elem)
+            if i then table.remove(grp._elements, i) end
+        end
+    end)
     if flag and flag ~= "" then
         self._entriesByFlag[flag] = entry
     end
@@ -2103,6 +2115,26 @@ end
 
 function window:CreateSection(propsOrTitle: any, optionalIcon: any)
     return self:CreateCategory(propsOrTitle, optionalIcon)
+end
+
+function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)
+    local index = 1
+    local options = opts or {}
+    local tour: any = {}
+    local function emitStep()
+        local step = steps[index]
+        if not step then return end
+        self:Notify({ Title = step.Title or "Guide", Content = step.Text, Text = step.Text })
+        if options.OnStep then pcall(options.OnStep, index, step) end
+    end
+    function tour:GetStep() return index end
+    function tour:Next()
+        if index < #steps then index += 1; emitStep() else if options.OnFinish then pcall(options.OnFinish, "completed") end end
+    end
+    function tour:Previous() index = math.max(1, index - 1); emitStep() end
+    function tour:Cancel() if options.OnFinish then pcall(options.OnFinish, "cancelled") end end
+    emitStep()
+    return tour
 end
 
 function window:Notify(props: any) self._notification:Notify(props) end
