@@ -73,6 +73,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "color",
         default = defaultColor,

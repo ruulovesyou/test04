@@ -305,7 +305,8 @@ function popover.new(window: any)
     end)
 
     if runtime.UserInputService then
-        self._escConn = runtime.UserInputService.InputBegan:Connect(function(input)
+        self._escConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
+            if processed or runtime.focusedBox() then return end
             if input.KeyCode == Enum.KeyCode.Escape then
                 if window._capturingKey then
                     return
@@ -429,7 +430,7 @@ function popover:_syncInput(active: boolean)
         end
     end)
     local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
-    if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
+    if focused and active and focused:IsDescendantOf(win._gui) and not self:CanInteract(focused) then focused:ReleaseFocus() end
     if active and win._tooltip then win._tooltip:Hide() end
 end
 
@@ -1204,7 +1205,8 @@ function popover:OpenContextMenu(
         end, self._root, self._window._uiScale, self._window._mainFrame)
 
     if isElementMenu and runtime.UserInputService then
-        self._menuKeyConn = runtime.UserInputService.InputBegan:Connect(function(inp)
+        self._menuKeyConn = runtime.UserInputService.InputBegan:Connect(function(inp, processed)
+            if processed or runtime.focusedBox() then return end
             if not self._menu.Visible or inp.UserInputType ~= Enum.UserInputType.Keyboard or #visibleItems == 0 then
                 return
             end

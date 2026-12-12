@@ -417,7 +417,7 @@ function componentRow.create(
             end
         end
         local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local activeFavW = if isFavVisible() then favColumnW else 0
+        local activeFavW = favColumnW
         local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
         nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
@@ -428,33 +428,16 @@ function componentRow.create(
         local visible = isFavVisible()
         local fb = favBtn :: TextButton
         fb.Visible = visible
-        local activeFavW = if visible then favColumnW else 0
-        local scale = math.max(0.5, window._scale or 1)
-        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local effRightW = rightW
-        if effRightW == 0 then
-            if hasSettings then
-                effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
-            end
-            if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
-                effRightW += controlSlot.Size.X.Offset
-            end
-        end
-        local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
-        if animated and window._animations then
-            runtime.tween(nameContainer, tweenInfo, {
-                Position = UDim2.fromOffset(activeFavW, 0),
-                Size = UDim2.new(0, nameW, 1, 0),
-            }, true)
-        else
-            nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
-            nameContainer.Size = UDim2.new(0, nameW, 1, 0)
-        end
+        fb.Active = visible
+        pcall(function() fb.Interactable = visible end)
     end
 
     if showFav then
+        local stopGesture
+        instance.own(row, function()
+            touchHideToken += 1
+            if stopGesture then stopGesture() end
+        end)
         instance.own(row, row.MouseEnter:Connect(function()
             if not instance.isInteractive(row) then return end
             rowHovered = true
@@ -482,6 +465,7 @@ function componentRow.create(
         instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
             if inp.UserInputType ~= Enum.UserInputType.Touch then return end
             if not instance.isInteractive(row) then return end
+            if stopGesture then stopGesture() end
             local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
             local released = false
             local moved = false
@@ -494,6 +478,10 @@ function componentRow.create(
                 if chgConn then pcall(function() (chgConn :: RBXScriptConnection):Disconnect() end); chgConn = nil end
             end
 
+            stopGesture = function()
+                released = true
+                cleanupTouch()
+            end
             if uis then
                 chgConn = uis.InputChanged:Connect(function(c)
                     if c == inp then
@@ -604,6 +592,7 @@ function componentRow.create(
     end
 
     recalcLayout()
+    syncFavVisibility(false)
 
     return {
         row = row,

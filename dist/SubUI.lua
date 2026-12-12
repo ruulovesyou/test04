@@ -332,6 +332,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "check",
         default = defaultVal,
@@ -509,6 +510,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "color",
         default = defaultColor,
@@ -1371,7 +1373,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
                 type = "select",
                 default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
                 options = opts,
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "slider" or kind == "number" or kind == "stepper" then
             registry:register({
@@ -1382,35 +1384,35 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
                 max = item.max or item.Max or 100,
                 step = item.step or item.Step or 1,
                 unit = item.unit or item.Unit or "",
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "keybind" or kind == "key" then
             registry:register({
                 flag = subFlag,
                 type = "key",
                 default = item.default or item.Default or { key = "", mode = "Press" },
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "color" or kind == "colorpicker" then
             registry:register({
                 flag = subFlag,
                 type = "color",
                 default = item.default or item.Default or "#bbbbbb",
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "input" or kind == "textbox" or kind == "text" then
             registry:register({
                 flag = subFlag,
                 type = "text",
                 default = item.default or item.Default or "",
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind ~= "button" then
             registry:register({
                 flag = subFlag,
                 type = if kind == "toggle" then "toggle" else "check",
                 default = (item.default == true or item.Default == true),
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         end
     end
@@ -2617,6 +2619,11 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
     }) :: TextBox
     tb:bind(filterBox, "TextColor3", "text")
     tb:bind(filterBox, "PlaceholderColor3", "muted")
+    wrap.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if not filterBox:IsFocused() then filterBox:CaptureFocus() end
+        end
+    end)
     return filterBox
 end
 
@@ -2812,8 +2819,16 @@ function dropdown.openSingleMenu(
         renderOpts()
 
         if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
-            keyConn = runtime.UserInputService.InputBegan:Connect(function(input)
+            keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
                 if not window._popover:CanInteract(body) then return end
+                local owner = runtime.focusedBox()
+                if owner and owner ~= filterBox then return end
+                if owner and input.KeyCode == Enum.KeyCode.Escape then
+                    owner:ReleaseFocus()
+                    window._popover:CloseTop()
+                    return
+                end
+                if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
                 if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
                 if input.KeyCode == Enum.KeyCode.Down then
                     focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
@@ -2858,7 +2873,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
-    local resolved = cs.resolve(window, "dropdown", props)
+    local resolved = table.clone(cs.resolve(window, "dropdown", props))
+    local search = if props.Search ~= nil then props.Search else props.search
+    if search ~= nil then resolved.search = if search == true then "always" else search end
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
     local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
@@ -2883,6 +2900,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = if isMulti then "multi" else "select",
         default = defaultVal,
@@ -3341,8 +3359,16 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             renderOpts()
 
             if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
-                keyConn = runtime.UserInputService.InputBegan:Connect(function(input)
+                keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
                     if not window._popover:CanInteract(body) then return end
+                    local owner = runtime.focusedBox()
+                    if owner and owner ~= filterBox then return end
+                    if owner and input.KeyCode == Enum.KeyCode.Escape then
+                        owner:ReleaseFocus()
+                        window._popover:CloseTop()
+                        return
+                    end
+                    if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
                     if input.UserInputType ~= Enum.UserInputType.Keyboard or #rowItems == 0 then return end
                     if input.KeyCode == Enum.KeyCode.Down then
                         focusIdx = if focusIdx >= #rowItems then 1 else focusIdx + 1
@@ -3413,12 +3439,11 @@ function dropdown:Refresh(newOptions: { string })
         end
     end
 
-    reg:register({
-        flag = self._flag,
-        type = if self._isMulti then "multi" else "select",
-        default = if self._isMulti then {} else (self._options[1] or ""),
-        options = self._options,
-    })
+    local spec = reg:getSpec(self._flag)
+    spec.options = self._options
+    spec.default = if self._isMulti then {} else (self._options[1] or "")
+    -- Validate against the new options while the previous value is still
+    -- observable. Re-registering first would swallow the change notification.
     reg:set(self._flag, preserved)
 end
 
@@ -3465,6 +3490,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "dual",
         default = defaultVal,
@@ -4055,7 +4081,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         else (propsOrTitle or {})
     local window = parentTab._window
     local tb = window._themeBinder
-    local titleText = props.Title or props.title or "Group"
+    local titleText = props.Title or props.title or props.Name or props.name or "Group"
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
@@ -4138,17 +4164,25 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _title = titleText,
         _columnPref = props.Column or props.column,
         _panel = panel,
+        _header = header,
+        _panelId = props.PanelId or props.panelId or props.Id or props.id,
         _container = container,
         _chevron = chevron,
         _folded = false,
         _elements = {},
     }, group)
 
+    window._panelManager:BindGroup(self, header)
     header.MouseButton1Click:Connect(function()
+        if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
         self:SetFolded(not self._folded)
     end)
 
     return self
+end
+
+function group:Detach(opts: any?)
+    return self._window:DetachGroup(self, opts)
 end
 
 function group:SetFolded(folded: boolean)
@@ -5214,6 +5248,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "key",
         default = defaultKey,
@@ -5375,7 +5410,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local capturing = false
-    local captureStartedAt = 0
     local pulseToken = 0
     local toggleState = false
     local fieldHovered = false
@@ -5462,7 +5496,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             return
         end
         capturing = true
-        captureStartedAt = os.clock()
         window._capturingKey = true
         keyDisplay.Text = "Press a key..."
         keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
@@ -5490,13 +5523,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
         local uis = runtime.UserInputService
         if uis then
-            captureConn = uis.InputBegan:Connect(function(inp)
+            captureConn = uis.InputBegan:Connect(function(inp, processed)
                 if not capturing then return end
+                if runtime.focusedBox() then stopCapture(); return end
                 local isMouse = (inp.UserInputType == Enum.UserInputType.MouseButton1
                     or inp.UserInputType == Enum.UserInputType.MouseButton2
                     or inp.UserInputType == Enum.UserInputType.MouseButton3)
 
                 if inp.UserInputType == Enum.UserInputType.Keyboard then
+                    if processed then return end
                     if inp.KeyCode == Enum.KeyCode.Escape then
                         stopCapture()
                         return
@@ -5520,10 +5555,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     stopCapture()
                     registry:set(flag, { key = comboStr, mode = cur.mode or defaultMode })
                 elseif isMouse then
-                    -- Ignore the initiating MouseButton1 click within the same frame
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 and (os.clock() - captureStartedAt) < 0.08 then
-                        return
-                    end
                     -- Check if click is outside keyDisplay: outside MouseButton1 cancels capture
                     local pos = inp.Position
                     local absPos = keyDisplay.AbsolutePosition
@@ -5534,6 +5565,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                         stopCapture()
                         return
                     end
+                    -- The field click toggles capture exactly once, on release.
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or processed then return end
                     if resolved.mouse ~= "none" and resolved.mouse ~= false then
                         local cur = registry:get(flag) or defaultKey
                         stopCapture()
@@ -5654,6 +5687,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
+    local held = false
     local kbEntry = {
         onInputBegan = function(keyName: string)
             if capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
@@ -5663,16 +5697,18 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     toggleState = not toggleState
                     if onActivated then pcall(onActivated, toggleState) end
                 else
+                    held = cur.mode == "Hold"
                     if onActivated then pcall(onActivated, true) end
                 end
             end
         end,
         onInputEnded = function(keyName: string)
-            if capturing then return end
+            if not held then return end
             local cur = registry:get(flag)
             if cur and cur.mode == "Hold" and typeof(cur.key) == "string" then
                 local _, primary = splitCombo(cur.key)
                 if keyName == primary or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary) then
+                    held = false
                     if onActivated then pcall(onActivated, false) end
                 end
             end
@@ -6547,7 +6583,8 @@ function popover.new(window: any)
     end)
 
     if runtime.UserInputService then
-        self._escConn = runtime.UserInputService.InputBegan:Connect(function(input)
+        self._escConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
+            if processed or runtime.focusedBox() then return end
             if input.KeyCode == Enum.KeyCode.Escape then
                 if window._capturingKey then
                     return
@@ -6671,7 +6708,7 @@ function popover:_syncInput(active: boolean)
         end
     end)
     local focused = runtime.UserInputService and runtime.UserInputService:GetFocusedTextBox()
-    if focused and active and not self:CanInteract(focused) then focused:ReleaseFocus() end
+    if focused and active and focused:IsDescendantOf(win._gui) and not self:CanInteract(focused) then focused:ReleaseFocus() end
     if active and win._tooltip then win._tooltip:Hide() end
 end
 
@@ -7446,7 +7483,8 @@ function popover:OpenContextMenu(
         end, self._root, self._window._uiScale, self._window._mainFrame)
 
     if isElementMenu and runtime.UserInputService then
-        self._menuKeyConn = runtime.UserInputService.InputBegan:Connect(function(inp)
+        self._menuKeyConn = runtime.UserInputService.InputBegan:Connect(function(inp, processed)
+            if processed or runtime.focusedBox() then return end
             if not self._menu.Visible or inp.UserInputType ~= Enum.UserInputType.Keyboard or #visibleItems == 0 then
                 return
             end
@@ -8678,14 +8716,17 @@ function searchPortal.attach(win: any, initScope: any)
 
     return {
         HandleKey = function(_, keyCode: Enum.KeyCode): boolean
+            if keyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
+                setSearchVisible(false)
+                searchBox:ReleaseFocus()
+                return true
+            end
             if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
                 if keyCode == Enum.KeyCode.Down then
                     highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
                 elseif keyCode == Enum.KeyCode.Up then
                     highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
-                elseif keyCode == Enum.KeyCode.Escape then
-                    setSearchVisible(false)
-                    searchBox:ReleaseFocus()
+
                 end
                 return true
             end
@@ -8728,6 +8769,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "select",
         default = defaultVal,
@@ -10549,6 +10591,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "range",
         default = defaultVal,
@@ -11050,7 +11093,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
-        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input)
+        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input, processed)
+            if processed or runtime.focusedBox() then return end
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if not (rowHovered or inputFocused) or window._capturingKey then return end
             if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
@@ -11422,7 +11466,7 @@ function tab:Reflow()
         self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
-            if grp._panel then
+            if grp._panel and not self._window._panelManager:IsDetached(grp) then
                 local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
                     then true
                     elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
@@ -11435,7 +11479,7 @@ function tab:Reflow()
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
-            if grp._panel then
+            if grp._panel and not self._window._panelManager:IsDetached(grp) then
                 grp._panel.Parent = self._leftStack
             end
         end
@@ -11477,6 +11521,7 @@ end
 
 function tab:Remove()
     local win = self._window
+    for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
     if self._navBtn then
         pcall(function() self._navBtn:Destroy() end)
     end
@@ -11495,6 +11540,7 @@ end
 function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
+    grp._panel.LayoutOrder = #self._groups
     self._activeSection = grp
     self:Reflow()
     return grp
@@ -11619,6 +11665,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "toggle",
         default = defaultVal,
@@ -12620,6 +12667,7 @@ local security = require(utility.security)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
+local panelManager = require(utility.panelManager)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
 local style = require(utility.style)
@@ -12683,6 +12731,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local slotTx = security.prepareSlot(securityCtx)
     local initScope = lifecycle.new(securityCtx)
+    runtime.trackWindow(initScope)
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
     return security.withContext(securityCtx, function()
@@ -13298,13 +13347,13 @@ function window.new(framework: any, props: { [string]: any }?)
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(172, 36),
+        Size = UDim2.fromOffset(124, 34),
         Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 18)
+    instance.corner(reopen, 9)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -13366,6 +13415,30 @@ function window.new(framework: any, props: { [string]: any }?)
     end))
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
     searchPop.Parent = overlayRoot
+    -- Keep the editor in the overlay layer for its whole life. Reparenting a
+    -- focused TextBox or disabling its ancestor can terminate the edit.
+    local searchAnchor = instance.create("Frame", {
+        Name = "SearchAnchor", BackgroundTransparency = 1,
+        Position = searchWrap.Position, Size = searchWrap.Size, Parent = top,
+    })
+    searchWrap.Parent = overlayRoot
+    local function alignSearch()
+        local scale = math.max(0.01, uiScale.Scale)
+        local p = searchAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
+        searchWrap.Position = UDim2.fromOffset(p.X / scale, p.Y / scale)
+        searchWrap.Size = UDim2.fromOffset(math.max(0, searchAnchor.AbsoluteSize.X / scale), 30)
+        searchWrap.Visible = main.Visible
+    end
+    for _, property in ipairs({"AbsolutePosition", "AbsoluteSize"}) do
+        initScope:connect(searchAnchor:GetPropertyChangedSignal(property), alignSearch)
+    end
+    initScope:connect(main:GetPropertyChangedSignal("Visible"), alignSearch)
+    initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignSearch)
+    initScope:connect(searchWrap.InputBegan, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if main.Visible and searchWrap.Interactable ~= false and not searchBox:IsFocused() then searchBox:CaptureFocus() end
+    end)
+    alignSearch()
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
 
     local self = setmetatable({
@@ -13394,7 +13467,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
-        _searchLayoutAnchor = searchWrap,
+        _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _searchClearBtn = searchClearBtn,
@@ -13462,10 +13535,21 @@ function window.new(framework: any, props: { [string]: any }?)
     local notifStack = initScope:add(notification.new(screenGui, tb, function()
         return self._animations
     end))
+    self._panelManager = initScope:add(panelManager.new(self))
     self._popover = popMgr
     self._tooltip = tipMgr
     self._notification = notifStack
 
+    local function clampRestore()
+        local vp = runtime.getViewportSize()
+        local pos, size = reopen.Position, reopen.Size
+        local half = size.X.Offset * 0.5
+        local x = math.clamp(vp.X * pos.X.Scale + pos.X.Offset, math.min(half, vp.X/2), math.max(vp.X/2, vp.X-half))
+        local y = math.clamp(vp.Y * pos.Y.Scale + pos.Y.Offset, 0, math.max(0, vp.Y-size.Y.Offset))
+        reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    end
+    self._clampRestore = clampRestore
+    clampRestore()
     local ws = runtime.Workspace
     self._vpConn = nil
     self._camConn = nil
@@ -13474,12 +13558,14 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
     end)
     local function onViewportChanged()
+        clampRestore()
         if self._destroyed then return end
         if self._autoScale then
             self._scale = computeAutoScale(self._baseW, self._baseH)
             self._uiScale.Scale = self._scale
         end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        self._panelManager:Reflow()
         self._popover:Reflow()
     end
     local function bindCamera(cam: Camera?)
@@ -13520,7 +13606,8 @@ function window.new(framework: any, props: { [string]: any }?)
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
             end
-            self._popover:Reflow()
+            self._panelManager:Reflow()
+        self._popover:Reflow()
         end,
         onEnd = function()
             self._baseW = math.max(380, main.Size.X.Offset)
@@ -13578,7 +13665,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if pillUis then
                     table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
                         if not pillDragging then return end
-                        if cInp.UserInputType == Enum.UserInputType.MouseMovement or cInp.UserInputType == Enum.UserInputType.Touch then
+                        if cInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and cInp.UserInputType == Enum.UserInputType.MouseMovement) then
                             local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
                             if delta.Magnitude >= 6 then
                                 pillMoved = true
@@ -13586,11 +13673,12 @@ function window.new(framework: any, props: { [string]: any }?)
                                     pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
                                     pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
                                 )
+                                clampRestore()
                             end
                         end
                     end))
                     table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
-                        if eInp.UserInputType == Enum.UserInputType.MouseButton1 or eInp.UserInputType == Enum.UserInputType.Touch then
+                        if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
                             stopPillDrag()
                         end
                     end))
@@ -13644,13 +13732,16 @@ function window.new(framework: any, props: { [string]: any }?)
 
         self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
             local uis = runtime.UserInputService
+            local focused = runtime.focusedBox()
+            if focused == searchBox and self._searchPortal then
+                self._searchPortal:HandleKey(input.KeyCode)
+                return
+            end
+            if gp or focused or self._capturingKey then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
                 if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
                     searchBox:CaptureFocus()
-                    return
-                end
-                if self._searchPortal and self._searchPortal:HandleKey(input.KeyCode) then
                     return
                 end
             end
@@ -13685,7 +13776,7 @@ function window.new(framework: any, props: { [string]: any }?)
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
         self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed or self._capturingKey then return end
+            if gameProcessed or runtime.focusedBox() or self._capturingKey then return end
             if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
                 self:SetVisible(not self._mainFrame.Visible)
             end
@@ -14501,7 +14592,7 @@ function window:SetCollapsed(collapsed: boolean)
 
     runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
     runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchWrap, info, {
+    runtime.tween(self._searchLayoutAnchor, info, {
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
@@ -14540,23 +14631,31 @@ function window:SetScale(scale: number?)
     if self._configManager then self._configManager:MarkDirty() end
 end
 
+function window:_ensurePanelManager()
+    return self._panelManager
+end
+
+function window:DetachGroup(group: any, opts: any?)
+    return self._panelManager:DetachGroup(group, opts)
+end
+
+function window:DockPanel(panel: any, edge: string, size: number?)
+    return self._panelManager:DockPanel(panel, edge, size)
+end
+
 function window:SetVisible(visible: boolean)
+    self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
+    local focused = runtime.focusedBox()
+    if focused and focused:IsDescendantOf(self._gui) then focused:ReleaseFocus() end
     self._searchPop.Visible = false
     self._searchWrap.ZIndex = 12
     self._searchIcon.ZIndex = 13
     self._searchBox.ZIndex = 13
     self._searchClearBtn.ZIndex = 14
     if visible then
-        if self._reopenBtn.Visible and self._animations then
-            runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
-            self._scope:delay(style.Timing.Tab, function()
-                if not self._destroyed and self._mainFrame.Visible then self._reopenBtn.Visible = false end
-            end)
-        else
-            self._reopenBtn.Visible = false
-        end
+        self._reopenBtn.Visible = false
         self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         if self._animations then
@@ -14568,18 +14667,10 @@ function window:SetVisible(visible: boolean)
     else
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
+        self._clampRestore()
         self._reopenBtn.Visible = true
-        if self._animations then
-            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, -44)
-            self._reopenScale.Scale = 0.92
-            runtime.tween(self._reopenBtn, TweenInfo.new(0.22, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-                Position = UDim2.new(0.5, 0, 0, 18),
-            }, true)
-            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, true)
-        else
-            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, 18)
-            self._reopenScale.Scale = 1
-        end
+        self._reopenScale.Scale = if self._animations then 0.92 else 1
+        runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, self._animations)
     end
 end
 
@@ -15756,7 +15847,7 @@ function componentRow.create(
             end
         end
         local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local activeFavW = if isFavVisible() then favColumnW else 0
+        local activeFavW = favColumnW
         local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
         nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
@@ -15767,33 +15858,16 @@ function componentRow.create(
         local visible = isFavVisible()
         local fb = favBtn :: TextButton
         fb.Visible = visible
-        local activeFavW = if visible then favColumnW else 0
-        local scale = math.max(0.5, window._scale or 1)
-        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
-        local effRightW = rightW
-        if effRightW == 0 then
-            if hasSettings then
-                effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
-            end
-            if not currentlyStacked and controlSlot.Size.X.Offset > 0 then
-                effRightW += controlSlot.Size.X.Offset
-            end
-        end
-        local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
-        if animated and window._animations then
-            runtime.tween(nameContainer, tweenInfo, {
-                Position = UDim2.fromOffset(activeFavW, 0),
-                Size = UDim2.new(0, nameW, 1, 0),
-            }, true)
-        else
-            nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
-            nameContainer.Size = UDim2.new(0, nameW, 1, 0)
-        end
+        fb.Active = visible
+        pcall(function() fb.Interactable = visible end)
     end
 
     if showFav then
+        local stopGesture
+        instance.own(row, function()
+            touchHideToken += 1
+            if stopGesture then stopGesture() end
+        end)
         instance.own(row, row.MouseEnter:Connect(function()
             if not instance.isInteractive(row) then return end
             rowHovered = true
@@ -15821,6 +15895,7 @@ function componentRow.create(
         instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
             if inp.UserInputType ~= Enum.UserInputType.Touch then return end
             if not instance.isInteractive(row) then return end
+            if stopGesture then stopGesture() end
             local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
             local released = false
             local moved = false
@@ -15833,6 +15908,10 @@ function componentRow.create(
                 if chgConn then pcall(function() (chgConn :: RBXScriptConnection):Disconnect() end); chgConn = nil end
             end
 
+            stopGesture = function()
+                released = true
+                cleanupTouch()
+            end
             if uis then
                 chgConn = uis.InputChanged:Connect(function(c)
                     if c == inp then
@@ -15943,6 +16022,7 @@ function componentRow.create(
     end
 
     recalcLayout()
+    syncFavVisibility(false)
 
     return {
         row = row,
@@ -17692,6 +17772,10 @@ function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean,
 end
 
 function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if typeof(self._doc.autoload) ~= "table" then
         self._doc.autoload = { enabled = false, config = nil }
     end
@@ -17717,6 +17801,10 @@ function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
 end
 
 function configManager:SetAutoloadConfig(name: string?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if typeof(self._doc.autoload) ~= "table" then
         self._doc.autoload = { enabled = false, config = nil }
     end
@@ -17787,6 +17875,10 @@ function configManager:OverwriteConfig(name: string): (boolean, string?)
 end
 
 function configManager:RenameConfig(oldName: string, newName: string, allowOverwrite: boolean?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self:HasConfig(oldName) then
         return false, "config_not_found"
     end
@@ -17834,6 +17926,10 @@ function configManager:RenameConfig(oldName: string, newName: string, allowOverw
 end
 
 function configManager:DeleteConfig(name: string): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self:HasConfig(name) then
         return false, "config_not_found"
     end
@@ -17865,6 +17961,10 @@ function configManager:DeleteConfig(name: string): (boolean, string?)
 end
 
 function configManager:LoadConfigByName(name: string, opts: { silentCallback: boolean? }?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local profileData = self._doc.profiles[name]
     if not profileData then
         return false, "config_not_found"
@@ -17979,6 +18079,10 @@ function configManager:ImportConfigJson(targetName: string, rawJson: string): (b
 end
 
 function configManager:RefreshConfigs(): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self._enabled then
         return false, "disabled"
     end
@@ -18035,13 +18139,17 @@ function configManager:Flush(): (boolean, string?)
 end
 
 function configManager:ApplyProfile(profileName: string, persistSelection: boolean?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local target = profileName
     self._doc.activeProfile = target
     local profileData = self._doc.profiles[target]
     self:_syncWindowProfileCache()
 
     if profileData then
-        self._window:_applyLoadedProfile(profileData)
+        self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     else
         -- Switching to an unsaved profile keeps current controls unless loaded/saved explicitly
         self._window._registry:clearPendingValues()
@@ -18065,7 +18173,7 @@ function configManager:ReloadProfile(profileName: string?): (boolean, string?)
     end
     self._doc.activeProfile = target
     self:_syncWindowProfileCache()
-    self._window:_applyLoadedProfile(profileData)
+    self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     self._dirty = false
     return true, nil
 end
@@ -18159,7 +18267,7 @@ function configManager:ImportFromFile(filename: string): (boolean, string?)
     end
     self._doc.profiles[self:GetActiveProfile()] = cloneTable(profileData)
     self:_syncWindowProfileCache()
-    self._window:_applyLoadedProfile(profileData)
+    self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     self:MarkDirty()
     return true, nil
 end
@@ -20712,6 +20820,7 @@ end
 function instance.setDisabled(target: Instance?, disabled: boolean?)
     if not target then return end
     local state = (disabled == true)
+    if target:IsA("GuiObject") then pcall(function() target.Interactable = not state end) end
     disabledStates[target] = if state then true else nil
     if not security.shouldIsolateAttributes(target) then
         pcall(function()
@@ -20784,6 +20893,12 @@ end
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
     if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
+    if className == "TextBox" then
+        inst.Active = true
+        inst.ClearTextOnFocus = false
+        inst.TextEditable = true
+        pcall(function() inst.Interactable = true end)
+    end
     local deferredParent: Instance? = nil
     local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
 
@@ -21865,6 +21980,543 @@ end
 return networkGuardian
 end
 
+__getNode("src/utility/panelManager")
+__modules["src/utility/panelManager"] = function(script, require)
+-- src/utility/panelManager.lua
+-- Detachable Group panels and workspace-scoped edge docking
+
+local instance = require(script.Parent.instance)
+local drag = require(script.Parent.drag)
+local storage = require(script.Parent.storage)
+local runtime = require(script.Parent.runtime)
+
+local panelManager = {}
+panelManager.__index = panelManager
+
+local VALID_EDGES: { [string]: boolean } = {
+    Left = true, Right = true, Top = true, Bottom = true, Float = true,
+}
+local MIN_FLOAT_SIZE: any = if typeof(Vector2) == "table" and typeof(Vector2.new) == "function" then Vector2.new(380, 280) else { X = 380, Y = 280 }
+
+function panelManager.new(window: any)
+    local self = setmetatable({
+        _window = window,
+        _panels = {} :: { [string]: any },
+        _groupPanels = {} :: { [any]: any },
+        _groupBindings = {} :: { [any]: { RBXScriptConnection } },
+        _derivedCount = 0,
+    }, panelManager)
+    return self
+end
+
+local function pointInRect(point: Vector2, position: Vector2, size: Vector2): boolean
+    return point.X >= position.X and point.Y >= position.Y
+        and point.X <= position.X + size.X and point.Y <= position.Y + size.Y
+end
+
+function panelManager:_overlayPoint(point: Vector2): Vector2
+    local root = self._window._overlayRoot
+    local scale = math.max(0.5, self._window._scale or 1)
+    local rootPos = if root then root.AbsolutePosition else Vector2.zero
+    return Vector2.new((point.X - rootPos.X) / scale, (point.Y - rootPos.Y) / scale)
+end
+
+function panelManager:_mainRect(): (Vector2, Vector2)
+    local main = self._window._mainFrame
+    return main.AbsolutePosition, Vector2.new(main.AbsoluteSize.X, main.AbsoluteSize.Y)
+end
+
+function panelManager:_hostMetrics(): (Vector2, Vector2, number)
+    local win = self._window
+    local host = win._overlayRoot or win._mainFrame
+    local scale = math.max(0.5, win._scale or 1)
+    local measured = if host then host.AbsoluteSize else Vector2.zero
+    local viewport = if measured.X > 0 and measured.Y > 0 then measured else runtime.getViewportSize()
+    local rootPos = if host then host.AbsolutePosition else Vector2.zero
+    local logicalSize = Vector2.new(
+        viewport.X / scale,
+        viewport.Y / scale
+    )
+    return rootPos, logicalSize, scale
+end
+
+function panelManager:_clampPosition(position: Vector2, size: Vector2): Vector2
+    local _, hostSize = self:_hostMetrics()
+    local margin = 0
+    return Vector2.new(
+        math.clamp(position.X, margin, math.max(margin, hostSize.X - size.X - margin)),
+        math.clamp(position.Y, margin, math.max(margin, hostSize.Y - size.Y - margin))
+    )
+end
+
+function panelManager:_setDropPreview(panel: any, visible: boolean)
+    local zone = panel and panel._dropZone
+    if not zone then return end
+    zone.Visible = visible
+    if visible and not panel._dropTweened then
+        panel._dropTweened = true
+        zone.BackgroundTransparency = 1
+        runtime.tween(zone, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.78,
+        }, true)
+    elseif not visible then
+        panel._dropTweened = false
+    end
+end
+
+function panelManager:IsDetached(group: any): boolean
+    return self._groupPanels[group] ~= nil
+end
+
+function panelManager:UnbindGroup(group: any)
+    local panel = self._groupPanels[group]
+    if panel then panel:Reattach() end
+    for _, connection in ipairs(self._groupBindings[group] or {}) do connection:Disconnect() end
+    self._groupBindings[group] = nil
+end
+
+function panelManager:BindGroup(group: any, header: GuiObject)
+    if self._groupBindings[group] then return end
+    local win = self._window
+    local uis = runtime.UserInputService
+    if not uis then return end
+    local pending: { input: InputObject, start: Vector2, offset: Vector2, panel: any? }? = nil
+    local dragged = false
+
+    local function readPoint(input: InputObject): Vector2
+        if input.UserInputType == Enum.UserInputType.MouseMovement and typeof((uis :: any).GetMouseLocation) == "function" then
+            return (uis :: any):GetMouseLocation()
+        end
+        return Vector2.new(input.Position.X, input.Position.Y)
+    end
+
+    local began = header.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if win._destroyed or win._mainFrame.Visible == false then return end
+        if not win._popover:CanInteract(header) then return end
+        group._suppressNextHeaderClick = false
+        local point = readPoint(input)
+        pending = { input = input, start = point, offset = point - group._panel.AbsolutePosition, panel = nil }
+        dragged = false
+    end)
+    local changed = uis.InputChanged:Connect(function(input)
+        if not pending then return end
+        if input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
+        local point = readPoint(input)
+        local delta = point - pending.start
+        if not dragged then
+            if math.max(math.abs(delta.X), math.abs(delta.Y)) < 8 then return end
+            local mainPos, mainSize = self:_mainRect()
+            if not self:IsDetached(group) and pointInRect(point, mainPos, mainSize) then return end
+            local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
+            local panel = self:DetachGroup(group, {
+                Title = group._title,
+                Size = Vector2.new(math.max(MIN_FLOAT_SIZE.X, size.X), math.max(MIN_FLOAT_SIZE.Y, size.Y)),
+                Position = self:_overlayPoint(point - pending.offset),
+            })
+            pending.panel = panel
+            dragged = panel ~= nil
+            if dragged then
+                group._suppressNextHeaderClick = true
+                panel._dragOffset = pending.offset
+            end
+        end
+        if dragged and pending.panel and pending.panel:IsDetached() then
+            pending.panel:SetPosition(self:_overlayPoint(point - pending.offset))
+            local mainPos, mainSize = self:_mainRect()
+            local overZone = pointInRect(point, mainPos, mainSize)
+            self:_setDropPreview(pending.panel, overZone)
+            pending.panel._dropTargeted = overZone
+        end
+    end)
+    local ended = uis.InputEnded:Connect(function(input)
+        if not pending or (input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
+        local panel = pending.panel
+        local target = dragged and panel and panel._dropTargeted
+        pending = nil
+        dragged = false
+        if panel and panel:IsDetached() then
+            if target then panel:SnapBack() else self:_setDropPreview(panel, false) end
+        end
+    end)
+    self._groupBindings[group] = { began, changed, ended }
+    instance.own(header, function() self:UnbindGroup(group) end)
+end
+
+function panelManager:ResolvePanelId(group: any, explicitId: string?): (string, boolean)
+    if typeof(explicitId) == "string" and #explicitId >= 1 and #explicitId <= 48 and string.match(explicitId, "^[%w_%-]+$") then
+        return explicitId, true
+    end
+    local tabName = if group._tab and group._tab._name then tostring(group._tab._name) else "tab"
+    local grpName = tostring(group._title or "group")
+    local base = storage.sanitizeKey(tabName .. "_" .. grpName)
+    if base == "" then base = "panel" end
+    local id = base
+    local n = 2
+    while self._panels[id] ~= nil do
+        id = base .. "_" .. tostring(n)
+        n += 1
+    end
+    return id, false
+end
+
+function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vector2?, Position: Vector2? }?)
+    local mgr = self
+    local win = self._window
+    local o = opts or {}
+    local existing = self._groupPanels[group]
+    if existing and existing:IsDetached() then
+        return existing
+    end
+    local panelId, isExplicit = self:ResolvePanelId(group, group._panelId)
+    if self._panels[panelId] then
+        panelId, isExplicit = self:ResolvePanelId(group, nil)
+    end
+
+    local viewFrame = group._panel or group._frame or group._container
+    local origParent = if viewFrame then viewFrame.Parent else nil
+    local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
+    local origAbsPos = if viewFrame then viewFrame.AbsolutePosition else Vector2.zero
+    local originalOffset = origAbsPos - win._mainFrame.AbsolutePosition
+    local origAbsSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X, viewFrame.AbsoluteSize.Y) else Vector2.new(380, 280)
+
+    local hostLayer = win._overlayRoot or win._mainFrame
+    local tb = win._themeBinder
+    local sz = o.Size or Vector2.new(380, 280)
+    local pos = o.Position or Vector2.new(40, 40)
+
+    local floatWin = instance.create("Frame", {
+        Name = "DetachedPanel_" .. panelId,
+        Size = UDim2.fromOffset(math.clamp(sz.X, MIN_FLOAT_SIZE.X, 640), math.clamp(sz.Y, MIN_FLOAT_SIZE.Y, 560)),
+        Position = UDim2.fromOffset(pos.X, pos.Y),
+        BorderSizePixel = 0,
+        ZIndex = 400,
+        Parent = hostLayer,
+    }) :: Frame
+    instance.corner(floatWin, 8)
+    instance.stroke(floatWin, nil, 1, 0)
+    if tb then
+        tb:bind(floatWin, "BackgroundColor3", "panel")
+        local st = floatWin:FindFirstChildOfClass("UIStroke")
+        if st then tb:bind(st, "Color", "border") end
+    end
+
+    local header = instance.create("Frame", {
+        Name = "Header",
+        Size = UDim2.new(1, 0, 0, 30),
+        BorderSizePixel = 0,
+        Parent = floatWin,
+    }) :: Frame
+    if tb then tb:bind(header, "BackgroundColor3", "sidebar") end
+
+    header.Size = UDim2.new(1, 0, 0, 10)
+    local grip = instance.create("Frame", {
+        Name = "Grip", Size = UDim2.fromOffset(36, 2), BorderSizePixel = 0,
+        Position = UDim2.new(0.5, -18, 0, 4), Parent = header,
+    })
+    tb:bind(grip, "BackgroundColor3", "muted")
+    local body = instance.create("ScrollingFrame", {
+        Name = "Body",
+        Size = UDim2.new(1, -12, 1, -16),
+        Position = UDim2.fromOffset(6, 10),
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
+        ScrollBarThickness = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Parent = floatWin,
+    }) :: Frame
+
+    if viewFrame then
+        viewFrame.Parent = body
+    end
+
+    local floatPosition = Vector2.new(pos.X, pos.Y)
+    local floatSize = Vector2.new(math.clamp(sz.X, MIN_FLOAT_SIZE.X, 640), math.clamp(sz.Y, MIN_FLOAT_SIZE.Y, 560))
+    local panelObj: { [string]: any } = {
+        Id = panelId,
+        IsExplicitId = isExplicit,
+    }
+    local dropZone = instance.create("Frame", {
+        Name = "DockDropZone_" .. panelId,
+        Position = UDim2.fromOffset(mgr:_overlayPoint(origAbsPos).X, mgr:_overlayPoint(origAbsPos).Y),
+        Size = UDim2.fromOffset(math.max(160, origAbsSize.X / math.max(0.5, win._scale or 1)), math.max(120, origAbsSize.Y / math.max(0.5, win._scale or 1))),
+        BackgroundTransparency = 0.78,
+        BorderSizePixel = 0,
+        Visible = false,
+        Active = false,
+        ZIndex = 390,
+        Parent = hostLayer,
+    }) :: Frame
+    if tb then tb:bind(dropZone, "BackgroundColor3", "accent") end
+    instance.corner(dropZone, 8)
+    instance.stroke(dropZone, nil, 1, 0.35)
+    local function updateFloatingPreview()
+        local zonePos = dropZone.Position
+        local zoneSize = dropZone.Size
+        local framePos = floatWin.Position
+        local frameSize = floatWin.Size
+        local centerX = framePos.X.Offset + frameSize.X.Offset * 0.5
+        local centerY = framePos.Y.Offset + frameSize.Y.Offset * 0.5
+        local targeted = centerX >= zonePos.X.Offset
+            and centerX <= zonePos.X.Offset + zoneSize.X.Offset
+            and centerY >= zonePos.Y.Offset
+            and centerY <= zonePos.Y.Offset + zoneSize.Y.Offset
+        panelObj._dropTargeted = targeted
+        mgr:_setDropPreview(panelObj, targeted)
+    end
+    local dragOrigin = Vector2.zero
+    local dragMoved = false
+    local function movedTowardDockTarget(): boolean
+        local zonePos = dropZone.Position
+        local zoneSize = dropZone.Size
+        local targetCenter = Vector2.new(
+            zonePos.X.Offset + zoneSize.X.Offset * 0.5,
+            zonePos.Y.Offset + zoneSize.Y.Offset * 0.5
+        )
+        local currentCenter = Vector2.new(
+            floatWin.Position.X.Offset + floatWin.Size.X.Offset * 0.5,
+            floatWin.Position.Y.Offset + floatWin.Size.Y.Offset * 0.5
+        )
+        local originCenter = Vector2.new(
+            dragOrigin.X + floatWin.Size.X.Offset * 0.5,
+            dragOrigin.Y + floatWin.Size.Y.Offset * 0.5
+        )
+        local currentDx = currentCenter.X - targetCenter.X
+        local currentDy = currentCenter.Y - targetCenter.Y
+        local originDx = originCenter.X - targetCenter.X
+        local originDy = originCenter.Y - targetCenter.Y
+        return currentDx * currentDx + currentDy * currentDy < originDx * originDx + originDy * originDy
+    end
+    local stopDrag = drag.makeDraggable(header, floatWin, {
+        scaleFn = function() return win._scale or 1 end,
+        onStart = function()
+            dragOrigin = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            dragMoved = false
+            panelObj._snapPending = false
+            mgr:_setDropPreview(panelObj, false)
+        end,
+        onMove = function()
+            local current = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            if not dragMoved and math.max(math.abs(current.X - dragOrigin.X), math.abs(current.Y - dragOrigin.Y)) > 0.5 then
+                dragMoved = true
+                if panelObj._getEdge() ~= "Float" then
+                    panelObj._setEdge("Float")
+                end
+            end
+            updateFloatingPreview()
+        end,
+        onEnd = function()
+            floatPosition = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
+            floatSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+            updateFloatingPreview()
+            if dragMoved and panelObj._dropTargeted and movedTowardDockTarget()
+                and (math.abs(floatWin.Position.X.Offset - dragOrigin.X) > 1
+                    or math.abs(floatWin.Position.Y.Offset - dragOrigin.Y) > 1) then
+                panelObj:SnapBack()
+            else
+                mgr:_setDropPreview(panelObj, false)
+            end
+            dragMoved = false
+        end,
+    })
+
+    local detached = true
+    local edge = "Float"
+
+    function panelObj:IsDetached(): boolean
+        return detached
+    end
+
+    function panelObj:SetPosition(p: Vector2)
+        p = mgr:_clampPosition(p, floatSize)
+        floatWin.Position = UDim2.fromOffset(p.X, p.Y)
+        floatPosition = p
+    end
+
+    function panelObj:SetSize(s: Vector2)
+        floatSize = Vector2.new(math.clamp(s.X, 380, 640), math.clamp(s.Y, 280, 560))
+        floatWin.Size = UDim2.fromOffset(floatSize.X, floatSize.Y)
+    end
+
+    function panelObj:Reattach()
+        if not detached then return end
+        detached = false
+        self._snapPending = false
+        self._dropTargeted = false
+        if dropZone then dropZone.Visible = false end
+        if stopDrag then pcall(stopDrag) end
+        runtime.cancelTweens(floatWin)
+        if viewFrame and origParent then
+            viewFrame.Parent = origParent
+            viewFrame.LayoutOrder = origOrder
+        end
+        mgr._panels[panelId] = nil
+        mgr._groupPanels[group] = nil
+        runtime.cancelTweens(dropZone)
+        dropZone:Destroy()
+        if group._tab and group._tab.Reflow then
+            group._tab:Reflow()
+        end
+        floatWin:Destroy()
+    end
+
+    function panelObj:SnapBack()
+        if not detached or self._snapPending then return end
+        self._snapPending = true
+        mgr:_setDropPreview(self, false)
+        local targetPos = mgr:_overlayPoint(origAbsPos)
+        local scale = math.max(0.5, win._scale or 1)
+        runtime.tween(floatWin, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(targetPos.X, targetPos.Y),
+            Size = UDim2.fromOffset(math.max(MIN_FLOAT_SIZE.X, origAbsSize.X / scale), math.max(MIN_FLOAT_SIZE.Y, origAbsSize.Y / scale)),
+        }, true)
+        win._scope:delay(0.24, function()
+            if detached then self:Reattach() end
+        end)
+    end
+
+    function panelObj:Dock(targetEdge: string, sizePx: number?): boolean
+        return win:DockPanel(panelObj, targetEdge, sizePx)
+    end
+
+    function panelObj:Undock()
+        mgr:DockPanel(self, "Float")
+    end
+
+    function panelObj:Destroy()
+        self:Reattach()
+    end
+
+    panelObj._frame = floatWin
+    panelObj._dropZone = dropZone
+    panelObj._reflow = function()
+        if not detached then return end
+        local _, hostSize, scale = mgr:_hostMetrics()
+        if edge ~= "Float" then return end
+        local currentSize = Vector2.new(math.min(floatSize.X,hostSize.X), math.min(floatSize.Y,hostSize.Y))
+        floatWin.Size = UDim2.fromOffset(currentSize.X,currentSize.Y)
+        local clamped = mgr:_clampPosition(Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset), currentSize)
+        floatWin.Position = UDim2.fromOffset(clamped.X, clamped.Y)
+        if dropZone then
+            local mainPos = win._mainFrame.AbsolutePosition
+            local slotOffset = originalOffset
+            local slotPos = mgr:_overlayPoint(mainPos + slotOffset)
+            local slotSize = Vector2.new(math.max(160, origAbsSize.X / scale), math.max(120, origAbsSize.Y / scale))
+            dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)
+            dropZone.Size = UDim2.fromOffset(slotSize.X, slotSize.Y)
+        end
+    end
+    panelObj._getEdge = function() return edge end
+    panelObj._setEdge = function(e: string) edge = e end
+    self._panels[panelId] = panelObj
+    self._groupPanels[group] = panelObj
+    panelObj._reflow()
+    local savedDock = win._docks and win._docks[panelId]
+    if savedDock then
+        panelObj._suppressFloatCapture = true
+        self:DockPanel(panelObj, savedDock.edge, savedDock.size)
+        panelObj._suppressFloatCapture = false
+    end
+    return panelObj
+end
+
+function panelManager:SetVisible(visible: boolean)
+    for _, panel in pairs(self._panels) do
+        if panel._frame then panel._frame.Visible = visible end
+        if panel._dropZone and not visible then panel._dropZone.Visible = false end
+    end
+end
+
+function panelManager:Reflow()
+    for _, panel in pairs(self._panels) do
+        if panel._reflow then panel._reflow() end
+        local frame = panel._frame
+        if frame and panel._getEdge() ~= "Float" then
+            local host = self._window._overlayRoot or self._window._mainFrame
+            if panel._getEdge() == "Left" then
+                frame.Position = UDim2.fromOffset(0, 0)
+            elseif panel._getEdge() == "Right" then
+                frame.Position = UDim2.new(1, -frame.Size.X.Offset, 0, 0)
+            elseif panel._getEdge() == "Top" then
+                frame.Position = UDim2.fromOffset(0, 0)
+            elseif panel._getEdge() == "Bottom" then
+                frame.Position = UDim2.new(0, 0, 1, -frame.Size.Y.Offset)
+            end
+        end
+    end
+end
+
+function panelManager:Destroy()
+    local panels = {}
+    for _, panel in pairs(self._panels) do table.insert(panels, panel) end
+    for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
+    for group, connections in pairs(self._groupBindings) do
+        for _, connection in ipairs(connections) do pcall(function() connection:Disconnect() end) end
+        self._groupBindings[group] = nil
+    end
+    table.clear(self._panels)
+    table.clear(self._groupPanels)
+end
+
+function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: number?): boolean
+    if not VALID_EDGES[targetEdge] then
+        return false
+    end
+    local panel = if typeof(panelOrId) == "string" then self._panels[panelOrId] else panelOrId
+    if not panel or not panel._frame or not panel:IsDetached() then
+        return false
+    end
+    local win = self._window
+    local scale = math.max(0.5, win._scale or 1)
+    local _, hostSize = self:_hostMetrics()
+    local hostW = hostSize.X
+    local hostH = hostSize.Y
+    local clampedSize = math.clamp(sizePx or 280, 160, 640)
+
+    local f = panel._frame :: Frame
+    if panel._getEdge() == "Float" and not panel._suppressFloatCapture then
+        panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
+        panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
+    elseif panel._getEdge() ~= "Float" and targetEdge ~= "Float" and panel._floatPosition == nil then
+        panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
+        panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
+    end
+    local finalEdge = targetEdge
+    if (finalEdge == "Left" or finalEdge == "Right") and hostW < clampedSize + 180 then
+        finalEdge = "Float"
+    elseif (finalEdge == "Top" or finalEdge == "Bottom") and hostH < clampedSize + 140 then
+        finalEdge = "Float"
+    end
+
+    if finalEdge == "Left" then
+        f.Position = UDim2.fromOffset(0, 0)
+        f.Size = UDim2.new(0, clampedSize, 1, 0)
+    elseif finalEdge == "Right" then
+        f.Position = UDim2.new(1, -clampedSize, 0, 0)
+        f.Size = UDim2.new(0, clampedSize, 1, 0)
+    elseif finalEdge == "Top" then
+        f.Position = UDim2.fromOffset(0, 0)
+        f.Size = UDim2.new(1, 0, 0, clampedSize)
+    elseif finalEdge == "Bottom" then
+        f.Position = UDim2.new(0, 0, 1, -clampedSize)
+        f.Size = UDim2.new(1, 0, 0, clampedSize)
+    else
+        f.Position = UDim2.fromOffset(panel._floatPosition and panel._floatPosition.X or f.Position.X.Offset, panel._floatPosition and panel._floatPosition.Y or f.Position.Y.Offset)
+        f.Size = UDim2.fromOffset(panel._floatSize and panel._floatSize.X or MIN_FLOAT_SIZE.X, panel._floatSize and panel._floatSize.Y or MIN_FLOAT_SIZE.Y)
+    end
+
+    panel._setEdge(finalEdge)
+    panel._dockSize = clampedSize
+    if win._configManager and win._configManager.SetDockPreference then
+        win._configManager:SetDockPreference(panel.Id, finalEdge, clampedSize)
+    end
+    return true
+end
+
+return panelManager
+end
+
 __getNode("src/utility/positionEngine")
 __modules["src/utility/positionEngine"] = function(script, require)
 -- src/utility/positionEngine.lua
@@ -22476,6 +23128,7 @@ function registry:register(spec: ControlSpec)
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
     end
     self._controls[flag] = normalized
+    if normalized.persist == false then self._pendingValues[flag] = nil end
 
     if normalized.persist ~= false and self._pendingValues[flag] ~= nil then
         local rawPending = self._pendingValues[flag]
@@ -22780,12 +23433,20 @@ end
 local adaptiveFpsEnabled = true
 local smoothedFps = 60
 
-do
+local sampler
+local owners = 0
+function runtime.trackWindow(scope: any)
+    owners += 1
+    scope:add(function()
+        owners -= 1
+        if owners == 0 and sampler then sampler:Disconnect(); sampler = nil end
+    end)
+    if sampler then return end
     local rs = runtime.RunService
     local sig = if rs then ((rs :: any).RenderStepped or (rs :: any).Heartbeat) else nil
     if sig and typeof((sig :: any).Connect) == "function" then
         pcall(function()
-            (sig :: any):Connect(function(dt: number)
+            sampler = (sig :: any):Connect(function(dt: number)
                 if typeof(dt) == "number" and dt > 0.001 and dt < 0.25 then
                     local instFps = math.clamp(1 / dt, 20, 120)
                     smoothedFps = smoothedFps * 0.9 + instFps * 0.1
@@ -22793,6 +23454,12 @@ do
             end)
         end)
     end
+end
+
+function runtime.focusedBox()
+    local uis = runtime.UserInputService
+    if uis and uis.GetFocusedTextBox then return uis:GetFocusedTextBox() end
+    return nil
 end
 
 function runtime.setAdaptiveFPS(enabled: boolean)

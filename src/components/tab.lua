@@ -322,7 +322,7 @@ function tab:Reflow()
         self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
         for i, grp in ipairs(self._groups) do
-            if grp._panel then
+            if grp._panel and not self._window._panelManager:IsDetached(grp) then
                 local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
                     then true
                     elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
@@ -335,7 +335,7 @@ function tab:Reflow()
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
-            if grp._panel then
+            if grp._panel and not self._window._panelManager:IsDetached(grp) then
                 grp._panel.Parent = self._leftStack
             end
         end
@@ -377,6 +377,7 @@ end
 
 function tab:Remove()
     local win = self._window
+    for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
     if self._navBtn then
         pcall(function() self._navBtn:Destroy() end)
     end
@@ -395,6 +396,7 @@ end
 function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
+    grp._panel.LayoutOrder = #self._groups
     self._activeSection = grp
     self:Reflow()
     return grp

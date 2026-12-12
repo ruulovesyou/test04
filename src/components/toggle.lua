@@ -41,6 +41,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     local hasStatusDot = props.StatusDot == true or props.statusDot == true
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "toggle",
         default = defaultVal,

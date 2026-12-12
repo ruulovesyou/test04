@@ -28,6 +28,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "check",
         default = defaultVal,

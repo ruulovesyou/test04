@@ -30,6 +30,7 @@ end
 function instance.setDisabled(target: Instance?, disabled: boolean?)
     if not target then return end
     local state = (disabled == true)
+    if target:IsA("GuiObject") then pcall(function() target.Interactable = not state end) end
     disabledStates[target] = if state then true else nil
     if not security.shouldIsolateAttributes(target) then
         pcall(function()
@@ -102,6 +103,12 @@ end
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
     if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
+    if className == "TextBox" then
+        inst.Active = true
+        inst.ClearTextOnFocus = false
+        inst.TextEditable = true
+        pcall(function() inst.Interactable = true end)
+    end
     local deferredParent: Instance? = nil
     local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
 

@@ -31,7 +31,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         else (propsOrTitle or {})
     local window = parentTab._window
     local tb = window._themeBinder
-    local titleText = props.Title or props.title or "Group"
+    local titleText = props.Title or props.title or props.Name or props.name or "Group"
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
@@ -114,17 +114,25 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _title = titleText,
         _columnPref = props.Column or props.column,
         _panel = panel,
+        _header = header,
+        _panelId = props.PanelId or props.panelId or props.Id or props.id,
         _container = container,
         _chevron = chevron,
         _folded = false,
         _elements = {},
     }, group)
 
+    window._panelManager:BindGroup(self, header)
     header.MouseButton1Click:Connect(function()
+        if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
         self:SetFolded(not self._folded)
     end)
 
     return self
+end
+
+function group:Detach(opts: any?)
+    return self._window:DetachGroup(self, opts)
 end
 
 function group:SetFolded(folded: boolean)

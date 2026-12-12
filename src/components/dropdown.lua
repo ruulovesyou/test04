@@ -113,6 +113,11 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
     }) :: TextBox
     tb:bind(filterBox, "TextColor3", "text")
     tb:bind(filterBox, "PlaceholderColor3", "muted")
+    wrap.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if not filterBox:IsFocused() then filterBox:CaptureFocus() end
+        end
+    end)
     return filterBox
 end
 
@@ -308,8 +313,16 @@ function dropdown.openSingleMenu(
         renderOpts()
 
         if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
-            keyConn = runtime.UserInputService.InputBegan:Connect(function(input)
+            keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
                 if not window._popover:CanInteract(body) then return end
+                local owner = runtime.focusedBox()
+                if owner and owner ~= filterBox then return end
+                if owner and input.KeyCode == Enum.KeyCode.Escape then
+                    owner:ReleaseFocus()
+                    window._popover:CloseTop()
+                    return
+                end
+                if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
                 if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
                 if input.KeyCode == Enum.KeyCode.Down then
                     focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
@@ -354,7 +367,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local window = parentGroup._tab._window
     local tb = window._themeBinder
     local registry = window._registry
-    local resolved = cs.resolve(window, "dropdown", props)
+    local resolved = table.clone(cs.resolve(window, "dropdown", props))
+    local search = if props.Search ~= nil then props.Search else props.search
+    if search ~= nil then resolved.search = if search == true then "always" else search end
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
     local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
@@ -379,6 +394,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = if isMulti then "multi" else "select",
         default = defaultVal,
@@ -837,8 +853,16 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             renderOpts()
 
             if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
-                keyConn = runtime.UserInputService.InputBegan:Connect(function(input)
+                keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
                     if not window._popover:CanInteract(body) then return end
+                    local owner = runtime.focusedBox()
+                    if owner and owner ~= filterBox then return end
+                    if owner and input.KeyCode == Enum.KeyCode.Escape then
+                        owner:ReleaseFocus()
+                        window._popover:CloseTop()
+                        return
+                    end
+                    if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
                     if input.UserInputType ~= Enum.UserInputType.Keyboard or #rowItems == 0 then return end
                     if input.KeyCode == Enum.KeyCode.Down then
                         focusIdx = if focusIdx >= #rowItems then 1 else focusIdx + 1
@@ -909,12 +933,11 @@ function dropdown:Refresh(newOptions: { string })
         end
     end
 
-    reg:register({
-        flag = self._flag,
-        type = if self._isMulti then "multi" else "select",
-        default = if self._isMulti then {} else (self._options[1] or ""),
-        options = self._options,
-    })
+    local spec = reg:getSpec(self._flag)
+    spec.options = self._options
+    spec.default = if self._isMulti then {} else (self._options[1] or "")
+    -- Validate against the new options while the previous value is still
+    -- observable. Re-registering first would swallow the change notification.
     reg:set(self._flag, preserved)
 end
 

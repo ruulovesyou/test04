@@ -9,6 +9,7 @@ local security = require(utility.security)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
+local panelManager = require(utility.panelManager)
 local icons = require(utility.icons)
 local Signal = require(utility.signal)
 local style = require(utility.style)
@@ -72,6 +73,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local slotTx = security.prepareSlot(securityCtx)
     local initScope = lifecycle.new(securityCtx)
+    runtime.trackWindow(initScope)
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
     return security.withContext(securityCtx, function()
@@ -687,13 +689,13 @@ function window.new(framework: any, props: { [string]: any }?)
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(172, 36),
+        Size = UDim2.fromOffset(124, 34),
         Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 18)
+    instance.corner(reopen, 9)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -755,6 +757,30 @@ function window.new(framework: any, props: { [string]: any }?)
     end))
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
     searchPop.Parent = overlayRoot
+    -- Keep the editor in the overlay layer for its whole life. Reparenting a
+    -- focused TextBox or disabling its ancestor can terminate the edit.
+    local searchAnchor = instance.create("Frame", {
+        Name = "SearchAnchor", BackgroundTransparency = 1,
+        Position = searchWrap.Position, Size = searchWrap.Size, Parent = top,
+    })
+    searchWrap.Parent = overlayRoot
+    local function alignSearch()
+        local scale = math.max(0.01, uiScale.Scale)
+        local p = searchAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
+        searchWrap.Position = UDim2.fromOffset(p.X / scale, p.Y / scale)
+        searchWrap.Size = UDim2.fromOffset(math.max(0, searchAnchor.AbsoluteSize.X / scale), 30)
+        searchWrap.Visible = main.Visible
+    end
+    for _, property in ipairs({"AbsolutePosition", "AbsoluteSize"}) do
+        initScope:connect(searchAnchor:GetPropertyChangedSignal(property), alignSearch)
+    end
+    initScope:connect(main:GetPropertyChangedSignal("Visible"), alignSearch)
+    initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignSearch)
+    initScope:connect(searchWrap.InputBegan, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if main.Visible and searchWrap.Interactable ~= false and not searchBox:IsFocused() then searchBox:CaptureFocus() end
+    end)
+    alignSearch()
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
 
     local self = setmetatable({
@@ -783,7 +809,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
-        _searchLayoutAnchor = searchWrap,
+        _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _searchClearBtn = searchClearBtn,
@@ -851,10 +877,21 @@ function window.new(framework: any, props: { [string]: any }?)
     local notifStack = initScope:add(notification.new(screenGui, tb, function()
         return self._animations
     end))
+    self._panelManager = initScope:add(panelManager.new(self))
     self._popover = popMgr
     self._tooltip = tipMgr
     self._notification = notifStack
 
+    local function clampRestore()
+        local vp = runtime.getViewportSize()
+        local pos, size = reopen.Position, reopen.Size
+        local half = size.X.Offset * 0.5
+        local x = math.clamp(vp.X * pos.X.Scale + pos.X.Offset, math.min(half, vp.X/2), math.max(vp.X/2, vp.X-half))
+        local y = math.clamp(vp.Y * pos.Y.Scale + pos.Y.Offset, 0, math.max(0, vp.Y-size.Y.Offset))
+        reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    end
+    self._clampRestore = clampRestore
+    clampRestore()
     local ws = runtime.Workspace
     self._vpConn = nil
     self._camConn = nil
@@ -863,12 +900,14 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
     end)
     local function onViewportChanged()
+        clampRestore()
         if self._destroyed then return end
         if self._autoScale then
             self._scale = computeAutoScale(self._baseW, self._baseH)
             self._uiScale.Scale = self._scale
         end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        self._panelManager:Reflow()
         self._popover:Reflow()
     end
     local function bindCamera(cam: Camera?)
@@ -909,7 +948,8 @@ function window.new(framework: any, props: { [string]: any }?)
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
             end
-            self._popover:Reflow()
+            self._panelManager:Reflow()
+        self._popover:Reflow()
         end,
         onEnd = function()
             self._baseW = math.max(380, main.Size.X.Offset)
@@ -967,7 +1007,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if pillUis then
                     table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
                         if not pillDragging then return end
-                        if cInp.UserInputType == Enum.UserInputType.MouseMovement or cInp.UserInputType == Enum.UserInputType.Touch then
+                        if cInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and cInp.UserInputType == Enum.UserInputType.MouseMovement) then
                             local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
                             if delta.Magnitude >= 6 then
                                 pillMoved = true
@@ -975,11 +1015,12 @@ function window.new(framework: any, props: { [string]: any }?)
                                     pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
                                     pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
                                 )
+                                clampRestore()
                             end
                         end
                     end))
                     table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
-                        if eInp.UserInputType == Enum.UserInputType.MouseButton1 or eInp.UserInputType == Enum.UserInputType.Touch then
+                        if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
                             stopPillDrag()
                         end
                     end))
@@ -1033,13 +1074,16 @@ function window.new(framework: any, props: { [string]: any }?)
 
         self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
             local uis = runtime.UserInputService
+            local focused = runtime.focusedBox()
+            if focused == searchBox and self._searchPortal then
+                self._searchPortal:HandleKey(input.KeyCode)
+                return
+            end
+            if gp or focused or self._capturingKey then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
                 local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
                 if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
                     searchBox:CaptureFocus()
-                    return
-                end
-                if self._searchPortal and self._searchPortal:HandleKey(input.KeyCode) then
                     return
                 end
             end
@@ -1074,7 +1118,7 @@ function window.new(framework: any, props: { [string]: any }?)
     self._toggleKeyConn = nil
     if toggleKey and runtime.UserInputService then
         self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed or self._capturingKey then return end
+            if gameProcessed or runtime.focusedBox() or self._capturingKey then return end
             if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
                 self:SetVisible(not self._mainFrame.Visible)
             end
@@ -1890,7 +1934,7 @@ function window:SetCollapsed(collapsed: boolean)
 
     runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
     runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchWrap, info, {
+    runtime.tween(self._searchLayoutAnchor, info, {
         Position = UDim2.new(0, sideW + 44, 0, 8),
         Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
     }, self._animations)
@@ -1929,23 +1973,31 @@ function window:SetScale(scale: number?)
     if self._configManager then self._configManager:MarkDirty() end
 end
 
+function window:_ensurePanelManager()
+    return self._panelManager
+end
+
+function window:DetachGroup(group: any, opts: any?)
+    return self._panelManager:DetachGroup(group, opts)
+end
+
+function window:DockPanel(panel: any, edge: string, size: number?)
+    return self._panelManager:DockPanel(panel, edge, size)
+end
+
 function window:SetVisible(visible: boolean)
+    self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
+    local focused = runtime.focusedBox()
+    if focused and focused:IsDescendantOf(self._gui) then focused:ReleaseFocus() end
     self._searchPop.Visible = false
     self._searchWrap.ZIndex = 12
     self._searchIcon.ZIndex = 13
     self._searchBox.ZIndex = 13
     self._searchClearBtn.ZIndex = 14
     if visible then
-        if self._reopenBtn.Visible and self._animations then
-            runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
-            self._scope:delay(style.Timing.Tab, function()
-                if not self._destroyed and self._mainFrame.Visible then self._reopenBtn.Visible = false end
-            end)
-        else
-            self._reopenBtn.Visible = false
-        end
+        self._reopenBtn.Visible = false
         self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         if self._animations then
@@ -1957,18 +2009,10 @@ function window:SetVisible(visible: boolean)
     else
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
+        self._clampRestore()
         self._reopenBtn.Visible = true
-        if self._animations then
-            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, -44)
-            self._reopenScale.Scale = 0.92
-            runtime.tween(self._reopenBtn, TweenInfo.new(0.22, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-                Position = UDim2.new(0.5, 0, 0, 18),
-            }, true)
-            runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, true)
-        else
-            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, 18)
-            self._reopenScale.Scale = 1
-        end
+        self._reopenScale.Scale = if self._animations then 0.92 else 1
+        runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, self._animations)
     end
 end
 

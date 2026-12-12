@@ -135,12 +135,20 @@ end
 local adaptiveFpsEnabled = true
 local smoothedFps = 60
 
-do
+local sampler
+local owners = 0
+function runtime.trackWindow(scope: any)
+    owners += 1
+    scope:add(function()
+        owners -= 1
+        if owners == 0 and sampler then sampler:Disconnect(); sampler = nil end
+    end)
+    if sampler then return end
     local rs = runtime.RunService
     local sig = if rs then ((rs :: any).RenderStepped or (rs :: any).Heartbeat) else nil
     if sig and typeof((sig :: any).Connect) == "function" then
         pcall(function()
-            (sig :: any):Connect(function(dt: number)
+            sampler = (sig :: any):Connect(function(dt: number)
                 if typeof(dt) == "number" and dt > 0.001 and dt < 0.25 then
                     local instFps = math.clamp(1 / dt, 20, 120)
                     smoothedFps = smoothedFps * 0.9 + instFps * 0.1
@@ -148,6 +156,12 @@ do
             end)
         end)
     end
+end
+
+function runtime.focusedBox()
+    local uis = runtime.UserInputService
+    if uis and uis.GetFocusedTextBox then return uis:GetFocusedTextBox() end
+    return nil
 end
 
 function runtime.setAdaptiveFPS(enabled: boolean)

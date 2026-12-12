@@ -30,7 +30,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
                 type = "select",
                 default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
                 options = opts,
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "slider" or kind == "number" or kind == "stepper" then
             registry:register({
@@ -41,35 +41,35 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
                 max = item.max or item.Max or 100,
                 step = item.step or item.Step or 1,
                 unit = item.unit or item.Unit or "",
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "keybind" or kind == "key" then
             registry:register({
                 flag = subFlag,
                 type = "key",
                 default = item.default or item.Default or { key = "", mode = "Press" },
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "color" or kind == "colorpicker" then
             registry:register({
                 flag = subFlag,
                 type = "color",
                 default = item.default or item.Default or "#bbbbbb",
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind == "input" or kind == "textbox" or kind == "text" then
             registry:register({
                 flag = subFlag,
                 type = "text",
                 default = item.default or item.Default or "",
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         elseif kind ~= "button" then
             registry:register({
                 flag = subFlag,
                 type = if kind == "toggle" then "toggle" else "check",
                 default = (item.default == true or item.Default == true),
-                persist = item.persist,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         end
     end

@@ -67,6 +67,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "range",
         default = defaultVal,
@@ -568,7 +569,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
-        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input)
+        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input, processed)
+            if processed or runtime.focusedBox() then return end
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if not (rowHovered or inputFocused) or window._capturingKey then return end
             if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end

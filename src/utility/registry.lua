@@ -253,6 +253,7 @@ function registry:register(spec: ControlSpec)
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
     end
     self._controls[flag] = normalized
+    if normalized.persist == false then self._pendingValues[flag] = nil end
 
     if normalized.persist ~= false and self._pendingValues[flag] ~= nil then
         local rawPending = self._pendingValues[flag]

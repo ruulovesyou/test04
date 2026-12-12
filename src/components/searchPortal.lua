@@ -455,14 +455,17 @@ function searchPortal.attach(win: any, initScope: any)
 
     return {
         HandleKey = function(_, keyCode: Enum.KeyCode): boolean
+            if keyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
+                setSearchVisible(false)
+                searchBox:ReleaseFocus()
+                return true
+            end
             if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
                 if keyCode == Enum.KeyCode.Down then
                     highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
                 elseif keyCode == Enum.KeyCode.Up then
                     highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
-                elseif keyCode == Enum.KeyCode.Escape then
-                    setSearchVisible(false)
-                    searchBox:ReleaseFocus()
+
                 end
                 return true
             end

@@ -741,6 +741,10 @@ function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean,
 end
 
 function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if typeof(self._doc.autoload) ~= "table" then
         self._doc.autoload = { enabled = false, config = nil }
     end
@@ -766,6 +770,10 @@ function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
 end
 
 function configManager:SetAutoloadConfig(name: string?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if typeof(self._doc.autoload) ~= "table" then
         self._doc.autoload = { enabled = false, config = nil }
     end
@@ -836,6 +844,10 @@ function configManager:OverwriteConfig(name: string): (boolean, string?)
 end
 
 function configManager:RenameConfig(oldName: string, newName: string, allowOverwrite: boolean?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self:HasConfig(oldName) then
         return false, "config_not_found"
     end
@@ -883,6 +895,10 @@ function configManager:RenameConfig(oldName: string, newName: string, allowOverw
 end
 
 function configManager:DeleteConfig(name: string): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self:HasConfig(name) then
         return false, "config_not_found"
     end
@@ -914,6 +930,10 @@ function configManager:DeleteConfig(name: string): (boolean, string?)
 end
 
 function configManager:LoadConfigByName(name: string, opts: { silentCallback: boolean? }?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local profileData = self._doc.profiles[name]
     if not profileData then
         return false, "config_not_found"
@@ -1028,6 +1048,10 @@ function configManager:ImportConfigJson(targetName: string, rawJson: string): (b
 end
 
 function configManager:RefreshConfigs(): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self._enabled then
         return false, "disabled"
     end
@@ -1084,13 +1108,17 @@ function configManager:Flush(): (boolean, string?)
 end
 
 function configManager:ApplyProfile(profileName: string, persistSelection: boolean?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local target = profileName
     self._doc.activeProfile = target
     local profileData = self._doc.profiles[target]
     self:_syncWindowProfileCache()
 
     if profileData then
-        self._window:_applyLoadedProfile(profileData)
+        self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     else
         -- Switching to an unsaved profile keeps current controls unless loaded/saved explicitly
         self._window._registry:clearPendingValues()
@@ -1114,7 +1142,7 @@ function configManager:ReloadProfile(profileName: string?): (boolean, string?)
     end
     self._doc.activeProfile = target
     self:_syncWindowProfileCache()
-    self._window:_applyLoadedProfile(profileData)
+    self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     self._dirty = false
     return true, nil
 end
@@ -1208,7 +1236,7 @@ function configManager:ImportFromFile(filename: string): (boolean, string?)
     end
     self._doc.profiles[self:GetActiveProfile()] = cloneTable(profileData)
     self:_syncWindowProfileCache()
-    self._window:_applyLoadedProfile(profileData)
+    self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     self:MarkDirty()
     return true, nil
 end

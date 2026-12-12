@@ -17,6 +17,7 @@ local function makeSignal()
         end
         return conn
     end
+    function sig:Count() return #listeners end
     function sig:Fire(...)
         for _, fn in ipairs(table.clone(listeners)) do fn(...) end
     end
@@ -24,7 +25,10 @@ local function makeSignal()
 end
 
 Vector2 = {}
-Vector2.__index = Vector2
+Vector2.__index = function(self,k)
+    if k == "Magnitude" then return math.sqrt(self.X*self.X+self.Y*self.Y) end
+    return Vector2[k]
+end
 function Vector2.new(x, y) return setmetatable({ X = x or 0, Y = y or 0 }, Vector2) end
 Vector2.zero = Vector2.new(0, 0)
 Vector2.__sub = function(a, b) return Vector2.new(a.X - b.X, a.Y - b.Y) end
@@ -136,6 +140,15 @@ local function pumpTasks(dt)
     end
 end
 
+local focusedBox
+local function acceptsFocus(obj)
+    if obj.ClassName ~= "TextBox" or obj.Active == false or not obj.TextEditable or not obj.Parent then return false end
+    while obj do
+        if obj.Visible == false or obj.Interactable == false or obj.Enabled == false then return false end
+        obj = obj.Parent
+    end
+    return true
+end
 local function makeInstance(className)
     local props = {
         Name = className, ClassName = className, Parent = nil, Visible = true, Active = true,
@@ -199,10 +212,21 @@ local function makeInstance(className)
         if not attrSignals[k] then attrSignals[k] = makeSignal() end
         return attrSignals[k]
     end
-    function methods:CaptureFocus() events.Focused:Fire() end
-    function methods:ReleaseFocus() events.FocusLost:Fire(false) end
-    function methods:IsFocused() return false end
+    function methods:CaptureFocus()
+        if focusedBox == self or destroyed or not acceptsFocus(self) then return end
+        if focusedBox then focusedBox:ReleaseFocus(false) end
+        focusedBox = self
+        if props.ClearTextOnFocus then self.Text = "" end
+        events.Focused:Fire()
+    end
+    function methods:ReleaseFocus(enter)
+        if focusedBox ~= self then return end
+        focusedBox = nil
+        events.FocusLost:Fire(enter == true)
+    end
+    function methods:IsFocused() return focusedBox == self end
     function methods:Destroy()
+        if focusedBox == self then self:ReleaseFocus(false) end
         if destroyed then return end
         destroyed = true
         events.Destroying:Fire()
@@ -225,12 +249,14 @@ local function makeInstance(className)
                 events.AncestryChanged:Fire(self, v)
                 return
             end
+            if props[k] == v then return end
             props[k] = v
             if k == "Size" and typeof(v) == "table" and v.X and v.Y then
                 props.AbsoluteSize = Vector2.new(if v.X.Offset > 0 then v.X.Offset else 360, if v.Y.Offset > 0 then v.Y.Offset else 30)
             elseif k == "Position" and typeof(v) == "table" and v.X and v.Y then
                 props.AbsolutePosition = Vector2.new(v.X.Offset or 0, v.Y.Offset or 0)
             end
+            if focusedBox and (k == "Visible" or k == "Interactable" or k == "TextEditable") and not acceptsFocus(focusedBox) then focusedBox:ReleaseFocus(false) end
             if propSignals[k] then propSignals[k]:Fire() end
         end,
     })
@@ -253,7 +279,7 @@ local services = {
     Workspace = workspaceSvc,
     UserInputService = {
         InputBegan = uisBegan, InputChanged = uisChanged, InputEnded = uisEnded,
-        IsKeyDown = function() return false end, GetFocusedTextBox = function() return nil end,
+        IsKeyDown = function() return false end, GetFocusedTextBox = function() return focusedBox end,
     },
     TweenService = {
         Create = function(_, inst, _info, targetProps)

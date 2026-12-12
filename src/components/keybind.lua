@@ -139,6 +139,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
     registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "key",
         default = defaultKey,
@@ -300,7 +301,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local capturing = false
-    local captureStartedAt = 0
     local pulseToken = 0
     local toggleState = false
     local fieldHovered = false
@@ -387,7 +387,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             return
         end
         capturing = true
-        captureStartedAt = os.clock()
         window._capturingKey = true
         keyDisplay.Text = "Press a key..."
         keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
@@ -415,13 +414,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
         local uis = runtime.UserInputService
         if uis then
-            captureConn = uis.InputBegan:Connect(function(inp)
+            captureConn = uis.InputBegan:Connect(function(inp, processed)
                 if not capturing then return end
+                if runtime.focusedBox() then stopCapture(); return end
                 local isMouse = (inp.UserInputType == Enum.UserInputType.MouseButton1
                     or inp.UserInputType == Enum.UserInputType.MouseButton2
                     or inp.UserInputType == Enum.UserInputType.MouseButton3)
 
                 if inp.UserInputType == Enum.UserInputType.Keyboard then
+                    if processed then return end
                     if inp.KeyCode == Enum.KeyCode.Escape then
                         stopCapture()
                         return
@@ -445,10 +446,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     stopCapture()
                     registry:set(flag, { key = comboStr, mode = cur.mode or defaultMode })
                 elseif isMouse then
-                    -- Ignore the initiating MouseButton1 click within the same frame
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 and (os.clock() - captureStartedAt) < 0.08 then
-                        return
-                    end
                     -- Check if click is outside keyDisplay: outside MouseButton1 cancels capture
                     local pos = inp.Position
                     local absPos = keyDisplay.AbsolutePosition
@@ -459,6 +456,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                         stopCapture()
                         return
                     end
+                    -- The field click toggles capture exactly once, on release.
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or processed then return end
                     if resolved.mouse ~= "none" and resolved.mouse ~= false then
                         local cur = registry:get(flag) or defaultKey
                         stopCapture()
@@ -579,6 +578,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
+    local held = false
     local kbEntry = {
         onInputBegan = function(keyName: string)
             if capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
@@ -588,16 +588,18 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     toggleState = not toggleState
                     if onActivated then pcall(onActivated, toggleState) end
                 else
+                    held = cur.mode == "Hold"
                     if onActivated then pcall(onActivated, true) end
                 end
             end
         end,
         onInputEnded = function(keyName: string)
-            if capturing then return end
+            if not held then return end
             local cur = registry:get(flag)
             if cur and cur.mode == "Hold" and typeof(cur.key) == "string" then
                 local _, primary = splitCombo(cur.key)
                 if keyName == primary or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary) then
+                    held = false
                     if onActivated then pcall(onActivated, false) end
                 end
             end
