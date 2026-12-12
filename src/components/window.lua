@@ -282,6 +282,9 @@ function window.new(framework: any, props: { [string]: any }?)
         PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
+        TextEditable = true,
+        Active = true,
+        Selectable = true,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(31, 0),
         Size = UDim2.new(1, -58, 1, 0),
@@ -290,6 +293,11 @@ function window.new(framework: any, props: { [string]: any }?)
     }) :: TextBox
     tb:bind(searchBox, "TextColor3", "text")
     tb:bind(searchBox, "PlaceholderColor3", "muted")
+    initScope:add(searchBox.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pcall(function() searchBox:CaptureFocus() end)
+        end
+    end))
 
     local searchPop = instance.create("ScrollingFrame", {
         Name = "SearchPopup",

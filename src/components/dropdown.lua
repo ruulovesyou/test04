@@ -122,10 +122,18 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
 
     local function focusSearch()
         if not filterBox.Parent or not filterBox.Visible or not filterBox.Active then return end
-        if filterBox:IsFocused() then return end
-        pcall(function()
+        if filterBox:IsFocused() then
+            pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "focused") end)
+            return true
+        end
+        local ok = pcall(function()
             filterBox:CaptureFocus()
         end)
+        local focused = ok and filterBox:IsFocused()
+        pcall(function()
+            filterBox:SetAttribute("SubUIFocusStatus", if focused then "focused" else "pending")
+        end)
+        return focused
     end
 
     local function focusReady(): boolean
@@ -158,6 +166,7 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
     if retrySignal and typeof((retrySignal :: any).Connect) == "function" then
         local attempts = 0
         local retryConn: RBXScriptConnection
+        pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "pending") end)
         retryConn = (retrySignal :: any):Connect(function()
             if not filterBox.Parent then
                 retryConn:Disconnect()
@@ -165,11 +174,15 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
             end
             attempts += 1
             if focusReady() then
-                focusSearch()
-                if filterBox:IsFocused() or attempts >= 8 then
+                local focused = focusSearch()
+                if focused then
+                    retryConn:Disconnect()
+                elseif attempts >= 8 then
+                    pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "timeout") end)
                     retryConn:Disconnect()
                 end
             elseif attempts >= 8 then
+                pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "not-ready") end)
                 retryConn:Disconnect()
             end
         end)

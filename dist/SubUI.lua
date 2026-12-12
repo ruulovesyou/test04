@@ -2965,10 +2965,18 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
 
     local function focusSearch()
         if not filterBox.Parent or not filterBox.Visible or not filterBox.Active then return end
-        if filterBox:IsFocused() then return end
-        pcall(function()
+        if filterBox:IsFocused() then
+            pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "focused") end)
+            return true
+        end
+        local ok = pcall(function()
             filterBox:CaptureFocus()
         end)
+        local focused = ok and filterBox:IsFocused()
+        pcall(function()
+            filterBox:SetAttribute("SubUIFocusStatus", if focused then "focused" else "pending")
+        end)
+        return focused
     end
 
     local function focusReady(): boolean
@@ -3001,6 +3009,7 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
     if retrySignal and typeof((retrySignal :: any).Connect) == "function" then
         local attempts = 0
         local retryConn: RBXScriptConnection
+        pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "pending") end)
         retryConn = (retrySignal :: any):Connect(function()
             if not filterBox.Parent then
                 retryConn:Disconnect()
@@ -3008,11 +3017,15 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
             end
             attempts += 1
             if focusReady() then
-                focusSearch()
-                if filterBox:IsFocused() or attempts >= 8 then
+                local focused = focusSearch()
+                if focused then
+                    retryConn:Disconnect()
+                elseif attempts >= 8 then
+                    pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "timeout") end)
                     retryConn:Disconnect()
                 end
             elseif attempts >= 8 then
+                pcall(function() filterBox:SetAttribute("SubUIFocusStatus", "not-ready") end)
                 retryConn:Disconnect()
             end
         end)
@@ -14396,6 +14409,9 @@ function window.new(framework: any, props: { [string]: any }?)
         PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
+        TextEditable = true,
+        Active = true,
+        Selectable = true,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(31, 0),
         Size = UDim2.new(1, -58, 1, 0),
@@ -14404,6 +14420,11 @@ function window.new(framework: any, props: { [string]: any }?)
     }) :: TextBox
     tb:bind(searchBox, "TextColor3", "text")
     tb:bind(searchBox, "PlaceholderColor3", "muted")
+    initScope:add(searchBox.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pcall(function() searchBox:CaptureFocus() end)
+        end
+    end))
 
     local searchPop = instance.create("ScrollingFrame", {
         Name = "SearchPopup",
