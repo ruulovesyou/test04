@@ -254,7 +254,7 @@ function runSubprocessSuite({ name, category, cmd, args, file }) {
     });
   }
 
-  addCheck(name, category, ok ? "passed" : "failed", ok ? "All assertions passed" : `Exit ${res.status}`, elapsed);
+  addCheck(name, category, ok ? "passed" : "failed", `${path.basename(cmd)} ${args.map(a=>a.replace(rootDir+path.sep,"")).join(" ")} (exit ${res.status})`, elapsed);
   return { ok, output: combined };
 }
 
@@ -391,6 +391,8 @@ function deduplicateFindings(list) {
 
 function generateReports(issues) {
   const unverifiedChecks = [
+    {name: "Live graphical rendering and native input", category: "visual_regression", status: "unverified",
+     details: "Requires a graphical Roblox client. Mock input is scoped to the headless harness."},
     {
       name: "Live Roblox Client GPU Pixel-Diff Visual Regression",
       category: "visual_regression",
@@ -680,6 +682,13 @@ if (benchRes.ok) {
 
 runQaProbe();
 
+for (const [name, args] of [
+  ["Dependency graph", ["tests/verify-bundle.mjs"]],
+  ["Hash and version parity", ["bundle.mjs", "--check"]],
+  ["V20 headless features (8 suites)", ["tests/run-v20.mjs","1","2","3","4","5","6","7","8"]],
+  ["Recovery and example (10 suites)", ["tests/run-recovery.mjs"]],
+  ["Luau syntax", ["tests/check-syntax.mjs"]],
+]) runSubprocessSuite({name, category:"integration", cmd:process.execPath, args, file:args[0]});
 const dedupedIssues = deduplicateFindings(rawFindings);
 const report = generateReports(dedupedIssues);
 
