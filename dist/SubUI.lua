@@ -4414,7 +4414,7 @@ function favoritesView.render(win: any)
         if starIcon then tb:bind(starIcon, "ImageColor3", "muted") end
 
         local esTitle = instance.create("TextLabel", {
-            Text = "No pinned controls yet",
+            Text = "No favorites yet",
             Font = Enum.Font.GothamBold,
             TextSize = win:_fontSize(0),
             TextColor3 = tb:get("text"),
@@ -4426,7 +4426,7 @@ function favoritesView.render(win: any)
         tb:bind(esTitle, "TextColor3", "text")
 
         local esSub = instance.create("TextLabel", {
-            Text = "Right-click any control to pin it here for quick access.",
+            Text = "Hover over a control and select its star to add it here.",
             Font = Enum.Font.Gotham,
             TextSize = win:_fontSize(-2),
             TextColor3 = tb:get("muted"),
@@ -4455,7 +4455,7 @@ function favoritesView.render(win: any)
     tb:bind(card, "BackgroundColor3", "panel")
 
     local hdr = instance.create("TextLabel", {
-        Text = "Pinned controls",
+        Text = "Favorites",
         Font = Enum.Font.GothamBold,
         TextSize = win:_fontSize(0),
         TextColor3 = tb:get("text"),
@@ -4580,6 +4580,7 @@ local priorityList = require(script.Parent.priorityList)
 local autocomplete = require(script.Parent.autocomplete)
 local imageViewer = require(script.Parent.imageViewer)
 local tagInput = require(script.Parent.tagInput)
+local review = require(script.Parent.reviewTools)
 local group = {}
 group.__index = group
 
@@ -5182,6 +5183,15 @@ function group:CreateMultiSelectDropdown(props: any?)
 end
 group.CreateTextbox = group.CreateInput
 group.CreateLabel = group.CreateText
+
+function group:CreateHotbar(props: any?) return review.hotbar(self, props or {}) end
+function group:CreateBreadcrumbs(props: any?) return review.breadcrumbs(self, props or {}) end
+function group:CreateBadge(props: any?) return review.badge(self, props or {}) end
+function group:CreateLivePreview(props: any?) return review.livePreview(self, props or {}) end
+function group:CreateDiffViewer(props: any?) return review.diffViewer(self, props or {}) end
+function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
+function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
+group.CreateProgressBar = group.CreateProgress
 
 return group
 end
@@ -6595,7 +6605,7 @@ end
 __getNode("src/components/notification")
 __modules["src/components/notification"] = function(script, require)
 -- src/components/notification.lua
--- Scaled V18 toast stack supporting { Title, Content/Message, Duration, Icon (Lucide or rbxassetid) }
+-- Scaled V18 toast stack supporting { Title, Content/Message, Duration, Icon, Actions }
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -6609,20 +6619,15 @@ local notification = {}
 notification.__index = notification
 
 export type NotifyInput = {
-    Title: string?,
-    title: string?,
-    Content: string?,
-    content: string?,
-    Message: string?,
-    message: string?,
-    Duration: number?,
-    duration: number?,
-    Icon: (string | number)?,
-    icon: (string | number)?,
+    Title: string?, title: string?, Content: string?, content: string?,
+    Message: string?, message: string?, Duration: number?, duration: number?,
+    Icon: (string | number)?, icon: (string | number)?, Variant: string?,
+    Persistent: boolean?, ShowClose: boolean?, Animated: boolean?,
+    Progress: number?, Value: number?, Max: number?, ProgressBar: boolean?, Actions: { any }?,
 } | string
 
 export type NotificationStack = {
-    Notify: (self: NotificationStack, props: NotifyInput) -> (),
+    Notify: (self: NotificationStack, props: NotifyInput) -> any,
     Destroy: (self: NotificationStack) -> (),
 }
 
@@ -6630,130 +6635,99 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
     local secCtx = security.getContextFor(parentGui, nil)
     local holder = instance.create("Frame", {
         Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
-        AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -20, 1, -20),
-        Size = UDim2.fromOffset(320, 340),
-        BackgroundTransparency = 1,
-        ZIndex = 100,
-        Parent = parentGui,
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -20),
+        Size = UDim2.fromOffset(320, 340), BackgroundTransparency = 1, ZIndex = 100, Parent = parentGui,
     })
-
-    instance.list(holder, {
-        VerticalAlignment = Enum.VerticalAlignment.Bottom,
-        HorizontalAlignment = Enum.HorizontalAlignment.Right,
-        Padding = UDim.new(0, 6),
-    })
-
+    instance.list(holder, { VerticalAlignment = Enum.VerticalAlignment.Bottom, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 6) })
     local self = setmetatable({
-        _holder = holder,
-        _themeBinder = themeBinder,
-        _animatedFn = animatedFn,
-        _scope = lifecycle.new(secCtx),
-        _destroyed = false,
-        _toasts = {} :: { Frame },
+        _holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
+        _scope = lifecycle.new(secCtx), _destroyed = false, _toasts = {} :: { Frame }, _queue = {},
     }, notification)
-
     return (self :: any) :: NotificationStack
 end
 
 function notification:Notify(props: NotifyInput)
     if self._destroyed or props == nil then return end
+    if #self._toasts >= 4 then
+        local queue = self._queue
+        local ticket: any = { props = props }
+        table.insert(queue, ticket)
+        local function dismiss()
+            local index = table.find(queue, ticket)
+            if index then table.remove(queue, index) elseif ticket.handle then ticket.handle.Dismiss() end
+        end
+        function ticket.IsActive() return not self._destroyed and (table.find(queue, ticket) ~= nil or (ticket.handle ~= nil and ticket.handle.IsActive())) end
+        function ticket.SetProgress(value)
+            ticket.value = value
+            if ticket.handle then ticket.handle.SetProgress(value) end
+        end
+        ticket.Dismiss, ticket.Complete = dismiss, dismiss
+        return ticket
+    end
     local isTbl = typeof(props) == "table"
     local p: any = if isTbl then props else {}
     local rawMsg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
     local rawHeading = if isTbl then (p.Title or p.title) else nil
     local msg = runtime.escapeRichText(tostring(rawMsg))
     local heading = if rawHeading ~= nil then runtime.escapeRichText(tostring(rawHeading)) else nil
-    local ttl = if isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or 3.5) else 3.5
-    local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else "check"
+    local variant = if isTbl then string.lower(tostring(p.Variant or "")) else ""
+    local persistent = isTbl and p.Persistent == true
+    local ttl = if persistent then nil elseif isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or 3.5) else 3.5
+    local variantIcons = { success = "circle-check", warning = "triangle-alert", error = "circle-x", progress = "loader-circle", action = "download", grouped = "package", paragraph = "file-text" }
+    local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else (variantIcons[variant] or "check")
+    local actions: { any } = if isTbl and typeof(p.Actions) == "table" then p.Actions else {}
     local isCustomIcon = icons.isCustomAsset(iconInput)
-    local animated = if self._animatedFn then self._animatedFn() else true
-
+    local animated = (not isTbl or p.Animated ~= false) and (if self._animatedFn then self._animatedFn() else true)
+    local hasProgress = isTbl and (p.ProgressBar == true or variant == "progress")
     local leadW = if isCustomIcon then 32 else 27
     local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
-    local textBounds = runtime.getTextSize(plainText, 13, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
-    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22)
-
-    local slot = instance.create("Frame", {
-        Name = "ToastSlot",
-        Size = UDim2.new(1, 0, 0, slotH),
-        BackgroundTransparency = 1,
-        ZIndex = 50,
-        Parent = self._holder,
-    })
-
+    local textBounds = runtime.getTextSize(plainText, style.Text.NotificationTitle, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
+    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22) + (if #actions > 0 then 30 else 0) + (if hasProgress then 6 else 0)
+    local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, slotH), BackgroundTransparency = 1, ZIndex = 50, Parent = self._holder })
     local toast = instance.create("Frame", {
-        Name = "Toast",
-        Size = UDim2.fromScale(1, 1),
-        Position = UDim2.fromOffset(0, if animated then 6 else 0),
-        BackgroundColor3 = self._themeBinder:get("pop"),
-        BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
-        ClipsDescendants = true,
-        BorderSizePixel = 0,
-        ZIndex = 51,
-        Parent = slot,
+        Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, if animated then 6 else 0),
+        BackgroundColor3 = self._themeBinder:get("pop"), BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
+        ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 51, Parent = slot,
     })
     instance.shadow(toast, 24, style.Alpha.Shadow, slot)
     instance.corner(toast, style.Radii.Overlay)
     instance.padding(toast, 10, 12, 10, 12)
     self._themeBinder:bind(toast, "BackgroundColor3", "pop")
-
     local iconSize = if isCustomIcon then 22 else 17
-    local leadIcon = icons.create(iconInput, {
-        Name = "LeadIcon",
-        Size = UDim2.fromOffset(iconSize, iconSize),
-        Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)),
-        ImageTransparency = if animated then 1 else 0,
-        ZIndex = 52,
-        Parent = toast,
-    })
-    if leadIcon and not isCustomIcon then
-        self._themeBinder:bind(leadIcon, "ImageColor3", "accent")
-    end
-
+    local leadIcon = icons.create(iconInput, { Name = "LeadIcon", Role = "notification", Size = UDim2.fromOffset(iconSize, iconSize), Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = toast })
+    if leadIcon and not isCustomIcon then self._themeBinder:bind(leadIcon, "ImageColor3", "accent") end
     local textLeft = if leadIcon then (iconSize + 10) else 0
     local text = instance.create("TextLabel", {
-        Name = "Message",
-        Text = (if heading then "<b>" .. heading .. "</b>\n" else "") .. msg,
-        RichText = true,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Center,
-        TextColor3 = self._themeBinder:get("text"),
-        TextTransparency = if animated then 1 else 0,
-        TextWrapped = true,
-        Font = Enum.Font.Gotham,
-        TextSize = 13,
-        LineHeight = 1.2,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0),
-        Size = UDim2.new(1, -(textLeft + 22), 1, 0),
-        ZIndex = 52,
-        Parent = toast,
+        Name = "Message", Text = (if heading then "<b>" .. heading .. "</b>\n" else "") .. msg, RichText = true,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+        TextColor3 = self._themeBinder:get("text"), TextTransparency = if animated then 1 else 0,
+        TextWrapped = true, Font = Enum.Font.Gotham, TextSize = style.Text.NotificationTitle, LineHeight = 1.2, BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textLeft, 0), Size = UDim2.new(1, -(textLeft + 22), 1, if #actions > 0 then -30 else 0), ZIndex = 52, Parent = toast,
     })
     self._themeBinder:bind(text, "TextColor3", "text")
-
-    local close = instance.create("TextButton", {
-        Name = "Close",
-        Text = "",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(20, 20),
-        Position = UDim2.new(1, -20, 0.5, -10),
-        ZIndex = 52,
-        Parent = toast,
-    })
-    local closeIcon = icons.create("x", {
-        Name = "CloseIcon",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(14, 14),
-        ImageTransparency = if animated then 1 else 0,
-        ZIndex = 52,
-        Parent = close,
-    })
-    if closeIcon then
-        self._themeBinder:bind(closeIcon, "ImageColor3", "muted")
+    local close = instance.create("TextButton", { Name = "Close", Text = "", BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -20, 0, 6), Visible = not isTbl or p.ShowClose ~= false, ZIndex = 52, Parent = toast })
+    local closeIcon = icons.create("x", { Name = "CloseIcon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = close })
+    if closeIcon then self._themeBinder:bind(closeIcon, "ImageColor3", "muted") end
+    local actionButtons: { TextButton } = {}
+    if #actions > 0 then
+        local actionBar = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, textLeft, 1, -28), Size = UDim2.new(1, -(textLeft + 22), 0, 24), ZIndex = 53, Parent = toast })
+        instance.list(actionBar, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Left, Padding = UDim.new(0, 6) })
+        for i, action in ipairs(actions) do
+            local title = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
+            local button = instance.create("TextButton", { Name = "Action" .. i, Text = title, AutoButtonColor = false, BackgroundColor3 = self._themeBinder:get("accent"), TextColor3 = self._themeBinder:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, Size = UDim2.fromOffset(math.max(54, #title * 7 + 20), 22), ZIndex = 54, Parent = actionBar })
+            instance.corner(button, style.Radii.Control)
+            self._themeBinder:bind(button, "BackgroundColor3", "accent")
+            self._themeBinder:bind(button, "TextColor3", "text")
+            table.insert(actionButtons, button)
+        end
     end
-
+    local progressFill: Frame? = nil
+    if hasProgress then
+        local progressTrack = instance.create("Frame", { Name = "ProgressBar", BackgroundColor3 = self._themeBinder:get("rail"), BorderSizePixel = 0, Position = UDim2.new(0, 0, 1, -5), Size = UDim2.new(1, 0, 0, 2), ZIndex = 54, Parent = toast })
+        progressFill = instance.create("Frame", { Name = "Progress", BackgroundColor3 = self._themeBinder:get("accent"), BorderSizePixel = 0, Size = UDim2.new(math.clamp(tonumber(p.Progress or p.Value) or 0, 0, tonumber(p.Max) or 1) / math.max(1, tonumber(p.Max) or 1), 0, 1, 0), ZIndex = 55, Parent = progressTrack })
+        self._themeBinder:bind(progressTrack, "BackgroundColor3", "rail")
+        self._themeBinder:bind(progressFill, "BackgroundColor3", "accent")
+    end
     if animated then
         local enterInfo = TweenInfo.new(style.Timing.Overlay, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = style.Alpha.Overlay }, true)
@@ -6761,50 +6735,57 @@ function notification:Notify(props: NotifyInput)
         if leadIcon then runtime.tween(leadIcon, enterInfo, { ImageTransparency = 0 }, true) end
         if closeIcon then runtime.tween(closeIcon, enterInfo, { ImageTransparency = 0 }, true) end
     end
-
     table.insert(self._toasts, slot)
-    while #self._toasts > 4 do
-        local old = table.remove(self._toasts, 1)
-        if old then old:Destroy() end
-    end
-
+    local stopTimer
     local dismissed = false
     local function dismiss()
         if dismissed or not slot.Parent then return end
         dismissed = true
-        local idx = table.find(self._toasts, slot)
-        if idx then table.remove(self._toasts, idx) end
-
+        if stopTimer then stopTimer() end
+        local idx = table.find(self._toasts, slot); if idx then table.remove(self._toasts, idx) end
         if self._animatedFn and self._animatedFn() then
             local exitInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
             runtime.tween(toast, exitInfo, { Position = UDim2.fromOffset(0, 5), BackgroundTransparency = 1 }, true)
             runtime.tween(text, exitInfo, { TextTransparency = 1 }, true)
             if leadIcon then runtime.tween(leadIcon, exitInfo, { ImageTransparency = 1 }, true) end
             if closeIcon then runtime.tween(closeIcon, exitInfo, { ImageTransparency = 1 }, true) end
-            self._scope:delay(0.15, function()
-                if slot.Parent then slot:Destroy() end
-            end)
-        else
-            slot:Destroy()
+            self._scope:delay(0.15, function() if slot.Parent then slot:Destroy() end end)
+        else slot:Destroy() end
+        local nextTicket = table.remove(self._queue, 1)
+        if nextTicket and not self._destroyed then
+            nextTicket.handle = self:Notify(nextTicket.props)
+            if nextTicket.value then nextTicket.handle.SetProgress(nextTicket.value) end
         end
     end
-
     close.MouseButton1Click:Connect(dismiss)
-    self._scope:delay(ttl, dismiss)
+    for i, button in ipairs(actionButtons) do
+        local action = actions[i]
+        button.MouseButton1Click:Connect(function()
+            if dismissed or self._destroyed then return end
+            if typeof(action.OnClick) == "function" then pcall(action.OnClick) elseif typeof(action.Callback) == "function" then pcall(action.Callback) end
+            if action.DismissOnClick ~= false then dismiss() end
+        end)
+    end
+    if ttl then stopTimer = self._scope:delay(ttl, dismiss) end
+    return {
+        Dismiss = dismiss,
+        IsActive = function() return not self._destroyed and not dismissed end,
+        SetProgress = function(value: number)
+            if progressFill then progressFill.Size = UDim2.new(math.clamp(value, 0, 1), 0, 1, 0) end
+        end,
+        Complete = dismiss,
+    }
 end
 
 function notification:Destroy()
     if self._destroyed then return end
     self._destroyed = true
-    if self._scope then
-        self._scope:clean()
-    end
+    if self._scope then self._scope:clean() end
     if self._holder then
         runtime.cancelTweensRecursive(self._holder)
-        if self._holder.Parent then
-            pcall(function() self._holder:Destroy() end)
-        end
+        if self._holder.Parent then pcall(function() self._holder:Destroy() end) end
     end
+    table.clear(self._queue)
     table.clear(self._toasts)
 end
 
@@ -9437,6 +9418,142 @@ end
 return radioGroup
 end
 
+__getNode("src/components/reviewTools")
+__modules["src/components/reviewTools"] = function(script, require)
+-- Read-only views over registry snapshots, using the standard text and button surfaces.
+local instance = require(script.Parent.Parent.utility.instance)
+local review = {}
+
+local function describe(value: any, depth: number?): string
+    if typeof(value) ~= "table" then return if value == nil then "∅" else tostring(value) end
+    if (depth or 0) >= 8 then return "…" end
+    local parts = {}
+    for key, item in pairs(value) do
+        table.insert(parts, tostring(key) .. "=" .. describe(item, (depth or 0) + 1))
+    end
+    table.sort(parts)
+    return "{" .. table.concat(parts, ", ") .. "}"
+end
+
+local function view(group, p, title)
+    local ui = group:CreateParagraph({ Title = p.Title or title, Text = " ", Persist = false })
+    function ui:Display(text)
+        self:SetText(text)
+        if p.Callback then pcall(p.Callback, self:Get()) end
+    end
+    return ui
+end
+
+function review.livePreview(group, p)
+    local ui = view(group, p, "Preview")
+    local win, flags = group._window, p.Flags or {}
+    local current
+    function ui:Get() return current end
+    local function update()
+        local values = {}
+        for _, flag in ipairs(flags) do values[flag] = win:Get(flag) end
+        current = if p.Format then tostring(p.Format(values)) else describe(values)
+        ui:Display(current)
+    end
+    instance.own(ui._row, win:Subscribe(flags, update))
+    update()
+    return ui
+end
+
+function review.historyPanel(group, p)
+    local ui = view(group, p, "History")
+    local items = {}
+    function ui:Get() return table.clone(items) end
+    function ui:Clear()
+        table.clear(items)
+        ui:Display("No changes yet")
+    end
+    ui:Clear()
+    instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
+        for _, flag in ipairs(changed) do
+            table.insert(items, 1, flag .. " → " .. describe(values[flag]))
+        end
+        while #items > math.max(1, p.Limit or 8) do table.remove(items) end
+        ui:Display(table.concat(items, "\n"))
+    end))
+    return ui
+end
+
+function review.diffViewer(group, p)
+    local ui = view(group, p, "Changes")
+    local changes = {}
+    function ui:Get() return table.clone(changes) end
+    function ui:Set(before, after)
+        local keys, lines = {}, {}
+        for key in pairs(before) do table.insert(keys, key) end
+        for key in pairs(after) do if before[key] == nil then table.insert(keys, key) end end
+        table.sort(keys)
+        table.clear(changes)
+        for _, key in ipairs(keys) do
+            local a, b = describe(before[key]), describe(after[key])
+            if a ~= b then
+                table.insert(changes, {Flag = key, Before = before[key], After = after[key]})
+                table.insert(lines, key .. "  " .. a .. " → " .. b)
+            end
+        end
+        ui:Display(if #lines > 0 then table.concat(lines, "\n") else "No differences")
+    end
+    ui:Set(p.Before or {}, p.After or {})
+    return ui
+end
+
+function review.snapshotCompare(group, p)
+    local baseline = p.Before or group._window:Snapshot()
+    local ui = review.diffViewer(group, p)
+    function ui:Capture(reset)
+        local now = group._window:Snapshot()
+        if reset then baseline = now end
+        self:Set(baseline, now)
+    end
+    ui:Capture()
+    local actions = group:CreateButton({
+        Title = "Current settings", ButtonText = "Compare", Callback = function() ui:Capture() end,
+        SecondaryActions = {{Title = "Set baseline", Callback = function() ui:Capture(true) end}},
+    })
+    instance.own(ui._row, function() if actions._row.Parent then actions:Destroy() end end)
+    return ui
+end
+
+function review.badge(group, p)
+    local value = p.Text or "New"
+    local ui = group:CreateParagraph({Title = p.Title or "Status", Badge = value, Text = p.Description or ""})
+    function ui:Get() return value end
+    function ui:Set(nextValue, silent)
+        value = tostring(nextValue)
+        self:SetBadge(value)
+        if not silent and p.Callback then pcall(p.Callback, value) end
+    end
+    return ui
+end
+
+local function actionRow(group, items, navigation)
+    local stack = group:CreateContainer({Direction = "Horizontal", Gap = 4})
+    local buttons = {}
+    for i, item in ipairs(items) do
+        local button = stack:CreateButton({
+            Title = if navigation and i > 1 then "›" else tostring(i),
+            ButtonText = item.Title, HideAccessories = true,
+            Callback = function()
+                if item.Tab then group._window:Navigate(item.Tab) end
+                if item.Callback then item.Callback() end
+            end,
+        })
+        table.insert(buttons, button)
+    end
+    return { Buttons = buttons, Destroy = function() stack._container:Destroy() end }
+end
+
+function review.hotbar(group, p) return actionRow(group, p.Actions, false) end
+function review.breadcrumbs(group, p) return actionRow(group, p.Items, true) end
+
+return review
+end
+
 __getNode("src/components/searchPortal")
 __modules["src/components/searchPortal"] = function(script, require)
 -- src/components/searchPortal.lua
@@ -9612,6 +9729,12 @@ function searchPortal.attach(win: any, initScope: any)
 
     local function activateSearchEntry(entry: any)
         if not entry then return end
+        if entry.kind == "command" then
+            setSearchVisible(false)
+            searchBox.Text = ""
+            if entry.callback then entry.callback() end
+            return
+        end
         for i = #win._recentSearches, 1, -1 do
             if win._recentSearches[i] == entry then
                 table.remove(win._recentSearches, i)
@@ -9772,7 +9895,15 @@ function searchPortal.attach(win: any, initScope: any)
         local matches = {}
         local totalMatches = 0
 
-        if q == "" then
+        if q:sub(1, 1) == ">" then
+            q = q:sub(2):gsub("^%s+", "")
+            for _, command in ipairs(win._commands) do
+                if command.label:lower():find(q, 1, true) then
+                    totalMatches += 1
+                    if #matches < MAX_SEARCH_SLOTS then table.insert(matches, command) end
+                end
+            end
+        elseif q == "" then
             if showRecentsOnEmpty and #win._recentSearches > 0 then
                 for _, entry in ipairs(win._recentSearches) do
                     totalMatches += 1
@@ -9834,8 +9965,8 @@ function searchPortal.attach(win: any, initScope: any)
             if entry then
                 slot.targetEntry = entry
                 slot.label.Text = emphasizeMatch(entry.label, q)
-                local catPrefix = if entry.tab._category then (entry.tab._category._name .. " / ") else ""
-                local pathText = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
+                local catPrefix = if entry.tab and entry.tab._category then (entry.tab._category._name .. " / ") else ""
+                local pathText = if entry.kind == "command" then "Command" elseif entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 slot.badge.Text = emphasizeMatch(pathText, q)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
                 if slot.icon then
@@ -9901,7 +10032,13 @@ function searchPortal.attach(win: any, initScope: any)
                 return true
             end
             if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
-                if keyCode == Enum.KeyCode.Down then
+                if keyCode == Enum.KeyCode.Return or keyCode == Enum.KeyCode.KeypadEnter then
+                    local slot = searchPool[activeSearchIdx]
+                    if slot and slot.targetEntry then
+                        searchBox:ReleaseFocus(false)
+                        activateSearchEntry(slot.targetEntry)
+                    end
+                elseif keyCode == Enum.KeyCode.Down then
                     highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
                 elseif keyCode == Enum.KeyCode.Up then
                     highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
@@ -12936,6 +13073,15 @@ function tab:CreateCustom(kind: string, props: any?)
     return self:_ensureTargetGroup():CreateCustom(kind, props)
 end
 
+function tab:CreateHotbar(props: any?) return self:_ensureTargetGroup():CreateHotbar(props) end
+function tab:CreateBreadcrumbs(props: any?) return self:_ensureTargetGroup():CreateBreadcrumbs(props) end
+function tab:CreateBadge(props: any?) return self:_ensureTargetGroup():CreateBadge(props) end
+function tab:CreateLivePreview(props: any?) return self:_ensureTargetGroup():CreateLivePreview(props) end
+function tab:CreateDiffViewer(props: any?) return self:_ensureTargetGroup():CreateDiffViewer(props) end
+function tab:CreateHistoryPanel(props: any?) return self:_ensureTargetGroup():CreateHistoryPanel(props) end
+function tab:CreateSnapshotCompare(props: any?) return self:_ensureTargetGroup():CreateSnapshotCompare(props) end
+tab.CreateProgressBar = tab.CreateProgress
+
 return tab
 end
 
@@ -13739,6 +13885,7 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
+local icons = require(utility.icons)
 local updateManager = require(utility.updateManager)
 
 local updatesModal = {}
@@ -13748,7 +13895,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local tb = win._themeBinder
     local fw = win._framework
 
-    popMgr:Open("Updates", anchor, "update", 370, 304, function(body)
+    popMgr:Open("Updates", anchor, "update", 340, 304, function(body)
         if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
@@ -13769,7 +13916,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "VersionTitle",
             Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
-            TextSize = 13,
+            TextSize = style.Text.NotificationTitle,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -13781,9 +13928,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local verMeta = instance.create("TextLabel", {
             Name = "VersionMeta",
-            Text = "Obsidian Glass  •  V19.1",
+            Text = "Installed version",
             Font = Enum.Font.Gotham,
-            TextSize = 11,
+            TextSize = style.Text.Description,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13799,7 +13946,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "LastRefreshLabel",
             Text = "Last updated: Never",
             Font = Enum.Font.Gotham,
-            TextSize = 10,
+            TextSize = style.Text.Description,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13815,7 +13962,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "UpdateStatus",
             Text = "Checking for updates...",
             Font = Enum.Font.GothamMedium,
-            TextSize = 11,
+            TextSize = style.Text.ComponentValue,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13845,7 +13992,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "ReleaseNotesHeader",
             Text = "Release notes",
             Font = Enum.Font.GothamBold,
-            TextSize = 12,
+            TextSize = style.Text.NotificationTitle,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -13886,7 +14033,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                     Name = "NotesFallback",
                     Text = fallbackMsg or "Loading release notes...",
                     Font = Enum.Font.Gotham,
-                    TextSize = 11,
+                    TextSize = style.Text.Description,
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextYAlignment = Enum.TextYAlignment.Top,
@@ -13906,7 +14053,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             for idx, blk in ipairs(blocks) do
                 local isHeading = (blk.kind == "heading")
                 local token = if isHeading then "text" else "muted"
-                local fontSize = if isHeading then (if blk.level == 1 then 12 else 11) else 11
+                local fontSize = if isHeading then (if blk.level == 1 then style.Text.NotificationTitle else style.Text.Description) else style.Text.Description
                 local lbl = instance.create("TextLabel", {
                     Name = "NoteBlock_" .. tostring(idx),
                     Text = blk.richText or blk.rawText or "",
@@ -13942,18 +14089,20 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local checkBtn = instance.create("TextButton", {
             Name = "CheckUpdatesBtn",
-            Text = "Check updates",
+            Text = "",
             AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
-            TextSize = 12,
+            TextSize = style.Text.ComponentValue,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(112, 28),
-            Position = UDim2.new(0, 0, 0.5, -14),
+            Size = UDim2.fromOffset(24, 24),
+            Position = UDim2.new(1, -116, 0.5, -12),
             ZIndex = 64,
             Parent = foot,
         }) :: TextButton
         instance.corner(checkBtn, style.Radii.Control)
+        local refreshIcon = icons.create("rotate-cw", { Name = "RefreshIcon", Role = "inlineAction", Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = checkBtn })
+        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
         tb:bind(checkBtn, "TextColor3", "text")
         instance.attachHover(checkBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
 
@@ -13966,17 +14115,16 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
             if st.checking then
                 checkBtn.Active = false
-                checkBtn.Text = "Checking..."
+                if refreshIcon then refreshIcon.Rotation = 0 end
             else
                 checkBtn.Active = true
-                checkBtn.Text = "Check updates"
             end
 
             local metaParts: { string } = {}
             if st.title and st.title ~= "" then
                 table.insert(metaParts, st.title)
             else
-                table.insert(metaParts, "Obsidian Glass • V19.1")
+                table.insert(metaParts, "Latest stable release")
             end
             if st.remoteVersion and st.remoteVersion ~= "" then
                 table.insert(metaParts, "Latest v" .. st.remoteVersion)
@@ -14035,9 +14183,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Text = "Done",
             AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
-            TextSize = 12,
+            TextSize = style.Text.ComponentValue,
             TextColor3 = tb:get("ink"),
-            BackgroundColor3 = tb:get("accent"),
+            BackgroundTransparency = 1,
             Size = UDim2.fromOffset(68, 28),
             Position = UDim2.new(1, -68, 0.5, -14),
             ZIndex = 64,
@@ -14045,7 +14193,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         })
         instance.corner(doneBtn, style.Radii.Control)
         tb:bind(doneBtn, "TextColor3", "ink")
-        tb:bind(doneBtn, "BackgroundColor3", "accent")
         doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
     end, nil, {
         hideScrollbar = true,
@@ -14878,6 +15025,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
+        _commands = {},
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
         _sidebar = sidebar,
@@ -16201,7 +16349,27 @@ function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?
     return tour
 end
 
-function window:Notify(props: any) self._notification:Notify(props) end
+function window:Notify(props: any) return self._notification:Notify(props) end
+window.Toast = window.Notify
+
+function window:RegisterCommand(props: any)
+    assert(typeof(props.Title) == "string" and typeof(props.Callback) == "function", "Command needs Title and Callback")
+    local command = { kind = "command", label = props.Title, callback = props.Callback }
+    local commands = self._commands
+    table.insert(commands, command)
+    return function()
+        command.callback = nil
+        local idx = table.find(commands, command)
+        if idx then table.remove(commands, idx) end
+    end
+end
+
+function window:OpenCommandPalette(query: string?)
+    if not self._mainFrame.Visible or not self._popover:CanInteract(self._searchBox) then return false end
+    self._searchBox:CaptureFocus()
+    self._searchBox.Text = ">" .. (query or "")
+    return true
+end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end
@@ -28770,6 +28938,9 @@ local style = {
     Text = {
         PageTitle = 18,
         TabTitle = 13,
+        NotificationTitle = 12,
+        ComponentValue = 11,
+        Description = 10,
         CardTitle = 14,
         PopupTitle = 13,
         Label = 13,

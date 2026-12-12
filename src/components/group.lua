@@ -31,6 +31,7 @@ local priorityList = require(script.Parent.priorityList)
 local autocomplete = require(script.Parent.autocomplete)
 local imageViewer = require(script.Parent.imageViewer)
 local tagInput = require(script.Parent.tagInput)
+local review = require(script.Parent.reviewTools)
 local group = {}
 group.__index = group
 
@@ -633,5 +634,14 @@ function group:CreateMultiSelectDropdown(props: any?)
 end
 group.CreateTextbox = group.CreateInput
 group.CreateLabel = group.CreateText
+
+function group:CreateHotbar(props: any?) return review.hotbar(self, props or {}) end
+function group:CreateBreadcrumbs(props: any?) return review.breadcrumbs(self, props or {}) end
+function group:CreateBadge(props: any?) return review.badge(self, props or {}) end
+function group:CreateLivePreview(props: any?) return review.livePreview(self, props or {}) end
+function group:CreateDiffViewer(props: any?) return review.diffViewer(self, props or {}) end
+function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
+function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
+group.CreateProgressBar = group.CreateProgress
 
 return group

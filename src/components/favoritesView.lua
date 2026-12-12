@@ -87,7 +87,7 @@ function favoritesView.render(win: any)
         if starIcon then tb:bind(starIcon, "ImageColor3", "muted") end
 
         local esTitle = instance.create("TextLabel", {
-            Text = "No pinned controls yet",
+            Text = "No favorites yet",
             Font = Enum.Font.GothamBold,
             TextSize = win:_fontSize(0),
             TextColor3 = tb:get("text"),
@@ -99,7 +99,7 @@ function favoritesView.render(win: any)
         tb:bind(esTitle, "TextColor3", "text")
 
         local esSub = instance.create("TextLabel", {
-            Text = "Right-click any control to pin it here for quick access.",
+            Text = "Hover over a control and select its star to add it here.",
             Font = Enum.Font.Gotham,
             TextSize = win:_fontSize(-2),
             TextColor3 = tb:get("muted"),
@@ -128,7 +128,7 @@ function favoritesView.render(win: any)
     tb:bind(card, "BackgroundColor3", "panel")
 
     local hdr = instance.create("TextLabel", {
-        Text = "Pinned controls",
+        Text = "Favorites",
         Font = Enum.Font.GothamBold,
         TextSize = win:_fontSize(0),
         TextColor3 = tb:get("text"),

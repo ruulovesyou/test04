@@ -603,4 +603,13 @@ function tab:CreateCustom(kind: string, props: any?)
     return self:_ensureTargetGroup():CreateCustom(kind, props)
 end
 
+function tab:CreateHotbar(props: any?) return self:_ensureTargetGroup():CreateHotbar(props) end
+function tab:CreateBreadcrumbs(props: any?) return self:_ensureTargetGroup():CreateBreadcrumbs(props) end
+function tab:CreateBadge(props: any?) return self:_ensureTargetGroup():CreateBadge(props) end
+function tab:CreateLivePreview(props: any?) return self:_ensureTargetGroup():CreateLivePreview(props) end
+function tab:CreateDiffViewer(props: any?) return self:_ensureTargetGroup():CreateDiffViewer(props) end
+function tab:CreateHistoryPanel(props: any?) return self:_ensureTargetGroup():CreateHistoryPanel(props) end
+function tab:CreateSnapshotCompare(props: any?) return self:_ensureTargetGroup():CreateSnapshotCompare(props) end
+tab.CreateProgressBar = tab.CreateProgress
+
 return tab

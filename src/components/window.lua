@@ -814,6 +814,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
+        _commands = {},
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
         _sidebar = sidebar,
@@ -2137,7 +2138,27 @@ function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?
     return tour
 end
 
-function window:Notify(props: any) self._notification:Notify(props) end
+function window:Notify(props: any) return self._notification:Notify(props) end
+window.Toast = window.Notify
+
+function window:RegisterCommand(props: any)
+    assert(typeof(props.Title) == "string" and typeof(props.Callback) == "function", "Command needs Title and Callback")
+    local command = { kind = "command", label = props.Title, callback = props.Callback }
+    local commands = self._commands
+    table.insert(commands, command)
+    return function()
+        command.callback = nil
+        local idx = table.find(commands, command)
+        if idx then table.remove(commands, idx) end
+    end
+end
+
+function window:OpenCommandPalette(query: string?)
+    if not self._mainFrame.Visible or not self._popover:CanInteract(self._searchBox) then return false end
+    self._searchBox:CaptureFocus()
+    self._searchBox.Text = ">" .. (query or "")
+    return true
+end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end

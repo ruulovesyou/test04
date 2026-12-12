@@ -172,6 +172,12 @@ function searchPortal.attach(win: any, initScope: any)
 
     local function activateSearchEntry(entry: any)
         if not entry then return end
+        if entry.kind == "command" then
+            setSearchVisible(false)
+            searchBox.Text = ""
+            if entry.callback then entry.callback() end
+            return
+        end
         for i = #win._recentSearches, 1, -1 do
             if win._recentSearches[i] == entry then
                 table.remove(win._recentSearches, i)
@@ -332,7 +338,15 @@ function searchPortal.attach(win: any, initScope: any)
         local matches = {}
         local totalMatches = 0
 
-        if q == "" then
+        if q:sub(1, 1) == ">" then
+            q = q:sub(2):gsub("^%s+", "")
+            for _, command in ipairs(win._commands) do
+                if command.label:lower():find(q, 1, true) then
+                    totalMatches += 1
+                    if #matches < MAX_SEARCH_SLOTS then table.insert(matches, command) end
+                end
+            end
+        elseif q == "" then
             if showRecentsOnEmpty and #win._recentSearches > 0 then
                 for _, entry in ipairs(win._recentSearches) do
                     totalMatches += 1
@@ -394,8 +408,8 @@ function searchPortal.attach(win: any, initScope: any)
             if entry then
                 slot.targetEntry = entry
                 slot.label.Text = emphasizeMatch(entry.label, q)
-                local catPrefix = if entry.tab._category then (entry.tab._category._name .. " / ") else ""
-                local pathText = if entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
+                local catPrefix = if entry.tab and entry.tab._category then (entry.tab._category._name .. " / ") else ""
+                local pathText = if entry.kind == "command" then "Command" elseif entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 slot.badge.Text = emphasizeMatch(pathText, q)
                 local iconName = kindIconMap[entry.kind or "control"] or "search"
                 if slot.icon then
@@ -461,7 +475,13 @@ function searchPortal.attach(win: any, initScope: any)
                 return true
             end
             if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
-                if keyCode == Enum.KeyCode.Down then
+                if keyCode == Enum.KeyCode.Return or keyCode == Enum.KeyCode.KeypadEnter then
+                    local slot = searchPool[activeSearchIdx]
+                    if slot and slot.targetEntry then
+                        searchBox:ReleaseFocus(false)
+                        activateSearchEntry(slot.targetEntry)
+                    end
+                elseif keyCode == Enum.KeyCode.Down then
                     highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
                 elseif keyCode == Enum.KeyCode.Up then
                     highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
