@@ -7,33 +7,6 @@ local runtime = if script and script.Parent then require(script.Parent.runtime) 
 local motionEngine = {}
 motionEngine.MODAL_DURATION = 0.44
 
--- Internal interaction policy. These values are intentionally not public API;
--- every caller still gates motion through the window's existing Animations setting.
-local PRESET_DURATIONS = {
-    WindowOpen = 0.44,
-    WindowClose = 0.44,
-    MinimizeRestore = 0.32,
-    TabSwitch = 0.24,
-    DropdownReveal = 0.22,
-    GroupReflow = 0.28,
-    ToggleSpring = 0.22,
-    ButtonPress = 0.16,
-    Modal = 0.44,
-    ContextMenu = 0.18,
-    Tooltip = 0.16,
-    Sidebar = 0.30,
-    Hover = 0.12,
-    DockSnap = 0.32,
-    NotificationEnter = 0.44,
-    NotificationExit = 0.24,
-    SliderFill = 0.10,
-    PriorityReorder = 0.24,
-}
-
-function motionEngine.duration(name: string): number
-    return PRESET_DURATIONS[name] or motionEngine.MODAL_DURATION
-end
-
 -- Weak-key cache of resting transparencies so rapid open/close never loses original values
 local restingCache: { [Instance]: { bg: number?, txt: number?, img: number? } } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -236,7 +209,7 @@ function motionEngine.openScaleFade(
     easingStyle: any?,
     easingDirection: any?
 )
-    local dur = durationSec or motionEngine.duration("Modal")
+    local dur = durationSec or motionEngine.MODAL_DURATION
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
@@ -281,7 +254,7 @@ function motionEngine.closeScaleFade(
     easingStyle: any?,
     easingDirection: any?
 )
-    local dur = durationSec or motionEngine.duration("Modal")
+    local dur = durationSec or motionEngine.MODAL_DURATION
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 

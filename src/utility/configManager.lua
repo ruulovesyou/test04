@@ -182,40 +182,6 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
-    local orderSource = if typeof(raw.favoriteOrder) == "table" then raw.favoriteOrder else raw.favorites
-    if typeof(orderSource) == "table" then
-        local order: { string } = {}
-        for _, flag in ipairs(orderSource) do
-            if typeof(flag) == "string" and flag ~= "" and not table.find(order, flag) then table.insert(order, flag) end
-        end
-        ws.favoriteOrder = order
-    end
-    if typeof(raw.favoriteCategories) == "table" then
-        local categories: { [string]: string } = {}
-        for flag, id in pairs(raw.favoriteCategories) do
-            if typeof(flag) == "string" and typeof(id) == "string" and id ~= "" then categories[flag] = id end
-        end
-        ws.favoriteCategories = categories
-    end
-    if typeof(raw.favoriteCategoryDefs) == "table" then
-        local defs: { [string]: any } = {}
-        for id, def in pairs(raw.favoriteCategoryDefs) do
-            if typeof(id) == "string" and typeof(def) == "table" and typeof(def.name) == "string" and def.name ~= "" then defs[id] = { name = string.sub(def.name, 1, 32) } end
-        end
-        ws.favoriteCategoryDefs = defs
-    end
-    if raw.favoriteLayout == "Grid" or raw.favoriteLayout == "List" then ws.favoriteLayout = raw.favoriteLayout end
-    if typeof(raw.docks) == "table" then
-        local docks: { [string]: { edge: string, size: number } } = {}
-        for id, pref in pairs(raw.docks) do
-            if typeof(id) == "string" and typeof(pref) == "table"
-                and (pref.edge == "Left" or pref.edge == "Right" or pref.edge == "Top" or pref.edge == "Bottom" or pref.edge == "Float")
-                and typeof(pref.size) == "number" and pref.size == pref.size then
-                docks[id] = { edge = pref.edge, size = math.clamp(math.round(pref.size), 160, 640) }
-            end
-        end
-        ws.docks = docks
-    end
     return ws
 end
 
@@ -456,27 +422,6 @@ function configManager:GetAutoload(): { enabled: boolean, config: string? }
     }
 end
 
-function configManager:SetDockPreference(id: string, edge: string, size: number?): boolean
-    if typeof(id) ~= "string" or id == "" then return false end
-    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Float" then
-        return false
-    end
-    local win = self._window
-    win._docks = win._docks or {}
-    win._docks[id] = {
-        edge = edge,
-        size = math.clamp(math.round(tonumber(size) or 280), 160, 640),
-    }
-    self:MarkDirty()
-    return true
-end
-
-function configManager:GetDockPreference(id: string): { edge: string, size: number }?
-    local pref = self._window._docks and self._window._docks[id]
-    if typeof(pref) ~= "table" then return nil end
-    return { edge = pref.edge, size = pref.size }
-end
-
 function configManager:_readDocumentFromPath(path: string): (boolean, { [string]: any }?)
     local ok, raw = self._adapter:read(path)
     if not ok or typeof(raw) ~= "string" or raw == "" then
@@ -604,11 +549,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
             table.insert(favs, flag)
         end
     end
-    if typeof(win._favoriteOrder) == "table" and #win._favoriteOrder > 0 then
-        favs = table.clone(win._favoriteOrder)
-    else
-        table.sort(favs)
-    end
+    table.sort(favs)
 
     local cats: { [string]: boolean } = {}
     for _, c in ipairs(win._categories or {}) do
@@ -647,11 +588,6 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
-        favoriteOrder = table.clone(win._favoriteOrder or favs),
-        favoriteCategories = cloneTable(win._favoriteCategories or {}),
-        favoriteCategoryDefs = cloneTable(win._favoriteCategoryDefs or {}),
-        favoriteLayout = if win._favoriteLayout == "Grid" then "Grid" else "List",
-        docks = table.clone(win._docks or {}),
     }
 end
 

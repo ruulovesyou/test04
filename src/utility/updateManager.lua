@@ -47,52 +47,16 @@ export type UpdateState = {
     error: string?,
 }
 
-export type GameUpdate = {
-    Id: string,
-    Name: string,
-    Version: string,
-    Status: "New Support" | "Updated" | "Fixed" | "Maintenance",
-    Notes: { string },
-    Thumbnail: (string | number)?,
-    PublishedAt: string?,
-}
-
 local _stateChanged = signal.new()
 local _inFlight = false
 local _requestToken = 0
 local _initialized = false
 local _customFetcher: ((string) -> string)? = nil
 local _customUrl: string? = nil
-local _gameFeed = { enabled = false, entries = {} :: { GameUpdate } }
-
-local VALID_GAME_STATUS = { ["New Support"] = true, Updated = true, Fixed = true, Maintenance = true }
-
-local function validateGameFeed(config: any): { enabled: boolean, entries: { GameUpdate } }
-    if typeof(config) ~= "table" then return { enabled = false, entries = {} } end
-    local entries = {}
-    if typeof(config.Entries) == "table" then
-        for _, item in ipairs(config.Entries) do
-            if typeof(item) == "table" and typeof(item.Id) == "string" and item.Id ~= ""
-                and typeof(item.Name) == "string" and item.Name ~= ""
-                and typeof(item.Version) == "string" and item.Version ~= ""
-                and VALID_GAME_STATUS[item.Status] == true then
-                local notes = {}
-                if typeof(item.Notes) == "table" then
-                    for _, note in ipairs(item.Notes) do if typeof(note) == "string" and note ~= "" then table.insert(notes, string.sub(note, 1, 240)) end end
-                end
-                table.insert(entries, {
-                    Id = string.sub(item.Id, 1, 64), Name = string.sub(item.Name, 1, 64), Version = string.sub(item.Version, 1, 32),
-                    Status = item.Status, Notes = notes, Thumbnail = item.Thumbnail, PublishedAt = if typeof(item.PublishedAt) == "string" then string.sub(item.PublishedAt, 1, 32) else nil,
-                })
-            end
-        end
-    end
-    return { enabled = config.Enabled == true, entries = entries }
-end
 
 local _state: UpdateState = {
     status = "Checking for updates...",
-    localVersion = "20.0",
+    localVersion = "19.0",
     remoteVersion = nil,
     title = nil,
     releaseDate = nil,
@@ -445,15 +409,6 @@ function updateManager.setUrl(url: string?)
     _customUrl = url
 end
 
-function updateManager.setGameUpdates(config: any)
-    _gameFeed = validateGameFeed(config)
-    emitChanged()
-end
-
-function updateManager.getGameUpdates(): { enabled: boolean, entries: { GameUpdate } }
-    return deepClone(_gameFeed)
-end
-
 function updateManager.getState(): UpdateState
     return deepClone(_state)
 end
@@ -576,7 +531,7 @@ function updateManager._resetForTest(localVersion: string?)
     _initialized = false
     _state = {
         status = "Checking for updates...",
-        localVersion = localVersion or "20.0",
+        localVersion = localVersion or "19.0",
         remoteVersion = nil,
         title = nil,
         releaseDate = nil,

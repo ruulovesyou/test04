@@ -5,7 +5,6 @@
 local utility = require(script.utility)
 local themes = require(script.themes)
 local window = require(script.components.window)
-local componentDescriptor = require(script.utility.componentDescriptor)
 
 local SESSION_KEY = "__subui_session_guard"
 
@@ -50,7 +49,7 @@ pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {
-    Version = "20.0",
+    Version = "19.1",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
     ZeroAsset = nil :: boolean?,
@@ -95,11 +94,6 @@ SubUI = {
         Popover = require(script.components.popover),
         Tooltip = require(script.components.tooltip),
         Notification = require(script.components.notification),
-        RadioGroup = require(script.components.radioGroup),
-        CheckboxGroup = require(script.components.checkboxGroup),
-        PriorityList = require(script.components.priorityList),
-        Autocomplete = require(script.components.autocomplete),
-        ImageViewer = require(script.components.imageViewer),
     },
     _activeWindow = nil :: any,
     _windows = {} :: { any },
@@ -205,26 +199,8 @@ end
 
 function SubUI:Notify(props: any)
     if self._activeWindow then
-        return self._activeWindow:Notify(props)
+        self._activeWindow:Notify(props)
     end
-end
-
-function SubUI:_notifyVariant(variant: string, props: any)
-    local p = if typeof(props) == "table" then table.clone(props) else { Content = props }
-    p.Variant = variant
-    return self:Notify(p)
-end
-function SubUI:NotifySuccess(props: any) return self:_notifyVariant("Success", props) end
-function SubUI:NotifyWarning(props: any) return self:_notifyVariant("Warning", props) end
-function SubUI:NotifyError(props: any) return self:_notifyVariant("Error", props) end
-function SubUI:NotifyProgress(props: any) return self:_notifyVariant("Progress", props) end
-function SubUI:NotifyAction(props: any) return self:_notifyVariant("Action", props) end
-function SubUI:NotifyGrouped(props: any) return self:_notifyVariant("Grouped", props) end
-function SubUI:NotifyParagraph(props: any) return self:_notifyVariant("Paragraph", props) end
-
-function SubUI:RegisterComponent(desc: any): boolean
-    local ok = pcall(function() componentDescriptor.register(desc) end)
-    return ok
 end
 
 function SubUI:SetFlag(flag: string, value: any): any

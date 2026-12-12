@@ -1,11 +1,12 @@
 --!strict
 -- src/components/keybind.lua
--- SubUI V19 upgraded Keybind (unified field, short key names, inline recording with dots+pulse, mode dropdown)
+-- SubUI V19 upgraded Keybind (inline 35% control, short key names, inline recording with dots+pulse, clear button, mode dropdown)
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.componentSettings)
@@ -52,7 +53,7 @@ local MODIFIER_KEYS: { [string]: string } = {
 
 local function formatShortKey(rawKey: string?, useShort: boolean): string
     if typeof(rawKey) ~= "string" or rawKey == "" then
-        return "—"
+        return "-"
     end
     if not useShort then
         return rawKey
@@ -161,24 +162,22 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local row = rowMeta.row
     local headHost = rowMeta.topRow
 
-    -- Unified field: key capture and mode selection remain separate hit areas,
-    -- while sharing one themed surface and one continuous outline.
+    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
     local cluster = instance.create("Frame", {
         Name = "KeybindCluster",
-        BackgroundColor3 = tb:get("input"),
-        BackgroundTransparency = 0,
-        BorderSizePixel = 0,
+        BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, ctrlH),
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.fromScale(0, 0.5),
         Parent = rowMeta.controlSlot,
     }) :: Frame
-    instance.corner(cluster, cs.resolveRadius(resolved.keyRadius, 6))
-    tb:bind(cluster, "BackgroundColor3", "input")
 
+    local showClear = not cs.isNone(resolved.clear)
     local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
-    local modeW = if showModeMenu then 56 else 0
-    local rightAccessoriesW = modeW
+    local modeW = if showModeMenu then 52 else 0
+    local clearW = if showClear then 22 else 0
+    local gap = 3
+    local rightAccessoriesW = (if showClear then (clearW + gap) else 0) + (if showModeMenu then (modeW + gap) else 0)
 
     local initKey = registry:get(flag) or defaultKey
     local keyDisplay = instance.create("TextButton", {
@@ -189,12 +188,13 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         TextSize = cs.resolveTextSize(resolved.keySize, 11),
         TextTruncate = Enum.TextTruncate.AtEnd,
         AutoButtonColor = false,
-        BackgroundTransparency = 1,
+        BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
         Size = UDim2.new(1, -rightAccessoriesW, 1, 0),
         Position = UDim2.fromOffset(0, 0),
         Parent = cluster,
     }) :: TextButton
+    instance.corner(keyDisplay, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
     instance.padding(keyDisplay, 0, 6, 0, 6)
     tb:bind(keyDisplay, "TextColor3", "text")
 
@@ -212,6 +212,34 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
     end
 
+    local clearBtn: TextButton? = nil
+    if showClear then
+        clearBtn = instance.create("TextButton", {
+            Name = "ClearBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(clearW, ctrlH),
+            Position = UDim2.new(1, -(clearW + (if showModeMenu then (modeW + gap) else 0)), 0, 0),
+            Parent = cluster,
+        }) :: TextButton
+        instance.corner(clearBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
+        local xIc = icons.create("x", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(10, 10),
+            Parent = clearBtn,
+        })
+        if xIc then
+            tb:bind(xIc, "ImageColor3", "muted")
+        end
+        instance.attachHover(clearBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
+            return window._animations
+        end)
+    end
+
     local modeBtn: TextButton? = nil
     if showModeMenu then
         modeBtn = instance.create("TextButton", {
@@ -222,24 +250,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             TextSize = 10,
             TextTruncate = Enum.TextTruncate.AtEnd,
             AutoButtonColor = false,
-            BackgroundTransparency = 1,
+            BackgroundColor3 = tb:get("input"),
             BorderSizePixel = 0,
             Size = UDim2.fromOffset(modeW, ctrlH),
             Position = UDim2.new(1, -modeW, 0, 0),
             Parent = cluster,
         }) :: TextButton
+        instance.corner(modeBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
         instance.padding(modeBtn :: TextButton, 0, 4, 0, 4)
         tb:bind(modeBtn :: TextButton, "TextColor3", "muted")
-        local modeChevron = icons.create("chevron-down", {
-            Name = "Chevron",
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -4, 0.5, 0),
-            Size = UDim2.fromOffset(10, 10),
-            Parent = modeBtn,
-        })
-        if modeChevron then
-            tb:bind(modeChevron, "ImageColor3", "muted")
-        end
         instance.attachHover(modeBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
             return window._animations
         end)
@@ -299,6 +318,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _keyDisplay = keyDisplay,
+        _clearBtn = clearBtn,
         _modeBtn = modeBtn,
         _style = resolved,
         _props = props,
@@ -472,49 +492,14 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         paintKeyField(true)
     end)
 
-    local function clearKeybind()
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-        stopCapture()
-        local cur = registry:get(flag) or defaultKey
-        registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+    if clearBtn then
+        clearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            stopCapture()
+            local cur = registry:get(flag) or defaultKey
+            registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+        end)
     end
-
-    local function openClearMenu()
-        if cs.isNone(resolved.clear) or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-        window._popover:OpenContextMenu(cluster, {
-            {
-                label = "Clear keybind",
-                icon = "x",
-                onClick = clearKeybind,
-            },
-        }, {
-            width = 130,
-            elementMenu = true,
-            noBackdrop = true,
-            gap = 0,
-            placement = "right_aligned",
-        })
-    end
-
-    local contextPressToken = 0
-    instance.own(row, cluster.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton2 then
-            openClearMenu()
-        elseif input.UserInputType == Enum.UserInputType.Touch then
-            contextPressToken += 1
-            local token = contextPressToken
-            task.delay(0.45, function()
-                if token == contextPressToken and cluster.Parent then
-                    openClearMenu()
-                end
-            end)
-        end
-    end))
-    instance.own(row, cluster.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch then
-            contextPressToken += 1
-        end
-    end))
 
     if modeBtn then
         modeBtn.MouseButton1Click:Connect(function()

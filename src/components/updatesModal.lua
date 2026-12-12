@@ -6,7 +6,6 @@ local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
-local icons = require(utility.icons)
 local updateManager = require(utility.updateManager)
 
 local updatesModal = {}
@@ -16,7 +15,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local tb = win._themeBinder
     local fw = win._framework
 
-    popMgr:Open("Updates", anchor, "update", 340, 304, function(body)
+    popMgr:Open("Updates", anchor, "update", 370, 304, function(body)
         if onRead then pcall(onRead) end
 
         -- Filled Surface 1: Version block (#252525)
@@ -37,7 +36,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "VersionTitle",
             Text = "SubUI v" .. versionStr,
             Font = Enum.Font.GothamBold,
-            TextSize = style.Text.NotificationTitle,
+            TextSize = 13,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -49,9 +48,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local verMeta = instance.create("TextLabel", {
             Name = "VersionMeta",
-            Text = "Latest stable release",
+            Text = "Obsidian Glass  •  V19.1",
             Font = Enum.Font.Gotham,
-            TextSize = style.Text.Description,
+            TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -67,7 +66,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "LastRefreshLabel",
             Text = "Last updated: Never",
             Font = Enum.Font.Gotham,
-            TextSize = style.Text.Description,
+            TextSize = 10,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -83,7 +82,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "UpdateStatus",
             Text = "Checking for updates...",
             Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentValue,
+            TextSize = 11,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -113,7 +112,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Name = "ReleaseNotesHeader",
             Text = "Release notes",
             Font = Enum.Font.GothamBold,
-            TextSize = style.Text.NotificationTitle,
+            TextSize = 12,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
@@ -154,7 +153,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                     Name = "NotesFallback",
                     Text = fallbackMsg or "Loading release notes...",
                     Font = Enum.Font.Gotham,
-                    TextSize = style.Text.Description,
+                    TextSize = 11,
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextYAlignment = Enum.TextYAlignment.Top,
@@ -174,7 +173,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             for idx, blk in ipairs(blocks) do
                 local isHeading = (blk.kind == "heading")
                 local token = if isHeading then "text" else "muted"
-                local fontSize = if isHeading then (if blk.level == 1 then style.Text.NotificationTitle else style.Text.Description) else style.Text.Description
+                local fontSize = if isHeading then (if blk.level == 1 then 12 else 11) else 11
                 local lbl = instance.create("TextLabel", {
                     Name = "NoteBlock_" .. tostring(idx),
                     Text = blk.richText or blk.rawText or "",
@@ -210,20 +209,18 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local checkBtn = instance.create("TextButton", {
             Name = "CheckUpdatesBtn",
-            Text = "",
+            Text = "Check updates",
             AutoButtonColor = false,
             Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentValue,
+            TextSize = 12,
             TextColor3 = tb:get("text"),
             BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(24, 24),
-            Position = UDim2.new(1, -116, 0.5, -12),
+            Size = UDim2.fromOffset(112, 28),
+            Position = UDim2.new(0, 0, 0.5, -14),
             ZIndex = 64,
             Parent = foot,
         }) :: TextButton
         instance.corner(checkBtn, style.Radii.Control)
-        local refreshIcon = icons.create("rotate-cw", { Name = "RefreshIcon", Role = "inlineAction", Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = checkBtn })
-        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
         tb:bind(checkBtn, "TextColor3", "text")
         instance.attachHover(checkBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
 
@@ -236,16 +233,17 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
             if st.checking then
                 checkBtn.Active = false
-                if refreshIcon then refreshIcon.Rotation = 0 end
+                checkBtn.Text = "Checking..."
             else
                 checkBtn.Active = true
+                checkBtn.Text = "Check updates"
             end
 
             local metaParts: { string } = {}
             if st.title and st.title ~= "" then
                 table.insert(metaParts, st.title)
             else
-                table.insert(metaParts, "Latest stable release")
+                table.insert(metaParts, "Obsidian Glass • V19.1")
             end
             if st.remoteVersion and st.remoteVersion ~= "" then
                 table.insert(metaParts, "Latest v" .. st.remoteVersion)
@@ -304,9 +302,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             Text = "Done",
             AutoButtonColor = false,
             Font = Enum.Font.GothamBold,
-            TextSize = style.Text.ComponentValue,
+            TextSize = 12,
             TextColor3 = tb:get("ink"),
-            BackgroundTransparency = 1,
+            BackgroundColor3 = tb:get("accent"),
             Size = UDim2.fromOffset(68, 28),
             Position = UDim2.new(1, -68, 0.5, -14),
             ZIndex = 64,
@@ -314,6 +312,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         })
         instance.corner(doneBtn, style.Radii.Control)
         tb:bind(doneBtn, "TextColor3", "ink")
+        tb:bind(doneBtn, "BackgroundColor3", "accent")
         doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
     end, nil, {
         hideScrollbar = true,
