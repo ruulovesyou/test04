@@ -13,6 +13,7 @@ panelManager.__index = panelManager
 local VALID_EDGES: { [string]: boolean } = {
     Left = true, Right = true, Top = true, Bottom = true, Float = true,
 }
+local MIN_FLOAT_SIZE: any = if typeof(Vector2) == "table" and typeof(Vector2.new) == "function" then Vector2.new(380, 280) else { X = 380, Y = 280 }
 
 function panelManager.new(window: any)
     local self = setmetatable({
@@ -46,7 +47,8 @@ function panelManager:_hostMetrics(): (Vector2, Vector2, number)
     local win = self._window
     local host = win._overlayRoot or win._mainFrame
     local scale = math.max(0.5, win._scale or 1)
-    local viewport = runtime.getViewportSize()
+    local measured = if host then host.AbsoluteSize else Vector2.zero
+    local viewport = if measured.X > 0 and measured.Y > 0 then measured else runtime.getViewportSize()
     local rootPos = if host then host.AbsolutePosition else Vector2.zero
     local logicalSize = Vector2.new(
         viewport.X / scale,
@@ -113,7 +115,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
             local panel = self:DetachGroup(group, {
                 Title = group._title,
-                Size = Vector2.new(math.max(380, size.X), math.max(280, size.Y)),
+                Size = Vector2.new(math.max(MIN_FLOAT_SIZE.X, size.X), math.max(MIN_FLOAT_SIZE.Y, size.Y)),
                 Position = self:_overlayPoint(point - pending.offset),
             })
             pending.panel = panel
@@ -189,7 +191,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     local floatWin = instance.create("Frame", {
         Name = "DetachedPanel_" .. panelId,
-        Size = UDim2.fromOffset(math.clamp(sz.X, 380, 640), math.clamp(sz.Y, 280, 560)),
+        Size = UDim2.fromOffset(math.clamp(sz.X, MIN_FLOAT_SIZE.X, 640), math.clamp(sz.Y, MIN_FLOAT_SIZE.Y, 560)),
         Position = UDim2.fromOffset(pos.X, pos.Y),
         BorderSizePixel = 0,
         ZIndex = 400,
@@ -240,7 +242,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     end
 
     local floatPosition = Vector2.new(pos.X, pos.Y)
-    local floatSize = Vector2.new(math.clamp(sz.X, 380, 640), math.clamp(sz.Y, 280, 560))
+    local floatSize = Vector2.new(math.clamp(sz.X, MIN_FLOAT_SIZE.X, 640), math.clamp(sz.Y, MIN_FLOAT_SIZE.Y, 560))
     local panelObj: { [string]: any } = {
         Id = panelId,
         IsExplicitId = isExplicit,
@@ -358,6 +360,9 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
             viewFrame.Parent = origParent
             viewFrame.LayoutOrder = origOrder
         end
+        if group._tab and group._tab.Reflow then
+            group._tab:Reflow()
+        end
         pcall(function() floatWin:Destroy() end)
         mgr._panels[panelId] = nil
         mgr._groupPanels[group] = nil
@@ -371,7 +376,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         local scale = math.max(0.5, win._scale or 1)
         runtime.tween(floatWin, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             Position = UDim2.fromOffset(targetPos.X, targetPos.Y),
-            Size = UDim2.fromOffset(math.max(380, origAbsSize.X / scale), math.max(280, origAbsSize.Y / scale)),
+            Size = UDim2.fromOffset(math.max(MIN_FLOAT_SIZE.X, origAbsSize.X / scale), math.max(MIN_FLOAT_SIZE.Y, origAbsSize.Y / scale)),
         }, true)
         task.delay(0.24, function()
             if detached then self:Reattach() end
@@ -383,11 +388,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     end
 
     function panelObj:Undock()
-        edge = "Float"
-        local restorePosition = self._floatPosition or floatPosition
-        local restoreSize = self._floatSize or floatSize
-        floatWin.Position = UDim2.fromOffset(restorePosition.X, restorePosition.Y)
-        floatWin.Size = UDim2.fromOffset(restoreSize.X, restoreSize.Y)
+        mgr:DockPanel(self, "Float")
     end
 
     function panelObj:Destroy()
@@ -428,6 +429,7 @@ end
 function panelManager:SetVisible(visible: boolean)
     for _, panel in pairs(self._panels) do
         if panel._frame then panel._frame.Visible = visible end
+        if panel._dropZone and not visible then panel._dropZone.Visible = false end
     end
 end
 
@@ -506,12 +508,12 @@ function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: numb
         f.Size = UDim2.new(1, 0, 0, clampedSize)
     else
         f.Position = UDim2.fromOffset(panel._floatPosition and panel._floatPosition.X or f.Position.X.Offset, panel._floatPosition and panel._floatPosition.Y or f.Position.Y.Offset)
-        f.Size = UDim2.fromOffset(panel._floatSize and panel._floatSize.X or 380, panel._floatSize and panel._floatSize.Y or 280)
+        f.Size = UDim2.fromOffset(panel._floatSize and panel._floatSize.X or MIN_FLOAT_SIZE.X, panel._floatSize and panel._floatSize.Y or MIN_FLOAT_SIZE.Y)
     end
 
     panel._setEdge(finalEdge)
     panel._dockSize = clampedSize
-    if panel.IsExplicitId and win._configManager and win._configManager.SetDockPreference then
+    if win._configManager and win._configManager.SetDockPreference then
         win._configManager:SetDockPreference(panel.Id, finalEdge, clampedSize)
     end
     return true

@@ -29,35 +29,48 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
     local syncing = false
     local syncScheduled = false
     local connections: { RBXScriptConnection } = {}
+    local childStates: { [GuiObject]: { visible: boolean, height: number, connections: { RBXScriptConnection } } } = {}
+    local destroyed = false
+
+    local function childHeightNow(child: GuiObject): number
+        return childHeight(child)
+    end
+
+    local function disconnectChild(child: GuiObject)
+        local state = childStates[child]
+        if not state then return end
+        for _, connection in ipairs(state.connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        childStates[child] = nil
+    end
 
     local function sync()
-        if syncing or not target then return end
+        if destroyed or syncing or not target then return end
         syncing = true
         local listSize = listLayout.AbsoluteContentSize
         local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
         local content = if target.Visible then (measured + pad) else 0
         if target.Visible then
-            -- UIListLayout implementations may retain invisible children in
-            -- AbsoluteContentSize. Remove their measured height defensively.
-            for _, child in ipairs(target:GetChildren()) do
-                if isGuiObject(child) and not child.Visible then
-                    content -= childHeight(child)
+            local visibleHeight = 0
+            for _, state in pairs(childStates) do
+                if state.visible then
+                    visibleHeight += state.height
+                else
+                    -- UIListLayout implementations may retain invisible
+                    -- children in AbsoluteContentSize.
+                    content -= state.height
                 end
             end
+            if content <= 0 and visibleHeight > 0 then content = visibleHeight + pad end
         end
-        if content <= 0 and target.Visible then
-            local fallback = 0
-            local visibleCount = 0
-            for _, child in ipairs(target:GetChildren()) do
-                if isGuiObject(child) and child.Visible then
-                    fallback += childHeight(child)
-                    visibleCount += 1
-                end
-            end
-            if visibleCount > 0 then content = fallback + pad end
+        local height = math.max(0, math.ceil(content))
+        if target.AutomaticSize ~= Enum.AutomaticSize.None then
+            target.AutomaticSize = Enum.AutomaticSize.None
         end
-        target.AutomaticSize = Enum.AutomaticSize.None
-        target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.max(0, math.ceil(content)))
+        if target.Size.Y.Scale ~= 0 or target.Size.Y.Offset ~= height then
+            target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, height)
+        end
         syncing = false
     end
 
@@ -66,9 +79,29 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
         syncScheduled = true
         task.defer(function()
             syncScheduled = false
-            sync()
+            if not destroyed then sync() end
         end)
     end
+
+    local function bindChild(child: Instance)
+        if not isGuiObject(child) then return end
+        local guiChild = child :: GuiObject
+        if childStates[guiChild] then return end
+        local state = { visible = guiChild.Visible, height = childHeightNow(guiChild), connections = {} }
+        childStates[guiChild] = state
+        local function refresh()
+            if destroyed then return end
+            state.visible = guiChild.Visible
+            state.height = childHeightNow(guiChild)
+            requestSync()
+        end
+        local visibleSignal = guiChild:GetPropertyChangedSignal("Visible")
+        local sizeSignal = guiChild:GetPropertyChangedSignal("AbsoluteSize")
+        if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(state.connections, visibleSignal:Connect(refresh)) end
+        if sizeSignal and typeof(sizeSignal.Connect) == "function" then table.insert(state.connections, sizeSignal:Connect(refresh)) end
+    end
+
+    for _, child in ipairs(target:GetChildren()) do bindChild(child) end
 
     if typeof(listLayout.GetPropertyChangedSignal) == "function" then
         local signal = listLayout:GetPropertyChangedSignal("AbsoluteContentSize")
@@ -76,27 +109,25 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
     end
     if typeof(target.GetPropertyChangedSignal) == "function" then
         local visibleSignal = target:GetPropertyChangedSignal("Visible")
-        local sizeSignal = target:GetPropertyChangedSignal("AbsoluteSize")
         if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(connections, visibleSignal:Connect(requestSync)) end
-        if sizeSignal and typeof(sizeSignal.Connect) == "function" then table.insert(connections, sizeSignal:Connect(requestSync)) end
         local childAdded = target.ChildAdded
         if childAdded and typeof(childAdded.Connect) == "function" then table.insert(connections, childAdded:Connect(function(child)
-            if isGuiObject(child) and typeof(child.GetPropertyChangedSignal) == "function" then
-                local childVisible = child:GetPropertyChangedSignal("Visible")
-                local childSize = child:GetPropertyChangedSignal("Size")
-                if childVisible and typeof(childVisible.Connect) == "function" then table.insert(connections, childVisible:Connect(requestSync)) end
-                if childSize and typeof(childSize.Connect) == "function" then table.insert(connections, childSize:Connect(requestSync)) end
-            end
+            bindChild(child)
             requestSync()
         end)) end
         local childRemoved = target.ChildRemoved
-        if childRemoved and typeof(childRemoved.Connect) == "function" then table.insert(connections, childRemoved:Connect(requestSync)) end
+        if childRemoved and typeof(childRemoved.Connect) == "function" then table.insert(connections, childRemoved:Connect(function(child)
+            if isGuiObject(child) then disconnectChild(child :: GuiObject) end
+            requestSync()
+        end)) end
     end
     instance.own(target, function()
+        destroyed = true
         for _, connection in ipairs(connections) do
             pcall(function() connection:Disconnect() end)
         end
         table.clear(connections)
+        for child in pairs(childStates) do disconnectChild(child) end
     end)
     sync()
     return sync
@@ -107,8 +138,10 @@ function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, 
     local syncing = false
     local syncScheduled = false
     local connections: { RBXScriptConnection } = {}
+    local destroyed = false
+    local lastHeight: number? = nil
     local function sync()
-        if syncing or not target then return end
+        if destroyed or syncing or not target then return end
         syncing = true
         local maxHeight = 0
         for _, child in ipairs(children) do
@@ -116,8 +149,14 @@ function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, 
                 maxHeight = math.max(maxHeight, child.AbsoluteSize.Y)
             end
         end
-        target.AutomaticSize = Enum.AutomaticSize.None
-        target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, math.ceil(maxHeight + pad))
+        local height = math.ceil(maxHeight + pad)
+        if target.AutomaticSize ~= Enum.AutomaticSize.None then
+            target.AutomaticSize = Enum.AutomaticSize.None
+        end
+        if lastHeight ~= height or target.Size.Y.Scale ~= 0 then
+            target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, height)
+            lastHeight = height
+        end
         syncing = false
     end
 
@@ -126,7 +165,7 @@ function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, 
         syncScheduled = true
         task.defer(function()
             syncScheduled = false
-            sync()
+            if not destroyed then sync() end
         end)
     end
     for _, child in ipairs(children) do
@@ -138,6 +177,7 @@ function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, 
         end
     end
     instance.own(target, function()
+        destroyed = true
         for _, connection in ipairs(connections) do
             pcall(function() connection:Disconnect() end)
         end

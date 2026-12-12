@@ -16,6 +16,11 @@ local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
+local panelManager = require(utility.panelManager)
+local inputModality = require(utility.inputModality)
+local focusNavigator = require(utility.focusNavigator)
+local uiDiagnostics = require(utility.uiDiagnostics)
+local themeStudio = require(script.Parent.themeStudio)
 
 local themes = require(script.Parent.Parent.themes)
 local notification = require(script.Parent.notification)
@@ -760,6 +765,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local self = setmetatable({
         _framework = framework,
         _scope = initScope,
+        _lifecycle = initScope,
         _destroyed = false,
         _capturingKey = false,
         _gui = screenGui,
@@ -775,6 +781,10 @@ function window.new(framework: any, props: { [string]: any }?)
         _reopenBtn = reopen,
         _reopenScale = reopenScale,
         _overlayRoot = overlayRoot,
+        _docks = {} :: { [string]: { edge: string, size: number } },
+        _subscriptions = {} :: { any },
+        _transactionDepth = 0,
+        _transactionChanged = {} :: { [string]: boolean },
         _brand = brand,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
@@ -837,6 +847,9 @@ function window.new(framework: any, props: { [string]: any }?)
         _navOrderCounter = 1,
     }, window)
 
+    self._panelManager = panelManager.new(self)
+    self._inputModality = inputModality.new(self, initScope)
+
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
             return self._animations
@@ -870,6 +883,7 @@ function window.new(framework: any, props: { [string]: any }?)
         end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         self._popover:Reflow()
+        if self._panelManager then self._panelManager:Reflow() end
     end
     local function bindCamera(cam: Camera?)
         if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
@@ -910,6 +924,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if t._selected then t:Reflow() end
             end
             self._popover:Reflow()
+            if self._panelManager then self._panelManager:Reflow() end
         end,
         onEnd = function()
             self._baseW = math.max(380, main.Size.X.Offset)
@@ -1487,6 +1502,9 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    if typeof(ws.docks) == "table" then
+        self._docks = table.clone(ws.docks)
+    end
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
     elseif self._themeBinder:palette() == nil then
@@ -1938,6 +1956,7 @@ function window:SetVisible(visible: boolean)
     self._searchBox.ZIndex = 13
     self._searchClearBtn.ZIndex = 14
     if visible then
+        if self._panelManager then self._panelManager:SetVisible(true) end
         if self._reopenBtn.Visible and self._animations then
             runtime.tween(self._reopenBtn, runtime.Presets.Spring, { Position = UDim2.new(0.5, 0, 0, -44) }, true)
             self._scope:delay(style.Timing.Tab, function()
@@ -1955,6 +1974,7 @@ function window:SetVisible(visible: boolean)
             self._uiScale.Scale = self._scale
         end
     else
+        if self._panelManager then self._panelManager:SetVisible(false) end
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
         self._reopenBtn.Visible = true
@@ -2021,6 +2041,44 @@ function window:ToggleHide()
     self:SetVisible(not self._mainFrame.Visible)
 end
 
+function window:_ensureFocusNavigator()
+    if not self._focusNavigator then
+        self._focusNavigator = focusNavigator.new(self, self._lifecycle or self._scope, self._inputModality, self._themeBinder)
+    end
+    return self._focusNavigator
+end
+
+function window:_ensurePanelManager()
+    if not self._panelManager then
+        self._panelManager = panelManager.new(self)
+    end
+    return self._panelManager
+end
+
+function window:DetachGroup(groupRef: any, opts: { Title: string?, Size: Vector2?, Position: Vector2? }?)
+    if not self._panelManager then return nil end
+    return self._panelManager:DetachGroup(groupRef, opts)
+end
+
+function window:DockPanel(panelRef: any, targetEdge: string, sizePx: number?): boolean
+    if not self._panelManager then return false end
+    return self._panelManager:DockPanel(panelRef, targetEdge, sizePx)
+end
+
+function window:Undock(panelRef: any): boolean
+    if not self._panelManager then return false end
+    local panel = if typeof(panelRef) == "string" then self._panelManager._panels[panelRef] else panelRef
+    if not panel then return false end
+    return self._panelManager:DockPanel(panel, "Float")
+end
+
+function window:Reattach(panelRef: any): boolean
+    local panel = if self._panelManager and typeof(panelRef) == "string" then self._panelManager._panels[panelRef] else panelRef
+    if not panel or not panel.Reattach then return false end
+    panel:Reattach()
+    return true
+end
+
 function window:Unload()
     self:Destroy()
 end
@@ -2029,7 +2087,7 @@ function window:CreateSection(propsOrTitle: any, optionalIcon: any)
     return self:CreateCategory(propsOrTitle, optionalIcon)
 end
 
-function window:Notify(props: any) self._notification:Notify(props) end
+function window:Notify(props: any) return self._notification:Notify(props) end
 function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any): any return self._registry:set(flag, value) end
@@ -2039,6 +2097,145 @@ function window:On(flag: string, callback: (val: any, old: any) -> ()): any retu
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
+
+function window:GetResourceCounts(): { connections: number, instances: number }
+    if self._destroyed then
+        return { connections = 0, instances = 0 }
+    end
+    local instances = 0
+    if self._gui then
+        local ok, descendants = pcall(function() return self._gui:GetDescendants() end)
+        if ok and typeof(descendants) == "table" then instances = #descendants + 1 end
+    end
+    return { connections = #self._connections, instances = instances }
+end
+
+function window:GetInputModality(): string
+    if not self._inputModality then
+        self._inputModality = inputModality.new(self, self._scope)
+    end
+    return self._inputModality:Get()
+end
+
+function window:OnInputModalityChanged(callback: (mode: string) -> ()): () -> ()
+    if not self._inputModality then
+        self._inputModality = inputModality.new(self, self._scope)
+    end
+    return self._inputModality:OnChanged(callback)
+end
+
+local function cloneValues(reg: any, flags: { string }): { [string]: any }
+    local values = {}
+    for _, flag in ipairs(flags) do values[flag] = reg:get(flag) end
+    return values
+end
+
+function window:Subscribe(flags: { string }, callback: (values: { [string]: any }, changed: any) -> ()): () -> ()
+    local list = table.clone(flags or {})
+    local sub: any = { flags = list, callback = callback, connections = {}, closed = false }
+    local function notify(changed: any)
+        if not sub.closed then pcall(callback, cloneValues(self._registry, list), changed) end
+    end
+    for _, flag in ipairs(list) do
+        table.insert(sub.connections, self._registry:on(flag, function()
+            if self._transactionDepth > 0 then
+                self._transactionChanged[flag] = true
+            else
+                notify({ [flag] = true })
+            end
+        end))
+    end
+    table.insert(self._subscriptions, sub)
+    return function()
+        if sub.closed then return end
+        sub.closed = true
+        for _, conn in ipairs(sub.connections) do pcall(function() conn:Disconnect() end) end
+        local idx = table.find(self._subscriptions, sub)
+        if idx then table.remove(self._subscriptions, idx) end
+    end
+end
+
+function window:Computed(flags: { string }, compute: (values: { [string]: any }) -> any)
+    local state: any = { value = compute(cloneValues(self._registry, flags or {})), destroyed = false }
+    local unsubscribe = self:Subscribe(flags, function(values)
+        if not state.destroyed then state.value = compute(values) end
+    end)
+    function state:Get() return state.value end
+    function state:Destroy()
+        if state.destroyed then return end
+        state.destroyed = true
+        unsubscribe()
+    end
+    return state
+end
+
+function window:Transaction(callback: (tx: any) -> ()): (boolean, string?)
+    local win = self
+    local staged = self._registry:snapshot()
+    local tx: any = { _error = nil }
+    function tx:Get(flag: string) return staged[flag] end
+    function tx:Set(flag: string, value: any)
+        local spec = win._registry:getSpec(flag)
+        if not spec then tx._error = "unknown_flag"; return false end
+        local validType = true
+        if spec.type == "toggle" or spec.type == "check" then validType = typeof(value) == "boolean"
+        elseif spec.type == "range" or spec.type == "number" or spec.type == "stepper" then validType = typeof(value) == "number"
+        elseif spec.type == "string" then validType = typeof(value) == "string"
+        elseif spec.type == "table" then validType = typeof(value) == "table" end
+        if not validType then tx._error = "invalid_value"; return false end
+        staged[flag] = value
+        return true
+    end
+    local co = coroutine.create(function() callback(tx) end)
+    local ok, err = coroutine.resume(co)
+    if coroutine.status(co) ~= "dead" then return false, "transaction_yield" end
+    if not ok then return false, tostring(err) end
+    if tx._error then return false, tx._error end
+    self._transactionDepth += 1
+    table.clear(self._transactionChanged)
+    local before = win._registry:snapshot()
+    for flag, value in pairs(staged) do
+        if before[flag] ~= value then self._registry:set(flag, value, { source = "transaction" }) end
+    end
+    self._transactionDepth -= 1
+    local changed = table.clone(self._transactionChanged)
+    table.clear(self._transactionChanged)
+    for _, sub in ipairs(self._subscriptions) do
+        if not sub.closed then
+            local hit = false
+            for flag in pairs(changed) do if table.find(sub.flags, flag) then hit = true; break end end
+            if hit then pcall(sub.callback, cloneValues(self._registry, sub.flags), changed) end
+        end
+    end
+    return true
+end
+
+function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)
+    local index = 1
+    local options = opts or {}
+    local tour: any = {}
+    local function emitStep() if options.OnStep and steps[index] then pcall(options.OnStep, index, steps[index]) end end
+    function tour:GetStep() return index end
+    function tour:Next()
+        if index < #steps then index += 1; emitStep() else if options.OnFinish then pcall(options.OnFinish, "completed") end end
+    end
+    function tour:Previous() index = math.max(1, index - 1); emitStep() end
+    function tour:Cancel() if options.OnFinish then pcall(options.OnFinish, "cancelled") end end
+    emitStep()
+    return tour
+end
+
+function window:OpenThemeStudio()
+    return themeStudio.open(self)
+end
+
+function window:CollectUIDiagnostics(opts: any?)
+    return uiDiagnostics.collect(self, opts)
+end
+
+function window:ExportIssueBundle(opts: any?)
+    return uiDiagnostics.exportIssueBundle(self, opts)
+end
 
 function window:GetSecurityDiagnostics(): { [string]: any }
     return security.getDiagnostics(self._security)
@@ -2069,6 +2266,11 @@ function window:Destroy()
     self._destroyed = true
     self.Unloaded = true
     self._detached = true
+
+    if self._panelManager then
+        pcall(function() self._panelManager:Destroy() end)
+        self._panelManager = nil
+    end
 
     if self._configManager then
         pcall(function() self._configManager:Destroy() end)

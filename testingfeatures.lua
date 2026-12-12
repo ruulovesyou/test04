@@ -1,9 +1,5 @@
 --!nocheck
---[[
-    SubUI component-only playground.
-    Clean 2-column group panels for visual inspection and redesign.
-]]
-
+-- SubUI Component Explorer. Public API only; unsupported source modules are called out.
 local source
 local remoteOk, remoteSource = pcall(function()
     return game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua")
@@ -21,8 +17,8 @@ assert(chunk, compileError)
 local SubUI = chunk()
 
 local Window = SubUI:CreateWindow({
-    Name = "SubUI Components",
-    Subtitle = "Legacy, Gen2, and V20 live component playground",
+    Name = "SubUI Component Explorer",
+    Subtitle = "Interactive public API playground",
     Logo = "layout-grid",
     ToggleKey = Enum.KeyCode.RightShift,
     Scale = SubUI.Scale.Window,
@@ -30,66 +26,145 @@ local Window = SubUI:CreateWindow({
 })
 Window:SetDensity("Compact")
 
-local Components = Window:CreateTab("Components")
+local Home = Window:CreateTab({ Title = "Explorer", Icon = "layout-grid" })
+local pages = {}
+local rendered = {}
+local lastStatus = Home:CreateGroup({ Title = "Component Explorer", Icon = "compass", Column = "Left" }):CreateStatus({
+    Flag = "explorer_status", Title = "Last interaction", Default = "Choose a category", Icon = "activity",
+})
 
-local GroupActions = Components:CreateGroup({ Title = "Actions", Icon = "sliders", Column = "Left" })
-local lastStatus = GroupActions:CreateStatus({ Flag = "playground_status", Title = "Last callback", Default = "Ready", Icon = "activity" })
-
-local function callback(name, value)
+local function report(name, value)
     lastStatus:Set(name .. ": " .. tostring(value))
-    print("[SubUI components]", name, value)
+    print("[SubUI explorer]", name, value)
 end
 
-local settings = {
-    Title = "Component settings",
-    Controls = {
-        { type = "toggle", flag = "demo_option", title = "Extra option", default = false },
-        { type = "slider", flag = "demo_amount", title = "Amount", default = 50, min = 0, max = 100, step = 5, unit = "%" },
-        { type = "dropdown", flag = "demo_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
-    },
+local function props(flag, title, extra)
+    local p = extra or {}
+    p.Flag = flag
+    p.Title = title
+    return p
+end
+
+local categories = {
+    { "Buttons", "mouse-pointer-2" }, { "Toggles", "toggle-left" },
+    { "Sliders", "sliders-horizontal" }, { "Dropdowns", "list-filter" },
+    { "Text Inputs", "text-cursor-input" }, { "Keybinds", "keyboard" },
+    { "Color Pickers", "palette" }, { "Selection Controls", "list-checks" },
+    { "Containers & Layouts", "panels-top-left" }, { "Navigation", "compass" },
+    { "Notifications", "bell" }, { "Overlays & Modals", "layers-2" },
+    { "Data & Display", "chart-no-axes-combined" }, { "Window Management", "app-window" },
+    { "Configuration", "settings-2" }, { "Diagnostics", "activity" },
 }
+for _, spec in ipairs(categories) do
+    pages[spec[1]] = Window:CreateTab({ Title = spec[1], Icon = spec[2] })
+end
 
-GroupActions:CreateButton({ Flag = "demo_button", Title = "Button", ButtonText = "Run", Icon = "play", Description = "Primary action with callback feedback.", Settings = settings, Callback = function() callback("Button", "clicked") end })
-GroupActions:CreateButton({ Flag = "demo_split_button", Title = "Split Button", ButtonText = "Run", Icon = "zap", Description = "Primary action with secondary menu actions.", SecondaryActions = { { Title = "Duplicate", Icon = "copy", Callback = function() callback("Split Button", "duplicate") end }, { Title = "Delete", Icon = "trash-2", Danger = true, Confirm = true, Callback = function() callback("Split Button", "delete") end }, { Title = "Disabled action", Disabled = true, Callback = function() callback("Split Button", "unexpected") end } }, Callback = function() callback("Split Button", "primary") end })
-GroupActions:CreateButton({ Flag = "demo_button_disabled", Title = "Disabled Button", ButtonText = "Unavailable", Disabled = true, Callback = function() callback("Disabled Button", "unexpected") end })
+local function addGroup(page, title, icon, column)
+    return page:CreateGroup({ Title = title, Icon = icon, Column = column or "Left" })
+end
+local function unsupported(group, title, detail)
+    group:CreateParagraph({ Title = title, Text = detail, Icon = "circle-alert" })
+end
 
-local GroupToggles = Components:CreateGroup({ Title = "Toggles & States", Icon = "toggle-left", Column = "Right" })
-GroupToggles:CreateToggle({ Flag = "demo_toggle", Title = "Toggle", Default = true, Description = "Boolean state with a live callback.", Settings = settings, Callback = function(value) callback("Toggle", value) end })
-GroupToggles:CreateToggle({ Flag = "demo_toggle_disabled", Title = "Disabled Toggle", Default = false, Disabled = true, Callback = function(value) callback("Disabled Toggle", value) end })
-GroupToggles:CreateCheckbox({ Flag = "demo_checkbox", Title = "Checkbox", Default = false, Description = "Independent boolean selection.", Callback = function(value) callback("Checkbox", value) end })
-GroupToggles:CreateSegmented({ Flag = "demo_segmented", Title = "Segmented", Options = { "Auto", "Manual", "Safe" }, Default = "Auto", Callback = function(value) callback("Segmented", value) end })
+local function buildPage(name)
+    if rendered[name] then return end
+    rendered[name] = true
+    local page = pages[name]
+    if name == "Buttons" then
+        local g = addGroup(page, "Button variants", "mouse-pointer-2")
+        g:CreateButton(props("ex_button", "Primary action", { ButtonText = "Run", Icon = "play", Callback = function() report("Button", "clicked") end }))
+        g:CreateButton(props("ex_split", "Split action", { ButtonText = "Run", Icon = "zap", SecondaryActions = { { Title = "Duplicate", Icon = "copy", Callback = function() report("Split", "duplicate") end }, { Title = "Delete", Icon = "trash-2", Danger = true, Confirm = true, Callback = function() report("Split", "delete") end } }, Callback = function() report("Split", "primary") end }))
+        g:CreateButton(props("ex_disabled_button", "Disabled button", { ButtonText = "Unavailable", Disabled = true }))
+    elseif name == "Toggles" then
+        local g = addGroup(page, "Boolean controls", "toggle-left")
+        g:CreateToggle(props("ex_toggle", "Toggle", { Default = true, Callback = function(v) report("Toggle", v) end }))
+        g:CreateCheckbox(props("ex_checkbox", "Checkbox", { Default = false, Callback = function(v) report("Checkbox", v) end }))
+        g:CreateSegmented(props("ex_segment", "Segmented", { Options = { "Auto", "Manual", "Safe" }, Default = "Auto", Callback = function(v) report("Segmented", v) end }))
+        g:CreateToggle(props("ex_disabled_toggle", "Disabled toggle", { Disabled = true }))
+    elseif name == "Sliders" then
+        local g = addGroup(page, "Numeric controls", "sliders-horizontal")
+        g:CreateSlider(props("ex_slider", "Slider", { Default = 40, Min = 0, Max = 100, Step = 5, Unit = "%", Callback = function(v) report("Slider", v) end }))
+        g:CreateDual(props("ex_dual", "Range slider", { Default = { 20, 80 }, Min = 0, Max = 100, Step = 5, Unit = "%", Callback = function(v) report("Dual", v) end }))
+        g:CreateProgress(props("ex_progress", "Progress", { Default = 65, Min = 0, Max = 100, Unit = "%" }))
+    elseif name == "Dropdowns" then
+        local g = addGroup(page, "Menus and lists", "list-filter")
+        g:CreateDropdown(props("ex_dropdown", "Dropdown", { Options = { "Balanced", "Fast", "Safe" }, Default = "Balanced", Callback = function(v) report("Dropdown", v) end }))
+        g:CreateMulti(props("ex_multi", "Multi-select", { Options = { "Players", "Items", "NPCs" }, Default = { "Players" }, Callback = function(v) report("Multi", v) end }))
+        unsupported(g, "Autocomplete", "Source module exists, but no public Group:CreateAutocomplete factory is exported.")
+    elseif name == "Text Inputs" then
+        local g = addGroup(page, "Input modes", "text-cursor-input")
+        g:CreateInput(props("ex_text", "Text input", { Default = "Type here", Callback = function(v) report("Text", v) end }))
+        g:CreateInput(props("ex_number", "Unit-aware number", { Mode = "number", Default = 12, Min = 0, Max = 100, Step = 1, Unit = " px", Scrubbable = true, Callback = function(v) report("Number", v) end }))
+        g:CreateInput(props("ex_stepper", "Stepper", { Mode = "stepper", Default = 2, Min = 1, Max = 10, Step = 1, Callback = function(v) report("Stepper", v) end }))
+    elseif name == "Keybinds" then
+        addGroup(page, "Keyboard interaction", "keyboard"):CreateKeybind(props("ex_keybind", "Keybind", { Default = { key = "F8", mode = "Toggle" }, Callback = function(v) report("Keybind", v) end }))
+    elseif name == "Color Pickers" then
+        addGroup(page, "Color input", "palette"):CreateColorPicker(props("ex_color", "Color picker", { Default = Color3.fromRGB(74, 144, 226), Callback = function(v) report("Color", v) end }))
+    elseif name == "Selection Controls" then
+        local g = addGroup(page, "Selection inventory", "list-checks")
+        g:CreateCheckbox(props("ex_selection_checkbox", "Checkbox selection", { Default = true }))
+        g:CreateSegmented(props("ex_selection_segment", "Mode selection", { Options = { "One", "Two", "Three" }, Default = "One" }))
+        unsupported(g, "RadioGroup / CheckboxGroup / PriorityList", "Standalone source modules exist, but these factories are not part of the public Group API.")
+    elseif name == "Containers & Layouts" then
+        local g = addGroup(page, "Native layout containers", "panels-top-left")
+        g:CreateNested(props("ex_nested", "Nested group", { Description = "Native nested content container." }))
+        g:CreateParagraph({ Title = "HStack / VStack / Grid", Text = "Container modules are present in source and are exposed by the internal container layer; no public Group factory is exported in this baseline.", Icon = "columns-3" })
+    elseif name == "Navigation" then
+        local g = addGroup(page, "Navigation behavior", "compass")
+        g:CreateParagraph({ Title = "Responsive pages", Text = "Every category is a native Tab. The library reflows groups between columns as the viewport changes.", Icon = "panel-left" })
+        g:CreateButton(props("ex_back", "Return to explorer", { ButtonText = "Back", Icon = "arrow-left", Callback = function() Window:Navigate(Home) end }))
+    elseif name == "Notifications" then
+        local g = addGroup(page, "Feedback surfaces", "bell")
+        g:CreateButton(props("ex_notify", "Notification", { ButtonText = "Notify", Icon = "bell", Callback = function() Window:Notify({ Title = "Explorer", Content = "Notification preview.", Duration = 3, Icon = "check" }) end }))
+        g:CreateStatus(props("ex_status", "Live status", { Default = "Ready", Icon = "activity" }))
+    elseif name == "Overlays & Modals" then
+        local g = addGroup(page, "Overlay actions", "layers-2")
+        g:CreateButton(props("ex_modal", "Modal", { ButtonText = "Open", Icon = "layers", Callback = function() Window:CreateModal({ Title = "Explorer modal", Body = "Native modal preview.", ConfirmText = "Confirm", CancelText = "Cancel", OnConfirm = function() report("Modal", "confirmed") end }) end }))
+        g:CreateButton(props("ex_confirm", "Confirm dialog", { ButtonText = "Ask", Icon = "circle-help", Callback = function() Window:Confirm("Confirm action", "Continue?", function() report("Confirm", "accepted") end) end }))
+        unsupported(g, "ImageViewer / Popover / Tooltip", "Popover and tooltip services are internal window services; ImageViewer has no public Group factory in this baseline.")
+    elseif name == "Data & Display" then
+        local g = addGroup(page, "Display components", "chart-no-axes-combined")
+        g:CreateParagraph({ Title = "Paragraph", Text = "Readable supporting copy for a component showcase.", Icon = "text" })
+        g:CreateText({ Text = "Text is the compact legacy alias for CreateParagraph." })
+        g:CreateStat(props("ex_stat", "Stat", { Default = 42, Unit = " ms", Icon = "gauge" }))
+        g:CreateConsole(props("ex_console", "Console", { Height = 120, Text = "Explorer ready", MaxLines = 20 }))
+        g:CreateDivider({})
+    elseif name == "Window Management" then
+        local g = addGroup(page, "Window lifecycle", "app-window")
+        g:CreateButton(props("ex_detach", "Detach window", { ButtonText = "Detach", Icon = "panels-top-left", Callback = function() Window:Detach(); report("Window", "detached") end }))
+        g:CreateParagraph({ Title = "Responsive sizing", Text = "The host window owns minimize, detach, dock, scale, density, touch, and viewport reflow behavior.", Icon = "maximize-2" })
+    elseif name == "Configuration" then
+        local g = addGroup(page, "Flags and persistence", "settings-2")
+        g:CreateButton(props("ex_snapshot", "Snapshot flags", { ButtonText = "Print", Icon = "database", Callback = function() print("[SubUI explorer snapshot]", Window:Snapshot()) end }))
+        g:CreateButton(props("ex_reset", "Reset example", { ButtonText = "Reset", Icon = "rotate-ccw", Callback = function() Window:Reset("ex_toggle"); report("Config", "reset") end }))
+        g:CreateParagraph({ Title = "Public configuration API", Text = "Flags, Snapshot, Restore, On, Reset, SaveConfig, and LoadConfig are available on the public window/framework APIs.", Icon = "save" })
+    elseif name == "Diagnostics" then
+        local g = addGroup(page, "Inspection", "activity")
+        g:CreateButton(props("ex_security", "Security diagnostics", { ButtonText = "Inspect", Icon = "shield-check", Callback = function() print("[SubUI security]", Window:GetSecurityDiagnostics()) end }))
+        g:CreateButton(props("ex_assets", "Audit assets", { ButtonText = "Audit", Icon = "scan-search", Callback = function() print("[SubUI assets]", Window:AuditAssets()) end }))
+        g:CreateParagraph({ Title = "Coverage note", Text = "Advanced source modules without public factories are called out on their category pages so regressions remain visible without invented API calls.", Icon = "info" })
+    end
+end
 
-local GroupNumbers = Components:CreateGroup({ Title = "Numbers", Icon = "zap", Column = "Right" })
-GroupNumbers:CreateSlider({ Flag = "demo_slider", Title = "Slider", Default = 40, Min = 0, Max = 100, Step = 5, Unit = "%", Description = "Single-value range with step and unit.", Settings = settings, Callback = function(value) callback("Slider", value) end })
-GroupNumbers:CreateDual({ Flag = "demo_range", Title = "Range Slider", Default = { 20, 80 }, Min = 0, Max = 100, Step = 5, Unit = "%", Description = "Two-handle bounded range.", Callback = function(value) callback("Range Slider", value) end })
-GroupNumbers:CreateSlider({ Flag = "demo_slider_disabled", Title = "Disabled Slider", Default = 25, Min = 0, Max = 100, Disabled = true, Callback = function(value) callback("Disabled Slider", value) end })
+local left = Home:CreateGroup({ Title = "Categories", Icon = "layout-grid", Column = "Left" })
+local right = Home:CreateGroup({ Title = "Categories", Icon = "layout-grid", Column = "Right" })
+for index, spec in ipairs(categories) do
+    local target = if index % 2 == 1 then left else right
+    target:CreateButton({
+        Flag = "category_" .. tostring(index), Title = spec[1], ButtonText = "Open", Icon = spec[2],
+        Description = "Open the " .. spec[1] .. " showcase.",
+        Callback = function()
+            buildPage(spec[1])
+            Window:Navigate(pages[spec[1]])
+            report("Category", spec[1])
+        end,
+    })
+end
+Home:CreateGroup({ Title = "Inventory", Icon = "scan-search", Column = "Right" }):CreateParagraph({
+    Title = "Public API coverage",
+    Text = "Pages lazy-load once, reuse native SubUI controls, preserve flags while navigating, and use the library's responsive two-column tab layout.",
+    Icon = "check-check",
+})
 
-local GroupText = Components:CreateGroup({ Title = "Text Inputs", Icon = "text-cursor-input", Column = "Left" })
-GroupText:CreateInput({ Flag = "demo_textbox", Title = "Textbox", Default = "Type here", Description = "Free-form text input.", Callback = function(value) callback("Textbox", value) end })
-GroupText:CreateInput({ Flag = "demo_number", Title = "Number Input", Mode = "number", Default = 12, Min = 0, Max = 100, Step = 1, Unit = " px", Scrubbable = true, Callback = function(value) callback("Number Input", value) end })
-GroupText:CreateInput({ Flag = "demo_stepper", Title = "Stepper", Mode = "stepper", Default = 2, Min = 1, Max = 10, Step = 1, Callback = function(value) callback("Stepper", value) end })
-GroupText:CreateInput({ Flag = "demo_textbox_disabled", Title = "Disabled Textbox", Default = "Read only", Disabled = true })
+print("SubUI Component Explorer loaded: " .. tostring(#categories) .. " categories")
 
-local GroupSelect = Components:CreateGroup({ Title = "Selection & Lists", Icon = "palette", Column = "Left" })
-GroupSelect:CreateDropdown({ Flag = "demo_dropdown", Title = "Dropdown", Default = "Balanced", Options = { "Balanced", "Fast", "Safe" }, Description = "Single selection with a tooltip description.", Settings = settings, Callback = function(value) callback("Dropdown", value) end })
-GroupSelect:CreateMulti({ Flag = "demo_multi", Title = "Multi-Select", Default = { "Players", "Items" }, Options = { "Players", "Items", "NPCs", "Zones" }, Callback = function(value) callback("Multi-Select", value) end })
-GroupSelect:CreateKeybind({ Flag = "demo_keybind", Title = "Keybind", Default = { key = "F8", mode = "Toggle" }, Description = "Keyboard shortcut with mode support.", Callback = function(value) callback("Keybind", value) end })
-GroupSelect:CreateColorPicker({ Flag = "demo_color", Title = "Color Picker", Default = Color3.fromRGB(74, 144, 226), Description = "Custom color selection.", Callback = function(value) callback("Color Picker", value) end })
-GroupSelect:CreateRadioGroup({ Flag = "demo_radio", Title = "Radio Group", Options = { { Id = "standard", Title = "Standard" }, { Id = "expert", Title = "Expert" } }, Default = "standard", Callback = function(value) callback("Radio Group", value) end })
-GroupSelect:CreateCheckboxGroup({ Flag = "demo_checkbox_group", Title = "Checkbox Group", Options = { { Id = "logs", Title = "Logs" }, { Id = "metrics", Title = "Metrics" }, { Id = "alerts", Title = "Alerts" } }, Default = { "logs" }, MinSelected = 1, MaxSelected = 2, Callback = function(value) callback("Checkbox Group", value) end })
-GroupSelect:CreatePriorityList({ Flag = "demo_priority", Title = "Priority List", Items = { { Id = "first", Title = "First" }, { Id = "second", Title = "Second" }, { Id = "third", Title = "Third" } }, Default = { "first", "second", "third" }, Callback = function(value) callback("Priority List", value) end })
-
-local GroupDisplay = Components:CreateGroup({ Title = "Display & Modals", Icon = "info", Column = "Right" })
-GroupDisplay:CreateParagraph({ Title = "Component playground", Text = "Every control is organized into clean 2-column group panels for visual inspection and redesign.", Icon = "info" })
-GroupDisplay:CreateText({ Text = "Legacy Create*, Gen2 Add*, and V20 component factories." })
-GroupDisplay:AddButton("demo_notify", "Notification", "Notify", function()
-    Window:Notify({ Title = "Showcase", Content = "Live notification preview.", Duration = 3, Icon = "check" })
-end, "bell")
-GroupDisplay:AddButton("demo_modal", "Modal", "Open", function()
-    Window:CreateModal({ Title = "Live modal", Body = "This is a component surface, not a system test.", ConfirmText = "Confirm", CancelText = "Cancel", OnConfirm = function() callback("Modal", "confirmed") end, OnCancel = function() callback("Modal", "cancelled") end })
-end, "layers")
-GroupDisplay:AddButton("demo_confirm", "Confirm", "Ask", function()
-    Window:Confirm("Confirm action", "Continue?", function() callback("Confirm", "accepted") end)
-end, "info")
-
-print("SubUI Components playground loaded: Legacy, Gen2, and V20 components are live.")

@@ -86,7 +86,11 @@ function inputModality.new(window: any, scope: any, userInputService: any?)
                 if pos then
                     local v = Vector2.new(pos.X or 0, pos.Y or 0)
                     if self._lastMousePos then
-                        local delta = (v - self._lastMousePos).Magnitude
+                        local deltaVector = v - self._lastMousePos
+                        local delta = deltaVector.Magnitude
+                        if delta == nil then
+                            delta = math.sqrt(deltaVector.X * deltaVector.X + deltaVector.Y * deltaVector.Y)
+                        end
                         if delta < MOUSE_JITTER_PX then
                             return
                         end

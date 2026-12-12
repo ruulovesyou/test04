@@ -21,6 +21,8 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local tabName = props.Title or props.title or props.Name or props.name or "Tab"
     local tabIconInput = props.Icon or props.icon
     local isSubTab = categoryParent ~= nil
+    local layoutInput = string.lower(tostring(props.Layout or props.layout or "Legacy"))
+    local isNestedLayout = layoutInput == "nested"
     local navHost = if isSubTab then categoryParent._subList else window._sidebarNav
 
     local navBtn = instance.create("TextButton", {
@@ -197,6 +199,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Parent = page,
     })
 
+    local nestedRoot = instance.create("Frame", {
+        Name = "NestedLayoutRoot",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = page,
+    })
+    instance.list(nestedRoot, { Padding = UDim.new(0, 6) })
+
     local leftStack = instance.create("Frame", {
         Name = "LeftStack",
         Size = UDim2.new(1, 0, 0, 0),
@@ -222,8 +235,10 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _window = window,
         _category = categoryParent,
         _isSubTab = isSubTab,
+        _nestedHost = isNestedLayout,
         _isCustomIcon = isCustomIcon,
         _name = tabName,
+        _layoutMode = if isNestedLayout then "Nested" else "Legacy",
         _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
         _navBtn = navBtn,
         _navPad = navPad,
@@ -234,6 +249,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _page = page,
         _emptyState = emptyState,
         _columns = columns,
+        _nestedRoot = nestedRoot,
         _leftStack = leftStack,
         _rightStack = rightStack,
         _stack = leftStack,
@@ -298,6 +314,9 @@ function tab:_setCollapsed(collapsed: boolean)
 end
 
 function tab:_nextStack(preferredColumn: string?): Frame
+    if self._layoutMode == "Nested" then
+        return self._nestedRoot
+    end
     if preferredColumn == "Left" or preferredColumn == "left" then
         return self._leftStack
     elseif preferredColumn == "Right" or preferredColumn == "right" then
@@ -309,8 +328,14 @@ end
 function tab:Reflow()
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
-    self._columns.Visible = hasGroups
+    self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
+    self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
     if not hasGroups then return end
+
+    if self._layoutMode == "Nested" then
+        self._nestedRoot.Size = UDim2.new(1, 0, 0, 0)
+        return
+    end
 
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local hasRight = #self._groups >= 2
@@ -470,6 +495,27 @@ function tab:CreateMulti(props: { [string]: any })
 end
 function tab:CreateDual(props: { [string]: any })
     return self:_ensureTargetGroup():CreateDual(props)
+end
+function tab:CreateRadioGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateRadioGroup(props)
+end
+function tab:CreateCheckboxGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
+end
+function tab:CreatePriorityList(props: { [string]: any })
+    return self:_ensureTargetGroup():CreatePriorityList(props)
+end
+function tab:CreateAutocomplete(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateAutocomplete(props)
+end
+function tab:CreateImageViewer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateImageViewer(props)
+end
+function tab:CreateContainer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateContainer(props)
+end
+function tab:CreateGrid(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateGrid(props)
 end
 
 return tab

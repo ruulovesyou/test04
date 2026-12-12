@@ -116,6 +116,43 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
     return filterBox
 end
 
+local function bindAutocomplete(filterBox: TextBox, options: { string }, tb: any): (() -> string)
+    local ghost = instance.create("TextLabel", {
+        Name = "AutocompleteGhost",
+        Text = "",
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 65,
+        Parent = filterBox.Parent,
+    }) :: TextLabel
+    tb:bind(ghost, "TextColor3", "muted")
+
+    local function suggestion(): string
+        local prefix = filterBox.Text
+        if prefix == "" then return "" end
+        local folded = string.lower(prefix)
+        for _, option in ipairs(options) do
+            if string.sub(string.lower(option), 1, #folded) == folded and #option > #prefix then
+                return string.sub(option, #prefix + 1)
+            end
+        end
+        return ""
+    end
+
+    local function paint()
+        local suffix = suggestion()
+        ghost.Text = suffix
+        ghost.Position = UDim2.fromOffset(math.max(0, #filterBox.Text * 6), 0)
+    end
+    filterBox:GetPropertyChangedSignal("Text"):Connect(paint)
+    paint()
+    return suggestion
+end
+
 -- Reusable Single-Select menu primitive (also invoked as nested overlay from Toggle sub-settings)
 function dropdown.openSingleMenu(
     window: any,
@@ -126,7 +163,8 @@ function dropdown.openSingleMenu(
     getValue: () -> string,
     onSelect: (opt: string) -> (),
     nested: boolean?,
-    styleOverride: { [string]: any }?
+    styleOverride: { [string]: any }?,
+    onReorder: ((order: { string }) -> ())?
 )
     local tb = window._themeBinder
     local resolved = styleOverride or cs.resolve(window, "dropdown", nil)
@@ -151,17 +189,24 @@ function dropdown.openSingleMenu(
     local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
 
     local keyConn: RBXScriptConnection? = nil
+    local dragMoveConn: RBXScriptConnection? = nil
+    local dragEndConn: RBXScriptConnection? = nil
     local function cleanup()
         if keyConn then
             keyConn:Disconnect()
             keyConn = nil
         end
+        if dragMoveConn then dragMoveConn:Disconnect(); dragMoveConn = nil end
+        if dragEndConn then dragEndConn:Disconnect(); dragEndConn = nil end
     end
 
     window._popover:Open(titleText, anchor, kindKey, menuW, popH, function(body: ScrollingFrame)
         local filterBox: TextBox? = nil
         if showSearch then
             filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
+            if resolved.autocomplete == true then
+                bindAutocomplete(filterBox, options, tb)
+            end
         end
 
         local optsHolder = instance.create("Frame", {
@@ -177,6 +222,28 @@ function dropdown.openSingleMenu(
 
         local visibleBtns: { { btn: TextButton, opt: string, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
         local focusIdx = 0
+        local dragFrom = 0
+        local dragTo = 0
+        local dragActive = false
+
+        local function finishDrag()
+            if not dragActive then return end
+            dragActive = false
+            if dragFrom ~= dragTo and visibleBtns[dragFrom] and visibleBtns[dragTo] and onReorder then
+                local moving = visibleBtns[dragFrom].opt
+                local target = visibleBtns[dragTo].opt
+                local fromIndex = table.find(options, moving)
+                local targetIndex = table.find(options, target)
+                if fromIndex and targetIndex then
+                    table.remove(options, fromIndex)
+                    if fromIndex < targetIndex then targetIndex -= 1 end
+                    table.insert(options, targetIndex, moving)
+                    onReorder(table.clone(options))
+                end
+            end
+            dragFrom = 0
+            dragTo = 0
+        end
 
         local function paintRows()
             local cur = getValue()
@@ -233,7 +300,7 @@ function dropdown.openSingleMenu(
                     instance.corner(optBtn, 6)
                     instance.padding(optBtn, 0, 8, 0, 8)
 
-                    local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
+                    local showRadio = resolved.dragOrder ~= true and (resolved.indicator ~= "none" and resolved.indicator ~= false)
                     local ringStroke: UIStroke? = nil
                     local dot: Frame? = nil
                     if showRadio then
@@ -244,7 +311,7 @@ function dropdown.openSingleMenu(
 
                     local oLbl = instance.create("TextLabel", {
                         Name = "OptLabel",
-                        Text = opt,
+                        Text = if resolved.dragOrder == true then tostring(idx) .. ". " .. opt else opt,
                         Font = Enum.Font.Gotham,
                         TextSize = 11,
                         TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -271,6 +338,7 @@ function dropdown.openSingleMenu(
                         end
                     end)
                     optBtn.MouseButton1Click:Connect(function()
+                        if dragActive then return end
                         onSelect(opt)
                         if resolved.close ~= "manual" then
                             if nested then
@@ -282,6 +350,15 @@ function dropdown.openSingleMenu(
                             paintRows()
                         end
                     end)
+                    if resolved.dragOrder == true then
+                        optBtn.InputBegan:Connect(function(input)
+                            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                                dragFrom = myVIdx
+                                dragTo = myVIdx
+                                dragActive = true
+                            end
+                        end)
+                    end
                 end
             end
 
@@ -307,11 +384,49 @@ function dropdown.openSingleMenu(
         end
         renderOpts()
 
+        if resolved.dragOrder == true and runtime.UserInputService then
+            dragMoveConn = runtime.UserInputService.InputChanged:Connect(function(input)
+                if not dragActive then return end
+                if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local y = input.Position.Y
+                local nearest = dragTo
+                local distance = math.huge
+                for idx, item in ipairs(visibleBtns) do
+                    local center = item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y / 2
+                    if math.abs(y - center) < distance then nearest = idx; distance = math.abs(y - center) end
+                end
+                dragTo = nearest
+            end)
+            dragEndConn = runtime.UserInputService.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    finishDrag()
+                end
+            end)
+        end
+
         if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
             keyConn = runtime.UserInputService.InputBegan:Connect(function(input)
                 if not window._popover:CanInteract(body) then return end
                 if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
-                if input.KeyCode == Enum.KeyCode.Down then
+                if filterBox and filterBox:IsFocused() and resolved.autocomplete == true and (input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Right) then
+                    local prefix = filterBox.Text
+                    for _, option in ipairs(options) do
+                        if string.sub(string.lower(option), 1, #prefix) == string.lower(prefix) and #option > #prefix then
+                            filterBox.Text = option
+                            filterBox.CursorPosition = #option + 1
+                            return
+                        end
+                    end
+                elseif filterBox and filterBox:IsFocused() and input.KeyCode == Enum.KeyCode.Return and resolved.autocomplete == true then
+                    local prefix = filterBox.Text
+                    for _, option in ipairs(options) do
+                        if string.sub(string.lower(option), 1, #prefix) == string.lower(prefix) then
+                            onSelect(option)
+                            if resolved.close ~= "manual" then window._popover:Close() end
+                            return
+                        end
+                    end
+                elseif input.KeyCode == Enum.KeyCode.Down then
                     focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
                     paintRows()
                 elseif input.KeyCode == Enum.KeyCode.Up then
@@ -358,8 +473,21 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
     local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
-    local options: { string } = props.Options or props.options or {}
+    local options: { string } = table.clone(props.Options or props.options or {})
     local isMulti = props.Multi == true or props.multi == true
+    local dragOrder = props.DragOrder == true or props.dragOrder == true
+    local autocomplete = props.Autocomplete == true or props.autocomplete == true
+    if props.Search == true or props.search == true or autocomplete then
+        resolved.search = "always"
+    elseif props.Search == false or props.search == false then
+        resolved.search = "none"
+    end
+    resolved.autocomplete = autocomplete
+    resolved.dragOrder = dragOrder
+    if dragOrder then
+        resolved.close = "manual"
+    end
+    local orderFlag = flag .. "__order"
     local defaultVal: any
     if props.Default ~= nil then
         defaultVal = props.Default
@@ -384,6 +512,24 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         default = defaultVal,
         options = options,
     })
+    registry:register({
+        flag = orderFlag,
+        type = "multi",
+        default = table.clone(options),
+        options = options,
+    })
+    local savedOrder = registry:get(orderFlag)
+    if typeof(savedOrder) == "table" then
+        local merged = {}
+        for _, item in ipairs(savedOrder) do
+            if table.find(options, item) and not table.find(merged, item) then table.insert(merged, item) end
+        end
+        for _, item in ipairs(options) do
+            if not table.find(merged, item) then table.insert(merged, item) end
+        end
+        options = merged
+        registry:set(orderFlag, table.clone(options))
+    end
 
     if settingsSpec ~= nil and settingsSpec ~= false then
         componentSettings.registerItems(registry, flag, settingsSpec)
@@ -483,6 +629,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _isMulti = isMulti,
+        _dragOrder = dragOrder,
+        _orderFlag = orderFlag,
+        _autocomplete = autocomplete,
         _trigger = trigger,
         _valueLabel = valueLabel,
         _clearBtn = clearBtn,
@@ -606,7 +755,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 function() return tostring(registry:get(flag) or "") end,
                 function(opt) registry:set(flag, opt) end,
                 isNestedInPopup,
-                menuResolved
+                menuResolved,
+                if dragOrder then function(order)
+                    self._options = table.clone(order)
+                    registry:set(orderFlag, table.clone(order))
+                    pcall(props.OnReorder or props.onReorder or function() end, table.clone(order))
+                end else nil
             )
             return
         end
@@ -632,21 +786,53 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
 
         local keyConn: RBXScriptConnection? = nil
+        local dragMoveConn: RBXScriptConnection? = nil
+        local dragEndConn: RBXScriptConnection? = nil
         local function cleanupMulti()
             if keyConn then
                 keyConn:Disconnect()
                 keyConn = nil
             end
+            if dragMoveConn then dragMoveConn:Disconnect(); dragMoveConn = nil end
+            if dragEndConn then dragEndConn:Disconnect(); dragEndConn = nil end
         end
 
         window._popover:Open(titleText, trigger, "multi_" .. flag, menuW, popH, function(body)
             local filterBox: TextBox? = nil
             if showSearch then
                 filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
+                if resolved.autocomplete == true then
+                    bindAutocomplete(filterBox, self._options, tb)
+                end
             end
 
             local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
             local focusIdx = 0
+            local dragFrom = 0
+            local dragTo = 0
+            local dragActive = false
+            local renderOpts: () -> ()
+
+            local function finishMultiDrag()
+                if not dragActive then return end
+                dragActive = false
+                if dragFrom ~= dragTo and rowItems[dragFrom] and rowItems[dragTo] then
+                    local moving = rowItems[dragFrom].opt
+                    local target = rowItems[dragTo].opt
+                    local fromIndex = table.find(self._options, moving)
+                    local targetIndex = table.find(self._options, target)
+                    if fromIndex and targetIndex then
+                        table.remove(self._options, fromIndex)
+                        if fromIndex < targetIndex then targetIndex -= 1 end
+                        table.insert(self._options, targetIndex, moving)
+                        registry:set(orderFlag, table.clone(self._options))
+                        pcall(props.OnReorder or props.onReorder or function() end, table.clone(self._options))
+                        renderOpts()
+                    end
+                end
+                dragFrom = 0
+                dragTo = 0
+            end
 
             local function syncRows()
                 local current = registry:get(flag)
@@ -746,7 +932,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 syncRows()
             end
 
-            local function renderOpts()
+            renderOpts = function()
                 table.clear(rowItems)
                 focusIdx = 0
                 for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -772,7 +958,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         instance.corner(optBtn, 6)
                         instance.padding(optBtn, 0, 8, 0, 8)
 
-                        local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
+                        local showRadio = isMulti and (resolved.indicator ~= "none" and resolved.indicator ~= false)
                         local ringStroke: UIStroke? = nil
                         local dot: Frame? = nil
                         if showRadio then
@@ -783,7 +969,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                         local oLbl = instance.create("TextLabel", {
                             Name = "OptLabel",
-                            Text = opt,
+                            Text = if resolved.dragOrder == true then tostring(#rowItems + 1) .. ". " .. opt else opt,
                             Font = Enum.Font.Gotham,
                             TextSize = 11,
                             TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -809,8 +995,18 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             end
                         end)
                         optBtn.MouseButton1Click:Connect(function()
+                            if dragActive then return end
                             toggleOption(opt)
                         end)
+                        if resolved.dragOrder == true then
+                            optBtn.InputBegan:Connect(function(input)
+                                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                                    dragFrom = myVIdx
+                                    dragTo = myVIdx
+                                    dragActive = true
+                                end
+                            end)
+                        end
                     end
                 end
 
@@ -836,11 +1032,40 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             end
             renderOpts()
 
+            if resolved.dragOrder == true and runtime.UserInputService then
+                dragMoveConn = runtime.UserInputService.InputChanged:Connect(function(input)
+                    if not dragActive then return end
+                    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                    local y = input.Position.Y
+                    local nearest = dragTo
+                    local distance = math.huge
+                    for idx, item in ipairs(rowItems) do
+                        local center = item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y / 2
+                        if math.abs(y - center) < distance then nearest = idx; distance = math.abs(y - center) end
+                    end
+                    dragTo = nearest
+                end)
+                dragEndConn = runtime.UserInputService.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        finishMultiDrag()
+                    end
+                end)
+            end
+
             if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
                 keyConn = runtime.UserInputService.InputBegan:Connect(function(input)
                     if not window._popover:CanInteract(body) then return end
                     if input.UserInputType ~= Enum.UserInputType.Keyboard or #rowItems == 0 then return end
-                    if input.KeyCode == Enum.KeyCode.Down then
+                    if filterBox and filterBox:IsFocused() and resolved.autocomplete == true and (input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.Right) then
+                        local prefix = filterBox.Text
+                        for _, option in ipairs(self._options) do
+                            if string.sub(string.lower(option), 1, #prefix) == string.lower(prefix) and #option > #prefix then
+                                filterBox.Text = option
+                                filterBox.CursorPosition = #option + 1
+                                return
+                            end
+                        end
+                    elseif input.KeyCode == Enum.KeyCode.Down then
                         focusIdx = if focusIdx >= #rowItems then 1 else focusIdx + 1
                         syncRows()
                     elseif input.KeyCode == Enum.KeyCode.Up then
@@ -888,7 +1113,7 @@ end
 
 -- Preserves still-valid selections when updating available options
 function dropdown:Refresh(newOptions: { string })
-    self._options = newOptions or {}
+    self._options = table.clone(newOptions or {})
     local reg = self._window._registry
     local current = reg:get(self._flag)
     local preserved: any
@@ -916,6 +1141,23 @@ function dropdown:Refresh(newOptions: { string })
         options = self._options,
     })
     reg:set(self._flag, preserved)
+    if self._orderFlag then
+        local prior = reg:get(self._orderFlag)
+        local reordered = {}
+        if typeof(prior) == "table" then
+            for _, item in ipairs(prior) do
+                if table.find(self._options, item) and not table.find(reordered, item) then
+                    table.insert(reordered, item)
+                end
+            end
+        end
+        for _, item in ipairs(self._options) do
+            if not table.find(reordered, item) then table.insert(reordered, item) end
+        end
+        self._options = reordered
+        reg:register({ flag = self._orderFlag, type = "multi", default = table.clone(reordered), options = reordered })
+        reg:set(self._orderFlag, table.clone(reordered))
+    end
 end
 
 function dropdown:Set(val: any) self._window._registry:set(self._flag, val) end

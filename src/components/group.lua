@@ -21,6 +21,13 @@ local colorpicker = require(script.Parent.colorpicker)
 local keybind = require(script.Parent.keybind)
 local paragraph = require(script.Parent.paragraph)
 local console = require(script.Parent.console)
+local container = require(script.Parent.container)
+local componentDescriptor = require(script.Parent.Parent.utility.componentDescriptor)
+local radioGroup = require(script.Parent.radioGroup)
+local checkboxGroup = require(script.Parent.checkboxGroup)
+local priorityList = require(script.Parent.priorityList)
+local autocomplete = require(script.Parent.autocomplete)
+local imageViewer = require(script.Parent.imageViewer)
 
 local group = {}
 group.__index = group
@@ -31,23 +38,35 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         else (propsOrTitle or {})
     local window = parentTab._window
     local tb = window._themeBinder
-    local titleText = props.Title or props.title or "Group"
+    local isNested = parentTab._nestedHost == true
+    local titleValue = props.Title or props.title
+    local hasTitle = typeof(titleValue) == "string" and titleValue ~= ""
+    local titleText = if hasTitle then titleValue else "Group"
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
+    local directionInput = string.lower(tostring(props.direction or props.Direction or "column"))
+    local direction = if directionInput == "horizontal" or directionInput == "row" then "row" else "column"
+    local showHeader = if props.header ~= nil then props.header ~= false elseif props.Header ~= nil then props.Header ~= false else (not isNested or hasTitle)
+    local surface = if props.surface ~= nil then props.surface == true elseif props.Surface ~= nil then props.Surface == true else (not isNested or hasTitle)
+    local panelPadding = if surface or hasTitle then style.Layout.GroupPadding else 0
 
     local targetColumn = parentTab:_nextStack(props.Column or props.column)
+    local rawPanelId = props.Id or props.id or props.PanelId or props.panelId
+    local panelId = if typeof(rawPanelId) == "string" and rawPanelId ~= "" then rawPanelId
+        elseif not isNested then string.gsub(tostring(parentTab._id or parentTab._name or "tab") .. "_" .. titleText, "[^%w_%-]", "_")
+        else nil
 
     local panel = instance.create("Frame", {
         Name = titleText .. "_Panel",
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
+        BackgroundTransparency = if surface then style.Alpha.Panel else 1,
         BorderSizePixel = 0,
         Parent = targetColumn,
     })
     instance.corner(panel, style.Radii.Panel)
-    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+    instance.padding(panel, panelPadding, panelPadding, panelPadding, panelPadding)
     instance.list(panel, { Padding = UDim.new(0, 6) })
     tb:bind(panel, "BackgroundColor3", "panel")
 
@@ -58,6 +77,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
         LayoutOrder = 1,
+        Visible = showHeader,
         Parent = panel,
     })
     instance.corner(header, style.Radii.Control)
@@ -106,23 +126,50 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         LayoutOrder = 3,
         Parent = panel,
     })
-    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
+    instance.list(container, {
+        FillDirection = if direction == "row" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical,
+        Padding = UDim.new(0, tonumber(props.gap or props.Gap) or style.Layout.ControlGap),
+    })
 
     local self = setmetatable({
         _tab = parentTab,
         _window = window,
         _title = titleText,
+        _hasTitle = hasTitle,
+        _nested = isNested,
+        _direction = direction,
+        _gap = tonumber(props.gap or props.Gap) or style.Layout.ControlGap,
+        _weight = math.max(0.01, tonumber(props.weight or props.Weight) or 1),
+        _panelId = panelId,
+        _header = header,
+        _surface = surface,
         _columnPref = props.Column or props.column,
         _panel = panel,
         _container = container,
         _chevron = chevron,
         _folded = false,
         _elements = {},
+        _children = {},
     }, group)
 
     header.MouseButton1Click:Connect(function()
+        if self._suppressNextHeaderClick then
+            self._suppressNextHeaderClick = false
+            return
+        end
         self:SetFolded(not self._folded)
     end)
+
+    if window._panelManager then
+        window._panelManager:BindGroup(self, header)
+        local savedDock = panelId and window._docks and window._docks[panelId]
+        if savedDock then
+            window._panelManager:DetachGroup(self, {
+                Title = titleText,
+                Size = Vector2.new(savedDock.size, savedDock.size),
+            })
+        end
+    end
 
     return self
 end
@@ -340,6 +387,104 @@ function group:CreateDual(props: { [string]: any }?)
     local p = props or {}
     return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
 end
+function group:CreateRadioGroup(props: { [string]: any }?)
+    return radioGroup.new(self, props or {})
+end
+function group:CreateCheckboxGroup(props: { [string]: any }?)
+    return checkboxGroup.new(self, props or {})
+end
+function group:CreatePriorityList(props: { [string]: any }?)
+    return priorityList.new(self, props or {})
+end
+function group:CreateAutocomplete(props: { [string]: any }?)
+    return autocomplete.new(self, props or {})
+end
+function group:CreateImageViewer(props: { [string]: any }?)
+    return imageViewer.new(self, props or {})
+end
+function group:CreateContainer(props: { [string]: any }?)
+    return container.newStack(self, props or {})
+end
+function group:CreateGrid(props: { [string]: any }?)
+    return container.newGrid(self, props or {})
+end
+
+function group:ResetControls(): number
+    local count = 0
+    for _, elem in ipairs(self._elements or {}) do
+        local flag = elem and elem._flag
+        if typeof(flag) == "string" and flag ~= "" then
+            local spec = self._window._registry:getSpec(flag)
+            if spec and spec.persist ~= false then
+                self._window._registry:reset(flag)
+                count += 1
+            end
+        end
+    end
+    return count
+end
+
+function group:CreateCustom(kind: string, props: { [string]: any }?)
+    local desc = componentDescriptor.get(kind)
+    if not desc then return nil end
+    local ok, mounted = pcall(function()
+        return desc.mount({
+            window = self._window,
+            group = self,
+            parent = self._container,
+            scope = self._window._scope,
+            theme = self._window._themeBinder,
+            registry = self._window._registry,
+            role = "primary",
+            inputModality = self._window._inputModality,
+            focusNavigator = self._window._ensureFocusNavigator and self._window:_ensureFocusNavigator() or nil,
+        }, props or {})
+    end)
+    if ok and typeof(mounted) == "table" then
+        table.insert(self._elements, mounted)
+        return mounted
+    end
+    return nil
+end
+
+local function reflowNestedChildren(parent: any)
+    if parent._direction ~= "row" then return end
+    local totalWeight = 0
+    for _, child in ipairs(parent._children or {}) do
+        totalWeight += child._weight or 1
+    end
+    if totalWeight <= 0 then return end
+    for _, child in ipairs(parent._children or {}) do
+        if child._panel then
+            child._panel.Size = UDim2.new((child._weight or 1) / totalWeight, 0, 0, 0)
+            child._panel.AutomaticSize = Enum.AutomaticSize.Y
+        end
+    end
+end
+
+function group:CreateGroup(propsOrTitle: any, optionalIcon: any)
+    local nestedHost = {
+        _window = self._window,
+        _nestedHost = true,
+        _name = self._title,
+        _nextStack = function()
+            return self._container
+        end,
+    }
+    local child = group.new(nestedHost, propsOrTitle, optionalIcon)
+    table.insert(self._children, child)
+    reflowNestedChildren(self)
+    return child
+end
+
+function group:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateGroup(propsOrTitle, optionalIcon)
+end
+
+function group:Detach(opts: { Title: string?, Size: Vector2?, Position: Vector2? }?)
+    if not self._window or not self._window.DetachGroup then return nil end
+    return self._window:DetachGroup(self, opts)
+end
 
 -- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon and extraProps!)
 function group:AddParagraph(flag: string, title: string, text: string, icon: any?, extraProps: { [string]: any }?)
@@ -465,6 +610,25 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
     if callback ~= nil then p.Callback = callback end
     if icon ~= nil then p.Icon = icon end
     return self:CreateButton(p)
+end
+
+function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    return self:CreateRadioGroup(p)
+end
+function group:AddCheckboxGroup(flag: string, label: string, default: { string }, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    return self:CreateCheckboxGroup(p)
+end
+function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Items = items
+    if callback ~= nil then p.OnReorder = callback end
+    return self:CreatePriorityList(p)
 end
 
 return group

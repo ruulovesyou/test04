@@ -33,6 +33,7 @@ function themeStudio.open(window: any)
             if tb and tb.apply then
                 tb:apply(draft, true)
             end
+            window._customTheme = table.clone(draft)
             if window._configManager and typeof(window._configManager.SetCustomTheme) == "function" then
                 window._configManager:SetCustomTheme({
                     name = tostring(draft.name or "Studio"),

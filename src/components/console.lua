@@ -52,6 +52,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     local timestamps = props.Timestamps == true or props.timestamps == true
     local maxLines = math.max(10, math.floor(tonumber(props.MaxLines or props.maxLines) or 200))
     local initialText = tostring(props.Text or props.text or props.Code or props.code or "")
+    local rawLines: { string } = {}
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -111,7 +112,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local fn = resolveClipboard()
             if fn then
-                pcall(fn, table.concat((row :: any)._lines or {}, "\n"))
+                pcall(fn, table.concat(rawLines, "\n"))
             end
         end)
     end
@@ -181,8 +182,6 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local lines: { { raw: string, level: string } } = {}
-    local rawLines: { string } = {}
-    (row :: any)._lines = rawLines
 
     local self = setmetatable({
         _window = window,
