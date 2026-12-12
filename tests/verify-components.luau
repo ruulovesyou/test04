@@ -410,7 +410,7 @@ print("[5/12] Testing Button component...")
 local btnRuns = 0
 local btn = grp:AddButton("b_run", "Execute Task", "Execute", function() btnRuns += 1 end)
 assertEq(btn._btn.Size.Y.Offset, 30, "Button height = 30px")
-assertEq(btn._btn:FindFirstChildOfClass("UICorner").CornerRadius.Scale, 0.5, "Button uses pill corners")
+assertEq(btn._btn:FindFirstChildOfClass("UICorner").CornerRadius.Offset, 6, "Compact button corners")
 btn._btn.__events.MouseButton1Click:Fire()
 assertEq(btnRuns, 1, "Button executes callback")
 
@@ -485,7 +485,7 @@ local longCopy = string.rep("SubUI paragraph line content with plenty of wrappin
 local para = grp:AddParagraph("p_info", "Section Notice", longCopy, "info", { Badge = "New" })
 assertEq(para._titleLabel.TextSize, 15, "Paragraph title = 15px")
 assertEq(para._bodyLabel.TextSize, 11, "Paragraph body = 11px")
-assertEq(para._badgeLabel ~= nil and para._badgeLabel.Text == "New", true, "Inline pill badge rendered")
+assertEq(para._badgeLabel ~= nil and para._badgeLabel.Text == "New", true, "Inline badge rendered")
 assertEq(para._expandBtn.Visible, true, "Show more button shown for > 2 lines")
 assertEq(para._expandBtn.Text, "Show more", "Initial expand label is 'Show more'")
 para._expandBtn.__events.MouseButton1Click:Fire()

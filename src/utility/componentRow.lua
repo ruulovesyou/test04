@@ -119,7 +119,7 @@ function componentRow.create(
     local padV = if p.Compact == true then 2 else style.Layout.RowPadV
     local ctrlH = o.controlHeight or 0
     local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
-    local minH = math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local minH = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
     local innerMinH = math.max(22, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
@@ -398,7 +398,7 @@ function componentRow.create(
             end
 
             if not currentlyStacked and adaptiveField then
-                local targetW = math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
+                local targetW = if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
             elseif currentlyStacked and adaptiveField then

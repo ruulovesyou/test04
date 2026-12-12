@@ -1,6 +1,6 @@
 {
   "version": "20.0",
-  "bundleSha256": "725f0fd7616fcf0e78126df1fa3c0e1d715efd646568eaa49ca56747c62d350d",
+  "bundleSha256": "e5e9ba6fb90bf71757d1ff1e8f36e773b6725cf0b1391a4a889074f1c49c6cb3",
   "modules": [
     {
       "id": "src/components/autocomplete",
@@ -13,7 +13,7 @@
     },
     {
       "id": "src/components/button",
-      "sha256": "4981cdf3218e722cdbb56d4640c8c7e816f18612bdb7bc7e6021aaf1c43ca2cc",
+      "sha256": "a23d72c3d0584e21f511bdb2f8e484b4f17f1e23e9f49760cbc7a0da5b188ac5",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",
@@ -59,7 +59,7 @@
     },
     {
       "id": "src/components/componentSettings",
-      "sha256": "9cf3a7094ed9a563a7ecd5edf99540cf4ffe7fab9cb38104560eb0c42bec9839",
+      "sha256": "4487043ebd1087d241d9d389beb510894d9d331a678c14a41e96e41d02ce0439",
       "requires": [
         "src/components/button",
         "src/components/checkbox",
@@ -78,7 +78,7 @@
     },
     {
       "id": "src/components/console",
-      "sha256": "7c3ca2f8732c5064fa5c6d03beec5c3c1f01004ced238ee1a9c1ad414632318f",
+      "sha256": "016790d3e9bc9a1df7c39457018624b854c62afcaf8cc9bebf2979f3abe67c49",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -141,7 +141,7 @@
     },
     {
       "id": "src/components/group",
-      "sha256": "da06cd3c5f21954b310afbf0f95319649c53f1912be0623c8754e26f6a568e38",
+      "sha256": "0075e440b16211a9e7ef7ee32d8bfc6e2bea40e04da2a1bfee2d71e8094e6a60",
       "requires": [
         "src/components/autocomplete",
         "src/components/button",
@@ -223,7 +223,7 @@
     },
     {
       "id": "src/components/paragraph",
-      "sha256": "9810f3696f90b3d5dd8726c815fdf646c147cb36326f279492bc3f14ae2e63a2",
+      "sha256": "712f54477c8350eca4549afec69e9b27a04927d16e82843c98eddf45719f3158",
       "requires": [
         "src/utility/componentStyle",
         "src/utility/icons",
@@ -386,7 +386,7 @@
     },
     {
       "id": "src/components/window",
-      "sha256": "b2c312c9f13b5b095cddf10cbf84a10718106b31f7faca40dfd353a89fc6b8b8",
+      "sha256": "b4b2b4f4998dbcea47e1076ce971c3346300cd853b20c26cd1a84290c58023ef",
       "requires": [
         "src/components/favoritesView",
         "src/components/notification",
@@ -451,7 +451,7 @@
     },
     {
       "id": "src/themes/graphite",
-      "sha256": "324a2d1b6653eb8133dd28c719a8fe418a0b9b114d07a6b0aad45a3d400f9086",
+      "sha256": "dcab15ee5291c0e12962daab4f6ef3426d4eeff7b0b150d02ad5e18b34c57d13",
       "requires": [
         "src/themes/color"
       ]
@@ -470,35 +470,35 @@
     },
     {
       "id": "src/themes/midnight",
-      "sha256": "835c10e84f1363adfb91341fdf1ab97a6bc4887113c0d89efeafa1e237e518bb",
+      "sha256": "1abda51a42f1ec4fb394a01446865d10569e2c6dc1b34b14cc622ca48ea4ed7d",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/obsidian",
-      "sha256": "de15ae6fb87d80fc0859aed3a613e7c49dd1dd81184cdb8d2570477890a7c936",
+      "sha256": "d3f3e4fbe7dc54b742a86c1638ca1305fee80a6caf4fe8027d584f1fe6f7c61f",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/original",
-      "sha256": "a0870c68dec41cf8f00e036f8a60e53a2880dbf636e2060c7b54f4c2bae6b3e9",
+      "sha256": "7e32f2735e7f0d70114749f170e1657d347e8ca7627ee7df3b3c6c28366390a7",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/porcelain",
-      "sha256": "9505e95730f46b281412974e91b87621ccd5c65d8ba01c89b8307ae038473ddd",
+      "sha256": "2ddd18322fabca836989844b9033f73ec6884b5d05b2177eb84646fe02d2df33",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/titanium",
-      "sha256": "febec061c33680a38b3153da11da568a134c21166fdf30ca7ea98f17a3c44323",
+      "sha256": "61f413f08caf905b2bb1f80498587f3cfb948390f79230a77aae6662234b7da3",
       "requires": [
         "src/themes/color"
       ]
@@ -512,7 +512,7 @@
     },
     {
       "id": "src/utility/componentRow",
-      "sha256": "95f268907eaa79e4eb7c500f51e45f01da552c49c8ae5ad41bd3aa6310838cb4",
+      "sha256": "05a6c112ed19b7f092e1e9b157214a2bf597f4830ad1d0b3fdd147b6dfd41fc1",
       "requires": [
         "src/utility/componentStyle",
         "src/utility/icons",
@@ -541,7 +541,7 @@
     },
     {
       "id": "src/utility/drag",
-      "sha256": "8c180c80d95cc48d0abc7f4fa459e707ddbcd9f6d19a795de3bb7d39d2300315",
+      "sha256": "edc7cc664f0fcfe24dce15cba18f36477350e3bde8706840a7b655aa6a48333a",
       "requires": [
         "src/utility/runtime"
       ]
@@ -557,7 +557,7 @@
     },
     {
       "id": "src/utility/icons",
-      "sha256": "cdc9abb1cc6aaf304dbe9fb02ed6244d3ae9d5fbb37ac94bf82c06eec373fc99",
+      "sha256": "1617b20aab110020fd5990d88f6ba84dc333174860327b8364f864dfb4e78cf8",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime"
@@ -628,7 +628,7 @@
     },
     {
       "id": "src/utility/motionEngine",
-      "sha256": "4a61ad402a91bf7f2b607a53ccba5cc5335e2fbdc412da96e32141a0ea2e88de",
+      "sha256": "caf1439d5d0bb05c6575033f4ac02108657f214daf6b0692de31f5c7b724a493",
       "requires": [
         "src/utility/runtime"
       ]
@@ -666,7 +666,7 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "cab9751e61c424495053f1456d595a761f747a1859b572e5af11bb2af84c5db6",
+      "sha256": "7a4ca4243c2069677ecc51518b5c7b43ec68f9d7b09638508a2a8c4630a8cd0c",
       "requires": [
         "src/utility/security"
       ]
@@ -704,8 +704,10 @@
     },
     {
       "id": "src/utility/style",
-      "sha256": "2e140e8d5c43091f68fd9852a45a55b12bb2f34db1003b720c635aec259a4872",
-      "requires": []
+      "sha256": "b553d15679ed8a41debec42757362a57f70e28abbdd7dfd910d071d7544a87a0",
+      "requires": [
+        "src/themes/color"
+      ]
     },
     {
       "id": "src/utility/themeBinder",

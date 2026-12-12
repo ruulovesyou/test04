@@ -163,7 +163,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -186,11 +186,18 @@ function drag.makeResizable(
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
+    local originX, originY = 0, 0
+    local function applySize(w, h)
+        if opts.left or opts.top then
+            target.Position = UDim2.fromOffset(if opts.left then originX + startW - w else originX, if opts.top then originY + startH - h else originY)
+        end
+        target.Size = UDim2.fromOffset(w, h)
+    end
     local function updateSizeGoal(posX: number, posY: number)
         local dx = (posX - resizeStart.X) / cachedScale
         local dy = (posY - resizeStart.Y) / cachedScale
-        goalW = math.clamp(startW + dx, math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
-        goalH = math.clamp(startH + dy, math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+        goalW = math.clamp(startW + (if opts.left then -dx else dx), math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
+        goalH = math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
     end
 
     local function stopResize()
@@ -201,7 +208,7 @@ function drag.makeResizable(
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         local fw, fh = math.round(goalW), math.round(goalH)
-        target.Size = UDim2.fromOffset(fw, fh)
+        applySize(fw, fh)
         if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
     end
@@ -231,6 +238,9 @@ function drag.makeResizable(
             end
             startW = target.Size.X.Offset
             startH = target.Size.Y.Offset
+            originX, originY = target.Position.X.Offset, target.Position.Y.Offset
+            if opts.left then cachedMaxW = originX + startW end
+            if opts.top then cachedMaxH = originY + startH end
             curW, curH = startW, startH
             goalW, goalH = startW, startH
             lastNotifiedW, lastNotifiedH = startW, startH
@@ -247,7 +257,7 @@ function drag.makeResizable(
                             updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
                             if not stepSignal then
                                 curW, curH = goalW, goalH
-                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                applySize(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                         end
@@ -265,7 +275,7 @@ function drag.makeResizable(
                         if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
                             if curW ~= goalW or curH ~= goalH then
                                 curW, curH = goalW, goalH
-                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                applySize(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                             return
@@ -273,7 +283,7 @@ function drag.makeResizable(
                         local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curW += dw * alpha
                         curH += dh * alpha
-                        target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                        applySize(math.round(curW), math.round(curH))
                         if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
                             lastNotifiedW, lastNotifiedH = curW, curH
                             opts.onResize(Vector2.new(curW, curH))

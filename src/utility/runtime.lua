@@ -225,11 +225,11 @@ end
 runtime.makeTweenInfo = makeTweenInfo
 
 runtime.Presets = {
-    Glide = makeTweenInfo(0.12, "Quad", "Out"),
-    Fast = makeTweenInfo(0.12, "Quad", "Out"),
-    Toggle = makeTweenInfo(0.14, "Quad", "Out"),
-    Spring = makeTweenInfo(0.16, "Quint", "Out"),
-    Smooth = makeTweenInfo(0.18, "Quad", "Out"),
+    Glide = makeTweenInfo(0.24, "Quad", "Out"),
+    Fast = makeTweenInfo(0.24, "Quad", "Out"),
+    Toggle = makeTweenInfo(0.24, "Quad", "Out"),
+    Spring = makeTweenInfo(0.24, "Quint", "Out"),
+    Smooth = makeTweenInfo(0.24, "Quad", "Out"),
     Component = makeTweenInfo(0.24, "Exponential", "Out"),
     Dropdown = makeTweenInfo(0.24, "Sine", "InOut"),
     Tooltip = makeTweenInfo(0.44, "Exponential", "Out"),

@@ -57,7 +57,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         Position = UDim2.fromScale(0, 0.5),
         Parent = rowMeta.controlSlot,
     }) :: TextButton
-    instance.corner(btn, cs.resolveRadius(resolved.radius, 15))
+    instance.corner(btn, if props.Radius then cs.resolveRadius(props.Radius, 6) else 6)
     instance.padding(btn, 0, 10, 0, 10)
 
     local btnScale = instance.create("UIScale", {

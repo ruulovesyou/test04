@@ -1,6 +1,6 @@
-# SubUI V19 Automated QA Report
+# SubUI V20.0 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-12T17:15:24.218Z
+- **Generated At (UTC):** 2026-12-12T17:37:59.430Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
 - **Checks:** 16 passed | 0 failed | 3 unverified (total 19)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -9,7 +9,7 @@
 
 | Check | Category | Status | Details |
 | :--- | :--- | :--- | :--- |
-| Static Analysis (56 Luau modules) | `static_analysis` | **PASSED** | Scanned 56 files, confirmed defects=0 |
+| Static Analysis (72 Luau modules) | `static_analysis` | **PASSED** | Scanned 72 files, confirmed defects=0 |
 | Core Unit Suite (verify.luau) | `unit_testing` | **PASSED** | All assertions passed |
 | Overlay & Theme Contract (verify-overlay-contract.ps1) | `layout_validation` | **PASSED** | All assertions passed |
 | SecureMode V2 Suite (run-security.mjs) | `security_runtime` | **PASSED** | All assertions passed |
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1908.17ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=83.0KB, plateau=1.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1368.03ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=18.0KB, plateau=0.0KB, leaks=0 |
 | Live Roblox Client GPU Pixel-Diff Visual Regression | `visual_regression` | **UNVERIFIED** | Headless Luau runtime cannot rasterize pixels or capture GPU framebuffers; only palette tokens, contrast ratios, and layout invariants were verified. |
 | Third-Party Executor Hook Parity (Live Runtime) | `security_runtime` | **UNVERIFIED** | Headless tests validate capability negotiation with mocks; live executor-specific gethui/protect_gui/cloneref behavior requires in-client execution. |
 | Hardware DPI & Native TopBar GuiInset Scaling | `layout_validation` | **UNVERIFIED** | Multi-viewport bounds were verified with mocked Camera.ViewportSize and GuiService:GetGuiInset(); physical high-DPI displays require live client testing. |
@@ -33,11 +33,11 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 6.363 | 9.806 | 103.814 | 36.581 | 17.037 | -2 |
-| Balanced | 9.004 | 13.714 | 113.927 | 36.885 | 17.058 | -3 |
-| Strict | 7.638 | 11.777 | 114.778 | 35.198 | 17.533 | -3 |
+| Standard | 6.877 | 9.037 | 80.059 | 28.668 | 13.167 | -3 |
+| Balanced | 8.107 | 10.438 | 87.945 | 28.152 | 12.952 | -3 |
+| Strict | 8.624 | 11.099 | 87.014 | 27.872 | 13.151 | -4 |
 
-- **60-Cycle + 200-Control Stress:** 1908.16 ms | **Heap Delta:** 83 KB
+- **60-Cycle + 200-Control Stress:** 1368.03 ms | **Heap Delta:** 18 KB
 
 ## Confirmed Defects
 
@@ -59,14 +59,14 @@ _None detected._
 - **Evidence:** `src/components/colorpicker.lua has 904 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-002 [INFO] Large module (948 lines exceeds 800-line maintainability guideline)
+### QA-002 [INFO] Large module (949 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `dropdown` — `src/components/dropdown.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/dropdown.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 948 lines
-- **Evidence:** `src/components/dropdown.lua has 948 lines`
+- **Actual:** 949 lines
+- **Evidence:** `src/components/dropdown.lua has 949 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-003 [INFO] Large module (1981 lines exceeds 800-line maintainability guideline)
@@ -89,14 +89,14 @@ _None detected._
 - **Evidence:** `src/components/settingsModal.lua has 1487 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-005 [INFO] Large module (2183 lines exceeds 800-line maintainability guideline)
+### QA-005 [INFO] Large module (2366 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 2183 lines
-- **Evidence:** `src/components/window.lua has 2183 lines`
+- **Actual:** 2366 lines
+- **Evidence:** `src/components/window.lua has 2366 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-006 [INFO] Large module (981 lines exceeds 800-line maintainability guideline)
@@ -109,14 +109,14 @@ _None detected._
 - **Evidence:** `src/utility/componentStyle.lua has 981 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-007 [INFO] Large module (1253 lines exceeds 800-line maintainability guideline)
+### QA-007 [INFO] Large module (1309 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `configManager` — `src/utility/configManager.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/utility/configManager.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1253 lines
-- **Evidence:** `src/utility/configManager.lua has 1253 lines`
+- **Actual:** 1309 lines
+- **Evidence:** `src/utility/configManager.lua has 1309 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-008 [INFO] Large module (1793 lines exceeds 800-line maintainability guideline)

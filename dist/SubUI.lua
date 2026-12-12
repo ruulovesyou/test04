@@ -268,7 +268,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         Position = UDim2.fromScale(0, 0.5),
         Parent = rowMeta.controlSlot,
     }) :: TextButton
-    instance.corner(btn, cs.resolveRadius(resolved.radius, 15))
+    instance.corner(btn, if props.Radius then cs.resolveRadius(props.Radius, 6) else 6)
     instance.padding(btn, 0, 10, 0, 10)
 
     local btnScale = instance.create("UIScale", {
@@ -1881,6 +1881,7 @@ function componentSettings.open(
                 HoverSurface = false,
                 Inline = true,
                 Compact = true,
+                SettingsField = true,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",
@@ -1921,7 +1922,7 @@ function componentSettings.open(
 
         local resetBtn = instance.create("TextButton", {
             Name = "ResetDefaultsBtn",
-            Text = "Reset defaults",
+            Text = "Reset",
             AutoButtonColor = false,
             Font = Enum.Font.Gotham,
             TextSize = style.Text.Meta,
@@ -2072,6 +2073,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     local maxLines = math.max(10, math.floor(tonumber(props.MaxLines or props.maxLines) or 200))
     local initialText = tostring(props.Text or props.text or props.Code or props.code or "")
 
+    local rawLines: { string } = {}
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
         Size = UDim2.new(1, 0, 0, 0),
@@ -2130,7 +2132,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local fn = resolveClipboard()
             if fn then
-                pcall(fn, table.concat((row :: any)._lines or {}, "\n"))
+                pcall(fn, table.concat(rawLines, "\n"))
             end
         end)
     end
@@ -2200,8 +2202,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local lines: { { raw: string, level: string } } = {}
-    local rawLines: { string } = {}
-    (row :: any)._lines = rawLines
+
 
     local self = setmetatable({
         _window = window,
@@ -4646,7 +4647,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         Name = "HeaderLabel",
         Text = titleText,
         Font = Enum.Font.GothamBold,
-        TextSize = style.Text.CardTitle,
+        TextSize = style.Text.GroupTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -6933,7 +6934,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
             LayoutOrder = 3,
             Parent = head,
         }) :: TextLabel
-        instance.corner(badgeLabel :: TextLabel, UDim.new(0.5, 0))
+        instance.corner(badgeLabel :: TextLabel, 5)
         instance.padding(badgeLabel :: TextLabel, 0, 6, 0, 6)
         tb:bind(badgeLabel :: TextLabel, "BackgroundColor3", "selectionChip")
         tb:bind(badgeLabel :: TextLabel, "TextColor3", "text")
@@ -14725,6 +14726,8 @@ function window.new(framework: any, props: { [string]: any }?)
         free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
     }
     local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local roleMap = props.RolesByUserId or props.UserRoles or {}
+    rawRole = tostring(roleMap[profileUserId] or roleMap[tostring(profileUserId)] or rawRole)
     local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
 
     local profile = instance.create("Frame", {
@@ -15245,6 +15248,15 @@ function window.new(framework: any, props: { [string]: any }?)
         onEnd = function()
             self._windowDock = nil
             self._freePosition = nil
+            local viewport = runtime.getViewportSize()
+            local function snap(x, limit)
+                for _, stop in ipairs({0, limit, limit / 2}) do
+                    if math.abs(stop - x) <= 10 then return math.round(stop) end
+                end
+                return x
+            end
+            main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
+                snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -15254,9 +15266,11 @@ function window.new(framework: any, props: { [string]: any }?)
         pcall(cleanupBrandDrag)
         pcall(cleanupTopDrag)
     end
-    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
+    local function bindCorner(grip, left, top)
+        return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
+        left = left, top = top,
         scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
+        canStart = function() return instance.isInteractive(grip) and popMgr:CanInteract(grip) end,
         onResize = function()
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
@@ -15269,7 +15283,18 @@ function window.new(framework: any, props: { [string]: any }?)
             self._baseH = math.max(280, main.Size.Y.Offset)
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    }))
+        }))
+    end
+    self._cleanupResize = bindCorner(resizeGrip, false, false)
+    for _, corner in ipairs({"NW", "NE", "SW"}) do
+        local left, top = corner ~= "NE", corner ~= "SW"
+        local grip = instance.create("TextButton", {
+            Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(12, 12), ZIndex = 20, Parent = main,
+            Position = UDim2.new(if left then 0 else 1, if left then 0 else -12, if top then 0 else 1, if top then 0 else -12),
+        })
+        bindCorner(grip, left, top)
+    end
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -16996,12 +17021,12 @@ return {
     name = "Graphite",
     isLight = false,
     outer = fromHex("#181818"),
-    main = fromHex("#1C1C1C"),
+    main = fromHex("#202020"),
     sidebar = fromHex("#232323"),
-    panel = fromHex("#292929"),
+    panel = fromHex("#2A2A2A"),
     row = fromHex("#343434"),
-    input = fromHex("#2E2E2E"),
-    hover = fromHex("#363636"),
+    input = fromHex("#3A3A3A"),
+    hover = fromHex("#434343"),
     selected = fromHex("#3E3E3E"),
     border = fromHex("#454545"),
     text = fromHex("#EFEFEF"),
@@ -17009,7 +17034,7 @@ return {
     accent = fromHex("#D8D8D8"),
     statusActive = fromHex("#4ADE80"),
     ink = fromHex("#1C1C1C"),
-    pop = fromHex("#242424"),
+    pop = fromHex("#2C2C2C"),
     filledSection = fromHex("#2E2E2E"),
     overlayTrack = fromHex("#484848"),
     selectionChip = fromHex("#484848"),
@@ -17080,20 +17105,20 @@ return {
     name = "Midnight",
     isLight = false,
     outer = fromHex("#0e1117"),
-    main = fromHex("#141820"),
-    sidebar = fromHex("#181d26"),
-    panel = fromHex("#1b2029"),
-    row = fromHex("#252c37"),
-    input = fromHex("#202631"),
-    hover = fromHex("#2c3442"),
-    selected = fromHex("#333c4b"),
+    main = fromHex("#20242C"),
+    sidebar = fromHex("#20252E"),
+    panel = fromHex("#2A2F38"),
+    row = fromHex("#333A45"),
+    input = fromHex("#3A404B"),
+    hover = fromHex("#434B59"),
+    selected = fromHex("#3D4655"),
     border = fromHex("#3a4454"),
-    text = fromHex("#dee3eb"),
-    muted = fromHex("#9aa5b5"),
+    text = fromHex("#ECF1F9"),
+    muted = fromHex("#A7B2C2"),
     accent = fromHex("#c3cbd8"),
     statusActive = fromHex("#4ADE80"),
     ink = fromHex("#141820"),
-    pop = fromHex("#1c212b"),
+    pop = fromHex("#2C313B"),
     filledSection = fromHex("#252c38"),
     overlayTrack = fromHex("#3c4657"),
     selectionChip = fromHex("#3c4657"),
@@ -17113,20 +17138,20 @@ return {
     name = "Obsidian",
     isLight = false,
     outer = fromHex("#080808"),
-    main = fromHex("#0B0B0B"),
-    sidebar = fromHex("#121212"),
-    panel = fromHex("#171717"),
-    row = fromHex("#222222"),
-    input = fromHex("#1C1C1C"),
-    hover = fromHex("#252525"),
-    selected = fromHex("#2C2C2C"),
+    main = fromHex("#202020"),
+    sidebar = fromHex("#202020"),
+    panel = fromHex("#2A2A2A"),
+    row = fromHex("#333333"),
+    input = fromHex("#3A3A3A"),
+    hover = fromHex("#434343"),
+    selected = fromHex("#3D3D3D"),
     border = fromHex("#303030"),
     text = fromHex("#ECECEC"),
-    muted = fromHex("#9E9E9E"),
+    muted = fromHex("#A7A7A7"),
     accent = fromHex("#D4D4D4"),
     statusActive = fromHex("#4ADE80"),
     ink = fromHex("#0B0B0B"),
-    pop = fromHex("#141414"),
+    pop = fromHex("#2C2C2C"),
     filledSection = fromHex("#1F1F1F"),
     overlayTrack = fromHex("#383838"),
     selectionChip = fromHex("#383838"),
@@ -17147,20 +17172,20 @@ return {
     name = "Original",
     isLight = false,
     outer = fromHex("#101010"),
-    main = fromHex("#101010"),
-    sidebar = fromHex("#191919"),
-    panel = fromHex("#202020"),
-    row = fromHex("#2A2A2A"),
-    input = fromHex("#262626"),
-    hover = fromHex("#2A2A2A"),
-    selected = fromHex("#303030"),
+    main = fromHex("#202020"),
+    sidebar = fromHex("#202020"),
+    panel = fromHex("#2A2A2A"),
+    row = fromHex("#333333"),
+    input = fromHex("#3A3A3A"),
+    hover = fromHex("#434343"),
+    selected = fromHex("#3D3D3D"),
     border = fromHex("#353535"),
     text = fromHex("#EEEEEE"),
-    muted = fromHex("#9A9A9A"),
+    muted = fromHex("#A7A7A7"),
     accent = fromHex("#DDDDDD"),
     statusActive = fromHex("#4ADE80"),
     ink = fromHex("#171717"),
-    pop = fromHex("#191919"),
+    pop = fromHex("#2C2C2C"),
     filledSection = fromHex("#252525"),
     overlayTrack = fromHex("#414141"),
     selectionChip = fromHex("#414141"),
@@ -17180,20 +17205,20 @@ return {
     name = "Porcelain",
     isLight = true,
     outer = fromHex("#dcdcdc"),
-    main = fromHex("#f2f2f2"),
-    sidebar = fromHex("#eaeaea"),
-    panel = fromHex("#e3e3e3"),
-    row = fromHex("#d8d8d8"),
-    input = fromHex("#dcdcdc"),
-    hover = fromHex("#d2d2d2"),
-    selected = fromHex("#c8c8c8"),
+    main = fromHex("#F2F2F2"),
+    sidebar = fromHex("#EAEAEA"),
+    panel = fromHex("#E3E3E3"),
+    row = fromHex("#D8D8D8"),
+    input = fromHex("#DCDCDC"),
+    hover = fromHex("#D2D2D2"),
+    selected = fromHex("#C8C8C8"),
     border = fromHex("#bfbfbf"),
     text = fromHex("#181818"),
-    muted = fromHex("#5c5c5c"),
+    muted = fromHex("#5C5C5C"),
     accent = fromHex("#3a3a3a"),
     statusActive = fromHex("#22C55E"),
     ink = fromHex("#f2f2f2"),
-    pop = fromHex("#efefef"),
+    pop = fromHex("#EFEFEF"),
     filledSection = fromHex("#e2e2e2"),
     overlayTrack = fromHex("#c5c5c5"),
     selectionChip = fromHex("#c5c5c5"),
@@ -17214,19 +17239,19 @@ return {
     isLight = false,
     outer = fromHex("#16191a"),
     main = fromHex("#202426"),
-    sidebar = fromHex("#24292b"),
-    panel = fromHex("#292e30"),
-    row = fromHex("#353b3e"),
-    input = fromHex("#2e3336"),
-    hover = fromHex("#394043"),
-    selected = fromHex("#41484c"),
+    sidebar = fromHex("#24292B"),
+    panel = fromHex("#2A2F31"),
+    row = fromHex("#353B3E"),
+    input = fromHex("#3A3F42"),
+    hover = fromHex("#434A4D"),
+    selected = fromHex("#41484C"),
     border = fromHex("#485054"),
-    text = fromHex("#e0e5e7"),
-    muted = fromHex("#a0adb2"),
+    text = fromHex("#ECF1F3"),
+    muted = fromHex("#A7B4B9"),
     accent = fromHex("#c8d1d5"),
     statusActive = fromHex("#4ADE80"),
     ink = fromHex("#202426"),
-    pop = fromHex("#272c2e"),
+    pop = fromHex("#2C3133"),
     filledSection = fromHex("#31373a"),
     overlayTrack = fromHex("#4b5357"),
     selectionChip = fromHex("#4b5357"),
@@ -17698,7 +17723,7 @@ function componentRow.create(
     local padV = if p.Compact == true then 2 else style.Layout.RowPadV
     local ctrlH = o.controlHeight or 0
     local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
-    local minH = math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local minH = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
     local innerMinH = math.max(22, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
@@ -17977,7 +18002,7 @@ function componentRow.create(
             end
 
             if not currentlyStacked and adaptiveField then
-                local targetW = math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
+                local targetW = if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
             elseif currentlyStacked and adaptiveField then
@@ -20654,7 +20679,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -20677,11 +20702,18 @@ function drag.makeResizable(
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
+    local originX, originY = 0, 0
+    local function applySize(w, h)
+        if opts.left or opts.top then
+            target.Position = UDim2.fromOffset(if opts.left then originX + startW - w else originX, if opts.top then originY + startH - h else originY)
+        end
+        target.Size = UDim2.fromOffset(w, h)
+    end
     local function updateSizeGoal(posX: number, posY: number)
         local dx = (posX - resizeStart.X) / cachedScale
         local dy = (posY - resizeStart.Y) / cachedScale
-        goalW = math.clamp(startW + dx, math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
-        goalH = math.clamp(startH + dy, math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+        goalW = math.clamp(startW + (if opts.left then -dx else dx), math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
+        goalH = math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
     end
 
     local function stopResize()
@@ -20692,7 +20724,7 @@ function drag.makeResizable(
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         local fw, fh = math.round(goalW), math.round(goalH)
-        target.Size = UDim2.fromOffset(fw, fh)
+        applySize(fw, fh)
         if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
     end
@@ -20722,6 +20754,9 @@ function drag.makeResizable(
             end
             startW = target.Size.X.Offset
             startH = target.Size.Y.Offset
+            originX, originY = target.Position.X.Offset, target.Position.Y.Offset
+            if opts.left then cachedMaxW = originX + startW end
+            if opts.top then cachedMaxH = originY + startH end
             curW, curH = startW, startH
             goalW, goalH = startW, startH
             lastNotifiedW, lastNotifiedH = startW, startH
@@ -20738,7 +20773,7 @@ function drag.makeResizable(
                             updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
                             if not stepSignal then
                                 curW, curH = goalW, goalH
-                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                applySize(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                         end
@@ -20756,7 +20791,7 @@ function drag.makeResizable(
                         if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
                             if curW ~= goalW or curH ~= goalH then
                                 curW, curH = goalW, goalH
-                                target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                                applySize(math.round(curW), math.round(curH))
                                 if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                             return
@@ -20764,7 +20799,7 @@ function drag.makeResizable(
                         local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curW += dw * alpha
                         curH += dh * alpha
-                        target.Size = UDim2.fromOffset(math.round(curW), math.round(curH))
+                        applySize(math.round(curW), math.round(curH))
                         if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
                             lastNotifiedW, lastNotifiedH = curW, curH
                             opts.onResize(Vector2.new(curW, curH))
@@ -23049,6 +23084,21 @@ local function normalizeName(name: string): string
 end
 
 local icons = {}
+local ROLE_SIZES = {
+    chevron = 12,
+    close = 12,
+    accessory = 14,
+    inlineaction = 14,
+    standard = 16,
+    prominent = 20,
+    notification = 24,
+    notificationaction = 15,
+}
+
+function icons.roleSize(role: string?): number?
+    if typeof(role) ~= "string" then return nil end
+    return ROLE_SIZES[string.lower(role)]
+end
 icons.assets = assets
 icons.glyphs = glyphs
 
@@ -24468,6 +24518,33 @@ local runtime = require(script.Parent.runtime)
 local motionEngine = {}
 motionEngine.MODAL_DURATION = 0.44
 
+-- Internal interaction policy. These values are intentionally not public API;
+-- every caller still gates motion through the window's existing Animations setting.
+local PRESET_DURATIONS = {
+    WindowOpen = 0.44,
+    WindowClose = 0.44,
+    MinimizeRestore = 0.32,
+    TabSwitch = 0.24,
+    DropdownReveal = 0.22,
+    GroupReflow = 0.28,
+    ToggleSpring = 0.22,
+    ButtonPress = 0.16,
+    Modal = 0.44,
+    ContextMenu = 0.18,
+    Tooltip = 0.16,
+    Sidebar = 0.30,
+    Hover = 0.12,
+    DockSnap = 0.32,
+    NotificationEnter = 0.44,
+    NotificationExit = 0.24,
+    SliderFill = 0.10,
+    PriorityReorder = 0.24,
+}
+
+function motionEngine.duration(name: string): number
+    return PRESET_DURATIONS[name] or motionEngine.MODAL_DURATION
+end
+
 -- Weak-key cache of resting transparencies so rapid open/close never loses original values
 local restingCache: { [Instance]: { bg: number?, txt: number?, img: number? } } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -24670,7 +24747,7 @@ function motionEngine.openScaleFade(
     easingStyle: any?,
     easingDirection: any?
 )
-    local dur = durationSec or motionEngine.MODAL_DURATION
+    local dur = durationSec or motionEngine.duration("Modal")
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
@@ -24715,7 +24792,7 @@ function motionEngine.closeScaleFade(
     easingStyle: any?,
     easingDirection: any?
 )
-    local dur = durationSec or motionEngine.MODAL_DURATION
+    local dur = durationSec or motionEngine.duration("Modal")
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
@@ -26760,11 +26837,11 @@ end
 runtime.makeTweenInfo = makeTweenInfo
 
 runtime.Presets = {
-    Glide = makeTweenInfo(0.12, "Quad", "Out"),
-    Fast = makeTweenInfo(0.12, "Quad", "Out"),
-    Toggle = makeTweenInfo(0.14, "Quad", "Out"),
-    Spring = makeTweenInfo(0.16, "Quint", "Out"),
-    Smooth = makeTweenInfo(0.18, "Quad", "Out"),
+    Glide = makeTweenInfo(0.24, "Quad", "Out"),
+    Fast = makeTweenInfo(0.24, "Quad", "Out"),
+    Toggle = makeTweenInfo(0.24, "Quad", "Out"),
+    Spring = makeTweenInfo(0.24, "Quint", "Out"),
+    Smooth = makeTweenInfo(0.24, "Quad", "Out"),
     Component = makeTweenInfo(0.24, "Exponential", "Out"),
     Dropdown = makeTweenInfo(0.24, "Sine", "InOut"),
     Tooltip = makeTweenInfo(0.44, "Exponential", "Out"),
@@ -29381,11 +29458,12 @@ __modules["src/utility/style"] = function(script, require)
 -- src/utility/style.lua
 -- Centralized Obsidian Glass dimensions, spacing, radii, typography, hit targets, and transition timings
 
+local fromHex = (require(script.Parent.Parent.themes.color)).fromHex
 local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
     Radii = {
-        Window = 10,
-        Panel = 8,
+        Window = 7,
+        Panel = 5,
         Overlay = 8,
         SettingsPopup = 12,
         ResetDialog = 10,
@@ -29395,20 +29473,37 @@ local style = {
         Accessory = 5,
         Pill = 6,
         Thumb = 4,
+        MaterialWindow = 7,
+        MaterialInner = 5,
     },
 
     -- Typography Hierarchy
     Text = {
         PageTitle = 18,
-        TabTitle = 13,
-        NotificationTitle = 12,
-        ComponentValue = 11,
-        Description = 10,
         CardTitle = 14,
         PopupTitle = 13,
         Label = 13,
         ComponentName = 12,
         Meta = 11,
+        WindowTitle = 15,
+        TabTitle = 12,
+        GroupTitle = 13,
+        ComponentTitle = 11,
+        Description = 10,
+        ComponentValue = 11,
+        NotificationTitle = 12,
+        Tooltip = 11,
+    },
+
+    Material = {
+        Neutral = {
+            Window = fromHex("#202020"),
+            Sidebar = fromHex("#202020"),
+            Group = fromHex("#2a2a2a"),
+            Control = fromHex("#3a3a3a"),
+            Selected = fromHex("#3d3d3d"),
+            PrimaryText = fromHex("#ececec"),
+        },
     },
 
     -- Dimensions & Layout Spacing
@@ -29442,6 +29537,8 @@ local style = {
         SettingsPopupPadding = 12,
         SettingsPopupGap = 6,
         SettingsFieldScale = 0.48,
+        SettingsFieldWidth = 48,
+        SettingsRowHeight = 36,
         ResetDialogWidth = 240,
         ResetDialogPadding = 14,
         SliderRowHeight = 42,
@@ -29457,31 +29554,32 @@ local style = {
 
     -- Glassmorphism & Surface Opacities (prioritizing readability over transparency)
     Alpha = {
-        Window = 0.05,
-        Topbar = 0.06,
-        Sidebar = 0.06,
-        Panel = 0.07,
+        Window = 0,
+        Topbar = 0,
+        Sidebar = 0,
+        Panel = 0,
         Overlay = 0.05,
         OverlayBackdrop = 0.42,
         RowIdle = 1, -- Ordinary control rows rest transparent until hovered/focused/selected
         RowHover = 0.25,
-        Input = 0.05,
+        Input = 0,
         Border = 0.15,
         OverlayBorder = 0.1,
         Divider = 0.45,
         Disabled = 0.45,
         Shadow = 0.52,
         TooltipShadow = 0.48,
+        MaterialSurface = 0,
     },
 
     -- Standardized 120-180ms smooth transition durations
     Timing = {
-        Hover = 0.12,
-        Toggle = 0.14,
-        Tab = 0.16,
-        Expand = 0.16,
-        Overlay = 0.15,
-        Theme = 0.18,
+        Hover = 0.24,
+        Toggle = 0.24,
+        Tab = 0.24,
+        Expand = 0.24,
+        Overlay = 0.24,
+        Theme = 0.24,
     },
 }
 

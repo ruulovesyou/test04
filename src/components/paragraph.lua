@@ -119,7 +119,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
             LayoutOrder = 3,
             Parent = head,
         }) :: TextLabel
-        instance.corner(badgeLabel :: TextLabel, UDim.new(0.5, 0))
+        instance.corner(badgeLabel :: TextLabel, 5)
         instance.padding(badgeLabel :: TextLabel, 0, 6, 0, 6)
         tb:bind(badgeLabel :: TextLabel, "BackgroundColor3", "selectionChip")
         tb:bind(badgeLabel :: TextLabel, "TextColor3", "text")

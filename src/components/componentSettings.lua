@@ -187,6 +187,7 @@ function componentSettings.open(
                 HoverSurface = false,
                 Inline = true,
                 Compact = true,
+                SettingsField = true,
                 StyleOverrides = {
                     width = style.Layout.SettingsFieldScale,
                     desc = "none",
@@ -227,7 +228,7 @@ function componentSettings.open(
 
         local resetBtn = instance.create("TextButton", {
             Name = "ResetDefaultsBtn",
-            Text = "Reset defaults",
+            Text = "Reset",
             AutoButtonColor = false,
             Font = Enum.Font.Gotham,
             TextSize = style.Text.Meta,

@@ -1948,6 +1948,21 @@ local function normalizeName(name: string): string
 end
 
 local icons = {}
+local ROLE_SIZES = {
+    chevron = 12,
+    close = 12,
+    accessory = 14,
+    inlineaction = 14,
+    standard = 16,
+    prominent = 20,
+    notification = 24,
+    notificationaction = 15,
+}
+
+function icons.roleSize(role: string?): number?
+    if typeof(role) ~= "string" then return nil end
+    return ROLE_SIZES[string.lower(role)]
+end
 icons.assets = assets
 icons.glyphs = glyphs
 

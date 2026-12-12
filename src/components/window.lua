@@ -422,6 +422,8 @@ function window.new(framework: any, props: { [string]: any }?)
         free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
     }
     local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local roleMap = props.RolesByUserId or props.UserRoles or {}
+    rawRole = tostring(roleMap[profileUserId] or roleMap[tostring(profileUserId)] or rawRole)
     local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
 
     local profile = instance.create("Frame", {
@@ -942,6 +944,15 @@ function window.new(framework: any, props: { [string]: any }?)
         onEnd = function()
             self._windowDock = nil
             self._freePosition = nil
+            local viewport = runtime.getViewportSize()
+            local function snap(x, limit)
+                for _, stop in ipairs({0, limit, limit / 2}) do
+                    if math.abs(stop - x) <= 10 then return math.round(stop) end
+                end
+                return x
+            end
+            main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
+                snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -951,9 +962,11 @@ function window.new(framework: any, props: { [string]: any }?)
         pcall(cleanupBrandDrag)
         pcall(cleanupTopDrag)
     end
-    self._cleanupResize = initScope:add(drag.makeResizable(resizeGrip, main, Vector2.new(380, 280), {
+    local function bindCorner(grip, left, top)
+        return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
+        left = left, top = top,
         scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(resizeGrip) and popMgr:CanInteract(resizeGrip) end,
+        canStart = function() return instance.isInteractive(grip) and popMgr:CanInteract(grip) end,
         onResize = function()
             for _, t in ipairs(self._tabs) do
                 if t._selected then t:Reflow() end
@@ -966,7 +979,18 @@ function window.new(framework: any, props: { [string]: any }?)
             self._baseH = math.max(280, main.Size.Y.Offset)
             if self._configManager then self._configManager:MarkDirty() end
         end,
-    }))
+        }))
+    end
+    self._cleanupResize = bindCorner(resizeGrip, false, false)
+    for _, corner in ipairs({"NW", "NE", "SW"}) do
+        local left, top = corner ~= "NE", corner ~= "SW"
+        local grip = instance.create("TextButton", {
+            Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(12, 12), ZIndex = 20, Parent = main,
+            Position = UDim2.new(if left then 0 else 1, if left then 0 else -12, if top then 0 else 1, if top then 0 else -12),
+        })
+        bindCorner(grip, left, top)
+    end
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
