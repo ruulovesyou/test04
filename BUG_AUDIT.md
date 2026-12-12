@@ -36,6 +36,54 @@ Live graphical rendering, executor runtime compatibility, GPU visual regression 
 
 `git status --short --branch` returned only `## codex/subui-recovery` before QA. No dependency manifest or lockfile is present. Node v22.23.5 and the existing project Luau CLI (SHA-256 `FF0ACF7D2DF9D38E30C85EE9FE698EFD756A920496C84EA848B74D0E2082E958`) ran `node tests/run-qa.mjs` in the linked checkout. Exit 0, 16 passed, 0 failed, 3 unverified. The line-ending policy pins Luau sources and generated code to LF.
 
+## Findings from baseline probes
+
+Line numbers refer to the specified reproduction commit, defaulting to db416d1.
+
+| ID | Severity | Status | File:Line | Hypothesis & Root Cause | Minimal Fix | Verification Test |
+| --- | --- | --- | --- | --- | --- | --- |
+| IN-01 | Critical | Reproduced | src/components/popover.lua:408 | Search enables dimming, which disables the main frame containing the focused editor. A descendant cannot override a disabled ancestor. | Host the search editor above the backdrop and outside the disabled subtree. | probe, interactive ancestor chain |
+| IN-02 | High | Reproduced | src/components/window.lua:1034 | Ctrl+K is processed before consumption and focus guards. It steals focus from a form field. | Dispatch owner-specific navigation first, then guard global shortcuts. | probe, processed Ctrl+K |
+| IN-03 | High | Reproduced | src/components/window.lua:1076 | The visibility shortcut accepts unprocessed keyboard events during editing. | Guard focused editors throughout the global input path. | probe, typing Q |
+| UI-01 | High | Reproduced | src/components/window.lua:1962 | Visibility animation overwrites the drag position. | Retain the dragged anchor, clamp and animate scale. | probe, two visibility cycles |
+| CFG-01 | High | Reproduced | src/components/toggle.lua:43 | Registration drops the opt-out. | Forward both persistence spellings to the registry. | probe, localonly |
+| CFG-02 | High | Reproduced | src/components/dropdown.lua:912 | Re-registration loses the flag policy and pre-validates the old selection before change detection. | Preserve the policy and dispatch one observable selection transition. | probe, multi refresh and opt-out |
+| CFG-03 | High | Reproduced | src/utility/configManager.lua:743,768 | Metadata writes advance the write sequence and clear dirty state without capturing pending values. | Flush before changing autoload and propagate failures. | config-probe, disk retained 10 instead of 42 and 55 |
+| CFG-04 | High | Reproduced | src/utility/configManager.lua:916 | Switching replaces unsaved state and clears the dirty flag. | Flush the previous profile before switching. | config-probe, Beta retained 55 instead of 69 |
+| CFG-05 | High | Reproduced | src/utility/configManager.lua:1105 | Reload inherits the silent startup default. | Explicitly notify changed controls on user reload. | config-probe, 0 callbacks instead of 1 |
+| UI-02 | High | Reproduced | 0bd0e94 src/components/tab.lua:379,385,397 | Reflow reparents the original panel while a detached shell still owns it. The earlier 55eb769 probe found the panel never moved. | Consult one owner before assigning stacks and return the full panel on reattach. | historical, detached content through reflow |
+| UI-03 | High | Reproduced | 0bd0e94 src/utility/panelManager.lua:177 | An explicit ID collision returns another group's shell. | Check group identity separately from persisted panel ID. | historical, two distinct groups sharing an ID |
+| CFG-06 | High | Reproduced | 0bd0e94 src/components/themeStudio.lua:41 | Theme application sets window state but supplies an empty token table to a missing optional setter. | Serialize the validated draft through the workspace schema and restore it on load. | historical, custom text color in saved tokens |
+| QA-01 | High | Reproduced | 0bd0e94 tests/run-v20.mjs:50 | The runner copies raw motionEngine into a temporary script. Its relative runtime dependency then resolves against the temporary directory. | Exercise the bundled module and its resolved dependencies in the same harness. | node tests/run-v20.mjs, P4 |
+| QA-02 | High | Reproduced | 0bd0e94 src/utility/style.lua:43 | Eager material colors call Color3.fromRGB before the pure CLI bundle test has any Roblox globals. | Preserve headless loading with the existing theme color abstraction. | luau tests/verify.luau, bundle import |
+| QA-03 | Low | Reproduced | 0bd0e94 src/components/keybind.lua:55 | Formatting changed the empty binding to an em dash while the public regression expects a hyphen. | Retain the original hyphen for empty values. | node tests/run-components.mjs, verify-components.luau line 432 |
+| BUILD-01 | High | Fixed P1 | tests/run-qa.mjs:92 | Timestamps miss stale files and accept inventory drift. Mixed checkout has 70 sources and 50 loaders. | Verify normalized source SHA-256, static edges, version and exact artifact bytes. | node tests/verify-bundle.mjs and node bundle.mjs --check |
+| IN-04 | High | Open | src/components/keybind.lua:418 | A primary press over the listening field can bind itself before the click starts a new capture. | Reserve field click for cancellation and ignore consumed keys. | capture then pointer-down and click |
+| IN-05 | High | Open | src/components/dropdown.lua:840 | Filter keyboard routing treats Space in a query as a selection and accepts unrelated processed input. | Restrict keys to the owner and separate typing from navigation. | multi filter typing and hotkeys |
+| IN-06 | High | Open | src/components/searchPortal.lua:452 | Escape requires a non-empty match list. | Close the owning editor even with zero results. | search for a missing label then Escape |
+| UI-04 | Medium | Open | src/utility/componentRow.lua:420 | Hidden stars relinquish their slot. The later test expects an always-visible target that can eat clicks. | Reserve width separately from visibility and interaction. | hover, leave, pin, unpin and bounds |
+| LIFE-01 | High | Open | src/utility/runtime.lua:143 | The module registers a permanent frame listener even without windows. | Tie sampling to first and last mounted window. | render listener count after unload |
+| LIFE-02 | Medium | Open | src/utility/componentRow.lua:498 | In-flight touch listeners outlive a destroyed row until a delayed timeout. | Cancel on row disposal. | destroy during touch |
+| IN-07 | High | Open | src/components/popover.lua:432 | Dimming releases the focused editor even when it belongs to another GUI. | Scope dismissal to this window and close owned editors. | two windows and outside focus |
+| API-01 | High | Reference only | 0bd0e94 src/utility/focusNavigator.lua:78 | Navigator calls a capability helper absent from the later runtime. | Recover the matching runtime contract before wiring navigation. | V20 modality and navigation tests |
+
+### Module coverage
+
+All 55 base modules have a path from the entry point in the checked dependency graph. No base module was removed. The 15 additional V20 sources remain candidates for individually tested wiring. The table records the paths investigated and the checks that exercise them. Live hit testing and pixel layout remain unverified.
+
+| Area | Modules reviewed | Verification and risks |
+| --- | --- | --- |
+| Public surface | init, utility/init, components/group, tab, window | Exports, aliases, navigation, registration, visibility and unload. Core, Gen2 and stress suites. IN-02/03, UI-01/02. |
+| Editors | input, dropdown, keybind, searchPortal, slider, dualSlider, colorpicker | Focus, selection, key capture, edits, transient drag connections and registry callbacks. IN-01 through IN-06, CFG-01/02. |
+| Rows | button, checkbox, toggle, segmented, display, paragraph, console, favoritesView, componentSettings | Shared row geometry, clones, state subscriptions and accessory ownership. Component and profile suites. UI-04 and CFG-01. |
+| Overlays | notification, popover, settingsModal, tooltip, updatesModal | Dimmers, ordering, keyboard routing, delayed close and viewport placement. Overlay contract, updates and component suites. IN-07. |
+| Geometry and effects | componentRow, componentStyle, drag, icons, instance, lifecycle, motionEngine, positionEngine, runtime, style | Interactivity, clipping, hit areas, cancellation and sizing. Layout, lifecycle and leak probes. LIFE-01/02. |
+| State | registry, signal, configManager, storage | Pending state, snapshot policy, restore notifications and write sequencing. Persistence and mock disk probes. CFG-01 through CFG-05. |
+| Compatibility | integrityEngine, networkGuardian, security, storageGuardian, trustEngine, updateManager | Version parity, failure paths, fallback behavior and startup. Existing offline suites only. |
+| Theme | themeBinder, themes/init, color, graphite, midnight, obsidian, original, porcelain, titanium | Token availability, subscriptions, switching and cleanup. Six palette tests and contrast checks. CFG-06 applies to the recovered studio. |
+
+P1 verification completed with `node bundle.mjs --no-qa`, `node bundle.mjs --check`, `node tests/verify-bundle.mjs` and `node tests/run-qa.mjs` all exiting 0. The graph tests passed 7/7. QA passed 16 checks with 3 live-only checks unverified.
+
 ## Historical exclusions
 
 The following text is preserved verbatim from `0bd0e94:SUBUI_V20_IMPLEMENTATION_REPORT.md`. The recovery brief separately calls for Tag Input, Filter Chips and restore-button regressions. Those named requirements must be tracked separately from the historical scope.

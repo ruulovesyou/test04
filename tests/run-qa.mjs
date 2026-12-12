@@ -70,50 +70,16 @@ function runStaticAnalysis() {
   const files = walkLuaFiles(srcDir);
   let staticDefects = 0;
 
-  // Check bundle freshness
-  if (!fs.existsSync(bundlePath)) {
+  const parity = spawnSync(process.execPath, ["bundle.mjs", "--check"], {cwd: rootDir, encoding: "utf8"});
+  if (parity.status !== 0) {
     staticDefects++;
     addFinding({
-      category: "static_analysis",
-      severity: "critical",
-      classification: "confirmed_defect",
-      component: "Build/Bundle",
-      file: "dist/SubUI.lua",
-      line: 1,
-      summary: "Missing dist/SubUI.lua bundle",
-      reproductionSteps: ["Check for dist/SubUI.lua before running tests"],
-      expected: "dist/SubUI.lua exists and matches src/",
-      actual: "File not found",
-      evidence: "fs.existsSync('dist/SubUI.lua') === false",
-      recommendedFix: "Run node bundle.mjs --no-qa to generate dist/SubUI.lua",
-      confidence: "high",
+      category: "static_analysis", severity: "critical", classification: "confirmed_defect",
+      component: "Build/Bundle", file: "dist/SubUI.lua", line: 1, summary: "Bundle parity failed",
+      reproductionSteps: ["node bundle.mjs --check"], expected: "Exact source and manifest parity",
+      actual: "Invalid build", evidence: parity.stderr || String(parity.error),
+      recommendedFix: "Resolve module errors and rebuild with node bundle.mjs", confidence: "high",
     });
-  } else {
-    const bundleMtime = fs.statSync(bundlePath).mtimeMs;
-    let newestSrc = null;
-    for (const f of files) {
-      const m = fs.statSync(f).mtimeMs;
-      if (m > bundleMtime + 1000 && (!newestSrc || m > newestSrc.mtime)) {
-        newestSrc = { file: path.relative(rootDir, f).replace(/\\/g, "/"), mtime: m };
-      }
-    }
-    if (newestSrc) {
-      addFinding({
-        category: "static_analysis",
-        severity: "medium",
-        classification: "suspected_issue",
-        component: "Build/Bundle",
-        file: newestSrc.file,
-        line: 1,
-        summary: "dist/SubUI.lua appears older than source file " + newestSrc.file,
-        reproductionSteps: ["Compare mtime of dist/SubUI.lua against " + newestSrc.file],
-        expected: "dist/SubUI.lua rebuilt after latest src/ edit",
-        actual: newestSrc.file + " is newer than dist/SubUI.lua",
-        evidence: "src mtime > dist/SubUI.lua mtime",
-        recommendedFix: "Run node bundle.mjs to rebuild dist/SubUI.lua",
-        confidence: "medium",
-      });
-    }
   }
 
   for (const fullPath of files) {

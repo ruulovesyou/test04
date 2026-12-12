@@ -1,5 +1,5 @@
 --[[
-    Sub UI / UI Framework V19 - Full Live Prototype Showcase
+    Sub UI / UI Framework V19.1 - Full Live Prototype Showcase
     Supports any Lucide icon name (https://lucide.dev/icons/) OR custom "rbxassetid://..."
 ]]
 
@@ -10,7 +10,7 @@ local SubUI = chunk()
 
 -- 1. Create the main window (auto-scales cleanly for PC & Mobile when Scale = SubUI.Scale.Window or omitted)
 local Window = SubUI:CreateWindow({
-    Name = "SubUI V19",
+    Name = "SubUI V19.1",
     Logo = "layout-grid",
     Keybind = Enum.KeyCode.RightShift,
     Scale = SubUI.Scale.Window,
@@ -18,7 +18,7 @@ local Window = SubUI:CreateWindow({
     Theme = "Original",
 })
 
--- 2. Categories carry Lucide icons while sub-tabs show the clean V19 double-dot indicator
+-- 2. Categories carry Lucide icons while sub-tabs show the clean V19.1 double-dot indicator
 local CatFarming = Window:CreateCategory("Farming", "zap")
 local TabGeneral = CatFarming:CreateTab("General")
 local TabFeatures = CatFarming:CreateTab("Features")
@@ -247,7 +247,7 @@ nestedAdv:AddStepper("nested_threads", "Worker count", 4, 1, 16, 1, function(v) 
 -- 7. Miscellaneous -> Status
 local GroupStatus = TabStatus:CreateGroup("System", "activity")
 GroupStatus:AddStatus("ui_state", "Framework state", "Live", true)
-GroupStatus:AddParagraph("about", "UI Framework V19", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
+GroupStatus:AddParagraph("about", "UI Framework V19.1", "Full Lucide icon set, 6 themes, live Favorites, Ctrl+K quick search, reactive depends, and toggle sub-settings.")
 
 -- Gen2 Ergonomics Showcase (direct tab:Create*, Stat, stepped Progress, Console, Divider)
 local TabGen2 = Window:CreateTab({ name = "Gen2 API", icon = "terminal" })
@@ -255,7 +255,7 @@ local genStat = TabGen2:CreateStat({ name = "Active FPS", value = 60, unit = " F
 local genSteps = TabGen2:CreateProgress({ name = "Pipeline Stage", steps = 4, value = 3, icon = "layers" })
 TabGen2:CreateDivider({ rule = true })
 local genConsole = TabGen2:CreateConsole({ name = "Runtime Console", height = 110, follow = true, timestamps = true, maxLines = 100 })
-genConsole:Info("SubUI V19 Gen2 API initialized")
+genConsole:Info("SubUI V19.1 Gen2 API initialized")
 genConsole:Success("Zero-Asset & SecureMode V2 ready")
 TabGen2:CreateButton({
     name = "Log Test Event",
@@ -268,7 +268,7 @@ TabGen2:CreateButton({
 })
 
 SubUI.Notifier.new({
-    Title = "SubUI V19",
+    Title = "SubUI V19.1",
     Content = "Obsidian Glass loaded. Press RightShift to toggle, Ctrl+K to search.",
     Duration = 5,
     Icon = "sparkles",
