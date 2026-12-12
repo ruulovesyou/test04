@@ -182,6 +182,17 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    if typeof(raw.docks) == "table" then
+        local docks: { [string]: { edge: string, size: number } } = {}
+        for id, pref in pairs(raw.docks) do
+            if typeof(id) == "string" and typeof(pref) == "table"
+                and (pref.edge == "Left" or pref.edge == "Right" or pref.edge == "Top" or pref.edge == "Bottom" or pref.edge == "Float")
+                and typeof(pref.size) == "number" and pref.size == pref.size then
+                docks[id] = { edge = pref.edge, size = math.clamp(math.round(pref.size), 160, 640) }
+            end
+        end
+        ws.docks = docks
+    end
     return ws
 end
 
@@ -422,6 +433,27 @@ function configManager:GetAutoload(): { enabled: boolean, config: string? }
     }
 end
 
+function configManager:SetDockPreference(id: string, edge: string, size: number?): boolean
+    if typeof(id) ~= "string" or id == "" then return false end
+    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Float" then
+        return false
+    end
+    local win = self._window
+    win._docks = win._docks or {}
+    win._docks[id] = {
+        edge = edge,
+        size = math.clamp(math.round(tonumber(size) or 280), 160, 640),
+    }
+    self:MarkDirty()
+    return true
+end
+
+function configManager:GetDockPreference(id: string): { edge: string, size: number }?
+    local pref = self._window._docks and self._window._docks[id]
+    if typeof(pref) ~= "table" then return nil end
+    return { edge = pref.edge, size = pref.size }
+end
+
 function configManager:_readDocumentFromPath(path: string): (boolean, { [string]: any }?)
     local ok, raw = self._adapter:read(path)
     if not ok or typeof(raw) ~= "string" or raw == "" then
@@ -588,6 +620,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        docks = table.clone(win._docks or {}),
     }
 end
 

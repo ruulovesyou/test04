@@ -9,6 +9,7 @@ local icons = require(utility.icons)
 local style = require(utility.style)
 local group = require(script.Parent.group)
 
+local layoutEngine = require(utility.layoutEngine)
 local tab = {}
 tab.__index = tab
 
@@ -21,6 +22,8 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local tabName = props.Title or props.title or props.Name or props.name or "Tab"
     local tabIconInput = props.Icon or props.icon
     local isSubTab = categoryParent ~= nil
+    local layoutInput = string.lower(tostring(props.Layout or props.layout or "Legacy"))
+    local isNestedLayout = layoutInput == "nested"
     local navHost = if isSubTab then categoryParent._subList else window._sidebarNav
 
     local navBtn = instance.create("TextButton", {
@@ -55,6 +58,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     if iconToRender ~= nil then
         navIcon = icons.create(iconToRender, {
             Name = "TabIcon",
+            Role = "standard",
             Size = UDim2.fromOffset(iconPx, iconPx),
             Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
             ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
@@ -68,7 +72,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Text = tabName,
         TextColor3 = tb:get("muted"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(if isSubTab then -1 else 0),
+        TextSize = math.max(style.Text.TabTitle, window:_fontSize(if isSubTab then -1 else 0)),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -156,6 +160,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     tb:bind(esIconWrap, "BackgroundColor3", "input")
 
     local esIcon = icons.create("layers", {
+        Role = "prominent",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(18, 18),
@@ -197,6 +202,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Parent = page,
     })
 
+    local nestedRoot = instance.create("Frame", {
+        Name = "NestedLayoutRoot",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = page,
+    })
+    instance.list(nestedRoot, { Padding = UDim.new(0, 6) })
+
     local leftStack = instance.create("Frame", {
         Name = "LeftStack",
         Size = UDim2.new(1, 0, 0, 0),
@@ -218,12 +234,25 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     })
     instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
+    local fullStack = instance.create("Frame", {
+        Name = "FullStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 3,
+        Parent = page,
+    })
+    instance.list(fullStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
     local self = setmetatable({
         _window = window,
         _category = categoryParent,
         _isSubTab = isSubTab,
+        _nestedHost = isNestedLayout,
         _isCustomIcon = isCustomIcon,
         _name = tabName,
+        _layoutMode = if isNestedLayout then "Nested" else "Legacy",
         _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
         _navBtn = navBtn,
         _navPad = navPad,
@@ -234,10 +263,13 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _page = page,
         _emptyState = emptyState,
         _columns = columns,
+        _nestedRoot = nestedRoot,
         _leftStack = leftStack,
         _rightStack = rightStack,
+        _fullStack = fullStack,
         _stack = leftStack,
         _groups = {},
+        _evaluate = layoutEngine.createBreakpointEvaluator(),
         _selected = false,
         _hovered = false,
     }, tab)
@@ -298,6 +330,12 @@ function tab:_setCollapsed(collapsed: boolean)
 end
 
 function tab:_nextStack(preferredColumn: string?): Frame
+    if self._layoutMode == "Nested" then
+        return self._nestedRoot
+    end
+    if preferredColumn == "Full" or preferredColumn == "full" then
+        return self._fullStack
+    end
     if preferredColumn == "Left" or preferredColumn == "left" then
         return self._leftStack
     elseif preferredColumn == "Right" or preferredColumn == "right" then
@@ -306,28 +344,78 @@ function tab:_nextStack(preferredColumn: string?): Frame
     return if (#self._groups % 2) == 0 then self._leftStack else self._rightStack
 end
 
+function tab:GetBreakpoint(): string
+    return self._evaluate(self._page.AbsoluteSize.X / math.max(self._window._scale or 1, 0.5))
+end
+
+function tab:IsDetached(): boolean
+    return self._floatingHost ~= nil and self._window._panelManager:IsDetached(self._floatingHost)
+end
+
+function tab:Detach(opts: any?)
+    if not self._floatingHost then
+        self._floatingHost = {
+            _panel = self._page, _title = self._name, _panelId = "page_" .. self._id,
+            _onReattach = function()
+                self._page.Visible = self._selected == true
+                self:Reflow()
+            end,
+        }
+    end
+    local panel = self._window:DetachGroup(self._floatingHost, opts)
+    if panel then
+        self._page.Visible = true
+        for _, other in ipairs(self._window._tabs) do
+            if self._selected and other ~= self and not other:IsDetached() then other:Select(true); break end
+        end
+    end
+    return panel
+end
+
 function tab:Reflow()
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
-    self._columns.Visible = hasGroups
+    self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
+    self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
+    self._fullStack.Visible = false
     if not hasGroups then return end
 
+    if self._layoutMode == "Nested" then
+        self._nestedRoot.Size = UDim2.new(1, 0, 0, 0)
+        return
+    end
+
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
-    local hasRight = #self._groups >= 2
-    local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
+    local nonFullCount = 0
+    local fullCount = 0
+    for _, grp in ipairs(self._groups) do
+        if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
+    end
+    local hasRight = nonFullCount >= 2
+    local useTwoCols = hasRight and (contentW == 0 or self:GetBreakpoint() ~= "sm")
+    self._fullStack.Visible = fullCount > 0
+    self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
         self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
+        local leftHeight = 0
+        local rightHeight = 0
         for i, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
-                    then true
-                    elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
+                if grp._columnPref == "Full" then
+                    grp._panel.Parent = self._fullStack
+                else
+                    local wantRight = if grp._columnPref == "Right" then true
+                    elseif grp._columnPref == "Left" then false
+                    elseif grp._columnPref == "Auto" then rightHeight < leftHeight
                     else (i % 2) == 0
-                grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local panelH = grp._panel.AbsoluteSize.Y
+                    if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
+                end
             end
         end
     else
@@ -336,7 +424,7 @@ function tab:Reflow()
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                grp._panel.Parent = self._leftStack
+                grp._panel.Parent = if grp._columnPref == "Full" then self._fullStack else self._leftStack
             end
         end
     end
@@ -350,7 +438,7 @@ function tab:Select(noAnimation: boolean?)
 
     for _, t in ipairs(win._tabs) do
         t._selected = (t == self)
-        t._page.Visible = (t == self)
+        t._page.Visible = (t == self) or t:IsDetached()
         t._applyNavVisual(not noAnimation)
     end
     self._page.CanvasPosition = Vector2.zero
@@ -369,7 +457,7 @@ end
 
 function tab:Deselect(noAnimation: boolean?)
     self._selected = false
-    self._page.Visible = false
+    self._page.Visible = self:IsDetached()
     if self._applyNavVisual then
         self._applyNavVisual(not noAnimation)
     end
@@ -378,6 +466,12 @@ end
 function tab:Remove()
     local win = self._window
     for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
+    if self._floatingHost then win._panelManager:UnbindGroup(self._floatingHost) end
+    if self._category then
+        local idx = table.find(self._category._tabs, self)
+        if idx then table.remove(self._category._tabs, idx) end
+        self._category._updateVisual(false)
+    end
     if self._navBtn then
         pcall(function() self._navBtn:Destroy() end)
     end
@@ -397,6 +491,7 @@ function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
     grp._panel.LayoutOrder = #self._groups
+    if grp._panelId and self._window._docks[grp._panelId] then grp:Detach() end
     self._activeSection = grp
     self:Reflow()
     return grp
@@ -472,6 +567,12 @@ function tab:CreateMulti(props: { [string]: any })
 end
 function tab:CreateDual(props: { [string]: any })
     return self:_ensureTargetGroup():CreateDual(props)
+end
+function tab:CreateContainer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateContainer(props)
+end
+function tab:CreateGrid(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateGrid(props)
 end
 
 function tab:CreateCustom(kind: string, props: any?)

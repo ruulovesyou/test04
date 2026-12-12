@@ -24,8 +24,19 @@ local console = require(script.Parent.console)
 
 local componentDescriptor = require(utility.componentDescriptor)
 local lifecycle = require(utility.lifecycle)
+local stackContainer = require(script.Parent.container)
 local group = {}
 group.__index = group
+
+local function normalizeColumn(value: any): string?
+    if typeof(value) ~= "string" then return nil end
+    local key = string.lower(value)
+    if key == "left" then return "Left" end
+    if key == "right" then return "Right" end
+    if key == "auto" then return "Auto" end
+    if key == "full" then return "Full" end
+    return nil
+end
 
 function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local props: { [string]: any } = if typeof(propsOrTitle) == "string"
@@ -114,7 +125,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _tab = parentTab,
         _window = window,
         _title = titleText,
-        _columnPref = props.Column or props.column,
+        _columnPref = normalizeColumn(props.Column or props.column) or "Legacy",
         _panel = panel,
         _header = header,
         _panelId = props.PanelId or props.panelId or props.Id or props.id,
@@ -125,6 +136,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     }, group)
 
     window._panelManager:BindGroup(self, header)
+    if props.Folded or props.folded then self:SetFolded(true) end
     header.MouseButton1Click:Connect(function()
         if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
         self:SetFolded(not self._folded)
@@ -135,6 +147,31 @@ end
 
 function group:Detach(opts: any?)
     return self._window:DetachGroup(self, opts)
+end
+
+function group:SetColumn(column: string): boolean
+    local normalized = normalizeColumn(column)
+    if not normalized then return false end
+    self._columnPref = normalized
+    self._columnExplicit = true
+    if self._tab and self._tab.Reflow then self._tab:Reflow() end
+    if self._window._configManager then self._window._configManager:MarkDirty() end
+    return true
+end
+
+function group:GetColumn(): string
+    return if self._columnPref == "Legacy" then "Auto" else self._columnPref
+end
+
+function group:CreateContainer(props: { [string]: any }?)
+    return stackContainer.newStack(self, props or {})
+end
+function group:CreateGrid(props: { [string]: any }?)
+    return stackContainer.newGrid(self, props or {})
+end
+
+function group:CreateNote(text: string)
+    return self:CreateParagraph({ Title = "Note", Text = text, Persist = false })
 end
 
 function group:SetFolded(folded: boolean)

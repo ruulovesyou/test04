@@ -166,7 +166,7 @@ local function makeInstance(className)
         Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
         MouseLeave = makeSignal(), MouseButton1Click = makeSignal(), InputBegan = makeSignal(),
         InputEnded = makeSignal(), InputChanged = makeSignal(), Focused = makeSignal(),
-        FocusLost = makeSignal(), ChildAdded = makeSignal(), SelectionGained = makeSignal(), SelectionLost = makeSignal(),
+        FocusLost = makeSignal(), ChildAdded = makeSignal(), ChildRemoved = makeSignal(), SelectionGained = makeSignal(), SelectionLost = makeSignal(),
     }
     local methods = {}
     function methods:IsA(cls)
@@ -236,6 +236,8 @@ local function makeInstance(className)
     obj = setmetatable({ __isInstance = true, __events = events, __children = children }, {
         __index = function(_, k) return methods[k] or events[k] or props[k] end,
         __newindex = function(self, k, v)
+            if type(k) == "string" and k:sub(1, 1) == "_" then error("Unknown Instance field " .. k) end
+            if k == "Wraps" then error("Wraps unavailable") end
             if k == "Parent" then
                 local oldP = props.Parent
                 if oldP == v then return end
@@ -245,7 +247,8 @@ local function makeInstance(className)
                     end
                 end
                 props.Parent = v
-                if v and v.__children then table.insert(v.__children, self) end
+                if oldP and oldP.__events then oldP.__events.ChildRemoved:Fire(self) end
+                if v and v.__children then table.insert(v.__children, self); v.__events.ChildAdded:Fire(self) end
                 events.AncestryChanged:Fire(self, v)
                 return
             end

@@ -96,3 +96,9 @@ The following text is preserved verbatim from `0bd0e94:SUBUI_V20_IMPLEMENTATION_
 The following blueprint exclusions remain out of scope: Text readability; Hover and selected states; Popup hierarchy; Keybind feedback; Component spacing; Attached controls; Compound dependencies; Dropdown icons and descriptions; Notification center; Console search and filtering; Slider step markers; Keybind conflict detection; Data Table; Tree View; Chips and Tags; Live Charts; Gradient Editor; Code Block; Key-Value List; Adaptive layout as a separate feature; Virtualized lists; Mini window mode; Restore QA; Interactive documentation; Visual UI builder; Performance profiling as a standalone feature.
 
 Boundary checks remain explicit: responsive reflow is not adaptive-page redesign; lazy mounting is not list virtualization; contrast auditing only warns; popup placement/focus work does not change popup hierarchy; actionable notifications keep no history; Theme Studio has no gradient editor; computed values are not compound dependencies; benchmarks are acceptance measurements rather than a profiler.
+
+## P3 incremental verification
+
+- P3a restored transaction rollback, ordinary setter subscriptions and the SDK. Bundled module fixtures run the resolved module graph.
+- P3b reproduced the missing column API in verify-v20-p3. Restored stacks, grids, columns and dock preferences while retaining single ownership of the original frame. Window docking and detachable pages use the same viewport and panel lifecycle as the existing workspace. Categories keep nested, scrollable navigation. Sections support initial folding and notes.
+- The mock assigns a nominal 360 × 30 size to scale-only frames. Tests supply a 1920 × 1080 overlay before asserting minimum floating sizes and exercise a smaller viewport separately. The V20 suites 1–3 and seven recovery suites exited 0. Client rendering remains unverified.

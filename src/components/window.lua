@@ -791,6 +791,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _capturingKey = false,
         _gui = screenGui,
         _mainFrame = main,
+        _docks = {},
         _uiScale = uiScale,
         _defaultW = baseW,
         _defaultH = baseH,
@@ -908,6 +909,7 @@ function window.new(framework: any, props: { [string]: any }?)
             self._uiScale.Scale = self._scale
         end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        if self._windowDock then self:Dock(self._windowDock) end
         self._panelManager:Reflow()
         self._popover:Reflow()
     end
@@ -933,6 +935,8 @@ function window.new(framework: any, props: { [string]: any }?)
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
+            self._windowDock = nil
+            self._freePosition = nil
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -1512,7 +1516,7 @@ function window:_showFavorites()
     self._popover:Close()
     for _, t in ipairs(self._tabs) do
         t._selected = false
-        t._page.Visible = false
+        t._page.Visible = t:IsDetached()
         t._applyNavVisual(true)
     end
     self:_setFavoritesActive(true)
@@ -1532,6 +1536,7 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    self._docks = table.clone(ws.docks or {})
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
     elseif self._themeBinder:palette() == nil then
@@ -1980,6 +1985,32 @@ end
 
 function window:DetachGroup(group: any, opts: any?)
     return self._panelManager:DetachGroup(group, opts)
+end
+
+function window:Dock(edge: string): boolean
+    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Center" then return false end
+    local frame = self._mainFrame
+    self._freePosition = self._freePosition or frame.Position
+    self._windowDock = edge
+    local viewport = runtime.getViewportSize()
+    local scale = math.max(0.5, self._scale or 1)
+    local dx = math.max(0, viewport.X / scale - frame.Size.X.Offset)
+    local dy = math.max(0, viewport.Y / scale - frame.Size.Y.Offset)
+    local x = if edge == "Left" then 0 elseif edge == "Right" then dx else dx / 2
+    local y = if edge == "Top" then 0 elseif edge == "Bottom" then dy else dy / 2
+    frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    if self._configManager then self._configManager:MarkDirty() end
+    return true
+end
+
+function window:Undock(): boolean
+    if not self._freePosition then return false end
+    self._mainFrame.Position = self._freePosition
+    self._freePosition = nil
+    self._windowDock = nil
+    drag.clampWindow(self._mainFrame, function() return self._scale end)
+    if self._configManager then self._configManager:MarkDirty() end
+    return true
 end
 
 function window:DockPanel(panel: any, edge: string, size: number?)

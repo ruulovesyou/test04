@@ -1980,6 +1980,153 @@ end
 return console
 end
 
+__getNode("src/components/container")
+__modules["src/components/container"] = function(script, require)
+-- src/components/container.lua
+-- HStack / VStack (CreateContainer) and Grid Container (CreateGrid) using native Roblox layouts
+
+local utility = script.Parent.Parent.utility
+local instance = require(utility.instance)
+local layoutEngine = require(utility.layoutEngine)
+
+local container = {}
+
+local function createProxyGroup(parentGroup: any, frame: Frame)
+    local proxy = setmetatable({
+        _window = parentGroup._window,
+        _tab = parentGroup._tab,
+        _container = frame,
+        _elements = parentGroup._elements,
+        _nestedGroups = {},
+    }, { __index = parentGroup })
+    return proxy
+end
+
+function container.newStack(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
+    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local align = p.Align or "Start"
+    local overflow = p.Overflow or "Clip"
+
+    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
+    local frame = instance.create(hostClass, {
+        Name = p.Name or "SubUIStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    if overflow == "Scroll" then
+        pcall(function()
+            local sf: any = frame
+            sf.ScrollBarThickness = 2
+            sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            sf.CanvasSize = UDim2.fromOffset(0, 0)
+        end)
+    end
+
+    local hAlign = Enum.HorizontalAlignment.Left
+    local vAlign = Enum.VerticalAlignment.Top
+    if dir == Enum.FillDirection.Horizontal then
+        if align == "Center" then vAlign = Enum.VerticalAlignment.Center
+        elseif align == "End" then vAlign = Enum.VerticalAlignment.Bottom end
+    else
+        if align == "Center" then hAlign = Enum.HorizontalAlignment.Center
+        elseif align == "End" then hAlign = Enum.HorizontalAlignment.Right end
+    end
+
+    local listLayout = instance.list(frame, {
+        FillDirection = dir,
+        Padding = UDim.new(0, gap),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = hAlign,
+        VerticalAlignment = vAlign,
+    })
+    if dir == Enum.FillDirection.Horizontal then
+        local function distribute()
+            local rows = {}
+            for _, child in ipairs(frame:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then table.insert(rows, child) end
+            end
+            local count = #rows
+            for _, row in ipairs(rows) do
+                row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
+            end
+        end
+        instance.own(frame, frame.ChildAdded:Connect(distribute))
+        instance.own(frame, frame.ChildRemoved:Connect(distribute))
+    end
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
+    if p.Wrap == true then
+        pcall(function()
+            (listLayout :: any).Wraps = true
+        end)
+    end
+    syncFrameHeight()
+
+    layoutEngine.applyConstraints(frame, {
+        MinSize = p.MinSize,
+        MaxSize = p.MaxSize,
+        AspectRatio = p.AspectRatio,
+    })
+
+    return createProxyGroup(parentGroup, frame)
+end
+
+function container.newGrid(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local minCellW = if typeof(p.MinCellWidth) == "number" then math.max(40, p.MinCellWidth) else 160
+    local maxCols = if typeof(p.MaxColumns) == "number" then math.max(1, math.floor(p.MaxColumns)) else 3
+    local cellH = if typeof(p.CellHeight) == "number" then math.max(20, p.CellHeight) else 36
+    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local overflow = p.Overflow or "Clip"
+
+    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
+    local frame = instance.create(hostClass, {
+        Name = p.Name or "SubUIGrid",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    local gridLayout = instance.create("UIGridLayout", {
+        CellSize = UDim2.fromOffset(minCellW, cellH),
+        CellPadding = UDim2.fromOffset(gap, gap),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Parent = frame,
+    }) :: UIGridLayout
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
+
+    local function reflowGrid()
+        local w = frame.AbsoluteSize.X
+        if w <= 0 then return end
+        local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
+        local cellW = math.floor((w - gap * (cols - 1)) / cols)
+        local nextCellSize = UDim2.fromOffset(math.max(40, cellW), cellH)
+        if gridLayout.CellSize ~= nextCellSize then
+            gridLayout.CellSize = nextCellSize
+        end
+    end
+
+    if typeof((frame :: any).GetPropertyChangedSignal) == "function" then
+        instance.own(frame, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid))
+    end
+    reflowGrid()
+    syncFrameHeight()
+
+    return createProxyGroup(parentGroup, frame)
+end
+
+return container
+end
+
 __getNode("src/components/display")
 __modules["src/components/display"] = function(script, require)
 -- src/components/display.lua
@@ -4074,8 +4221,19 @@ local console = require(script.Parent.console)
 
 local componentDescriptor = require(utility.componentDescriptor)
 local lifecycle = require(utility.lifecycle)
+local stackContainer = require(script.Parent.container)
 local group = {}
 group.__index = group
+
+local function normalizeColumn(value: any): string?
+    if typeof(value) ~= "string" then return nil end
+    local key = string.lower(value)
+    if key == "left" then return "Left" end
+    if key == "right" then return "Right" end
+    if key == "auto" then return "Auto" end
+    if key == "full" then return "Full" end
+    return nil
+end
 
 function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     local props: { [string]: any } = if typeof(propsOrTitle) == "string"
@@ -4164,7 +4322,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
         _tab = parentTab,
         _window = window,
         _title = titleText,
-        _columnPref = props.Column or props.column,
+        _columnPref = normalizeColumn(props.Column or props.column) or "Legacy",
         _panel = panel,
         _header = header,
         _panelId = props.PanelId or props.panelId or props.Id or props.id,
@@ -4175,6 +4333,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
     }, group)
 
     window._panelManager:BindGroup(self, header)
+    if props.Folded or props.folded then self:SetFolded(true) end
     header.MouseButton1Click:Connect(function()
         if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
         self:SetFolded(not self._folded)
@@ -4185,6 +4344,31 @@ end
 
 function group:Detach(opts: any?)
     return self._window:DetachGroup(self, opts)
+end
+
+function group:SetColumn(column: string): boolean
+    local normalized = normalizeColumn(column)
+    if not normalized then return false end
+    self._columnPref = normalized
+    self._columnExplicit = true
+    if self._tab and self._tab.Reflow then self._tab:Reflow() end
+    if self._window._configManager then self._window._configManager:MarkDirty() end
+    return true
+end
+
+function group:GetColumn(): string
+    return if self._columnPref == "Legacy" then "Auto" else self._columnPref
+end
+
+function group:CreateContainer(props: { [string]: any }?)
+    return stackContainer.newStack(self, props or {})
+end
+function group:CreateGrid(props: { [string]: any }?)
+    return stackContainer.newGrid(self, props or {})
+end
+
+function group:CreateNote(text: string)
+    return self:CreateParagraph({ Title = "Note", Text = text, Persist = false })
 end
 
 function group:SetFolded(folded: boolean)
@@ -11219,6 +11403,7 @@ local icons = require(utility.icons)
 local style = require(utility.style)
 local group = require(script.Parent.group)
 
+local layoutEngine = require(utility.layoutEngine)
 local tab = {}
 tab.__index = tab
 
@@ -11231,6 +11416,8 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     local tabName = props.Title or props.title or props.Name or props.name or "Tab"
     local tabIconInput = props.Icon or props.icon
     local isSubTab = categoryParent ~= nil
+    local layoutInput = string.lower(tostring(props.Layout or props.layout or "Legacy"))
+    local isNestedLayout = layoutInput == "nested"
     local navHost = if isSubTab then categoryParent._subList else window._sidebarNav
 
     local navBtn = instance.create("TextButton", {
@@ -11265,6 +11452,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     if iconToRender ~= nil then
         navIcon = icons.create(iconToRender, {
             Name = "TabIcon",
+            Role = "standard",
             Size = UDim2.fromOffset(iconPx, iconPx),
             Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
             ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
@@ -11278,7 +11466,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Text = tabName,
         TextColor3 = tb:get("muted"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(if isSubTab then -1 else 0),
+        TextSize = math.max(style.Text.TabTitle, window:_fontSize(if isSubTab then -1 else 0)),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -11366,6 +11554,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     tb:bind(esIconWrap, "BackgroundColor3", "input")
 
     local esIcon = icons.create("layers", {
+        Role = "prominent",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(18, 18),
@@ -11407,6 +11596,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Parent = page,
     })
 
+    local nestedRoot = instance.create("Frame", {
+        Name = "NestedLayoutRoot",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = page,
+    })
+    instance.list(nestedRoot, { Padding = UDim.new(0, 6) })
+
     local leftStack = instance.create("Frame", {
         Name = "LeftStack",
         Size = UDim2.new(1, 0, 0, 0),
@@ -11428,12 +11628,25 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     })
     instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
 
+    local fullStack = instance.create("Frame", {
+        Name = "FullStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 3,
+        Parent = page,
+    })
+    instance.list(fullStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
     local self = setmetatable({
         _window = window,
         _category = categoryParent,
         _isSubTab = isSubTab,
+        _nestedHost = isNestedLayout,
         _isCustomIcon = isCustomIcon,
         _name = tabName,
+        _layoutMode = if isNestedLayout then "Nested" else "Legacy",
         _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
         _navBtn = navBtn,
         _navPad = navPad,
@@ -11444,10 +11657,13 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _page = page,
         _emptyState = emptyState,
         _columns = columns,
+        _nestedRoot = nestedRoot,
         _leftStack = leftStack,
         _rightStack = rightStack,
+        _fullStack = fullStack,
         _stack = leftStack,
         _groups = {},
+        _evaluate = layoutEngine.createBreakpointEvaluator(),
         _selected = false,
         _hovered = false,
     }, tab)
@@ -11508,6 +11724,12 @@ function tab:_setCollapsed(collapsed: boolean)
 end
 
 function tab:_nextStack(preferredColumn: string?): Frame
+    if self._layoutMode == "Nested" then
+        return self._nestedRoot
+    end
+    if preferredColumn == "Full" or preferredColumn == "full" then
+        return self._fullStack
+    end
     if preferredColumn == "Left" or preferredColumn == "left" then
         return self._leftStack
     elseif preferredColumn == "Right" or preferredColumn == "right" then
@@ -11516,28 +11738,78 @@ function tab:_nextStack(preferredColumn: string?): Frame
     return if (#self._groups % 2) == 0 then self._leftStack else self._rightStack
 end
 
+function tab:GetBreakpoint(): string
+    return self._evaluate(self._page.AbsoluteSize.X / math.max(self._window._scale or 1, 0.5))
+end
+
+function tab:IsDetached(): boolean
+    return self._floatingHost ~= nil and self._window._panelManager:IsDetached(self._floatingHost)
+end
+
+function tab:Detach(opts: any?)
+    if not self._floatingHost then
+        self._floatingHost = {
+            _panel = self._page, _title = self._name, _panelId = "page_" .. self._id,
+            _onReattach = function()
+                self._page.Visible = self._selected == true
+                self:Reflow()
+            end,
+        }
+    end
+    local panel = self._window:DetachGroup(self._floatingHost, opts)
+    if panel then
+        self._page.Visible = true
+        for _, other in ipairs(self._window._tabs) do
+            if self._selected and other ~= self and not other:IsDetached() then other:Select(true); break end
+        end
+    end
+    return panel
+end
+
 function tab:Reflow()
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
-    self._columns.Visible = hasGroups
+    self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
+    self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
+    self._fullStack.Visible = false
     if not hasGroups then return end
 
+    if self._layoutMode == "Nested" then
+        self._nestedRoot.Size = UDim2.new(1, 0, 0, 0)
+        return
+    end
+
     local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
-    local hasRight = #self._groups >= 2
-    local useTwoCols = hasRight and (contentW == 0 or contentW > 680)
+    local nonFullCount = 0
+    local fullCount = 0
+    for _, grp in ipairs(self._groups) do
+        if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
+    end
+    local hasRight = nonFullCount >= 2
+    local useTwoCols = hasRight and (contentW == 0 or self:GetBreakpoint() ~= "sm")
+    self._fullStack.Visible = fullCount > 0
+    self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = true
         self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
         self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
+        local leftHeight = 0
+        local rightHeight = 0
         for i, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                local wantRight = if grp._columnPref == "Right" or grp._columnPref == "right"
-                    then true
-                    elseif grp._columnPref == "Left" or grp._columnPref == "left" then false
+                if grp._columnPref == "Full" then
+                    grp._panel.Parent = self._fullStack
+                else
+                    local wantRight = if grp._columnPref == "Right" then true
+                    elseif grp._columnPref == "Left" then false
+                    elseif grp._columnPref == "Auto" then rightHeight < leftHeight
                     else (i % 2) == 0
-                grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local panelH = grp._panel.AbsoluteSize.Y
+                    if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
+                end
             end
         end
     else
@@ -11546,7 +11818,7 @@ function tab:Reflow()
         self._rightStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                grp._panel.Parent = self._leftStack
+                grp._panel.Parent = if grp._columnPref == "Full" then self._fullStack else self._leftStack
             end
         end
     end
@@ -11560,7 +11832,7 @@ function tab:Select(noAnimation: boolean?)
 
     for _, t in ipairs(win._tabs) do
         t._selected = (t == self)
-        t._page.Visible = (t == self)
+        t._page.Visible = (t == self) or t:IsDetached()
         t._applyNavVisual(not noAnimation)
     end
     self._page.CanvasPosition = Vector2.zero
@@ -11579,7 +11851,7 @@ end
 
 function tab:Deselect(noAnimation: boolean?)
     self._selected = false
-    self._page.Visible = false
+    self._page.Visible = self:IsDetached()
     if self._applyNavVisual then
         self._applyNavVisual(not noAnimation)
     end
@@ -11588,6 +11860,12 @@ end
 function tab:Remove()
     local win = self._window
     for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
+    if self._floatingHost then win._panelManager:UnbindGroup(self._floatingHost) end
+    if self._category then
+        local idx = table.find(self._category._tabs, self)
+        if idx then table.remove(self._category._tabs, idx) end
+        self._category._updateVisual(false)
+    end
     if self._navBtn then
         pcall(function() self._navBtn:Destroy() end)
     end
@@ -11607,6 +11885,7 @@ function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
     grp._panel.LayoutOrder = #self._groups
+    if grp._panelId and self._window._docks[grp._panelId] then grp:Detach() end
     self._activeSection = grp
     self:Reflow()
     return grp
@@ -11682,6 +11961,12 @@ function tab:CreateMulti(props: { [string]: any })
 end
 function tab:CreateDual(props: { [string]: any })
     return self:_ensureTargetGroup():CreateDual(props)
+end
+function tab:CreateContainer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateContainer(props)
+end
+function tab:CreateGrid(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateGrid(props)
 end
 
 function tab:CreateCustom(kind: string, props: any?)
@@ -13519,6 +13804,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _capturingKey = false,
         _gui = screenGui,
         _mainFrame = main,
+        _docks = {},
         _uiScale = uiScale,
         _defaultW = baseW,
         _defaultH = baseH,
@@ -13636,6 +13922,7 @@ function window.new(framework: any, props: { [string]: any }?)
             self._uiScale.Scale = self._scale
         end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        if self._windowDock then self:Dock(self._windowDock) end
         self._panelManager:Reflow()
         self._popover:Reflow()
     end
@@ -13661,6 +13948,8 @@ function window.new(framework: any, props: { [string]: any }?)
         scaleFn = function() return self._scale end,
         canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
+            self._windowDock = nil
+            self._freePosition = nil
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -14240,7 +14529,7 @@ function window:_showFavorites()
     self._popover:Close()
     for _, t in ipairs(self._tabs) do
         t._selected = false
-        t._page.Visible = false
+        t._page.Visible = t:IsDetached()
         t._applyNavVisual(true)
     end
     self:_setFavoritesActive(true)
@@ -14260,6 +14549,7 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    self._docks = table.clone(ws.docks or {})
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
     elseif self._themeBinder:palette() == nil then
@@ -14708,6 +14998,32 @@ end
 
 function window:DetachGroup(group: any, opts: any?)
     return self._panelManager:DetachGroup(group, opts)
+end
+
+function window:Dock(edge: string): boolean
+    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Center" then return false end
+    local frame = self._mainFrame
+    self._freePosition = self._freePosition or frame.Position
+    self._windowDock = edge
+    local viewport = runtime.getViewportSize()
+    local scale = math.max(0.5, self._scale or 1)
+    local dx = math.max(0, viewport.X / scale - frame.Size.X.Offset)
+    local dy = math.max(0, viewport.Y / scale - frame.Size.Y.Offset)
+    local x = if edge == "Left" then 0 elseif edge == "Right" then dx else dx / 2
+    local y = if edge == "Top" then 0 elseif edge == "Bottom" then dy else dy / 2
+    frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    if self._configManager then self._configManager:MarkDirty() end
+    return true
+end
+
+function window:Undock(): boolean
+    if not self._freePosition then return false end
+    self._mainFrame.Position = self._freePosition
+    self._freePosition = nil
+    self._windowDock = nil
+    drag.clampWindow(self._mainFrame, function() return self._scale end)
+    if self._configManager then self._configManager:MarkDirty() end
+    return true
 end
 
 function window:DockPanel(panel: any, edge: string, size: number?)
@@ -17663,6 +17979,17 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    if typeof(raw.docks) == "table" then
+        local docks: { [string]: { edge: string, size: number } } = {}
+        for id, pref in pairs(raw.docks) do
+            if typeof(id) == "string" and typeof(pref) == "table"
+                and (pref.edge == "Left" or pref.edge == "Right" or pref.edge == "Top" or pref.edge == "Bottom" or pref.edge == "Float")
+                and typeof(pref.size) == "number" and pref.size == pref.size then
+                docks[id] = { edge = pref.edge, size = math.clamp(math.round(pref.size), 160, 640) }
+            end
+        end
+        ws.docks = docks
+    end
     return ws
 end
 
@@ -17903,6 +18230,27 @@ function configManager:GetAutoload(): { enabled: boolean, config: string? }
     }
 end
 
+function configManager:SetDockPreference(id: string, edge: string, size: number?): boolean
+    if typeof(id) ~= "string" or id == "" then return false end
+    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Float" then
+        return false
+    end
+    local win = self._window
+    win._docks = win._docks or {}
+    win._docks[id] = {
+        edge = edge,
+        size = math.clamp(math.round(tonumber(size) or 280), 160, 640),
+    }
+    self:MarkDirty()
+    return true
+end
+
+function configManager:GetDockPreference(id: string): { edge: string, size: number }?
+    local pref = self._window._docks and self._window._docks[id]
+    if typeof(pref) ~= "table" then return nil end
+    return { edge = pref.edge, size = pref.size }
+end
+
 function configManager:_readDocumentFromPath(path: string): (boolean, { [string]: any }?)
     local ok, raw = self._adapter:read(path)
     if not ok or typeof(raw) ~= "string" or raw == "" then
@@ -18069,6 +18417,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        docks = table.clone(win._docks or {}),
     }
 end
 
@@ -21846,6 +22195,257 @@ end
 return integrityEngine
 end
 
+__getNode("src/utility/layoutEngine")
+__modules["src/utility/layoutEngine"] = function(script, require)
+-- src/utility/layoutEngine.lua
+-- Opt-in responsive breakpoints with +/-8px hysteresis and native Roblox constraint helpers
+
+local instance = require(script.Parent.instance)
+
+local layoutEngine = {}
+
+local HYSTERESIS_PX = 8
+
+local function isGuiObject(value: any): boolean
+    local ok, result = pcall(function() return value and value:IsA("GuiObject") end)
+    return ok and result == true
+end
+
+local function childHeight(child: any): number
+    local ok, size = pcall(function() return child.AbsoluteSize end)
+    if ok and size and typeof(size.Y) == "number" then
+        return math.max(0, size.Y)
+    end
+    return 0
+end
+
+-- Resolve vertical content once at the layout boundary. AutomaticSize on every
+-- ancestor creates a feedback loop when a row changes width or visibility.
+-- This helper leaves X sizing untouched and owns only the Y offset.
+function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListLayout, paddingY: number?): () -> ()
+    local pad = math.max(0, paddingY or 0)
+    local syncing = false
+    local syncScheduled = false
+    local connections: { RBXScriptConnection } = {}
+    local childStates: { [GuiObject]: { visible: boolean, height: number, connections: { RBXScriptConnection } } } = {}
+    local destroyed = false
+
+    local function childHeightNow(child: GuiObject): number
+        return childHeight(child)
+    end
+
+    local function disconnectChild(child: GuiObject)
+        local state = childStates[child]
+        if not state then return end
+        for _, connection in ipairs(state.connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        childStates[child] = nil
+    end
+
+    local function sync()
+        if destroyed or syncing or not target then return end
+        syncing = true
+        local listSize = listLayout.AbsoluteContentSize
+        local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
+        local content = if target.Visible then (measured + pad) else 0
+        if target.Visible then
+            local visibleHeight = 0
+            for _, state in pairs(childStates) do
+                if state.visible then
+                    visibleHeight += state.height
+                else
+                    -- UIListLayout implementations may retain invisible
+                    -- children in AbsoluteContentSize.
+                    content -= state.height
+                end
+            end
+            if content <= 0 and visibleHeight > 0 then content = visibleHeight + pad end
+        end
+        local height = math.max(0, math.ceil(content))
+        if target.AutomaticSize ~= Enum.AutomaticSize.None then
+            target.AutomaticSize = Enum.AutomaticSize.None
+        end
+        if target.Size.Y.Scale ~= 0 or target.Size.Y.Offset ~= height then
+            target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, height)
+        end
+        syncing = false
+    end
+
+    local function requestSync()
+        if syncScheduled then return end
+        syncScheduled = true
+        task.defer(function()
+            syncScheduled = false
+            if not destroyed then sync() end
+        end)
+    end
+
+    local function bindChild(child: Instance)
+        if not isGuiObject(child) then return end
+        local guiChild = child :: GuiObject
+        if childStates[guiChild] then return end
+        local state = { visible = guiChild.Visible, height = childHeightNow(guiChild), connections = {} }
+        childStates[guiChild] = state
+        local function refresh()
+            if destroyed then return end
+            state.visible = guiChild.Visible
+            state.height = childHeightNow(guiChild)
+            requestSync()
+        end
+        local visibleSignal = guiChild:GetPropertyChangedSignal("Visible")
+        local sizeSignal = guiChild:GetPropertyChangedSignal("AbsoluteSize")
+        if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(state.connections, visibleSignal:Connect(refresh)) end
+        if sizeSignal and typeof(sizeSignal.Connect) == "function" then table.insert(state.connections, sizeSignal:Connect(refresh)) end
+    end
+
+    for _, child in ipairs(target:GetChildren()) do bindChild(child) end
+
+    if typeof(listLayout.GetPropertyChangedSignal) == "function" then
+        local signal = listLayout:GetPropertyChangedSignal("AbsoluteContentSize")
+        if signal and typeof(signal.Connect) == "function" then table.insert(connections, signal:Connect(requestSync)) end
+    end
+    if typeof(target.GetPropertyChangedSignal) == "function" then
+        local visibleSignal = target:GetPropertyChangedSignal("Visible")
+        if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(connections, visibleSignal:Connect(requestSync)) end
+        local childAdded = target.ChildAdded
+        if childAdded and typeof(childAdded.Connect) == "function" then table.insert(connections, childAdded:Connect(function(child)
+            bindChild(child)
+            requestSync()
+        end)) end
+        local childRemoved = target.ChildRemoved
+        if childRemoved and typeof(childRemoved.Connect) == "function" then table.insert(connections, childRemoved:Connect(function(child)
+            if isGuiObject(child) then disconnectChild(child :: GuiObject) end
+            requestSync()
+        end)) end
+    end
+    instance.own(target, function()
+        destroyed = true
+        for _, connection in ipairs(connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(connections)
+        for child in pairs(childStates) do disconnectChild(child) end
+    end)
+    sync()
+    return sync
+end
+
+function layoutEngine.bindMaxHeight(target: GuiObject, children: { GuiObject }, paddingY: number?): () -> ()
+    local pad = math.max(0, paddingY or 0)
+    local syncing = false
+    local syncScheduled = false
+    local connections: { RBXScriptConnection } = {}
+    local destroyed = false
+    local lastHeight: number? = nil
+    local function sync()
+        if destroyed or syncing or not target then return end
+        syncing = true
+        local maxHeight = 0
+        for _, child in ipairs(children) do
+            if child and child.Visible then
+                maxHeight = math.max(maxHeight, child.AbsoluteSize.Y)
+            end
+        end
+        local height = math.ceil(maxHeight + pad)
+        if target.AutomaticSize ~= Enum.AutomaticSize.None then
+            target.AutomaticSize = Enum.AutomaticSize.None
+        end
+        if lastHeight ~= height or target.Size.Y.Scale ~= 0 then
+            target.Size = UDim2.new(target.Size.X.Scale, target.Size.X.Offset, 0, height)
+            lastHeight = height
+        end
+        syncing = false
+    end
+
+    local function requestSync()
+        if syncScheduled then return end
+        syncScheduled = true
+        task.defer(function()
+            syncScheduled = false
+            if not destroyed then sync() end
+        end)
+    end
+    for _, child in ipairs(children) do
+        if child and typeof(child.GetPropertyChangedSignal) == "function" then
+            local sizeSignal = child:GetPropertyChangedSignal("AbsoluteSize")
+            local visibleSignal = child:GetPropertyChangedSignal("Visible")
+            if sizeSignal and typeof(sizeSignal.Connect) == "function" then table.insert(connections, sizeSignal:Connect(requestSync)) end
+            if visibleSignal and typeof(visibleSignal.Connect) == "function" then table.insert(connections, visibleSignal:Connect(requestSync)) end
+        end
+    end
+    instance.own(target, function()
+        destroyed = true
+        for _, connection in ipairs(connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(connections)
+    end)
+    sync()
+    return sync
+end
+
+function layoutEngine.createBreakpointEvaluator(breakpoints: { [string]: number }?)
+    local bp = breakpoints or { sm = 420, md = 680, lg = 960 }
+    local ordered: { { name: string, minW: number } } = {}
+    for k, v in pairs(bp) do
+        if typeof(k) == "string" and typeof(v) == "number" then
+            table.insert(ordered, { name = k, minW = v })
+        end
+    end
+    table.sort(ordered, function(a, b) return a.minW < b.minW end)
+
+    local current: string? = nil
+
+    return function(effectiveWidth: number): string
+        if #ordered == 0 then
+            return "default"
+        end
+        if current == nil then
+            local chosen = ordered[1].name
+            for _, entry in ipairs(ordered) do
+                if effectiveWidth >= entry.minW then
+                    chosen = entry.name
+                end
+            end
+            current = chosen
+            return chosen
+        end
+        -- Apply hysteresis around thresholds
+        local curIdx = 1
+        for i, entry in ipairs(ordered) do
+            if entry.name == current then
+                curIdx = i
+                break
+            end
+        end
+        while curIdx < #ordered and effectiveWidth >= ordered[curIdx + 1].minW + HYSTERESIS_PX do curIdx += 1 end
+        while curIdx > 1 and effectiveWidth < ordered[curIdx].minW - HYSTERESIS_PX do curIdx -= 1 end
+        current = ordered[curIdx].name
+        return current :: string
+    end
+end
+
+function layoutEngine.applyConstraints(target: GuiObject, opts: { MinSize: Vector2?, MaxSize: Vector2?, AspectRatio: number? }?)
+    if not target or not opts then return end
+    if opts.MinSize or opts.MaxSize then
+        instance.create("UISizeConstraint", {
+            MinSize = opts.MinSize or Vector2.new(0, 0),
+            MaxSize = opts.MaxSize or Vector2.new(math.huge, math.huge),
+            Parent = target,
+        })
+    end
+    if typeof(opts.AspectRatio) == "number" and opts.AspectRatio > 0 then
+        instance.create("UIAspectRatioConstraint", {
+            AspectRatio = opts.AspectRatio,
+            Parent = target,
+        })
+    end
+end
+
+return layoutEngine
+end
+
 __getNode("src/utility/lifecycle")
 __modules["src/utility/lifecycle"] = function(script, require)
 -- src/utility/lifecycle.lua
@@ -23029,6 +23629,11 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         end
         mgr._panels[panelId] = nil
         mgr._groupPanels[group] = nil
+        if not mgr._closing and win._docks[panelId] then
+            win._docks[panelId] = nil
+            if win._configManager then win._configManager:MarkDirty() end
+        end
+        if group._onReattach then group._onReattach() end
         runtime.cancelTweens(dropZone)
         dropZone:Destroy()
         if group._tab and group._tab.Reflow then
@@ -23124,6 +23729,7 @@ function panelManager:Reflow()
 end
 
 function panelManager:Destroy()
+    self._closing = true
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
@@ -27078,6 +27684,7 @@ local style = {
     -- Typography Hierarchy
     Text = {
         PageTitle = 18,
+        TabTitle = 13,
         CardTitle = 14,
         PopupTitle = 13,
         Label = 13,

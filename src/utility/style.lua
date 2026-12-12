@@ -21,6 +21,7 @@ local style = {
     -- Typography Hierarchy
     Text = {
         PageTitle = 18,
+        TabTitle = 13,
         CardTitle = 14,
         PopupTitle = 13,
         Label = 13,

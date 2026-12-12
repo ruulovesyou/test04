@@ -370,6 +370,11 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         end
         mgr._panels[panelId] = nil
         mgr._groupPanels[group] = nil
+        if not mgr._closing and win._docks[panelId] then
+            win._docks[panelId] = nil
+            if win._configManager then win._configManager:MarkDirty() end
+        end
+        if group._onReattach then group._onReattach() end
         runtime.cancelTweens(dropZone)
         dropZone:Destroy()
         if group._tab and group._tab.Reflow then
@@ -465,6 +470,7 @@ function panelManager:Reflow()
 end
 
 function panelManager:Destroy()
+    self._closing = true
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
