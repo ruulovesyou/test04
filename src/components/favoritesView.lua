@@ -160,7 +160,7 @@ function favoritesView.render(win: any)
         instance.corner(card, style.Radii.Panel); instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
         instance.create("TextLabel", { Text = name, Font = Enum.Font.GothamBold, TextSize = style.Text.GroupTitle, TextColor3 = tb:get("text"), BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), Parent = card })
         local list = instance.create("Frame", { Name = "Entries", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = card })
-        if win._favoriteLayout == "Grid" then instance.create("UIGridLayout", { CellSize = UDim2.new(0.5, -6, 0, 48), CellPadding = UDim2.fromOffset(8, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list) else instance.list(list, { Padding = UDim.new(0, 4) }) end
+        if win._favoriteLayout == "Grid" then instance.create("UIGridLayout", { CellSize = UDim2.new(0.5, -6, 0, 48), CellPadding = UDim2.fromOffset(8, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list }) else instance.list(list, { Padding = UDim.new(0, 4) }) end
         for i, entry in ipairs(items) do
             local row = instance.create("Frame", { Name = "Favorite_" .. tostring(entry.flag), Size = if win._favoriteLayout == "Grid" then UDim2.new(0.5, -6, 0, 48) else UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, LayoutOrder = i, Parent = list }) :: Frame
             win._favoriteRows[entry.flag] = row
