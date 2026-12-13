@@ -857,6 +857,12 @@ function configManager:CreateConfig(name: string, allowOverwrite: boolean?): (bo
     if self:HasConfig(target) and allowOverwrite ~= true then
         return false, "already_exists"
     end
+    -- A first named save consumes the unsaved workspace. Only flush an
+    -- existing profile, otherwise SaveNow would invent a second "Default".
+    if self._enabled and self._dirty and self:HasConfig(self:GetActiveProfile()) then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local prevEntry = self._doc.profiles[target]
     local prevActive = self._doc.activeProfile
     self._doc.profiles[target] = self:_buildActiveProfilePayload()
@@ -883,6 +889,10 @@ function configManager:OverwriteConfig(name: string): (boolean, string?)
     local target = normalizedOrErr
     if not self:HasConfig(target) then
         return false, "config_not_found"
+    end
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
     end
     local prevEntry = self._doc.profiles[target]
     self._doc.profiles[target] = self:_buildActiveProfilePayload()
@@ -1003,6 +1013,10 @@ function configManager:LoadConfigByName(name: string, opts: { silentCallback: bo
 end
 
 function configManager:ExportConfigJson(name: string): (boolean, string?, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, nil, err end
+    end
     local profileData = self._doc.profiles[name]
     if not profileData then
         return false, nil, "config_not_found"
@@ -1076,30 +1090,48 @@ function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?
         if typeof(prof) ~= "table" then
             return false, nil, "JSON contains no valid config profile"
         end
-        return true, prof, nil
+        decoded = prof
     end
-    if typeof(decoded.flags) == "table" or typeof(decoded.ui) == "table" then
-        return true, decoded, nil
+    local controls = decoded.controls or decoded.flags
+    if controls == nil and typeof(decoded.ui) == "table" then controls = {} end
+    if typeof(controls) ~= "table" then return false, nil, "Invalid config controls" end
+    for key in pairs(controls) do
+        if typeof(key) ~= "string" or key == "" then return false, nil, "Invalid flag name" end
     end
-    return false, nil, "Unrecognized SubUI config schema"
+    return true, {
+        controls = deserializeValue(controls),
+        workspace = validateWorkspace(decoded.workspace or decoded.ui),
+        updatedAt = tonumber(decoded.updatedAt) or 0,
+    }, nil
 end
 
 function configManager:ImportConfigJson(targetName: string, rawJson: string): (boolean, string?)
-    local okName, cleanName, nameErr = self:ValidateConfigName(targetName)
+    local okName, cleanName = self:ValidateConfigName(targetName)
     if not okName or not cleanName then
-        return false, nameErr or "invalid_name"
+        return false, cleanName or "invalid_name"
     end
     local okVal, profileData, valErr = self:ValidateConfigJson(rawJson)
     if not okVal or not profileData then
         return false, valErr or "invalid_json"
     end
-    self._doc.profiles[cleanName] = cloneTable(profileData)
-    self:_syncWindowProfileCache()
-    self:MarkDirty()
-    local okSave, saveErr = self:SaveNow(true)
-    if not okSave then
-        return false, saveErr
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
     end
+    local old, workspace = self._doc.profiles[cleanName], self._doc.workspace
+    local active = self._doc.activeProfile == cleanName
+    self._doc.profiles[cleanName] = cloneTable(profileData)
+    if active then self._doc.workspace = cloneTable(profileData.workspace) end
+    if self._enabled then
+        -- SaveNow would capture live values over the newly imported profile.
+        local ok, err = self:_writeDocument(true)
+        if not ok then
+            self._doc.profiles[cleanName], self._doc.workspace = old, workspace
+            return false, err
+        end
+    end
+    self:_syncWindowProfileCache()
+    if active then self._window:_applyLoadedProfile(profileData, { silentCallback = false }) end
     return true, nil
 end
 

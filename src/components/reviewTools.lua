@@ -113,7 +113,7 @@ end
 local function actionRow(group, items, navigation)
     local stack = group:CreateContainer({Direction = "Horizontal", Gap = 4})
     local buttons = {}
-    for i, item in ipairs(items) do
+    for i, item in ipairs(items or {}) do
         local button = stack:CreateButton({
             Title = if navigation and i > 1 then "›" else tostring(i),
             ButtonText = item.Title, HideAccessories = true,

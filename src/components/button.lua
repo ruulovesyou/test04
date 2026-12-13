@@ -311,7 +311,10 @@ function button:SetLoading(state: boolean)
 end
 
 function button:SetDisabled(state: boolean)
-    if self._setDisabled then
+    local entry = self._window._entriesByFlag[self._flag]
+    if entry and entry.elem == self then
+        self._window:SetControlDisabled(self._flag, state == true)
+    elseif self._setDisabled then
         self._setDisabled(state == true)
     end
 end

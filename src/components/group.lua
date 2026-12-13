@@ -203,6 +203,8 @@ local function syncGroupOrder(grp: any)
 end
 
 function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
+    flag = flag or elem._flag
+    elem._kind = kind
     table.insert(self._elements, elem)
     if elem and elem._row then
         elem._row.LayoutOrder = #self._elements
@@ -323,53 +325,68 @@ function group:_buildLiveClone(container: Frame, kind: string, props: { [string]
     return nil
 end
 
-function group:CreateButton(props: { [string]: any }?)
+-- Retain the legacy first identifier, disambiguating only implicit collisions.
+local function controlProps(grp: any, props: any, kind: string)
     local p = props or {}
+    if p.Flag or p.flag then return p end
+    p = table.clone(p)
+    local base = p.Name or p.name or kind
+    local candidate, n = base, 1
+    while grp._window._registry:getSpec(candidate) or grp._window._entriesByFlag[candidate] do
+        n += 1
+        candidate = base .. "_" .. n
+    end
+    p.Flag = candidate
+    return p
+end
+
+function group:CreateButton(props: { [string]: any }?)
+    local p = controlProps(self, props, "Button")
     return self:_registerElement(button.new(self, p), p.Flag or p.flag or p.Name or p.name, p.Title or p.title or p.Name or p.name, "button", p)
 end
 function group:CreateToggle(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Toggle")
     return self:_registerElement(toggle.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "toggle", p)
 end
 function group:CreateCheckbox(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Checkbox")
     return self:_registerElement(checkbox.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "checkbox", p)
 end
 function group:CreateSegmented(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Segmented")
     return self:_registerElement(segmented.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "segmented", p)
 end
 function group:CreateNested(props: { [string]: any }?)
     return segmented.newNested(self, props or {})
 end
 function group:CreateInput(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Input")
     local mode = p.Mode or p.mode or "text"
     return self:_registerElement(inputCtrl.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, if mode == "stepper" then "stepper" else "input", p)
 end
 function group:CreateProgress(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Progress")
     return self:_registerElement(display.newProgress(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "progress", p)
 end
 function group:CreateStatus(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Status")
     return self:_registerElement(display.newStatus(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "status", p)
 end
 function group:CreateSlider(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Slider")
     return self:_registerElement(slider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "slider", p)
 end
 function group:CreateDropdown(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Dropdown")
     local kind = if p.Multi or p.multi then "multi" else "dropdown"
     return self:_registerElement(dropdown.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, kind, p)
 end
 function group:CreateColorPicker(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "ColorPicker")
     return self:_registerElement(colorpicker.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "color", p)
 end
 function group:CreateKeybind(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Keybind")
     return self:_registerElement(keybind.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "keybind", p)
 end
 function group:CreateParagraph(props: { [string]: any }?)
@@ -380,11 +397,11 @@ function group:CreateText(props: { [string]: any }?)
     return self:CreateParagraph(props)
 end
 function group:CreateStat(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Stat")
     return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
 end
 function group:CreateConsole(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Console")
     return self:_registerElement(console.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "console", p)
 end
 function group:CreateDivider(props: { [string]: any }?)
@@ -397,7 +414,7 @@ function group:CreateMulti(props: { [string]: any }?)
     return self:CreateDropdown(p)
 end
 function group:CreateDual(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "DualSlider")
     return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
 end
 
@@ -528,8 +545,8 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
 end
 
 local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
-    Paragraph = true, Text = true, Stat = true, Status = true,
-    Progress = true, Console = true, Divider = true, ImageViewer = true,
+    paragraph = true, text = true, stat = true, status = true,
+    progress = true, console = true, divider = true, ImageViewer = true, button = true,
 }
 
 function group:CreateCustom(kind: string, props: { [string]: any }?)
@@ -592,7 +609,8 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
 end
 
 function group:_widgetFlag(kind: string, props: any): string
-    return table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+    local base = table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+    return controlProps(self, {}, base).Flag
 end
 
 function group:CreateRadioGroup(props: { [string]: any }?)
@@ -659,7 +677,7 @@ end
 function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
     local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
     p.Flag = flag; p.Title = label; p.Items = items
-    if callback ~= nil then p.OnReorder = callback end
+    if callback ~= nil then p.Callback = callback end
     return self:CreatePriorityList(p)
 end
 

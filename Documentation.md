@@ -1,336 +1,1024 @@
-# SubUI V20.0 Documentation
+# SubUI V20.0
 
-## V20.0 recovery
+[Overview](#overview) · [Getting started](#getting-started) · [Interactive elements](#interactive-elements) · [Keybinds](#keybinds) · [Text and display](#text-and-display) · [Layout and containers](#layout-and-containers) · [Popovers and advanced controls](#popovers-and-advanced-controls) · [State](#state) · [Configuration](#configuration) · [Themes](#themes) · [Security](#security) · [Signature index](docs/API-Index.md)
 
-[Showcase.lua](dist/Showcase.lua) contains the library and reading desk. [SubUI.lua](dist/SubUI.lua) returns the library alone. Use a reviewed local copy. The upstream branch may still contain an older build.
+## Overview
 
-```lua
-local ui = assert(loadstring(readfile("dist/SubUI.lua")))()
-local demo = assert(loadstring(readfile("example.lua")))(ui)
-```
+SubUI builds client-side Luau windows, tabs, controls and saved profiles. This guide follows the [Rayfield documentation](https://docs.sirius.menu/rayfield) sequence. The method names here belong to SubUI. [Open the complete reading desk](example.lua) or [inspect the release checks](QA_REPORT.md).
 
-The example accepts the library as its first argument. The standalone showcase needs no file reads to load its source. Runtime parenting and optional storage depend on client capabilities. Without filesystem support, changes can remain session-only. Live rendering and executor behavior require separate verification.
+Use a permitted client environment with Roblox GUI and input services. Remote loading requires HTTP access and `loadstring`. File loading requires `readfile`. Storage may fall back to memory. Clipboard, disk, asset rendering and input support depend on the host. There is no verified executor compatibility list.
 
-Use `node bundle.mjs` with Luau and luau-compile available. Set LUAU_BIN and LUAU_COMPILE to select local binaries. `node bundle.mjs --check` verifies canonical LF sources, resolved dependencies, version markers and both generated artifacts. Run `node tests/run-qa.mjs` to regenerate the reports.
+## Getting started
 
-### API conventions
+### Load the library and create a window
 
-Use `tab:CreateToggle({Flag="focus", Title="Focus", Default=false})` for named options. The positional form is `group:AddToggle("focus", "Focus", false)`. Direct tab methods create a group when needed. These are SubUI APIs with Gen2-style conveniences. Use unique flags, `Persist=false` for transient controls, `Lock()` and `Unlock()` for interaction, and `Remove()` to dispose of a row. The full library supports `Destroy()`, and individual windows support `Unload()`.
+Run this block once, then append any element example. They share `SubUI`, `Window`, `Tab` and `Group`. Choose a unique config filename for your project. The main URL changes over time. For a release, review the bundle and replace `main` with a trusted commit ID.
 
-Ctrl+K focuses search. Type > for registered commands. Drag group headers out and back to change panel ownership. Assign a stable PanelId to persist docking. The window property RolesByUserId maps numeric IDs to Developer, Premium, Tester or Free for display only. Use the settings gear to manage profiles. See [the feature index](Features.md) for additions.
-
-### Legacy reference
-
-Complete reference for booting SubUI V20.0, building windows, tabs, sections, and components, managing flags and configurations, configuring `SecureMode V3.0`, and using live GitHub updates.
-
----
-
-## Booting the Library
-
-```lua
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
-```
-
----
-
-## Creating a Window
-
-```lua
+```luau
+local url = "https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"
+local SubUI = assert(loadstring(game:HttpGet(url)))()
 local Window = SubUI:CreateWindow({
-    Name = "SubUI Hub",
-    Subtitle = "V20.0",
-    Theme = "Original", -- Original, Obsidian, Graphite, Midnight, Titanium, Porcelain
-    Size = UDim2.fromOffset(980, 640),
-    ToggleKey = Enum.KeyCode.RightShift,
-    Logo = "layout-grid",
-    SecurityProfile = "Balanced", -- Standard, Balanced, Strict
-    ConfigurationSaving = {
-        Enabled = true,
-        FolderName = "SubUI",
-        FileName = "main",
-    },
+    Title = "Reading desk", Theme = "Original", ToggleKey = Enum.KeyCode.RightShift,
+    ConfigurationSaving = {Enabled = true, FolderName = "SubUI", FileName = "ReadingGuide"},
 })
+local Category = Window:CreateCategory({Title = "Library", Icon = "book-open"})
+local Tab = Category:CreateTab({Title = "Today", Id = "today"})
+local Group = Tab:CreateGroup({Title = "Session", Column = "Left"})
+local focus = Group:CreateToggle({Title = "Focus", Flag = "focus", Default = false})
+Window:LoadConfiguration()
 ```
 
-### Window Methods
-- `Window:SetTheme(themeName)` — Switch between `"Original"`, `"Obsidian"`, `"Graphite"`, `"Midnight"`, `"Titanium"`, `"Porcelain"`.
-- `Window:Notify({ Title, Content, Duration, Icon })` — Display a toast notification.
-- `Window:Get(flag)` / `Window:Set(flag, value)` — Read or update a registered flag.
-- `Window:On(flag, callback)` — Subscribe to flag changes (`(newVal, oldVal)`).
-- `Window:LoadConfiguration()` — Load saved configuration from disk/session.
-- `Window:GetSecurityDiagnostics()` — Return a read-only `SecureMode V2` diagnostics snapshot.
-- `Window:AuditAssets()` — Audit the UI tree for external asset URIs.
-- `Window:Unload()` / `Window:Destroy()` — Cleanly dispose all connections, timers, tweens, and instances.
+For a local copy replace the first two lines with `local SubUI = assert(loadstring(readfile("dist/SubUI.lua")))()`. [SubUI.lua](dist/SubUI.lua) returns the library. [Showcase.lua](dist/Showcase.lua) runs the demo by itself. Loading a fresh library can dispose the previous shared session. For your own complete UI, call `Window:LoadConfiguration()` after constructing all controls.
 
----
+**SubUI:CreateWindow(props: table?) → Window**
 
-## Creating a Tab
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title / Name` | string | SubUI | No |
+| `Logo / Icon` | string or number | layout-grid | No |
+| `Theme` | name or token table | Original | No |
+| `Size` | UDim2 | 980 × 640 offset | No |
+| `Parent` | Instance | host selection | No |
+| `ToggleKey / Keybind` | Enum.KeyCode | none | No |
+| `Scale` | number | auto | No |
+| `TextSize` | number | 14 (11–20) | No |
+| `Animations` | boolean | true | No |
+| `Role / Plan` | string | Free | No |
+| `RolesByUserId / UserRoles` | map | {} | No |
+| `PrivacyMode` | boolean | false | No |
+| `Persist` | boolean | true | No |
+| `ConfigurationSaving` | table | see Configuration | No |
+| `Storage` | adapter | library or host | No |
+| `SecurityProfile` | string | resolved by policy | No |
+| `SecureMode` | boolean or string | inherited | No |
+| `ZeroAsset` | boolean | profile default | No |
 
-```lua
-local MainTab = Window:CreateTab("Main", "zap")
--- Gen2 lowercase table syntax also supported:
--- local MainTab = Window:CreateTab({ name = "Main", icon = "zap" })
+### Show or toggle the UI
+
+`Window:SetVisible(false)` hides the window and exposes its built-in reopen button. Use that button, the configured key or `Window:SetVisible(true)` to restore it. There is no separate show-button constructor. `Window:ToggleHide()` flips visibility. `Window:Unload()` and `Window:Destroy()` tear down one window. `SubUI:Destroy()` tears down all windows. `Window:Detach()` unparents the GUI.
+
+```luau
+Group:CreateButton({Title = "Hide window", ButtonText = "Hide", Callback = function()
+    Window:ToggleHide()
+end})
+Window:SetVisible(true)
 ```
 
----
+### Notifications
 
-## Creating a Section (Group)
+`Window:Notify(props: string or table)` and `Window:Toast(props)` return a toast handle, including when queued. `SubUI:Notify(props)` and `SubUI.Notifier.new(props)` use the active window and return nil without one.
 
-You can create explicit groups or call element builders directly on `MainTab` (which lazily creates a default section):
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | none | No |
+| `Content / Message` | string | empty | No |
+| `Icon` | icon | variant or check | No |
+| `Variant` | string | empty | No |
+| `Duration` | seconds | 3.5 (minimum 0.5) | No |
+| `Persistent` | boolean | false | No |
+| `Animated` | boolean | true if enabled | No |
+| `ShowClose` | boolean | true | No |
+| `Actions` | array of {Title, OnClick or Callback, DismissOnClick?} | {} | No |
+| `ProgressBar` | boolean | true for progress | No |
+| `Progress / Value` | number | 0 | No |
+| `Max` | number | 1 | No |
 
-```lua
-local Section = MainTab:CreateGroup("Combat", "crosshair")
+Variants include success, warning, error, progress, action, grouped and paragraph. Actions receive no arguments and dismiss by default. Use `:SetProgress(fraction)` with 0–1, `:IsActive()`, `:Complete()` or `:Dismiss()`.
+
+```luau
+local toast = Window:Toast({Title = "Import", Content = "Reading list", Variant = "progress", Persistent = true})
+toast:SetProgress(0.5)
+toast:Complete()
 ```
 
----
+## Interactive elements
 
-## Components
+Call each `Create…` factory on a group or directly on a tab. Tab methods choose a group for you. `CreateNote` and positional `Add…` shortcuts belong to groups. For a given factory use the common fields that apply and its specific table. Use the spelling shown. Many older controls also accept lower camel case.
 
-### Button
+### Shared row options
 
-```lua
-local Btn = Section:CreateButton({
-    Flag = "btn_test",
-    Title = "Run Action",
-    ButtonText = "Execute",
-    Callback = function()
-        Window:Notify({ Title = "Done", Content = "Button clicked.", Duration = 3 })
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | control label shown below | No |
+| `Flag` | string | derived for stateful controls | No |
+| `Default` | control value | per control | No |
+| `Persist` | boolean | true for state controls except text and sensitive inputs | No |
+| `Callback` | function(newValue, oldValue) | none | No |
+| `Disabled` | boolean | false | No |
+| `Tooltip` | string | none | No |
+| `Shortcut` | string | none | No |
+| `Depends` | {flag: string, equals?: value, notEquals?: value} | none | No |
+| `ContextActions` | array of {label, onClick} | {} | No |
+| `ContextMenu` | boolean | false | No |
+
+Give each saved control a unique, stable `Flag`. Classic controls use `Name` as a fallback for title and flag, then the control kind for the flag. Repeated automatic flags gain numeric suffixes. Newer widgets derive a path from tab, group and control. `Title` alone is not a stable identifier. Display-only controls and buttons have no saved value.
+
+**Row methods** include `:Lock(reason?: string)`, `:Unlock()`, `.Locked`, `:MoveTo(index)`, `:MoveUp()`, `:MoveDown()`, `:MoveToTop()`, `:MoveToBottom()`, `:Destroy()` and `:Remove()`. These apply to registered rows. Layout proxies, custom views and modal handles have separate contracts.
+
+**Value row** means the row methods plus `:Get() → value` and `:Set(value, silent?: boolean)`. Silent defaults to false. Passing true skips the component callback. Registry subscribers still see updates. Classic button, toggle, checkbox, slider, dual, dropdown, segmented, color picker, keybind and input rows accept `Settings` (alias `SubSettings`, absent by default) and `HideAccessories` (boolean, false).
+
+### Settings and units
+
+Use `Settings = {Title = "Options", Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}}`. Title defaults to the parent title plus “ settings”. Controls defaults to a mode, adjustment and checkbox. `ResetPrimary` defaults to false. The [settings builder](src/components/componentSettings.lua) defines the supported child types. Numeric `Units` entries contain a string Suffix and positive numeric Factor, for example `{{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}`.
+
+### CreateButton
+
+`Group:CreateButton(props: table?)` · Run a command.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Button | No |
+| `ButtonText` | string | Run | No |
+| `Callback` | function() | none | No |
+| `Radius` | style radius | 6 | No |
+| `Destructive` | boolean | false | No |
+| `Confirm` | table with Title, Body, Icon, ConfirmText, CancelText | style dependent | No |
+| `InlineConfirm` | boolean | false | No |
+| `ConfirmText` | string | Confirm? | No |
+| `SecondaryActions` | array of {Title, Icon?, Danger?, Disabled?, Callback} | {} | No |
+
+**Returns** a row with `:SetText(text)`, `:SetLoading(boolean)` and `:SetDisabled(boolean)`.
+
+```luau
+local run = Group:CreateButton({Title = "Start", Callback = function() Window:Notify("Started") end})
+run:SetText("Begin")
+```
+
+### CreateInlineConfirm
+
+`Group:CreateInlineConfirm(props: table?)` · Button with the second click enabled.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `InlineConfirm` | boolean | forced true | No |
+
+**Returns** the same button handle and other options as CreateButton.
+
+```luau
+Group:CreateInlineConfirm({Title = "Clear selection", Callback = function() focus:Set(false) end})
+```
+
+### CreateToggle
+
+`Group:CreateToggle(props: table?)` · Two-state switch.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Toggle | No |
+| `Default` | boolean | false | No |
+| `Description` | string | none | No |
+| `StatusDot` | boolean | false | No |
+
+**Returns** a boolean value row.
+
+```luau
+local t = Group:CreateToggle({Flag = "sound", Title = "Sound", Callback = function(on, old) print(on, old) end})
+t:Set(true, true)
+assert(t:Get())
+```
+
+### CreateCheckbox
+
+`Group:CreateCheckbox(props: table?)` · Boolean check mark.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Checkbox | No |
+| `Default` | boolean | false | No |
+
+**Returns** a boolean value row.
+
+```luau
+local box = Group:CreateCheckbox({Title = "Read later", Flag = "later"})
+box:Lock("Busy")
+box:Unlock()
+```
+
+### CreateSlider
+
+`Group:CreateSlider(props: table?)` · Set a numeric value.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Slider | No |
+| `Default` | number | Min | No |
+| `Min` | number | 0 | No |
+| `Max` | number | 100 | No |
+| `Step` | number | 1 | No |
+| `Unit` | string | empty | No |
+| `Precision` | number | style or fractional step | No |
+| `Description` | string | none | No |
+| `Units` | unit definitions | none | No |
+
+**Returns** a number value row.
+
+```luau
+local volume = Group:CreateSlider({Title = "Volume", Flag = "volume", Default = 30, Unit = "%"})
+volume:Set(60)
+```
+
+### CreateDual
+
+`Group:CreateDual(props: table?)` · Select both ends of an interval.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Range | No |
+| `Default` | {number, number} | {Min, Max} | No |
+| `Min` | number | 0 | No |
+| `Max` | number | 100 | No |
+| `Step` | number | 1 | No |
+| `Unit` | string | empty | No |
+
+**Returns** a value row for an ordered pair.
+
+```luau
+local span = Group:CreateDual({Title = "Pages", Flag = "pages", Min = 1, Max = 80})
+span:Set({10, 30})
+```
+
+### CreateInput
+
+`Group:CreateInput(props: table?)` · Text box or numeric editor.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Input | No |
+| `Mode` | text, number or stepper | text | No |
+| `Default` | string or number | empty or clamped 0 | No |
+| `Min` | number | -1e9 | No |
+| `Max` | number | 1e9 | No |
+| `Step` | number | 1 | No |
+| `Description` | string | none | No |
+| `Placeholder` | string | style, empty or 0 | No |
+| `Multiline / MultiLine` | boolean | false | No |
+| `Sensitive / Password` | boolean | false | No |
+| `Validate` | function(value) → boolean, message? | none | No |
+| `Units` | unit definitions | none | No |
+| `DefaultUnit` | string | none | No |
+| `Scrubbable` | boolean | false | No |
+| `ScrubSensitivity` | number | 1 | No |
+| `ScrubPrecision` | number | positive step or 1 | No |
+
+**Returns** a string or number value row with `:SetError(message?: string)`. Sensitive disables persistence. Avoid entering secrets.
+
+```luau
+local count = Group:CreateInput({Title = "Minutes", Flag = "minutes", Mode = "stepper", Min = 1, Max = 60})
+count:Set(20)
+Group:CreateTextbox({Title = "Note", Flag = "note", Validate = function(s) return #s <= 80, "Too long" end})
+```
+
+`CreateTextbox(props?)` aliases `CreateInput` with the same options, defaults and methods.
+
+### CreateDropdown
+
+`Group:CreateDropdown(props: table?)` · Single choice or multiple selections.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Dropdown | No |
+| `Options` | string[] | {} | No |
+| `Multi` | boolean | false | No |
+| `Default` | string or string[] | first option or empty string, {} for multi | No |
+| `Search / Searchable` | boolean | true from four options | No |
+| `Placeholder` | string | Select option | No |
+| `Description` | string | none | No |
+
+**Returns** a value row with `:Refresh(options: string[])`. The three convenience constructors below take these same parameters and return this same handle.
+
+```luau
+local menu = Group:CreateDropdown({Flag = "sort", Options = {"Title", "Date"}})
+menu:Refresh({"Title", "Author"})
+menu:Set("Author")
+local genres = {"Art", "Science", "History"}
+Group:CreateMulti({Flag = "genres", Options = genres}) -- Multi = true
+Group:CreateMultiSelectDropdown({Flag = "pinned", Options = genres}) -- Multi = true
+Group:CreateSearchableDropdown({Flag = "browse", Options = genres}) -- Search = true
+```
+
+### CreateSegmented
+
+`Group:CreateSegmented(props: table?)` · Choose one segment.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Segment | No |
+| `Options` | string[] | Option A, Option B | No |
+| `Default` | string | first option | No |
+
+**Returns** a string value row.
+
+```luau
+Group:CreateSegmented({Flag = "period", Options = {"Day", "Week"}}):Set("Week")
+```
+
+For radio groups, checkbox groups and priority lists, an **option** is a string or `{Id = "key", Title = "Label"}`. Values and callbacks use IDs. These three widgets, filter chips and autocomplete also support `:SetVisible(boolean)`.
+
+### CreateRadioGroup
+
+`Group:CreateRadioGroup(props: table?)` · Choose one ID.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Radio Group | No |
+| `Options` | option[] | {} | No |
+| `Default` | string | first ID unless AllowNone | No |
+| `AllowNone` | boolean | false | No |
+| `HideAccessories` | boolean | false | No |
+
+**Returns** a value row for one ID or nil.
+
+```luau
+Group:CreateRadioGroup({Flag = "direction", Options = {"Up", "Down"}}):Set("Down")
+```
+
+### CreateCheckboxGroup
+
+`Group:CreateCheckboxGroup(props: table?)` · Choose multiple IDs.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Checkbox Group | No |
+| `Options` | option[] | {} | No |
+| `Default` | string[] | {} | No |
+| `Chips` | boolean | false | No |
+
+**Returns** a value row for an array of IDs.
+
+```luau
+Group:CreateCheckboxGroup({Flag = "days", Options = {"Sat", "Sun"}}):Set({"Sat"})
+Group:CreateFilterChips({Flag = "filters", Options = {"New", "Read"}})
+```
+
+`CreateFilterChips(props?)` uses the checkbox group API with `Chips = true`.
+
+### CreatePriorityList
+
+`Group:CreatePriorityList(props: table?)` · Reorder items.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Priority List | No |
+| `Items` | option[] | {} | No |
+| `Default` | string[] | declared order | No |
+| `Callback / OnReorder` | function(ids, previous) | none | No |
+
+**Returns** a value row containing a permutation of the IDs.
+
+```luau
+Group:CreatePriorityList({Flag = "order", Items = {"First", "Second"}}):Set({"Second", "First"})
+```
+
+### CreateAutocomplete
+
+`Group:CreateAutocomplete(props: table?)` · Filter suggestions while typing.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Autocomplete | No |
+| `Default` | string | empty | No |
+| `Suggestions` | string[] or function(query) → string[] | {} | No |
+| `MaxResults` | number | 8 | No |
+| `Placeholder` | string | Type to search... | No |
+
+**Returns** a string value row with `:GetSuggestions(query: string)`.
+
+```luau
+local lookup = Group:CreateAutocomplete({Flag = "book", Suggestions = {"Atlas", "Memoir"}})
+lookup:GetSuggestions("at")
+```
+
+### CreateTagInput
+
+`Group:CreateTagInput(props: table?)` · Enter a tag and press Enter.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Tags | No |
+| `Default` | string[] | {} | No |
+| `MaxTags` | number | 24 | No |
+| `Placeholder` | string | Add a tag with Enter | No |
+
+**Returns** an array value row with `:RemoveTag(tag: string)`.
+
+```luau
+local tags = Group:CreateTagInput({Flag = "tags", Default = {"short", "new"}})
+tags:RemoveTag("new")
+```
+
+### CreateColorPicker
+
+`Group:CreateColorPicker(props: table?)` · Edit color and alpha separately.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Display color | No |
+| `Default` | Color3 or hex string | #BBBBBB | No |
+| `Alpha` | number | 1 | No |
+| `Description` | string | none | No |
+| `Callback` | function(color, oldColor) | none | No |
+| `OnAlphaChanged` | function(alpha) | none | No |
+
+**Returns** a row with `:Set(color, alpha?)`, `:Get() → Color3`, `:GetHex()`, `:SetAlpha(number)` and `:GetAlpha()`. The second Set argument is opacity from 0 to 1.
+
+```luau
+local tint = Group:CreateColorPicker({Flag = "tint", Default = "#78ABCD"})
+tint:Set("#446688", 0.8)
+print(tint:GetHex())
+```
+
+## Keybinds
+
+### CreateKeybind
+
+`Group:CreateKeybind(props: table?)` · Capture a shortcut.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Keybind | No |
+| `Default` | string, KeyCode or {key, mode} | empty key with style mode Press | No |
+| `Description` | string | none | No |
+| `Callback` | function(binding, oldBinding) | none | No |
+| `OnActivated` | function(active: boolean) | none | No |
+
+**Returns** a value row. `:Get()` returns `{key: string, mode: string}`. Pass a string or a binding table to `:Set`. Press sends true, Toggle alternates, Hold sends true then false on release.
+
+```luau
+local bind = Group:CreateKeybind({Flag = "shortcut", Title = "Preview",
+    Default = {key = "F8", mode = "Hold"}, OnActivated = function(active) print(active) end})
+bind:Set({key = "F7", mode = "Press"}, true)
+```
+
+## Text and display
+
+### CreateParagraph
+
+`Group:CreateParagraph(props: table?)` · Display explanatory text.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Information | No |
+| `Text / Description` | string | empty | No |
+| `Badge` | string | none | No |
+| `Icon` | icon | none | No |
+
+**Returns** a row with `:SetTitle(text)`, `:SetText(text)`, `:SetBadge(text)` and `:SetExpanded(boolean)`. `CreateLabel` and `CreateText` share this contract. `Group:CreateNote(text: string)` fixes the title to Note.
+
+```luau
+local help = Group:CreateParagraph({Title = "Help", Text = "Choose your pace."})
+help:SetBadge("Tip")
+Group:CreateText({Title = "Reading", Text = "Chapter 1"})
+Group:CreateLabel({Title = "Notes"})
+Group:CreateNote("All changes stay local.")
+```
+
+### CreateProgress
+
+`Group:CreateProgress(props: table?)` · Display completion. `CreateProgressBar` is an alias.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Progress | No |
+| `Icon` | icon | none | No |
+| `Range` | {min, max} | uses Min and Max | No |
+| `Min` | number | 0 | No |
+| `Max` | number | Steps if ≥2, otherwise 100 | No |
+| `Steps` | number | 0 | No |
+| `Value / Default` | number | Min | No |
+| `ShowReadout` | boolean | true | No |
+| `Indeterminate` | boolean | false | No |
+| `Text` | string | none | No |
+| `Format` | function(value, min, max) → string | built in | No |
+
+**Returns** a row with `:Set(number)`, `:Get() → number`, `:SetRange(min,max)`, `:SetText(text?)` and `:SetIndeterminate(boolean)`.
+
+```luau
+local progress = Group:CreateProgress({Flag = "progress", Title = "Chapter"})
+progress:SetRange(0, 12)
+progress:Set(3)
+Group:CreateProgressBar({Flag = "pending", Indeterminate = true})
+```
+
+### CreateStatus
+
+`Group:CreateStatus(props: table?)` · Display a label and state dot.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Status | No |
+| `Icon` | icon | none | No |
+| `Default / Text` | string | Idle | No |
+| `Active` | boolean | automatic | No |
+
+**Returns** a row with `:Set(text, active?)` and `:Get() → string`.
+
+```luau
+Group:CreateStatus({Flag = "state", Text = "Waiting"}):Set("Ready", true)
+```
+
+### CreateStat
+
+`Group:CreateStat(props: table?)` · Show a metric and optional change.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Stat | No |
+| `Icon` | icon | none | No |
+| `Value / Default` | any | 0 | No |
+| `Unit` | string | empty | No |
+| `Delta` | string | none | No |
+| `Format` | function(value) → string | tostring | No |
+
+**Returns** a row with `:Get()` and `:Set(value, delta?: string)`.
+
+```luau
+Group:CreateStat({Title = "Total", Unit = " pages"}):Set(31, "+3")
+```
+
+### CreateConsole
+
+`Group:CreateConsole(props: table?)` · Bounded log.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | none | No |
+| `Description` | string | none | No |
+| `Height` | number | 120, minimum 48 | No |
+| `MaxLines` | number | 200, minimum 10 | No |
+| `Text / Code` | string | empty | No |
+| `Follow` | boolean | false | No |
+| `Timestamps` | boolean | false | No |
+
+**Returns** a row with `:Set(text)`, `:Append(text, level?)`, `:Log(text)`, `:Info(text)`, `:Warn(text)`, `:Error(text)`, `:Success(text)`, `:Get() → string`, `:Clear()`, `:Copy() → boolean`, `:SetHeight(px)` and `:SetMaxLines(limit)`.
+
+```luau
+local log = Group:CreateConsole({Title = "Activity", Follow = true})
+log:Info("Session opened")
+```
+
+### CreateImageViewer
+
+`Group:CreateImageViewer(props: table?)` · Preview an allowed asset, with a placeholder if unavailable.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Image Preview | No |
+| `Asset` | asset ID or string | none | No |
+| `Height` | number | 160 (60–420) | No |
+| `MinZoom` | number | 1, minimum 0.5 | No |
+| `MaxZoom` | number | 4 | No |
+| `Callback` | function(zoom) | none | No |
+
+**Returns** a row with `:GetZoom()`, `:SetZoom(number)`, `:IsPlaceholder()` and `:SetVisible(boolean)`.
+
+```luau
+local cover = Group:CreateImageViewer({Title = "Cover", Height = 120})
+cover:SetZoom(1.5)
+```
+
+### CreateBadge
+
+`Group:CreateBadge(props: table?)` · Update the badge on a paragraph.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Status | No |
+| `Text` | string | New | No |
+| `Description` | string | empty | No |
+| `Callback` | function(text) | none | No |
+
+**Returns** a paragraph with `:Get()` and `:Set(text, silent?)`.
+
+```luau
+Group:CreateBadge({Title = "Edition"}):Set("Revised")
+```
+
+## Layout and containers
+
+### Categories, tabs and groups
+
+All accept `(title: string, icon?: string or number)` or an options table.
+
+| Factory | Options with defaults | Result |
+|---|---|---|
+| `Window:CreateCategory`, `Window:CreateSection` | Title or Name = Category, Icon = folder | Category with `:CreateTab` |
+| `Window:CreateTab`, `Category:CreateTab` | Title or Name = Tab, Icon optional, Id = qualified title, Layout = Legacy or opt into Nested | Tab |
+| `Tab:CreateGroup`, `Tab:CreateSection` | Title or Name = Group, Icon optional, Column = Legacy, Folded = false, PanelId or Id optional | Group |
+
+`Window:Navigate(tabOrTitleOrId)` returns success. Tabs support `:Select(noAnimation?)`, `:Deselect(noAnimation?)`, `:GetBreakpoint()`, `:Reflow()`, `:Detach(options?)`, `:IsDetached()` and `:Remove()`. Groups support `:GetColumn()`, `:SetColumn("Left" | "Right" | "Full")`, `:SetFolded(boolean)`, `:Detach(options?)` and `:ResetControls({IncludeNested = false, Confirm = false, ConfirmText = "…"})`. Reset returns the count or zero when awaiting confirmation. It skips display rows.
+
+```luau
+local extras = Window:CreateSection("Extras", "list")
+local pages = extras:CreateTab("Pages")
+pages:CreateSection({Title = "Index", Column = "Full"}):CreateButton({Title = "Back", Callback = function()
+    Window:Navigate(Tab)
+end})
+local other = Window:CreateTab({Title = "Separate", Layout = "Nested"})
+other:CreateGroup("Details"):SetFolded(true)
+```
+
+`Window:SetCollapsed(boolean)` controls the sidebar. `:SetDensity("Compact" | "Standard")`, `:SetTouch(boolean)` and `:SetScale(number?)` update layout. Scale clamps to 0.5–1.5 and nil restores auto sizing. `SubUI.Scale.Compact`, `.Standard`, `.Large` are 0.85, 1, 1.15. `Window:Dock(edge)` accepts Left, Right, Top or Bottom. Use `:Undock()` to release. `Window:DetachGroup(group, options?)` accepts optional Title, Position and Size (Vector2). `Window:DockPanel(panel, edge, size?)` positions a detached panel.
+
+### CreateNested
+
+`Group:CreateNested(props: table?)` · Add a page strip.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Nested | No |
+| `Tabs` | string[] | General, Advanced | No |
+
+**Returns** a handle with `:GetTab(name) → group proxy` and `:Destroy()`. A missing name selects the first proxy.
+
+```luau
+local sub = Group:CreateNested({Title = "Details", Tabs = {"Time", "Notes"}})
+sub:GetTab("Time"):CreateCheckbox({Title = "Alarm", Flag = "alarm"})
+```
+
+### CreateContainer
+
+`Group:CreateContainer(props: table?)` · Stack child controls.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Name` | string | SubUIStack | No |
+| `Direction` | Vertical or Horizontal | Vertical | No |
+| `Gap` | pixels | 6 | No |
+| `Align` | Start, Center or End | Start | No |
+| `Overflow` | Clip or Scroll | Clip | No |
+| `Wrap` | boolean | false | No |
+| `MinSize / MaxSize` | Vector2 | none | No |
+| `AspectRatio` | number | none | No |
+
+**Returns** a group proxy with element factories, `:ResetControls(options?)`, `:Destroy()` and `:Remove()`.
+
+```luau
+local row = Group:CreateContainer({Direction = "Horizontal", Gap = 4})
+row:CreateButton({Title = "A"})
+row:CreateButton({Title = "B"})
+```
+
+### CreateGrid
+
+`Group:CreateGrid(props: table?)` · Fit columns to available width.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Name` | string | SubUIGrid | No |
+| `MinCellWidth` | pixels | 160 | No |
+| `MaxColumns` | number | 3 | No |
+| `CellHeight` | pixels | 36 | No |
+| `Gap` | pixels | 6 | No |
+| `Overflow` | Clip or Scroll | Clip | No |
+
+**Returns** a group proxy like CreateContainer.
+
+```luau
+Group:CreateGrid({MaxColumns = 2}):CreateButton({Title = "Tile"})
+```
+
+### CreateDivider
+
+`Group:CreateDivider(props: table?)` · Separate rows.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Height` | pixels | 10, minimum 4 | No |
+| `Rule` | boolean | false | No |
+
+**Returns** a row with the shared row methods.
+
+```luau
+Group:CreateDivider({Rule = true})
+```
+
+Detached panels expose `:IsDetached()`, `:SetPosition(Vector2)`, `:SetSize(Vector2)`, `:Reattach()`, `:SnapBack()`, `:Dock(edge, size?)`, `:Undock()` and `:Destroy()`.
+
+## Popovers and advanced controls
+
+### Modals
+
+`Window:CreateModal(options: table)` returns a modal with `:SetError(message?)`, `:Close(invokeCancel?)` and `:Destroy()`. `SubUI:CreateModal(options)` targets the active window. `Window:Confirm(title, text, onConfirm)` is the simple confirmation shortcut.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title / Body` | string | empty | No |
+| `Icon` | string | none | No |
+| `Input` | table | none | No |
+| `Input.Default` | string | empty | No |
+| `Input.Placeholder` | string | Config name | No |
+| `Input.AutoFocus` | boolean | true | No |
+| `Input.Validate` | function(text) → valid, normalizedTextOrError | none | No |
+| `OnConfirm` | function(value?: string) | none | No |
+| `OnCancel` | function() | none | No |
+| `ConfirmText` | string | Confirm | No |
+| `CancelText` | string | Cancel | No |
+| `Width` | pixels | 260 (240–320) | No |
+| `CornerRadius` | pixels | 12 | No |
+| `AnchorTarget` | GuiObject | current panel or window | No |
+| `Duration` | seconds | 0.44 | No |
+| `EasingStyle / EasingDirection` | enum | modal preset | No |
+
+Return false from OnConfirm to keep the dialog open. `Window:OpenSettings(page?)` opens Themes, UI Settings or Configs. `Window:OpenUpdates()` opens the updates panel.
+
+```luau
+local dialog = Window:CreateModal({
+    Title = "Rename", Input = {Default = "Today", Validate = function(text)
+        return #text > 0, if #text > 0 then text else "Enter a name"
+    end},
+    OnConfirm = function(value) print(value) end,
+})
+dialog:SetError(nil)
+dialog:Close(false)
+Group:CreateButton({Title = "Profiles", Callback = function() Window:OpenSettings("Configs") end})
+```
+
+### CreateHotbar
+
+`Group:CreateHotbar(props: table?)` · Add horizontal actions.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Actions` | array of {Title: string, Tab?: tab or ID, Callback?: function()} | {} | No |
+
+**Returns** an object with `.Buttons` and `:Destroy()`. Navigation occurs before the callback.
+
+```luau
+local bar = Group:CreateHotbar({Actions = {{Title = "Home", Tab = Tab}, {Title = "News", Callback = function() Window:OpenUpdates() end}}})
+bar.Buttons[1]:SetText("Today")
+```
+
+### CreateBreadcrumbs
+
+`Group:CreateBreadcrumbs(props: table?)` · Add navigation steps.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Items` | array of hotbar actions | {} | No |
+
+**Returns** an object with `.Buttons` and `:Destroy()`.
+
+```luau
+Group:CreateBreadcrumbs({Items = {{Title = "Library", Tab = Tab}, {Title = "Today", Tab = "today"}}})
+```
+
+The following four review views are paragraphs with `:Display(text)` and an optional `Callback(value)` called after display, including initialization. Their `:Get()` methods return the displayed text or records as described below.
+
+### CreateLivePreview
+
+`Group:CreateLivePreview(props: table?)` · Follow selected flags.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Preview | No |
+| `Flags` | string[] | {} | No |
+| `Format` | function(valuesByFlag) → string | built in | No |
+
+**Returns** a preview with `:Get() → string`.
+
+```luau
+Group:CreateLivePreview({Flags = {"focus"}, Format = function(values) return values.focus and "Focused" or "Idle" end})
+```
+
+### CreateHistoryPanel
+
+`Group:CreateHistoryPanel(props: table?)` · Keep recent changes.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | History | No |
+| `Flags` | string[] | {} | No |
+| `Limit` | number | 8 | No |
+
+**Returns** history with `:Get() → array` and `:Clear()`.
+
+```luau
+Group:CreateHistoryPanel({Flags = {"focus"}, Limit = 5}):Clear()
+```
+
+### CreateDiffViewer
+
+`Group:CreateDiffViewer(props: table?)` · Compare maps.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Changes | No |
+| `Before / After` | table | {} | No |
+
+**Returns** a diff with `:Get() → changes` and `:Set(before, after)`.
+
+```luau
+Group:CreateDiffViewer({Before = {focus = false}, After = {focus = true}})
+```
+
+### CreateSnapshotCompare
+
+`Group:CreateSnapshotCompare(props: table?)` · Compare the current snapshot with a baseline.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `Title` | string | Changes | No |
+| `Before` | table | current snapshot | No |
+
+**Returns** a diff with `:Capture(reset?: boolean)`. Pass true to replace the baseline.
+
+```luau
+Group:CreateSnapshotCompare({Title = "Since launch"}):Capture()
+```
+
+### Commands, tours and keyboard navigation
+
+`Window:RegisterCommand({Title: string, Callback: function()})` requires both fields and returns an unregister function. `:OpenCommandPalette(query?: string)` returns whether it opened. `:StartTour(steps, options?)` uses an array of {Title?, Text?} and optional OnStep(index, step) and OnFinish(reason). The tour has `:GetStep()`, `:Previous()`, `:Next()` and `:Cancel()`. Completion sends completed or cancelled once.
+
+`Window:EnableKeyboardNavigation()` returns the navigator, including `:GetCandidates()`, `:SetFocus(target?)` and `:GetFocused()`. `:GetInputModality()` reads the current mode and `:OnInputModalityChanged(fn)` subscribes to changes.
+
+```luau
+local unregister = Window:RegisterCommand({Title = "Home", Callback = function() Window:Navigate(Tab) end})
+local tour = Window:StartTour({{Title = "Welcome", Text = "Select Today."}})
+tour:Next()
+Window:EnableKeyboardNavigation():GetCandidates()
+unregister()
+```
+
+### CreateCustom
+
+`SubUI:RegisterComponent(descriptor)` requires a unique kind and a mount function. Invalid or duplicate descriptors raise an error. `Group:CreateCustom(kind: string, props?: table)` and `Tab:CreateCustom(kind, props?)` return a custom handle. Its methods are `:Set(value)`, `:Get()`, `:OnChanged(fn)`, `:SetVisible(boolean)` and `:Destroy()`. Stateful views receive their initial value and later registry changes.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `kind` | string | — | Yes |
+| `mount` | function(ctx, props) → {root, update?, destroy?, focusables?} | — | Yes |
+| `normalize` | function(rawProps) → props | shallow copy | No |
+| `flagSpec` | function(props) → {flag, type, default, persist?} | unbound | No |
+| `props.Lazy` | boolean | false | No |
+
+```luau
+SubUI:RegisterComponent({
+    kind = "GuideLabel",
+    flagSpec = function(p) return {flag = p.Flag, type = "text", default = "Ready"} end,
+    mount = function(ctx)
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, 0, 0, 32)
+        label.Parent = ctx.parent
+        return {root = label, update = function(value) label.Text = value end}
     end,
 })
+local custom = Group:CreateCustom("GuideLabel", {Flag = "custom"})
+custom:Set("Reading")
+assert(custom:Get() == "Reading")
+custom:Destroy()
 ```
 
-### Toggle
+## State
 
-```lua
-local Tog = Section:CreateToggle({
-    Flag = "auto_farm",
-    Title = "Auto Farm",
-    Default = false,
-    Callback = function(value)
-        print("Auto Farm:", value)
-    end,
-})
-Tog:Set(true)
+| Window method | Behavior |
+|---|---|
+| `Get(flag)`, `GetFlag(flag)` | Read a value. Treat returned lists as snapshots. |
+| `Set(flag,value,silent?)`, `SetFlag(flag,value,silent?)` | Update the registry. Silent defaults to false. |
+| `Reset(flag)` | Restore the registered default. |
+| `SetControlVisible(flag,visible)`, `SetControlDisabled(flag,disabled)` | Change the registered row. |
+| `Snapshot()`, `Restore(data)` | Capture or restore a map of flags. |
+| `On(flag,fn)` | Connect a listener for value, old value and optional metadata. Disconnect the returned connection. |
+| `Subscribe(flags,fn)` | Receive a values map and the changed flags. Returns an unsubscribe function. |
+| `Transaction(fn)` | Stage tx:Set(flag,value) and tx:Reset(flag). Returns success and optional error. |
+| `Computed(deps,fn)` | Derive a value from the dependency map. Handle has Get, OnChanged and Destroy. |
+
+`SubUI:GetFlag(flag)` and `SubUI:SetFlag(flag,value)` target the active window. In a multi-window project use the specific window.
+
+```luau
+local stop = Window:Subscribe({"focus"}, function(values, changed) print(values.focus, #changed) end)
+local ok, err = Window:Transaction(function(tx) tx:Set("focus", true) end)
+assert(ok, err)
+local status = Window:Computed({"focus"}, function(v) return v.focus and "On" or "Off" end)
+print(status:Get())
+status:Destroy()
+stop()
 ```
 
-### Checkbox
+### Positional group shortcuts
 
-```lua
-local Chk = Section:CreateCheckbox({
-    Flag = "esp_boxes",
-    Title = "ESP Boxes",
-    Default = true,
-    Callback = function(value)
-        print("ESP:", value)
-    end,
-})
+These wrappers forward to the table factories. Use nil to skip a positional optional argument. The [group declarations](docs/API-Index.md#srccomponentsgrouplua) include each argument type. An optional final extraProps table supplies additional factory options.
+
+| Group method | Arguments before extraProps |
+|---|---|
+| AddButton | flag, label, buttonText, callback, icon |
+| AddToggle, AddCheckbox, AddInput, AddColor, AddKeybind | flag, label, default, callback, icon |
+| AddDropdown, AddMulti, AddSegment | flag, label, default, options, callback, icon |
+| AddNumber, AddStepper | flag, label, default, min, max, step, callback, icon |
+| AddSlider, AddDual | flag, label, default, min, max, step, callback, unit, icon |
+| AddParagraph | flag, title, text, icon |
+| AddProgress | flag, label, default, min, max, icon |
+| AddStatus | flag, label, defaultText, icon |
+| AddRadio, AddCheckboxGroup | flag, label, default, options, callback |
+| AddPriorityList | flag, label, items, callback |
+
+```luau
+Group:AddSlider("brightness", "Brightness", 50, 0, 100, 1, function(value) print(value) end, "%")
+Group:AddNumber("goal", "Goal", 5, 1, 10, 1)
 ```
 
-### Slider
+## Configuration
 
-```lua
-local Sld = Section:CreateSlider({
-    Flag = "walk_speed",
-    Title = "WalkSpeed",
-    Min = 16,
-    Max = 100,
-    Default = 16,
-    Step = 1,
-    Unit = " studs/s",
-    Callback = function(value)
-        print("Speed:", value)
-    end,
-})
-Sld:Set(50)
+`Window:GetConfigManager()` returns the manager for this window. Configure storage in CreateWindow. A new workspace has no saved profiles. The fallback profile name is Default. Use different file names for independent windows. Test `cm:IsPersistent()` before relying on files after a restart.
+
+| Parameter | Type | Default | Required |
+|---|---|---|---|
+| `ConfigurationSaving.Enabled` | boolean | true unless Persist is false | No |
+| `ConfigurationSaving.FolderName / ConfigFolder` | string | SubUI | No |
+| `ConfigurationSaving.FileName / ConfigName / AppId` | string | title_placeId | No |
+| `ConfigurationSaving.Debounce` | seconds | 0.40, minimum 0.05 | No |
+| `Storage` | adapter | SubUI:SetStorageAdapter(adapter) or host | No |
+
+### Save, load and autoload
+
+`SubUI:SaveConfig(filename?)` and `SubUI:LoadConfig(filename?)` return a boolean. Without a filename they save or reload the active profile. A filename selects file export or import. Use the manager for named profiles. Check the first return value of write operations before reporting success.
+
+| Manager method | Behavior |
+|---|---|
+| `IsEnabled()`, `IsPersistent()`, `GetLastError()` | Check storage status. |
+| `GetActiveProfile()`, `ListConfigs()`, `ListProfiles()`, `HasConfig(name)`, `HasSavedProfile(name)` | Inspect names and existence. |
+| `ValidateConfigName(name)` | Return success and normalized name or error. |
+| `CreateConfig(name,allowOverwrite?)` | Copy current state to a new active profile. Overwrite defaults to false. |
+| `OverwriteConfig(name)`, `RenameConfig(old,new,allowOverwrite?)`, `DeleteConfig(name)` | Change a saved profile. |
+| `LoadConfigByName(name,opts?)` | Load a profile. Set opts.silentCallback to true to suppress callbacks. Default false. |
+| `GetAutoload()` | Read {enabled: boolean, config: string?}. |
+| `SetAutoloadConfig(name?)`, `SetAutoloadEnabled(enabled)` | Select and enable startup loading. |
+| `SaveNow(force?,expectedSeq?)`, `MarkDirty()`, `Flush()` | Save, schedule or flush a pending write. |
+| `OnSaved(fn)` | Register a no-argument callback and return a removal function. |
+| `RefreshConfigs()`, `ReloadProfile(name?)`, `ApplyProfile(name,persistSelection?)` | Refresh storage, reload or apply a named profile. |
+| `DeleteProfile(name?)`, `ResetDefaults()` | Remove a profile or restore defaults. |
+| `SetDockPreference(id,edge,size)`, `GetDockPreference(id)` | Store and read dock state. |
+| `SetCustomTheme(value)` | Store a custom theme with base and token values. |
+
+The window owns initialization and destruction. Leave `LoadInitial`, `ApplyAutoloadIfEnabled`, `FinishInit` and `Destroy` on the manager to the window.
+
+```luau
+local cm = Window:GetConfigManager()
+if not cm:HasConfig("Morning") then assert(cm:CreateConfig("Morning")) end
+assert(cm:LoadConfigByName("Morning", {silentCallback = true}))
+assert(cm:SetAutoloadConfig("Morning"))
+assert(cm:SetAutoloadEnabled(true))
+assert(cm:SaveNow(true))
 ```
 
-### Dual Slider
+### Import and export
 
-```lua
-local Dual = Section:CreateDual({
-    Flag = "fov_range",
-    Title = "Target Range",
-    Min = 0,
-    Max = 500,
-    Default = { 50, 250 },
-    Step = 5,
-    Callback = function(range)
-        print("Min:", range[1], "Max:", range[2])
-    end,
-})
+`cm:ExportConfigJson(name)` returns success, JSON and destination or error. It can copy to the clipboard and write an export file when those features are available. `cm:ValidateConfigJson(raw)` returns success, profile and error. `cm:ImportConfigJson(targetName,raw)` can replace the target. Importing the active name also applies the values. `cm:ExportToFile(filename)` and `cm:ImportFromFile(filename)` use storage paths.
+
+```luau
+local cm = Window:GetConfigManager()
+assert(cm:SaveNow(true))
+local ok, raw, info = cm:ExportConfigJson(cm:GetActiveProfile())
+assert(ok, info)
+assert(cm:ValidateConfigJson(raw))
+if not cm:HasConfig("Preview") then assert(cm:ImportConfigJson("Preview", raw)) end
 ```
 
-### Dropdown (Single & Multi)
+## Themes
 
-```lua
-local Drop = Section:CreateDropdown({
-    Flag = "target_part",
-    Title = "Target Part",
-    Options = { "Head", "Torso", "HumanoidRootPart" },
-    Default = "Head",
-    Callback = function(selected)
-        print("Selected:", selected)
-    end,
-})
-Drop:Refresh({ "Head", "UpperTorso" })
+### Icons
 
-local Multi = Section:CreateMulti({
-    Flag = "filters",
-    Title = "Filters",
-    Options = { "Players", "NPCs", "Chests" },
-    Default = { "Players" },
-    Callback = function(selectedList)
-        print("Count:", #selectedList)
-    end,
-})
+`SubUI.Icons.list()` returns names. `SubUI.Icons.has(name)`, `.get(name)` and `.getGlyph(name)` inspect availability, assets and text fallbacks. `.create(icon, props?)` builds an icon. `Role` is sizing metadata and explicit Size takes precedence. Use `.setColor(instance, color)` and `.setIcon(instance, icon)` with the returned object.
+
+```luau
+local icon = SubUI.Icons.create("settings", {Role = "prominent"})
+SubUI.Icons.setColor(icon, Color3.fromRGB(210, 210, 210))
+icon:Destroy()
 ```
 
-### Segmented Control
+### Palettes
 
-```lua
-local Seg = Section:CreateSegmented({
-    Flag = "aim_mode",
-    Title = "Aim Mode",
-    Options = { "Legit", "Silent", "Rage" },
-    Default = "Legit",
-    Callback = function(mode)
-        print("Mode:", mode)
-    end,
-})
+`SubUI.Themes.list()` lists Original, Obsidian, Graphite, Midnight, Titanium and Porcelain. `SubUI.Themes.get(name)` falls back to Original. `SubUI.Themes.resolve(nameOrTable)` resolves a palette. Apply it with `Window:SetTheme(nameOrTable)` or `:ChangeTheme(nameOrTable)`.
+
+`Window:OpenThemeStudio()` returns a session with Tab, `:GetDraft()`, `:SetToken(key,value)`, `:GenerateHarmony(baseHex,mode)`, `:AuditContrast()`, `:Apply()` and `:Cancel()`. Apply stores the draft, while Cancel restores the earlier colors.
+
+```luau
+Window:ChangeTheme("Graphite")
+local studio = Window:OpenThemeStudio()
+assert(studio:SetToken("text", "#EEEEEE"))
+studio:AuditContrast()
+studio:Cancel()
+Window:SetTheme("Original")
 ```
 
-### Input (Textbox)
+Use `Style` (a name or table) and `StyleOverrides` (a table) on styled rows to override defaults locally. Both are optional. Use `SubUI:SetGlobalStyle(tokens?)` and `:GetGlobalStyle()` for defaults. `:SetComponentStyle(componentName,overrides?)` and `:GetComponentStyle(componentName)` target a component. `:RegisterStyle(name,styleDef)` and `:GetStyle(name)` manage named styles. See the [component style defaults](src/utility/componentStyle.lua). The library also exposes Components, Utility, Style, ComponentStyle, Icons, Themes, Security and UpdateManager. Use the [module index](docs/API-Index.md) for lower-level declarations and [entry point](src/init.lua) for the actual exports.
 
-```lua
-local Inp = Section:CreateInput({
-    Flag = "target_name",
-    Title = "Target Player",
-    Placeholder = "Enter username...",
-    Default = "",
-    Callback = function(text)
-        print("Input:", text)
-    end,
-})
+## Security
+
+### Secure mode and anti-detection limits
+
+There is no guarantee that a client UI is undetectable. This library does not grant permission to run scripts or protect secrets. Use it only in environments where you are authorized. Role labels and PrivacyMode are presentation settings.
+
+The profile names are Standard, Balanced and Strict. Configure before window construction with `SubUI:SetSecurityProfile(profile?)`, `:SetSecureMode(booleanOrProfile?)` or `:SetZeroAsset(boolean?)`. The window also accepts SecurityProfile, SecureMode and ZeroAsset. Lifecycle options include RespawnPersist (boolean, true) and ReexecutionPolicy (replace or allow, subject to host policy). See [policy resolution](src/utility/security.lua) for FailClosed and AllowPlayerGui defaults by profile. Effective settings depend on the host and policy. Asset restrictions may replace an image with a placeholder. Check `:GetSecurityProfile()`, `:IsSecureMode()`, `:IsZeroAsset()` and `:ProbeSecurityCapabilities(forceRefresh?)` on SubUI.
+
+`SubUI:GetSecurityDiagnostics(window?)`, `Window:GetSecurityDiagnostics()`, `:AuditAssets()`, `:GetResourceCounts()`, `:CollectUIDiagnostics(options?)` and `:ExportIssueBundle(options?)` support troubleshooting. Review diagnostic output before sharing.
+
+```luau
+local counts = Window:GetResourceCounts()
+print(SubUI:GetSecurityProfile(), counts.connections)
+Window:GetSecurityDiagnostics()
 ```
 
-### Keybind
+## Verification
 
-```lua
-local Bind = Section:CreateKeybind({
-    Flag = "fly_key",
-    Title = "Fly Keybind",
-    Default = Enum.KeyCode.F,
-    Callback = function(key)
-        print("Pressed:", key)
-    end,
-})
-```
-
-### Color Picker
-
-```lua
-local Picker = Section:CreateColorPicker({
-    Flag = "esp_color",
-    Title = "ESP Color",
-    Default = Color3.fromRGB(74, 222, 128),
-    Callback = function(color)
-        print("Color:", color)
-    end,
-})
-```
-
-### Paragraph, Text, Stat, Progress, Status & Divider
-
-```lua
-Section:CreateParagraph({
-    Title = "Information",
-    Content = "SubUI V20.0 uses a borderless monochrome Obsidian Glass design.",
-})
-
-Section:CreateText({ Text = "Plain status line" })
-
-local FpsStat = Section:CreateStat({ Title = "FPS", Value = "60" })
-FpsStat:Set("144")
-
-local Prog = Section:CreateProgress({ Title = "Loading", Value = 0.5 })
-Prog:Set(1.0)
-
-local Stat = Section:CreateStatus({ Title = "Connection", Default = "Connected" })
-Stat:Set("Idle")
-
-Section:CreateDivider()
-```
-
-### Console
-
-```lua
-local Con = Section:CreateConsole({
-    Title = "Runtime Logs",
-    MaxLines = 100,
-})
-Con:Log("Initialized", "info")
-Con:Log("Warning example", "warn")
-Con:Clear()
-```
-
----
-
-## Notifications
-
-```lua
-Window:Notify({
-    Title = "SubUI V19",
-    Content = "Configuration loaded.",
-    Duration = 4,
-    Icon = "bell",
-})
-```
-
----
-
-## Flags & Configuration
-
-```lua
--- Read / write any flag
-local speed = Window:Get("walk_speed")
-Window:Set("walk_speed", 32)
-
--- Listen to changes
-Window:On("auto_farm", function(newVal, oldVal)
-    print("Changed:", oldVal, "->", newVal)
-end)
-
--- Save / Load active profile
-SubUI:SaveConfig()
-SubUI:LoadConfig()
-```
-
----
-
-## Security (`SecureMode V3.0`)
-
-```lua
-SubUI:SetSecurityProfile("Strict") -- "Standard", "Balanced", "Strict"
-local diag = SubUI:GetSecurityDiagnostics()
-print(diag.securityVersion, diag.profile, diag.mount.tier, diag.integrity.ok)
-```
-
----
-
-## Live GitHub Updates
-
-SubUI asynchronously fetches [`liveupdate.md`](https://raw.githubusercontent.com/ruulovesyou/test04/main/liveupdate.md) on startup as display-only Markdown and populates the **Updates** modal with offline caching.
-
-```lua
-local state = SubUI.UpdateManager.getState()
-print(state.status, state.remoteVersion, state.lastRefreshedAt)
-SubUI.UpdateManager.checkUpdates({ force = true })
-```
-
----
-
-## Destroying the UI
-
-```lua
-Window:Unload()
-```
+Run `node bundle.mjs --no-qa`, `node tests/check-docs.mjs`, `node tests/run-qa.mjs` and `node bundle.mjs --check`. The examples run in order against the local library with simulated Roblox services and storage. The loader verifies the URL and substitutes that library. It never fetches live code. See [QA results](QA_REPORT.md) for live checks that still need a real client.

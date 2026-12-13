@@ -302,7 +302,7 @@ function registry:isPersistent(flag: string): boolean
 end
 
 function registry:get(flag: string): any
-    return self._values[flag]
+    return cloneValue(self._values[flag])
 end
 
 function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta)?): any
@@ -315,8 +315,8 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
 
     local validated = self:validate(spec, value)
     local old = self._values[flag]
-    if self._activeFlags[flag] then return old end
-    self._values[flag] = validated
+    if self._activeFlags[flag] then return cloneValue(old) end
+    self._values[flag] = cloneValue(validated)
 
     if not silent and (force or not valuesEqual(old, validated)) then
         self._activeFlags[flag] = true
@@ -438,7 +438,7 @@ function registry:_notify(changedSet: { [string]: boolean })
             local hitFlags: { string } = {}
             local vals: { [string]: any } = {}
             for _, f in ipairs(sub.flags) do
-                vals[f] = self._values[f]
+                vals[f] = cloneValue(self._values[f])
                 if changedSet[f] then
                     table.insert(hitFlags, f)
                 end
@@ -455,31 +455,31 @@ function registry:validateStrict(spec: ControlSpec, val: any): (boolean, any, st
         return false, nil, "unknown_flag"
     end
     local t = spec.type
-    if t == "boolean" or t == "toggle" or t == "checkbox" then
+    if t == "boolean" or t == "toggle" or t == "checkbox" or t == "check" then
         if typeof(val) ~= "boolean" then
             return false, nil, "expected_boolean"
         end
         return true, val, nil
-    elseif t == "number" or t == "slider" then
+    elseif t == "number" or t == "slider" or t == "range" or t == "progress" or t == "stepper" then
         if typeof(val) ~= "number" or val ~= val or val == math.huge or val == -math.huge then
             return false, nil, "invalid_number"
         end
         if spec.min and val < spec.min then return false, nil, "below_min" end
         if spec.max and val > spec.max then return false, nil, "above_max" end
-        return true, val, nil
-    elseif t == "string" or t == "input" or t == "dropdown" or t == "segmented" then
+        return true, self:validate(spec, val), nil
+    elseif t == "string" or t == "input" or t == "dropdown" or t == "segmented" or t == "select" or t == "segment" or t == "text" or t == "radio" then
         if typeof(val) ~= "string" then
             return false, nil, "expected_string"
         end
-        if spec.options and #spec.options > 0 and not table.find(spec.options, val) then
+        if spec.options and #spec.options > 0 and not table.find(spec.options, val) and not (val == "" and (t == "select" or t == "radio")) then
             return false, nil, "invalid_option"
         end
         return true, val, nil
-    elseif t == "multi" or t == "table" then
+    elseif t == "multi" or t == "table" or t == "checks" or t == "priority" or t == "tags" or t == "dual" then
         if typeof(val) ~= "table" then
             return false, nil, "expected_table"
         end
-        return true, cloneValue(val), nil
+        return true, cloneValue(self:validate(spec, val)), nil
     end
     return true, self:validate(spec, val), nil
 end
@@ -546,7 +546,7 @@ function registry:transaction(fn: (tx: any) -> ()): (boolean, string?)
     for _, item in ipairs(staged) do
         local old = self._values[item.flag]
         if not valuesEqual(old, item.value) then
-            self._values[item.flag] = item.value
+            self._values[item.flag] = cloneValue(item.value)
             table.insert(changedList, { flag = item.flag, old = old, new = item.value })
             changedSet[item.flag] = true
         end

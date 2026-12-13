@@ -1,26 +1,54 @@
+<div align="center">
+
 # SubUI V20.0
 
-A client-side Luau interface library with movable windows, searchable controls, themes and saved profiles.
+**A modular, borderless monochrome Roblox Luau UI library with a zero-asset mode.**
 
-[API reference](Documentation.md) · [Feature index](Features.md) · [Bug audit](BUG_AUDIT.md) · [QA results](QA_REPORT.md)
+![Luau](https://img.shields.io/badge/Luau-Strict-1C1C1C?style=flat-square&logo=lua&logoColor=EEEEEE)
+![Version](https://img.shields.io/badge/Version-20.0-1C1C1C?style=flat-square)
+![Themes](https://img.shields.io/badge/Themes-6_Built--in-1C1C1C?style=flat-square)
+![Icons](https://img.shields.io/badge/Lucide_Icons-1,835-1C1C1C?style=flat-square)
+![SecureMode](https://img.shields.io/badge/SecureMode-V2_%2F_Zero--Asset-1C1C1C?style=flat-square)
 
-## V20.0 recovery
+[Documentation](Documentation.md) · [Full showcase](dist/Showcase.lua) · [Dist bundle](dist/SubUI.lua)
 
-[Showcase.lua](dist/Showcase.lua) contains the library and reading desk. [SubUI.lua](dist/SubUI.lua) returns the library alone. Use a reviewed local copy. The upstream branch may still contain an older build.
+</div>
 
-```lua
+## Quick start
+
+In a permitted environment with HTTP and Luau compilation, load a reviewed build. Replace `main` with a trusted commit ID to pin the version.
+
+```luau
+local url = "https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"
+local SubUI = assert(loadstring(game:HttpGet(url)))()
+local window = SubUI:CreateWindow({
+    Title = "SubUI V20.0",
+    Size = UDim2.fromOffset(920, 590),
+    ToggleKey = Enum.KeyCode.RightShift,
+})
+local tab = window:CreateTab({Title = "Configuration", Icon = "sliders"})
+local group = tab:CreateGroup({Title = "Preferences", Icon = "zap"})
+group:CreateToggle({Title = "Focus mode", Flag = "focus", Default = false,
+    Callback = function(value) print("Focus", value) end})
+window:LoadConfiguration()
+window:Notify({Title = "SubUI V20.0", Content = "Loaded successfully."})
+```
+
+[Getting started](Documentation.md#getting-started) · [All elements](Documentation.md#interactive-elements) · [API index](docs/API-Index.md) · [Example](example.lua) · [Release audit](docs/RELEASE_AUDIT.md) · [QA report](QA_REPORT.md)
+
+## Run the example
+
+[Showcase.lua](dist/Showcase.lua) is the self-contained reading desk. [SubUI.lua](dist/SubUI.lua) returns the library alone. To run the example from reviewed local files in an environment that supports file access and Luau compilation, use this block.
+
+```luau
 local ui = assert(loadstring(readfile("dist/SubUI.lua")))()
 local demo = assert(loadstring(readfile("example.lua")))(ui)
 ```
 
-The example accepts the library as its first argument. The standalone showcase needs no file reads to load its source. Runtime parenting and optional storage depend on client capabilities. Without filesystem support, changes can remain session-only. Live rendering and executor behavior require separate verification.
+The [guide](Documentation.md) covers remote loading, the reopen button, notifications, controls and persistence. Without filesystem support, changes may only last for the session.
 
-Use `node bundle.mjs` with Luau and luau-compile available. Set LUAU_BIN and LUAU_COMPILE to select local binaries. `node bundle.mjs --check` verifies canonical LF sources, resolved dependencies, version markers and both generated artifacts. Run `node tests/run-qa.mjs` to regenerate the reports.
+## Verify a checkout
 
-## Basic usage
+With Node, Luau and luau-compile available, run `node bundle.mjs --no-qa`, `node tests/check-docs.mjs --write`, `node tests/run-qa.mjs` and `node bundle.mjs --check`. LUAU_BIN and LUAU_COMPILE can select the local tools. The headless tests cannot certify native rendering, host behavior or device input.
 
-```lua
-local window = ui:CreateWindow({Name = "Reader", Theme = "Original"})
-local tab = window:CreateTab("Today")
-tab:CreateToggle({Title = "Focus mode", Flag = "focus", Default = false})
-```
+[Feature inventory](Features.md) · [Historical recovery notes](BUG_AUDIT.md) · [Earlier implementation report](SUBUI_V20_IMPLEMENTATION_REPORT.md)

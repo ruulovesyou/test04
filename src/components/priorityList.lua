@@ -49,7 +49,7 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
     local flag = p.Flag or p.flag or parentGroup:_widgetFlag("priorityList", p)
     local title = tostring(p.Title or p.title or "Priority List")
     local rawItems = p.Items or p.items or {}
-    local cb = p.Callback or p.callback
+    local cb = p.Callback or p.callback or p.OnReorder or p.onReorder
 
     local declaredIds: { string } = {}
     local labels: { [string]: string } = {}

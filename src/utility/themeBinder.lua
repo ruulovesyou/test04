@@ -27,6 +27,7 @@ export type ThemeBinder = {
 function themeBinder.new(): ThemeBinder
     local self = setmetatable({
         _bindings = {} :: { Binding },
+        _byInstance = setmetatable({}, {__mode = "k"}),
         _callbacks = {} :: { (palette: { [string]: any }) -> () },
         _currentPalette = nil :: { [string]: any }?,
     }, themeBinder)
@@ -43,6 +44,18 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
         end
     end
     local bindings = self._bindings
+    local map = self._byInstance[inst] or {}
+    self._byInstance[inst] = map
+    local previous = map[resolvedProp]
+    if previous and previous._idx then
+        previous.token = token
+        if self._currentPalette and self._currentPalette[token] then
+            runtime.cancelTweens(inst, { [resolvedProp] = true })
+            local target: any = inst
+            target[resolvedProp] = self._currentPalette[token]
+        end
+        return
+    end
     local idx = #bindings + 1
     local binding: Binding = {
         instance = inst,
@@ -50,6 +63,7 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
         token = token,
         _idx = idx,
     }
+    map[resolvedProp] = binding
     bindings[idx] = binding
     binding.cleanup = inst.Destroying:Connect(function()
         local pos = binding._idx
@@ -175,6 +189,7 @@ function themeBinder:destroy()
     for _, binding in ipairs(self._bindings) do
         if binding.cleanup then binding.cleanup:Disconnect() end
     end
+    table.clear(self._byInstance)
     table.clear(self._bindings)
     table.clear(self._callbacks)
     self._currentPalette = nil

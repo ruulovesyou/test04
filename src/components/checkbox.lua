@@ -124,7 +124,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function checkbox:Set(val: boolean) self._window._registry:set(self._flag, val) end
+function checkbox:Set(val: boolean, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function checkbox:Get(): boolean return self._window._registry:get(self._flag) end
 
 return checkbox

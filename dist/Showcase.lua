@@ -524,7 +524,10 @@ function button:SetLoading(state: boolean)
 end
 
 function button:SetDisabled(state: boolean)
-    if self._setDisabled then
+    local entry = self._window._entriesByFlag[self._flag]
+    if entry and entry.elem == self then
+        self._window:SetControlDisabled(self._flag, state == true)
+    elseif self._setDisabled then
         self._setDisabled(state == true)
     end
 end
@@ -659,7 +662,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function checkbox:Set(val: boolean) self._window._registry:set(self._flag, val) end
+function checkbox:Set(val: boolean, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function checkbox:Get(): boolean return self._window._registry:get(self._flag) end
 
 return checkbox
@@ -2350,16 +2353,24 @@ local function createProxyGroup(parentGroup: any, frame: Frame)
         _window = parentGroup._window,
         _tab = parentGroup._tab,
         _container = frame,
-        _elements = parentGroup._elements,
+        _elements = {},
         _nestedGroups = {},
     }, { __index = parentGroup })
+    parentGroup._nestedGroups = parentGroup._nestedGroups or {}
+    table.insert(parentGroup._nestedGroups, proxy)
+    function proxy:Destroy() frame:Destroy() end
+    proxy.Remove = proxy.Destroy
+    instance.own(frame, function()
+        local idx = table.find(parentGroup._nestedGroups, proxy)
+        if idx then table.remove(parentGroup._nestedGroups, idx) end
+    end)
     return proxy
 end
 
 function container.newStack(parentGroup: any, props: { [string]: any }?)
     local p = props or {}
     local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
-    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
     local align = p.Align or "Start"
     local overflow = p.Overflow or "Clip"
 
@@ -2411,8 +2422,24 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
                 row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
             end
         end
-        instance.own(frame, frame.ChildAdded:Connect(distribute))
-        instance.own(frame, frame.ChildRemoved:Connect(distribute))
+        local watchers = {}
+        local function forget(child)
+            if watchers[child] then watchers[child]:Disconnect() end
+            watchers[child] = nil
+        end
+        instance.own(frame, frame.ChildAdded:Connect(function(child)
+            if not child:IsA("GuiObject") then return end
+            forget(child)
+            watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
+            distribute()
+        end))
+        instance.own(frame, frame.ChildRemoved:Connect(function(child)
+            forget(child)
+            distribute()
+        end))
+        instance.own(frame, function()
+            for child in pairs(watchers) do forget(child) end
+        end)
     end
     local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
     if p.Wrap == true then
@@ -2436,7 +2463,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
     local minCellW = if typeof(p.MinCellWidth) == "number" then math.max(40, p.MinCellWidth) else 160
     local maxCols = if typeof(p.MaxColumns) == "number" then math.max(1, math.floor(p.MaxColumns)) else 3
     local cellH = if typeof(p.CellHeight) == "number" then math.max(20, p.CellHeight) else 36
-    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
     local overflow = p.Overflow or "Clip"
 
     local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
@@ -2463,7 +2490,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         if w <= 0 then return end
         local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
         local cellW = math.floor((w - gap * (cols - 1)) / cols)
-        local nextCellSize = UDim2.fromOffset(math.max(40, cellW), cellH)
+        local nextCellSize = UDim2.fromOffset(math.max(1, cellW), cellH)
         if gridLayout.CellSize ~= nextCellSize then
             gridLayout.CellSize = nextCellSize
         end
@@ -2693,6 +2720,8 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         if newMin > newMax then newMin, newMax = newMax, newMin end
         self._min = newMin
         self._max = newMax
+        local spec = registry:getSpec(self._flag)
+        spec.min, spec.max = newMin, newMax
         local cur = math.clamp(tonumber(registry:get(self._flag)) or newMin, newMin, newMax)
         registry:set(self._flag, cur)
         renderProgress(cur, false)
@@ -2715,7 +2744,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         renderProgress(self._val, false)
     end))
 
-    renderProgress(defaultVal, false)
+    renderProgress(registry:get(flag), false)
     instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight))
     end))
@@ -2729,7 +2758,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     local tb = window._themeBinder
     local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Status")
-    local defaultText = props.Default or props.default or "Idle"
+    local defaultText = props.Default or props.default or props.Text or props.text or "Idle"
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
@@ -2853,7 +2882,7 @@ instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
-    self:Set(tostring(defaultText))
+    self:Set(tostring(defaultText), if props.Active ~= nil then props.Active else props.active)
     return self
 end
 
@@ -3920,7 +3949,9 @@ end
 
 -- Preserves still-valid selections when updating available options
 function dropdown:Refresh(newOptions: { string })
-    self._options = newOptions or {}
+    local popup = self._window._popover
+    if popup._anchor == self._trigger then popup:Close() end
+    self._options = table.clone(newOptions or {})
     local reg = self._window._registry
     local current = reg:get(self._flag)
     local preserved: any
@@ -3949,7 +3980,7 @@ function dropdown:Refresh(newOptions: { string })
     reg:set(self._flag, preserved)
 end
 
-function dropdown:Set(val: any) self._window._registry:set(self._flag, val) end
+function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function dropdown:Get(): any return self._window._registry:get(self._flag) end
 
 return dropdown
@@ -4321,7 +4352,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function dualSlider:Set(val: { number }) self._window._registry:set(self._flag, val) end
+function dualSlider:Set(val: { number }, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function dualSlider:Get(): { number } return self._window._registry:get(self._flag) end
 
 return dualSlider
@@ -4755,6 +4786,8 @@ local function syncGroupOrder(grp: any)
 end
 
 function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
+    flag = flag or elem._flag
+    elem._kind = kind
     table.insert(self._elements, elem)
     if elem and elem._row then
         elem._row.LayoutOrder = #self._elements
@@ -4875,53 +4908,68 @@ function group:_buildLiveClone(container: Frame, kind: string, props: { [string]
     return nil
 end
 
-function group:CreateButton(props: { [string]: any }?)
+-- Retain the legacy first identifier, disambiguating only implicit collisions.
+local function controlProps(grp: any, props: any, kind: string)
     local p = props or {}
+    if p.Flag or p.flag then return p end
+    p = table.clone(p)
+    local base = p.Name or p.name or kind
+    local candidate, n = base, 1
+    while grp._window._registry:getSpec(candidate) or grp._window._entriesByFlag[candidate] do
+        n += 1
+        candidate = base .. "_" .. n
+    end
+    p.Flag = candidate
+    return p
+end
+
+function group:CreateButton(props: { [string]: any }?)
+    local p = controlProps(self, props, "Button")
     return self:_registerElement(button.new(self, p), p.Flag or p.flag or p.Name or p.name, p.Title or p.title or p.Name or p.name, "button", p)
 end
 function group:CreateToggle(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Toggle")
     return self:_registerElement(toggle.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "toggle", p)
 end
 function group:CreateCheckbox(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Checkbox")
     return self:_registerElement(checkbox.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "checkbox", p)
 end
 function group:CreateSegmented(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Segmented")
     return self:_registerElement(segmented.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "segmented", p)
 end
 function group:CreateNested(props: { [string]: any }?)
     return segmented.newNested(self, props or {})
 end
 function group:CreateInput(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Input")
     local mode = p.Mode or p.mode or "text"
     return self:_registerElement(inputCtrl.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, if mode == "stepper" then "stepper" else "input", p)
 end
 function group:CreateProgress(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Progress")
     return self:_registerElement(display.newProgress(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "progress", p)
 end
 function group:CreateStatus(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Status")
     return self:_registerElement(display.newStatus(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "status", p)
 end
 function group:CreateSlider(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Slider")
     return self:_registerElement(slider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "slider", p)
 end
 function group:CreateDropdown(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Dropdown")
     local kind = if p.Multi or p.multi then "multi" else "dropdown"
     return self:_registerElement(dropdown.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, kind, p)
 end
 function group:CreateColorPicker(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "ColorPicker")
     return self:_registerElement(colorpicker.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "color", p)
 end
 function group:CreateKeybind(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Keybind")
     return self:_registerElement(keybind.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "keybind", p)
 end
 function group:CreateParagraph(props: { [string]: any }?)
@@ -4932,11 +4980,11 @@ function group:CreateText(props: { [string]: any }?)
     return self:CreateParagraph(props)
 end
 function group:CreateStat(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Stat")
     return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
 end
 function group:CreateConsole(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "Console")
     return self:_registerElement(console.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "console", p)
 end
 function group:CreateDivider(props: { [string]: any }?)
@@ -4949,7 +4997,7 @@ function group:CreateMulti(props: { [string]: any }?)
     return self:CreateDropdown(p)
 end
 function group:CreateDual(props: { [string]: any }?)
-    local p = props or {}
+    local p = controlProps(self, props, "DualSlider")
     return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
 end
 
@@ -5080,8 +5128,8 @@ function group:AddButton(flag: string, label: string, buttonText: string?, callb
 end
 
 local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
-    Paragraph = true, Text = true, Stat = true, Status = true,
-    Progress = true, Console = true, Divider = true, ImageViewer = true,
+    paragraph = true, text = true, stat = true, status = true,
+    progress = true, console = true, divider = true, ImageViewer = true, button = true,
 }
 
 function group:CreateCustom(kind: string, props: { [string]: any }?)
@@ -5144,7 +5192,8 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
 end
 
 function group:_widgetFlag(kind: string, props: any): string
-    return table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+    local base = table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+    return controlProps(self, {}, base).Flag
 end
 
 function group:CreateRadioGroup(props: { [string]: any }?)
@@ -5211,7 +5260,7 @@ end
 function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
     local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
     p.Flag = flag; p.Title = label; p.Items = items
-    if callback ~= nil then p.OnReorder = callback end
+    if callback ~= nil then p.Callback = callback end
     return self:CreatePriorityList(p)
 end
 
@@ -5785,7 +5834,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             if num and num == num and num ~= math.huge and num ~= -math.huge then
                 local clamped = snapNumber(num)
                 if typeof(validator) == "function" then
-                    local okVal, errMsg = validator(clamped)
+                    local called, okVal, errMsg = pcall(validator, clamped)
+                    if not called then setError("Validation failed") return end
                     if okVal == false then
                         setError(tostring(errMsg or "Invalid value"))
                         return
@@ -5806,7 +5856,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             end
         else
             if typeof(validator) == "function" then
-                local okVal, errMsg = validator(candidate)
+                local called, okVal, errMsg = pcall(validator, candidate)
+                if not called then setError("Validation failed") return end
                 if okVal == false then
                     setError(tostring(errMsg or "Invalid input"))
                     return
@@ -5975,7 +6026,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function input:Set(val: any) self._window._registry:set(self._flag, val) end
+function input:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function input:Get(): any return self._window._registry:get(self._flag) end
 function input:SetError(msg: string?)
     if self._setError then
@@ -6356,6 +6407,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         capturing = false
         pulseToken += 1
         window._capturingKey = false
+        window._cancelKeyCapture = nil
         if captureConn then
             captureConn:Disconnect()
             captureConn = nil
@@ -6375,6 +6427,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
             return
         end
+        if window._cancelKeyCapture then window._cancelKeyCapture() end
+        window._cancelKeyCapture = stopCapture
         capturing = true
         window._capturingKey = true
         keyDisplay.Text = "Press a key..."
@@ -6568,9 +6622,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
     -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
     local held = false
+    local function releaseHold()
+        if not held then return end
+        held = false
+        if onActivated then pcall(onActivated, false) end
+    end
+    instance.own(row, releaseHold)
     local kbEntry = {
         onInputBegan = function(keyName: string)
-            if capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            if held or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local cur = registry:get(flag)
             if cur and typeof(cur.key) == "string" and matchesBinding(keyName, cur.key) then
                 if cur.mode == "Toggle" then
@@ -6603,6 +6663,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, registry:on(flag, function(val, old, meta)
+        releaseHold()
         syncTextFromRegistry()
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
@@ -6618,7 +6679,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function keybind:Set(val: { key: string, mode: string } | string) self._window._registry:set(self._flag, val) end
+function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
 
 return keybind
@@ -6679,7 +6740,8 @@ function notification:Notify(props: NotifyInput)
             if index then table.remove(queue, index) elseif ticket.handle then ticket.handle.Dismiss() end
         end
         function ticket.IsActive() return not self._destroyed and (table.find(queue, ticket) ~= nil or (ticket.handle ~= nil and ticket.handle.IsActive())) end
-        function ticket.SetProgress(value)
+        function ticket.SetProgress(first, second)
+            local value = second or first
             ticket.value = value
             if ticket.handle then ticket.handle.SetProgress(value) end
         end
@@ -6792,7 +6854,8 @@ function notification:Notify(props: NotifyInput)
     return {
         Dismiss = dismiss,
         IsActive = function() return not self._destroyed and not dismissed end,
-        SetProgress = function(value: number)
+        SetProgress = function(first: any, second: number?)
+            local value = second or first
             if progressFill then progressFill.Size = UDim2.new(math.clamp(value, 0, 1), 0, 1, 0) end
         end,
         Complete = dismiss,
@@ -8732,7 +8795,8 @@ function popover:CreateModal(options: { [string]: any })
         if modalState._closed then return end
         local val: string? = if inputBox then inputBox.Text else nil
         if inputBox and typeof(options.Input) == "table" and typeof(options.Input.Validate) == "function" then
-            local okVal, errOrNorm = options.Input.Validate(val or "")
+            local called, okVal, errOrNorm = pcall(options.Input.Validate, val or "")
+            if not called then modalState:SetError("Validation failed") return end
             if not okVal then
                 modalState:SetError(tostring(errOrNorm or "Invalid input"))
                 return
@@ -9161,7 +9225,7 @@ function priorityList.new(parentGroup: any, props: { [string]: any }?)
     local flag = p.Flag or p.flag or parentGroup:_widgetFlag("priorityList", p)
     local title = tostring(p.Title or p.title or "Priority List")
     local rawItems = p.Items or p.items or {}
-    local cb = p.Callback or p.callback
+    local cb = p.Callback or p.callback or p.OnReorder or p.onReorder
 
     local declaredIds: { string } = {}
     local labels: { [string]: string } = {}
@@ -9556,7 +9620,7 @@ end
 local function actionRow(group, items, navigation)
     local stack = group:CreateContainer({Direction = "Horizontal", Gap = 4})
     local buttons = {}
-    for i, item in ipairs(items) do
+    for i, item in ipairs(items or {}) do
         local button = stack:CreateButton({
             Title = if navigation and i > 1 then "›" else tostring(i),
             ButtonText = item.Title, HideAccessories = true,
@@ -10235,7 +10299,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function segmented:Set(val: string) self._window._registry:set(self._flag, val) end
+function segmented:Set(val: string, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function segmented:Get(): string return self._window._registry:get(self._flag) end
 
 -- Inline Nested Sub-Tabs card container (e.g. [General | Advanced])
@@ -10353,17 +10417,31 @@ instance.own(holder, tb:onChange(function()
         _window = window,
     }
 
+    local groups = {}
+    parentGroup._nestedGroups = parentGroup._nestedGroups or {}
     function nestedObj:GetTab(name: string)
-        local page = pages[name] or pages[tabsList[1]]
+        if not pages[name] then name = tabsList[1] end
+        if groups[name] then return groups[name] end
+        local page = pages[name]
         local proxy = setmetatable({
             _container = page,
+            _elements = {}, _nestedGroups = {},
             _tab = parentGroup._tab,
             _window = window,
             _title = parentGroup._title,
         }, { __index = parentGroup })
+        groups[name] = proxy
+        table.insert(parentGroup._nestedGroups, proxy)
         return proxy
     end
-
+    function nestedObj:Destroy() holder:Destroy() end
+    instance.own(holder, function()
+        for _, child in pairs(groups) do
+            local idx = table.find(parentGroup._nestedGroups, child)
+            if idx then table.remove(parentGroup._nestedGroups, idx) end
+        end
+        table.clear(groups)
+    end)
     return nestedObj
 end
 
@@ -12483,7 +12561,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function slider:Set(val: number) self._window._registry:set(self._flag, val) end
+function slider:Set(val: number, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function slider:Get(): number return self._window._registry:get(self._flag) end
 
 return slider
@@ -12957,6 +13035,10 @@ end
 
 function tab:Remove()
     local win = self._window
+    if win._studio and win._studio.Tab == self then
+        win._studio:Cancel()
+        return
+    end
     for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
     if self._floatingHost then win._panelManager:UnbindGroup(self._floatingHost) end
     if self._category then
@@ -13555,8 +13637,8 @@ function toggle:_openSettings()
     )
 end
 
-function toggle:Set(val: boolean)
-    self._window._registry:set(self._flag, val)
+function toggle:Set(val: boolean, silent: boolean?)
+    self._window:Set(self._flag, val, silent)
 end
 
 function toggle:Get(): boolean
@@ -14363,7 +14445,7 @@ end
 
 function window.new(framework: any, props: { [string]: any }?)
     props = props or {}
-    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "UI Framework V19")
+    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "SubUI")
     local initialTheme = props.Theme or props.theme or "Original"
     local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
     local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
@@ -15126,6 +15208,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
+        _settingsButton = settingsBtn,
+        _updateButton = updateBtn,
         _commands = {},
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
@@ -15159,7 +15243,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _density = "Standard",
         _collapsed = false,
         _touch = false,
-        _animations = true,
+        _animations = props.Animations ~= false and props.animations ~= false,
         Unloaded = false,
         Flags = setmetatable({}, {
             __index = function(_, key: string)
@@ -15439,7 +15523,7 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
-            if keyName and not self._capturingKey and self._keybinds then
+            if keyName and self._keybinds then
                 for _, kb in ipairs(self._keybinds) do
                     if kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
@@ -15635,11 +15719,14 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     }
     table.insert(self._controlEntries, entry)
     instance.own(row, function()
+        local recent = table.find(self._recentSearches, entry)
+        if recent then table.remove(self._recentSearches, recent) end
         local idx = table.find(self._controlEntries, entry)
         if idx then table.remove(self._controlEntries, idx) end
         if flag and self._entriesByFlag[flag] == entry then
             self._entriesByFlag[flag] = nil
             self._registry:unregister(flag)
+            self._pins[flag] = nil
         end
         if grp and grp._elements then
             local i = table.find(grp._elements, elem)
@@ -15817,7 +15904,12 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
     local entry = entryOverride or self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     local tb = self._themeBinder
-    instance.setDisabled(entry.row, disabled)
+    if entry.elem then entry.elem.Locked = disabled end
+    if entry.elem and entry.elem._setDisabled then
+        entry.elem._setDisabled(disabled)
+    else
+        instance.setDisabled(entry.row, disabled)
+    end
     if disabled then
         if not entry._disabledOverlay then
             local blocker = instance.create("TextButton", {
@@ -16005,6 +16097,18 @@ function window:_finalizeTabSelection()
     end
 end
 
+function window:GetConfigManager()
+    return self._configManager
+end
+
+function window:OpenSettings(page: string?)
+    return self._popover:OpenSettings(self._settingsButton, page)
+end
+
+function window:OpenUpdates()
+    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version))
+end
+
 function window:LoadConfiguration()
     self:_finalizeTabSelection()
     if self._configManager then
@@ -16012,7 +16116,12 @@ function window:LoadConfiguration()
     end
 end
 
-function window:CreateCategory(name: string, iconInput: (string | number)?)
+function window:CreateCategory(name: any, iconInput: (string | number)?)
+    if typeof(name) == "table" then
+        iconInput = name.Icon or name.icon or iconInput
+        name = name.Title or name.title or name.Name or name.name
+    end
+    name = tostring(name or "Category")
     local tb = self._themeBinder
     local order = self._navOrderCounter
     self._navOrderCounter += 1
@@ -16182,6 +16291,7 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
         table.insert(catObj._tabs, t)
         table.insert(self._tabs, t)
+        self:_registerNavigationTab(t)
         local pendingTab = self._pendingSelectedTab
         if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
             self._pendingSelectedTab = nil
@@ -16372,6 +16482,7 @@ function window:DockPanel(panel: any, edge: string, size: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
@@ -16421,6 +16532,7 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     t._navBtn.LayoutOrder = self._navOrderCounter
     self._navOrderCounter += 1
     table.insert(self._tabs, t)
+    self:_registerNavigationTab(t)
     if self._collapsed then
         t:_setCollapsed(true)
     end
@@ -16464,6 +16576,12 @@ function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?
     local index = 1
     local options = opts or {}
     local tour: any = {}
+    local finished = false
+    local function finish(reason)
+        if finished then return end
+        finished = true
+        if options.OnFinish then pcall(options.OnFinish, reason) end
+    end
     local function emitStep()
         local step = steps[index]
         if not step then return end
@@ -16472,11 +16590,12 @@ function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?
     end
     function tour:GetStep() return index end
     function tour:Next()
-        if index < #steps then index += 1; emitStep() else if options.OnFinish then pcall(options.OnFinish, "completed") end end
+        if finished then return end
+        if index < #steps then index += 1; emitStep() else finish("completed") end
     end
-    function tour:Previous() index = math.max(1, index - 1); emitStep() end
-    function tour:Cancel() if options.OnFinish then pcall(options.OnFinish, "cancelled") end end
-    emitStep()
+    function tour:Previous() if finished then return end; index = math.max(1, index - 1); emitStep() end
+    function tour:Cancel() finish("cancelled") end
+    if #steps == 0 then finish("completed") else emitStep() end
     return tour
 end
 
@@ -16505,7 +16624,7 @@ function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end
 function window:GetFlag(flag: string): any return self._registry:get(flag) end
-function window:SetFlag(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:SetFlag(flag: string, value: any, silent: boolean?): any return self:Set(flag, value, silent) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
@@ -16549,11 +16668,18 @@ function window:_ensureFocusNavigator()
     return self._focusNavigator
 end
 
+function window:_registerNavigationTab(t)
+    if not self._keyboardNavigation then return end
+    local scope = self._scope:child("navigation-tab")
+    self:_ensureFocusNavigator():RegisterGroup(scope, {t._navBtn}, "tabs")
+    instance.own(t._navBtn, function() scope:clean() end)
+end
+
 function window:EnableKeyboardNavigation()
     local nav = self:_ensureFocusNavigator()
     if not self._keyboardNavigation then
         self._keyboardNavigation = true
-        for _, t in ipairs(self._tabs) do nav:RegisterGroup(self._scope, {t._navBtn}, "tabs") end
+        for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
     end
     return nav
 end
@@ -16746,7 +16872,7 @@ SubUI = {
     },
     Notifier = {
         new = function(props: any)
-            SubUI:Notify(props)
+            return SubUI:Notify(props)
         end,
     },
     Components = {
@@ -16874,7 +17000,7 @@ end
 
 function SubUI:Notify(props: any)
     if self._activeWindow then
-        self._activeWindow:Notify(props)
+        return self._activeWindow:Notify(props)
     end
 end
 
@@ -17415,7 +17541,7 @@ function componentDescriptor.mountWithBoundary(
     local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps or {})
     local onError = props.OnError or props.onError
     local lazy = props.Lazy == true or props.lazy == true
-    local flag = props.Flag or props.flag
+    local flag = nil :: string?
 
     local spec = if desc.flagSpec then desc.flagSpec(props) else nil
     local reg = nil :: any
@@ -17423,7 +17549,10 @@ function componentDescriptor.mountWithBoundary(
     reg = placeholderCtx.registry
 
     if spec and reg and typeof(reg.register) == "function" then
+        flag = spec.flag or props.Flag or props.flag
+        spec.flag = flag
         reg:register(spec)
+        logicalScope:add(function() reg:unregister(flag) end)
     end
 
     local state = "Unmounted" -- "Unmounted" | "Mounted" | "Recovering" | "Failed"
@@ -17438,6 +17567,14 @@ function componentDescriptor.mountWithBoundary(
             pcall(onError, { source = source, message = tostring(msg) })
         end
     end
+
+    local function updateView(value)
+        if currentView and currentView.update then
+            local ok, err = pcall(currentView.update, value)
+            if not ok then reportError("internal", tostring(err)) end
+        end
+    end
+    if flag then logicalScope:add(reg:on(flag, updateView)) end
 
     local function clearPlaceholder()
         if placeholderInst then
@@ -17500,8 +17637,9 @@ function componentDescriptor.mountWithBoundary(
                 currentViewScope:track("instance", currentView.root)
             end
             state = "Mounted"
-            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.registerGroup) == "function" then
-                ctx.focusNavigator:registerGroup(currentViewScope, currentView.focusables)
+            if flag then updateView(reg:get(flag)) end
+            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.RegisterGroup) == "function" then
+                ctx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
             end
             return true
         end
@@ -17524,8 +17662,9 @@ function componentDescriptor.mountWithBoundary(
                     currentViewScope:track("instance", currentView.root)
                 end
                 state = "Mounted"
-                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.registerGroup) == "function" then
-                    rCtx.focusNavigator:registerGroup(currentViewScope, currentView.focusables)
+                if flag then updateView(reg:get(flag)) end
+                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.RegisterGroup) == "function" then
+                    rCtx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
                 end
                 return true
             end
@@ -17597,6 +17736,9 @@ function componentDescriptor.mountWithBoundary(
         end
     end
 
+    if placeholderCtx.parent and placeholderCtx.parent.Destroying then
+        logicalScope:add(placeholderCtx.parent.Destroying:Connect(function() handle:Destroy() end))
+    end
     return handle
 end
 
@@ -20064,6 +20206,12 @@ function configManager:CreateConfig(name: string, allowOverwrite: boolean?): (bo
     if self:HasConfig(target) and allowOverwrite ~= true then
         return false, "already_exists"
     end
+    -- A first named save consumes the unsaved workspace. Only flush an
+    -- existing profile, otherwise SaveNow would invent a second "Default".
+    if self._enabled and self._dirty and self:HasConfig(self:GetActiveProfile()) then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local prevEntry = self._doc.profiles[target]
     local prevActive = self._doc.activeProfile
     self._doc.profiles[target] = self:_buildActiveProfilePayload()
@@ -20090,6 +20238,10 @@ function configManager:OverwriteConfig(name: string): (boolean, string?)
     local target = normalizedOrErr
     if not self:HasConfig(target) then
         return false, "config_not_found"
+    end
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
     end
     local prevEntry = self._doc.profiles[target]
     self._doc.profiles[target] = self:_buildActiveProfilePayload()
@@ -20210,6 +20362,10 @@ function configManager:LoadConfigByName(name: string, opts: { silentCallback: bo
 end
 
 function configManager:ExportConfigJson(name: string): (boolean, string?, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, nil, err end
+    end
     local profileData = self._doc.profiles[name]
     if not profileData then
         return false, nil, "config_not_found"
@@ -20283,30 +20439,48 @@ function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?
         if typeof(prof) ~= "table" then
             return false, nil, "JSON contains no valid config profile"
         end
-        return true, prof, nil
+        decoded = prof
     end
-    if typeof(decoded.flags) == "table" or typeof(decoded.ui) == "table" then
-        return true, decoded, nil
+    local controls = decoded.controls or decoded.flags
+    if controls == nil and typeof(decoded.ui) == "table" then controls = {} end
+    if typeof(controls) ~= "table" then return false, nil, "Invalid config controls" end
+    for key in pairs(controls) do
+        if typeof(key) ~= "string" or key == "" then return false, nil, "Invalid flag name" end
     end
-    return false, nil, "Unrecognized SubUI config schema"
+    return true, {
+        controls = deserializeValue(controls),
+        workspace = validateWorkspace(decoded.workspace or decoded.ui),
+        updatedAt = tonumber(decoded.updatedAt) or 0,
+    }, nil
 end
 
 function configManager:ImportConfigJson(targetName: string, rawJson: string): (boolean, string?)
-    local okName, cleanName, nameErr = self:ValidateConfigName(targetName)
+    local okName, cleanName = self:ValidateConfigName(targetName)
     if not okName or not cleanName then
-        return false, nameErr or "invalid_name"
+        return false, cleanName or "invalid_name"
     end
     local okVal, profileData, valErr = self:ValidateConfigJson(rawJson)
     if not okVal or not profileData then
         return false, valErr or "invalid_json"
     end
-    self._doc.profiles[cleanName] = cloneTable(profileData)
-    self:_syncWindowProfileCache()
-    self:MarkDirty()
-    local okSave, saveErr = self:SaveNow(true)
-    if not okSave then
-        return false, saveErr
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
     end
+    local old, workspace = self._doc.profiles[cleanName], self._doc.workspace
+    local active = self._doc.activeProfile == cleanName
+    self._doc.profiles[cleanName] = cloneTable(profileData)
+    if active then self._doc.workspace = cloneTable(profileData.workspace) end
+    if self._enabled then
+        -- SaveNow would capture live values over the newly imported profile.
+        local ok, err = self:_writeDocument(true)
+        if not ok then
+            self._doc.profiles[cleanName], self._doc.workspace = old, workspace
+            return false, err
+        end
+    end
+    self:_syncWindowProfileCache()
+    if active then self._window:_applyLoadedProfile(profileData, { silentCallback = false }) end
     return true, nil
 end
 
@@ -21008,8 +21182,7 @@ function focusNavigator:RegisterGroup(groupScope: any, focusables: { GuiObject }
             local idx = table.find(self._groups, entry)
             if idx then table.remove(self._groups, idx) end
             if self._current and table.find(focusables, self._current) then
-                self._current = nil
-                self:_syncRingBounds()
+                self:SetFocus(nil)
             end
         end)
     end
@@ -21028,8 +21201,7 @@ function focusNavigator:PopOverlay()
     if top and top.prevFocus and isTargetValid(top.prevFocus) then
         self:SetFocus(top.prevFocus)
     else
-        self._current = nil
-        self:_syncRingBounds()
+        self:SetFocus(nil)
     end
 end
 
@@ -23202,6 +23374,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     if not assetId then
         return nil
     end
+    local roleSize = if props then icons.roleSize(props.Role) else nil
     local isCustom = icons.isCustomAsset(icon)
     local parentInst = if props then props.Parent else nil
     local sec = runtime.Security
@@ -23226,7 +23399,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     end
 
     if useZeroAsset and ((not isCustom) or isSecure) then
-        local sizePx = 14
+        local sizePx = roleSize or 14
         if props and props.Size and (typeof(props.Size) == "UDim2" or typeof(props.Size) == "table") then
             local s = props.Size :: any
             if s.X and typeof(s.X.Offset) == "number" and s.X.Offset > 0 then
@@ -23242,7 +23415,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
             TextXAlignment = Enum.TextXAlignment.Center,
             TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
+            Size = UDim2.fromOffset(roleSize or 18, roleSize or 18),
         }
         if props then
             for k, v in pairs(props) do
@@ -23265,7 +23438,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
         Image = assetId,
         ImageColor3 = if isCustom then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(221, 221, 221),
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(roleSize or 18, roleSize or 18),
         ScaleType = Enum.ScaleType.Fit,
     }
     if props then
@@ -24015,18 +24188,21 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
         local listSize = listLayout.AbsoluteContentSize
         local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
         local content = if target.Visible then (measured + pad) else 0
-        if target.Visible then
-            local visibleHeight = 0
+        -- A native measurement already excludes hidden rows. Only estimate
+        -- while the engine has not yet measured this layout.
+        if target.Visible and measured <= 0 then
+            local horizontal = listLayout.FillDirection == Enum.FillDirection.Horizontal
+            local total, count = 0, 0
             for _, state in pairs(childStates) do
                 if state.visible then
-                    visibleHeight += state.height
-                else
-                    -- UIListLayout implementations may retain invisible
-                    -- children in AbsoluteContentSize.
-                    content -= state.height
+                    total = if horizontal then math.max(total, state.height) else total + state.height
+                    count += 1
                 end
             end
-            if content <= 0 and visibleHeight > 0 then content = visibleHeight + pad end
+            if count > 1 and not horizontal and listLayout:IsA("UIListLayout") then
+                total += (count - 1) * (listLayout.Padding.Offset or 0)
+            end
+            content = total + pad
         end
         local height = math.max(0, math.ceil(content))
         if target.AutomaticSize ~= Enum.AutomaticSize.None then
@@ -26252,7 +26428,7 @@ function registry:isPersistent(flag: string): boolean
 end
 
 function registry:get(flag: string): any
-    return self._values[flag]
+    return cloneValue(self._values[flag])
 end
 
 function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta)?): any
@@ -26265,8 +26441,8 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
 
     local validated = self:validate(spec, value)
     local old = self._values[flag]
-    if self._activeFlags[flag] then return old end
-    self._values[flag] = validated
+    if self._activeFlags[flag] then return cloneValue(old) end
+    self._values[flag] = cloneValue(validated)
 
     if not silent and (force or not valuesEqual(old, validated)) then
         self._activeFlags[flag] = true
@@ -26388,7 +26564,7 @@ function registry:_notify(changedSet: { [string]: boolean })
             local hitFlags: { string } = {}
             local vals: { [string]: any } = {}
             for _, f in ipairs(sub.flags) do
-                vals[f] = self._values[f]
+                vals[f] = cloneValue(self._values[f])
                 if changedSet[f] then
                     table.insert(hitFlags, f)
                 end
@@ -26405,31 +26581,31 @@ function registry:validateStrict(spec: ControlSpec, val: any): (boolean, any, st
         return false, nil, "unknown_flag"
     end
     local t = spec.type
-    if t == "boolean" or t == "toggle" or t == "checkbox" then
+    if t == "boolean" or t == "toggle" or t == "checkbox" or t == "check" then
         if typeof(val) ~= "boolean" then
             return false, nil, "expected_boolean"
         end
         return true, val, nil
-    elseif t == "number" or t == "slider" then
+    elseif t == "number" or t == "slider" or t == "range" or t == "progress" or t == "stepper" then
         if typeof(val) ~= "number" or val ~= val or val == math.huge or val == -math.huge then
             return false, nil, "invalid_number"
         end
         if spec.min and val < spec.min then return false, nil, "below_min" end
         if spec.max and val > spec.max then return false, nil, "above_max" end
-        return true, val, nil
-    elseif t == "string" or t == "input" or t == "dropdown" or t == "segmented" then
+        return true, self:validate(spec, val), nil
+    elseif t == "string" or t == "input" or t == "dropdown" or t == "segmented" or t == "select" or t == "segment" or t == "text" or t == "radio" then
         if typeof(val) ~= "string" then
             return false, nil, "expected_string"
         end
-        if spec.options and #spec.options > 0 and not table.find(spec.options, val) then
+        if spec.options and #spec.options > 0 and not table.find(spec.options, val) and not (val == "" and (t == "select" or t == "radio")) then
             return false, nil, "invalid_option"
         end
         return true, val, nil
-    elseif t == "multi" or t == "table" then
+    elseif t == "multi" or t == "table" or t == "checks" or t == "priority" or t == "tags" or t == "dual" then
         if typeof(val) ~= "table" then
             return false, nil, "expected_table"
         end
-        return true, cloneValue(val), nil
+        return true, cloneValue(self:validate(spec, val)), nil
     end
     return true, self:validate(spec, val), nil
 end
@@ -26496,7 +26672,7 @@ function registry:transaction(fn: (tx: any) -> ()): (boolean, string?)
     for _, item in ipairs(staged) do
         local old = self._values[item.flag]
         if not valuesEqual(old, item.value) then
-            self._values[item.flag] = item.value
+            self._values[item.flag] = cloneValue(item.value)
             table.insert(changedList, { flag = item.flag, old = old, new = item.value })
             changedSet[item.flag] = true
         end
@@ -29632,6 +29808,7 @@ export type ThemeBinder = {
 function themeBinder.new(): ThemeBinder
     local self = setmetatable({
         _bindings = {} :: { Binding },
+        _byInstance = setmetatable({}, {__mode = "k"}),
         _callbacks = {} :: { (palette: { [string]: any }) -> () },
         _currentPalette = nil :: { [string]: any }?,
     }, themeBinder)
@@ -29648,6 +29825,18 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
         end
     end
     local bindings = self._bindings
+    local map = self._byInstance[inst] or {}
+    self._byInstance[inst] = map
+    local previous = map[resolvedProp]
+    if previous and previous._idx then
+        previous.token = token
+        if self._currentPalette and self._currentPalette[token] then
+            runtime.cancelTweens(inst, { [resolvedProp] = true })
+            local target: any = inst
+            target[resolvedProp] = self._currentPalette[token]
+        end
+        return
+    end
     local idx = #bindings + 1
     local binding: Binding = {
         instance = inst,
@@ -29655,6 +29844,7 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
         token = token,
         _idx = idx,
     }
+    map[resolvedProp] = binding
     bindings[idx] = binding
     binding.cleanup = inst.Destroying:Connect(function()
         local pos = binding._idx
@@ -29780,6 +29970,7 @@ function themeBinder:destroy()
     for _, binding in ipairs(self._bindings) do
         if binding.cleanup then binding.cleanup:Disconnect() end
     end
+    table.clear(self._byInstance)
     table.clear(self._bindings)
     table.clear(self._callbacks)
     self._currentPalette = nil
@@ -30744,14 +30935,15 @@ local plan = home:CreateSection({Title = "Reading session", Id = "session", Colu
 local focus = plan:CreateToggle({
     Title = "Focus mode", Flag = "focus", Default = false,
     Description = "Use a quieter reading layout.", Tooltip = "Star this control to keep it in Favorites.",
-    Settings = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}},
+    Settings = {Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}},
 })
 local pages = plan:CreateSlider({Title = "Page goal", Flag = "pages", Min = 1, Max = 100, Default = 20})
 plan:CreateDual({Title = "Page range", Flag = "range", Min = 1, Max = 200, Default = {12, 32}})
 plan:CreateInput({Title = "Timer", Flag = "minutes", Mode = "number", Default = 25, Scrubbable = true,
     Units = {{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}})
 plan:CreateTextbox({Title = "Bookmark", Flag = "bookmark", Default = "Chapter one", Persist = true})
-plan:AddKeybind("markKey", "Mark a page", {key = "F8", mode = "Toggle"}, nil, function() note("Page marked") end)
+plan:CreateKeybind({Title = "Mark a page", Flag = "markKey", Default = {key = "F8", mode = "Press"},
+    OnActivated = function() note("Page marked") end})
 plan:CreateCheckbox({Title = "Take notes", Flag = "notes", Default = true})
 plan:CreateColorPicker({Title = "Highlight color", Flag = "highlight", Default = Color3.fromRGB(136, 175, 163)})
 local meter = home:CreateGroup({Title = "Session progress", Column = "Right", PanelId = "meter"})
@@ -30828,6 +31020,12 @@ local options = setup:CreateSection({Title="Appearance", Column="Full"})
 options:CreateDropdown({Title="Theme", Flag="appearance", Options={"Original","Obsidian","Graphite","Midnight","Titanium","Porcelain"},
     Default="Original", Persist=false, Callback=function(name) win:SetTheme(name) end})
 options:CreateButton({Title="Theme Studio", ButtonText="Edit", Callback=function() win:OpenThemeStudio() end})
+options:CreateButton({Title="Profiles", ButtonText="Manage", Callback=function() win:OpenSettings("Configs") end})
+options:CreateButton({Title="Release notes", ButtonText="Open", Callback=function() win:OpenUpdates() end})
+options:CreateButton({Title="Bookmark", ButtonText="Edit", Callback=function()
+    win:CreateModal({Title="Bookmark", Input={Default=win:Get("bookmark")},
+        OnConfirm=function(value) win:Set("bookmark", value) end})
+end})
 options:CreateParagraph({Title="Saved workspaces", Text="Open the settings gear to manage configs and autoload. Right-click a control for its context menu."})
 options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=function()
     local report = win:CollectUIDiagnostics({Layout=true, Contrast=true})
@@ -30835,6 +31033,7 @@ options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=functi
 end})
 options:CreateButton({Title="Hide workspace", ButtonText="Hide", Callback=function() win:SetVisible(false) end})
 options:CreateInlineConfirm({Title="Close workspace", ButtonText="Unload", Callback=function() stop(); win:Unload() end})
+win:LoadConfiguration()
 home:Select()
 win:Notify({Title="Reading desk",Content="Use the star to save your favorite controls.",Actions={{Title="Review", Callback=function() review:Select() end}}})
 return win

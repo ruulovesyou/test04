@@ -363,7 +363,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function dualSlider:Set(val: { number }) self._window._registry:set(self._flag, val) end
+function dualSlider:Set(val: { number }, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function dualSlider:Get(): { number } return self._window._registry:get(self._flag) end
 
 return dualSlider

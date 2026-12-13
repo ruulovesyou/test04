@@ -1603,7 +1603,8 @@ function popover:CreateModal(options: { [string]: any })
         if modalState._closed then return end
         local val: string? = if inputBox then inputBox.Text else nil
         if inputBox and typeof(options.Input) == "table" and typeof(options.Input.Validate) == "function" then
-            local okVal, errOrNorm = options.Input.Validate(val or "")
+            local called, okVal, errOrNorm = pcall(options.Input.Validate, val or "")
+            if not called then modalState:SetError("Validation failed") return end
             if not okVal then
                 modalState:SetError(tostring(errOrNorm or "Invalid input"))
                 return

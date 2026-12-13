@@ -72,7 +72,7 @@ SubUI = {
     },
     Notifier = {
         new = function(props: any)
-            SubUI:Notify(props)
+            return SubUI:Notify(props)
         end,
     },
     Components = {
@@ -200,7 +200,7 @@ end
 
 function SubUI:Notify(props: any)
     if self._activeWindow then
-        self._activeWindow:Notify(props)
+        return self._activeWindow:Notify(props)
     end
 end
 

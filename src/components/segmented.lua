@@ -156,7 +156,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function segmented:Set(val: string) self._window._registry:set(self._flag, val) end
+function segmented:Set(val: string, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function segmented:Get(): string return self._window._registry:get(self._flag) end
 
 -- Inline Nested Sub-Tabs card container (e.g. [General | Advanced])
@@ -274,17 +274,31 @@ instance.own(holder, tb:onChange(function()
         _window = window,
     }
 
+    local groups = {}
+    parentGroup._nestedGroups = parentGroup._nestedGroups or {}
     function nestedObj:GetTab(name: string)
-        local page = pages[name] or pages[tabsList[1]]
+        if not pages[name] then name = tabsList[1] end
+        if groups[name] then return groups[name] end
+        local page = pages[name]
         local proxy = setmetatable({
             _container = page,
+            _elements = {}, _nestedGroups = {},
             _tab = parentGroup._tab,
             _window = window,
             _title = parentGroup._title,
         }, { __index = parentGroup })
+        groups[name] = proxy
+        table.insert(parentGroup._nestedGroups, proxy)
         return proxy
     end
-
+    function nestedObj:Destroy() holder:Destroy() end
+    instance.own(holder, function()
+        for _, child in pairs(groups) do
+            local idx = table.find(parentGroup._nestedGroups, child)
+            if idx then table.remove(parentGroup._nestedGroups, idx) end
+        end
+        table.clear(groups)
+    end)
     return nestedObj
 end
 

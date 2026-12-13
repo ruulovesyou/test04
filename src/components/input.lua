@@ -452,7 +452,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             if num and num == num and num ~= math.huge and num ~= -math.huge then
                 local clamped = snapNumber(num)
                 if typeof(validator) == "function" then
-                    local okVal, errMsg = validator(clamped)
+                    local called, okVal, errMsg = pcall(validator, clamped)
+                    if not called then setError("Validation failed") return end
                     if okVal == false then
                         setError(tostring(errMsg or "Invalid value"))
                         return
@@ -473,7 +474,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             end
         else
             if typeof(validator) == "function" then
-                local okVal, errMsg = validator(candidate)
+                local called, okVal, errMsg = pcall(validator, candidate)
+                if not called then setError("Validation failed") return end
                 if okVal == false then
                     setError(tostring(errMsg or "Invalid input"))
                     return
@@ -642,7 +644,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function input:Set(val: any) self._window._registry:set(self._flag, val) end
+function input:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function input:Get(): any return self._window._registry:get(self._flag) end
 function input:SetError(msg: string?)
     if self._setError then

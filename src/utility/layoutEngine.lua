@@ -51,18 +51,21 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
         local listSize = listLayout.AbsoluteContentSize
         local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
         local content = if target.Visible then (measured + pad) else 0
-        if target.Visible then
-            local visibleHeight = 0
+        -- A native measurement already excludes hidden rows. Only estimate
+        -- while the engine has not yet measured this layout.
+        if target.Visible and measured <= 0 then
+            local horizontal = listLayout.FillDirection == Enum.FillDirection.Horizontal
+            local total, count = 0, 0
             for _, state in pairs(childStates) do
                 if state.visible then
-                    visibleHeight += state.height
-                else
-                    -- UIListLayout implementations may retain invisible
-                    -- children in AbsoluteContentSize.
-                    content -= state.height
+                    total = if horizontal then math.max(total, state.height) else total + state.height
+                    count += 1
                 end
             end
-            if content <= 0 and visibleHeight > 0 then content = visibleHeight + pad end
+            if count > 1 and not horizontal and listLayout:IsA("UIListLayout") then
+                total += (count - 1) * (listLayout.Padding.Offset or 0)
+            end
+            content = total + pad
         end
         local height = math.max(0, math.ceil(content))
         if target.AutomaticSize ~= Enum.AutomaticSize.None then

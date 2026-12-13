@@ -465,6 +465,10 @@ end
 
 function tab:Remove()
     local win = self._window
+    if win._studio and win._studio.Tab == self then
+        win._studio:Cancel()
+        return
+    end
     for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
     if self._floatingHost then win._panelManager:UnbindGroup(self._floatingHost) end
     if self._category then

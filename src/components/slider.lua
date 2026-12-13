@@ -621,7 +621,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function slider:Set(val: number) self._window._registry:set(self._flag, val) end
+function slider:Set(val: number, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function slider:Get(): number return self._window._registry:get(self._flag) end
 
 return slider

@@ -284,8 +284,8 @@ function toggle:_openSettings()
     )
 end
 
-function toggle:Set(val: boolean)
-    self._window._registry:set(self._flag, val)
+function toggle:Set(val: boolean, silent: boolean?)
+    self._window:Set(self._flag, val, silent)
 end
 
 function toggle:Get(): boolean

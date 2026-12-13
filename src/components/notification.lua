@@ -52,7 +52,8 @@ function notification:Notify(props: NotifyInput)
             if index then table.remove(queue, index) elseif ticket.handle then ticket.handle.Dismiss() end
         end
         function ticket.IsActive() return not self._destroyed and (table.find(queue, ticket) ~= nil or (ticket.handle ~= nil and ticket.handle.IsActive())) end
-        function ticket.SetProgress(value)
+        function ticket.SetProgress(first, second)
+            local value = second or first
             ticket.value = value
             if ticket.handle then ticket.handle.SetProgress(value) end
         end
@@ -165,7 +166,8 @@ function notification:Notify(props: NotifyInput)
     return {
         Dismiss = dismiss,
         IsActive = function() return not self._destroyed and not dismissed end,
-        SetProgress = function(value: number)
+        SetProgress = function(first: any, second: number?)
+            local value = second or first
             if progressFill then progressFill.Size = UDim2.new(math.clamp(value, 0, 1), 0, 1, 0) end
         end,
         Complete = dismiss,

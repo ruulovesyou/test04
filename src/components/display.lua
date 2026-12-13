@@ -209,6 +209,8 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         if newMin > newMax then newMin, newMax = newMax, newMin end
         self._min = newMin
         self._max = newMax
+        local spec = registry:getSpec(self._flag)
+        spec.min, spec.max = newMin, newMax
         local cur = math.clamp(tonumber(registry:get(self._flag)) or newMin, newMin, newMax)
         registry:set(self._flag, cur)
         renderProgress(cur, false)
@@ -231,7 +233,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         renderProgress(self._val, false)
     end))
 
-    renderProgress(defaultVal, false)
+    renderProgress(registry:get(flag), false)
     instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.DisplayRowHeight))
     end))
@@ -245,7 +247,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     local tb = window._themeBinder
     local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Status")
-    local defaultText = props.Default or props.default or "Idle"
+    local defaultText = props.Default or props.default or props.Text or props.text or "Idle"
     local iconInput = props.Icon or props.icon
     local isCustomIcon = icons.isCustomAsset(iconInput)
 
@@ -369,7 +371,7 @@ instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
-    self:Set(tostring(defaultText))
+    self:Set(tostring(defaultText), if props.Active ~= nil then props.Active else props.active)
     return self
 end
 

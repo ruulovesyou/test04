@@ -1,8 +1,8 @@
 # SubUI V20.0 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-12T17:42:06.069Z
+- **Generated At (UTC):** 2026-12-13T06:50:50.862Z
 - **Runtime:** Node v22.23.5 (win32) + Headless Luau
-- **Checks:** 22 passed | 0 failed | 4 unverified (total 26)
+- **Checks:** 23 passed | 0 failed | 4 unverified (total 27)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
 
 ## Check Matrix
@@ -23,12 +23,13 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1325.28ms |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 2224.47ms |
 | Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=18.0KB, plateau=0.0KB, leaks=0 |
 | Dependency graph | `integration` | **PASSED** | node.exe tests/verify-bundle.mjs (exit 0) |
 | Hash and version parity | `integration` | **PASSED** | node.exe bundle.mjs --check (exit 0) |
 | V20 headless features (8 suites) | `integration` | **PASSED** | node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0) |
-| Recovery and example (10 suites) | `integration` | **PASSED** | node.exe tests/run-recovery.mjs (exit 0) |
+| Recovery and example | `integration` | **PASSED** | node.exe tests/run-recovery.mjs (exit 0) |
+| Guide examples and source index | `integration` | **PASSED** | node.exe tests/check-docs.mjs (exit 0) |
 | Standalone showcase execution | `integration` | **PASSED** | node.exe tests/run-standalone.mjs (exit 0) |
 | Luau syntax | `integration` | **PASSED** | node.exe tests/check-syntax.mjs (exit 0) |
 | Live graphical rendering and native input | `visual_regression` | **UNVERIFIED** | Requires a graphical Roblox client. Mock input is scoped to the headless harness. |
@@ -40,11 +41,11 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard | 7.713 | 9.442 | 81.108 | 28.995 | 13.443 | -3 |
-| Balanced | 5.41 | 7.189 | 88.57 | 25.314 | 12.19 | -3 |
-| Strict | 5.699 | 8.56 | 89.249 | 25.163 | 12.033 | -3 |
+| Standard | 9.908 | 17.574 | 127.901 | 47.25 | 19.279 | -4 |
+| Balanced | 11.201 | 16.537 | 136.973 | 41.757 | 20.634 | -3 |
+| Strict | 7.929 | 13.643 | 132.76 | 40.516 | 18.466 | -2 |
 
-- **60-Cycle + 200-Control Stress:** 1325.27 ms | **Heap Delta:** 18 KB
+- **60-Cycle + 200-Control Stress:** 2224.46 ms | **Heap Delta:** 18 KB
 
 ## Confirmed Defects
 
@@ -66,24 +67,24 @@ _None detected._
 - **Evidence:** `src/components/colorpicker.lua has 904 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-002 [INFO] Large module (949 lines exceeds 800-line maintainability guideline)
+### QA-002 [INFO] Large module (951 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `dropdown` — `src/components/dropdown.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/dropdown.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 949 lines
-- **Evidence:** `src/components/dropdown.lua has 949 lines`
+- **Actual:** 951 lines
+- **Evidence:** `src/components/dropdown.lua has 951 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-003 [INFO] Large module (1981 lines exceeds 800-line maintainability guideline)
+### QA-003 [INFO] Large module (1982 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `popover` — `src/components/popover.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/popover.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1981 lines
-- **Evidence:** `src/components/popover.lua has 1981 lines`
+- **Actual:** 1982 lines
+- **Evidence:** `src/components/popover.lua has 1982 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-004 [INFO] Large module (1487 lines exceeds 800-line maintainability guideline)
@@ -96,14 +97,14 @@ _None detected._
 - **Evidence:** `src/components/settingsModal.lua has 1487 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-005 [INFO] Large module (2366 lines exceeds 800-line maintainability guideline)
+### QA-005 [INFO] Large module (2410 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 2366 lines
-- **Evidence:** `src/components/window.lua has 2366 lines`
+- **Actual:** 2410 lines
+- **Evidence:** `src/components/window.lua has 2410 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-006 [INFO] Large module (981 lines exceeds 800-line maintainability guideline)
@@ -116,14 +117,14 @@ _None detected._
 - **Evidence:** `src/utility/componentStyle.lua has 981 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-007 [INFO] Large module (1309 lines exceeds 800-line maintainability guideline)
+### QA-007 [INFO] Large module (1341 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `configManager` — `src/utility/configManager.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/utility/configManager.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1309 lines
-- **Evidence:** `src/utility/configManager.lua has 1309 lines`
+- **Actual:** 1341 lines
+- **Evidence:** `src/utility/configManager.lua has 1341 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-008 [INFO] Large module (1793 lines exceeds 800-line maintainability guideline)

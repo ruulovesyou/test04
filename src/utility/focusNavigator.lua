@@ -178,8 +178,7 @@ function focusNavigator:RegisterGroup(groupScope: any, focusables: { GuiObject }
             local idx = table.find(self._groups, entry)
             if idx then table.remove(self._groups, idx) end
             if self._current and table.find(focusables, self._current) then
-                self._current = nil
-                self:_syncRingBounds()
+                self:SetFocus(nil)
             end
         end)
     end
@@ -198,8 +197,7 @@ function focusNavigator:PopOverlay()
     if top and top.prevFocus and isTargetValid(top.prevFocus) then
         self:SetFocus(top.prevFocus)
     else
-        self._current = nil
-        self:_syncRingBounds()
+        self:SetFocus(nil)
     end
 end
 

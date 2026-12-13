@@ -21,14 +21,15 @@ local plan = home:CreateSection({Title = "Reading session", Id = "session", Colu
 local focus = plan:CreateToggle({
     Title = "Focus mode", Flag = "focus", Default = false,
     Description = "Use a quieter reading layout.", Tooltip = "Star this control to keep it in Favorites.",
-    Settings = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}},
+    Settings = {Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}},
 })
 local pages = plan:CreateSlider({Title = "Page goal", Flag = "pages", Min = 1, Max = 100, Default = 20})
 plan:CreateDual({Title = "Page range", Flag = "range", Min = 1, Max = 200, Default = {12, 32}})
 plan:CreateInput({Title = "Timer", Flag = "minutes", Mode = "number", Default = 25, Scrubbable = true,
     Units = {{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}})
 plan:CreateTextbox({Title = "Bookmark", Flag = "bookmark", Default = "Chapter one", Persist = true})
-plan:AddKeybind("markKey", "Mark a page", {key = "F8", mode = "Toggle"}, nil, function() note("Page marked") end)
+plan:CreateKeybind({Title = "Mark a page", Flag = "markKey", Default = {key = "F8", mode = "Press"},
+    OnActivated = function() note("Page marked") end})
 plan:CreateCheckbox({Title = "Take notes", Flag = "notes", Default = true})
 plan:CreateColorPicker({Title = "Highlight color", Flag = "highlight", Default = Color3.fromRGB(136, 175, 163)})
 local meter = home:CreateGroup({Title = "Session progress", Column = "Right", PanelId = "meter"})
@@ -105,6 +106,12 @@ local options = setup:CreateSection({Title="Appearance", Column="Full"})
 options:CreateDropdown({Title="Theme", Flag="appearance", Options={"Original","Obsidian","Graphite","Midnight","Titanium","Porcelain"},
     Default="Original", Persist=false, Callback=function(name) win:SetTheme(name) end})
 options:CreateButton({Title="Theme Studio", ButtonText="Edit", Callback=function() win:OpenThemeStudio() end})
+options:CreateButton({Title="Profiles", ButtonText="Manage", Callback=function() win:OpenSettings("Configs") end})
+options:CreateButton({Title="Release notes", ButtonText="Open", Callback=function() win:OpenUpdates() end})
+options:CreateButton({Title="Bookmark", ButtonText="Edit", Callback=function()
+    win:CreateModal({Title="Bookmark", Input={Default=win:Get("bookmark")},
+        OnConfirm=function(value) win:Set("bookmark", value) end})
+end})
 options:CreateParagraph({Title="Saved workspaces", Text="Open the settings gear to manage configs and autoload. Right-click a control for its context menu."})
 options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=function()
     local report = win:CollectUIDiagnostics({Layout=true, Contrast=true})
@@ -112,6 +119,7 @@ options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=functi
 end})
 options:CreateButton({Title="Hide workspace", ButtonText="Hide", Callback=function() win:SetVisible(false) end})
 options:CreateInlineConfirm({Title="Close workspace", ButtonText="Unload", Callback=function() stop(); win:Unload() end})
+win:LoadConfiguration()
 home:Select()
 win:Notify({Title="Reading desk",Content="Use the star to save your favorite controls.",Actions={{Title="Review", Callback=function() review:Select() end}}})
 return win

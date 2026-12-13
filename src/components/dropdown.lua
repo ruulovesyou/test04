@@ -913,7 +913,9 @@ end
 
 -- Preserves still-valid selections when updating available options
 function dropdown:Refresh(newOptions: { string })
-    self._options = newOptions or {}
+    local popup = self._window._popover
+    if popup._anchor == self._trigger then popup:Close() end
+    self._options = table.clone(newOptions or {})
     local reg = self._window._registry
     local current = reg:get(self._flag)
     local preserved: any
@@ -942,7 +944,7 @@ function dropdown:Refresh(newOptions: { string })
     reg:set(self._flag, preserved)
 end
 
-function dropdown:Set(val: any) self._window._registry:set(self._flag, val) end
+function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function dropdown:Get(): any return self._window._registry:get(self._flag) end
 
 return dropdown

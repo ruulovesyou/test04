@@ -2064,6 +2064,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     if not assetId then
         return nil
     end
+    local roleSize = if props then icons.roleSize(props.Role) else nil
     local isCustom = icons.isCustomAsset(icon)
     local parentInst = if props then props.Parent else nil
     local sec = runtime.Security
@@ -2088,7 +2089,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     end
 
     if useZeroAsset and ((not isCustom) or isSecure) then
-        local sizePx = 14
+        local sizePx = roleSize or 14
         if props and props.Size and (typeof(props.Size) == "UDim2" or typeof(props.Size) == "table") then
             local s = props.Size :: any
             if s.X and typeof(s.X.Offset) == "number" and s.X.Offset > 0 then
@@ -2104,7 +2105,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
             TextXAlignment = Enum.TextXAlignment.Center,
             TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
+            Size = UDim2.fromOffset(roleSize or 18, roleSize or 18),
         }
         if props then
             for k, v in pairs(props) do
@@ -2127,7 +2128,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
         Image = assetId,
         ImageColor3 = if isCustom then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(221, 221, 221),
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(roleSize or 18, roleSize or 18),
         ScaleType = Enum.ScaleType.Fit,
     }
     if props then

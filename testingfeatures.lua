@@ -4,7 +4,6 @@ local SubUI = loadstring(game:HttpGet(
 
 local Window = SubUI:CreateWindow({
     Name = "SubUI Dropdown Lab",
-    Subtitle = "V20.0",
     Theme = "Original",
     Size = UDim2.fromOffset(980, 640),
     ConfigurationSaving = { Enabled = false },
@@ -22,16 +21,20 @@ DropdownGroup:CreateDropdown({
 
     Multi = false,
     Search = true,
-    Autocomplete = true,
-    DragOrder = false,
 
     Callback = function(value)
         print("Selected:", value)
     end,
+})
 
+DropdownGroup:CreatePriorityList({
+    Flag = "ex_priority",
+    Title = "Priority",
+    Items = { "Alpha", "Beta", "Gamma", "Delta" },
     OnReorder = function(order)
         print("Priority:", table.concat(order, ", "))
     end,
 })
 
+Window:LoadConfiguration()
 Window:Navigate(Main)

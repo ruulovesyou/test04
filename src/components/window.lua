@@ -57,7 +57,7 @@ end
 
 function window.new(framework: any, props: { [string]: any }?)
     props = props or {}
-    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "UI Framework V19")
+    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "SubUI")
     local initialTheme = props.Theme or props.theme or "Original"
     local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
     local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
@@ -820,6 +820,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
+        _settingsButton = settingsBtn,
+        _updateButton = updateBtn,
         _commands = {},
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
@@ -853,7 +855,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _density = "Standard",
         _collapsed = false,
         _touch = false,
-        _animations = true,
+        _animations = props.Animations ~= false and props.animations ~= false,
         Unloaded = false,
         Flags = setmetatable({}, {
             __index = function(_, key: string)
@@ -1133,7 +1135,7 @@ function window.new(framework: any, props: { [string]: any }?)
         end))
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
-            if keyName and not self._capturingKey and self._keybinds then
+            if keyName and self._keybinds then
                 for _, kb in ipairs(self._keybinds) do
                     if kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
@@ -1329,11 +1331,14 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     }
     table.insert(self._controlEntries, entry)
     instance.own(row, function()
+        local recent = table.find(self._recentSearches, entry)
+        if recent then table.remove(self._recentSearches, recent) end
         local idx = table.find(self._controlEntries, entry)
         if idx then table.remove(self._controlEntries, idx) end
         if flag and self._entriesByFlag[flag] == entry then
             self._entriesByFlag[flag] = nil
             self._registry:unregister(flag)
+            self._pins[flag] = nil
         end
         if grp and grp._elements then
             local i = table.find(grp._elements, elem)
@@ -1511,7 +1516,12 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
     local entry = entryOverride or self._entriesByFlag[flag]
     if not entry or not entry.row then return end
     local tb = self._themeBinder
-    instance.setDisabled(entry.row, disabled)
+    if entry.elem then entry.elem.Locked = disabled end
+    if entry.elem and entry.elem._setDisabled then
+        entry.elem._setDisabled(disabled)
+    else
+        instance.setDisabled(entry.row, disabled)
+    end
     if disabled then
         if not entry._disabledOverlay then
             local blocker = instance.create("TextButton", {
@@ -1699,6 +1709,18 @@ function window:_finalizeTabSelection()
     end
 end
 
+function window:GetConfigManager()
+    return self._configManager
+end
+
+function window:OpenSettings(page: string?)
+    return self._popover:OpenSettings(self._settingsButton, page)
+end
+
+function window:OpenUpdates()
+    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version))
+end
+
 function window:LoadConfiguration()
     self:_finalizeTabSelection()
     if self._configManager then
@@ -1706,7 +1728,12 @@ function window:LoadConfiguration()
     end
 end
 
-function window:CreateCategory(name: string, iconInput: (string | number)?)
+function window:CreateCategory(name: any, iconInput: (string | number)?)
+    if typeof(name) == "table" then
+        iconInput = name.Icon or name.icon or iconInput
+        name = name.Title or name.title or name.Name or name.name
+    end
+    name = tostring(name or "Category")
     local tb = self._themeBinder
     local order = self._navOrderCounter
     self._navOrderCounter += 1
@@ -1876,6 +1903,7 @@ function window:CreateCategory(name: string, iconInput: (string | number)?)
         local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
         table.insert(catObj._tabs, t)
         table.insert(self._tabs, t)
+        self:_registerNavigationTab(t)
         local pendingTab = self._pendingSelectedTab
         if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
             self._pendingSelectedTab = nil
@@ -2066,6 +2094,7 @@ function window:DockPanel(panel: any, edge: string, size: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
@@ -2115,6 +2144,7 @@ function window:CreateTab(propsOrTitle: any, optionalIcon: any)
     t._navBtn.LayoutOrder = self._navOrderCounter
     self._navOrderCounter += 1
     table.insert(self._tabs, t)
+    self:_registerNavigationTab(t)
     if self._collapsed then
         t:_setCollapsed(true)
     end
@@ -2158,6 +2188,12 @@ function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?
     local index = 1
     local options = opts or {}
     local tour: any = {}
+    local finished = false
+    local function finish(reason)
+        if finished then return end
+        finished = true
+        if options.OnFinish then pcall(options.OnFinish, reason) end
+    end
     local function emitStep()
         local step = steps[index]
         if not step then return end
@@ -2166,11 +2202,12 @@ function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?
     end
     function tour:GetStep() return index end
     function tour:Next()
-        if index < #steps then index += 1; emitStep() else if options.OnFinish then pcall(options.OnFinish, "completed") end end
+        if finished then return end
+        if index < #steps then index += 1; emitStep() else finish("completed") end
     end
-    function tour:Previous() index = math.max(1, index - 1); emitStep() end
-    function tour:Cancel() if options.OnFinish then pcall(options.OnFinish, "cancelled") end end
-    emitStep()
+    function tour:Previous() if finished then return end; index = math.max(1, index - 1); emitStep() end
+    function tour:Cancel() finish("cancelled") end
+    if #steps == 0 then finish("completed") else emitStep() end
     return tour
 end
 
@@ -2199,7 +2236,7 @@ function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._
 function window:Get(flag: string): any return self._registry:get(flag) end
 function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end
 function window:GetFlag(flag: string): any return self._registry:get(flag) end
-function window:SetFlag(flag: string, value: any): any return self._registry:set(flag, value) end
+function window:SetFlag(flag: string, value: any, silent: boolean?): any return self:Set(flag, value, silent) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
 function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
@@ -2243,11 +2280,18 @@ function window:_ensureFocusNavigator()
     return self._focusNavigator
 end
 
+function window:_registerNavigationTab(t)
+    if not self._keyboardNavigation then return end
+    local scope = self._scope:child("navigation-tab")
+    self:_ensureFocusNavigator():RegisterGroup(scope, {t._navBtn}, "tabs")
+    instance.own(t._navBtn, function() scope:clean() end)
+end
+
 function window:EnableKeyboardNavigation()
     local nav = self:_ensureFocusNavigator()
     if not self._keyboardNavigation then
         self._keyboardNavigation = true
-        for _, t in ipairs(self._tabs) do nav:RegisterGroup(self._scope, {t._navBtn}, "tabs") end
+        for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
     end
     return nav
 end

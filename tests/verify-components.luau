@@ -237,6 +237,7 @@ local function makeInstance(className)
         __index = function(_, k) return methods[k] or events[k] or props[k] end,
         __newindex = function(self, k, v)
             if type(k) == "string" and k:sub(1, 1) == "_" then error("Unknown Instance field " .. k) end
+            if k == "Role" and (className == "ImageLabel" or className == "TextLabel") then error("Role is not a Roblox property") end
             if k == "Wraps" then error("Wraps unavailable") end
             if k == "Parent" then
                 local oldP = props.Parent

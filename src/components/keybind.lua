@@ -367,6 +367,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         capturing = false
         pulseToken += 1
         window._capturingKey = false
+        window._cancelKeyCapture = nil
         if captureConn then
             captureConn:Disconnect()
             captureConn = nil
@@ -386,6 +387,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
             return
         end
+        if window._cancelKeyCapture then window._cancelKeyCapture() end
+        window._cancelKeyCapture = stopCapture
         capturing = true
         window._capturingKey = true
         keyDisplay.Text = "Press a key..."
@@ -579,9 +582,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
     -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
     local held = false
+    local function releaseHold()
+        if not held then return end
+        held = false
+        if onActivated then pcall(onActivated, false) end
+    end
+    instance.own(row, releaseHold)
     local kbEntry = {
         onInputBegan = function(keyName: string)
-            if capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            if held or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local cur = registry:get(flag)
             if cur and typeof(cur.key) == "string" and matchesBinding(keyName, cur.key) then
                 if cur.mode == "Toggle" then
@@ -614,6 +623,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, registry:on(flag, function(val, old, meta)
+        releaseHold()
         syncTextFromRegistry()
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
@@ -629,7 +639,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     return self
 end
 
-function keybind:Set(val: { key: string, mode: string } | string) self._window._registry:set(self._flag, val) end
+function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?) self._window:Set(self._flag, val, silent) end
 function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
 
 return keybind

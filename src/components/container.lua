@@ -13,16 +13,24 @@ local function createProxyGroup(parentGroup: any, frame: Frame)
         _window = parentGroup._window,
         _tab = parentGroup._tab,
         _container = frame,
-        _elements = parentGroup._elements,
+        _elements = {},
         _nestedGroups = {},
     }, { __index = parentGroup })
+    parentGroup._nestedGroups = parentGroup._nestedGroups or {}
+    table.insert(parentGroup._nestedGroups, proxy)
+    function proxy:Destroy() frame:Destroy() end
+    proxy.Remove = proxy.Destroy
+    instance.own(frame, function()
+        local idx = table.find(parentGroup._nestedGroups, proxy)
+        if idx then table.remove(parentGroup._nestedGroups, idx) end
+    end)
     return proxy
 end
 
 function container.newStack(parentGroup: any, props: { [string]: any }?)
     local p = props or {}
     local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
-    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
     local align = p.Align or "Start"
     local overflow = p.Overflow or "Clip"
 
@@ -74,8 +82,24 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
                 row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
             end
         end
-        instance.own(frame, frame.ChildAdded:Connect(distribute))
-        instance.own(frame, frame.ChildRemoved:Connect(distribute))
+        local watchers = {}
+        local function forget(child)
+            if watchers[child] then watchers[child]:Disconnect() end
+            watchers[child] = nil
+        end
+        instance.own(frame, frame.ChildAdded:Connect(function(child)
+            if not child:IsA("GuiObject") then return end
+            forget(child)
+            watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
+            distribute()
+        end))
+        instance.own(frame, frame.ChildRemoved:Connect(function(child)
+            forget(child)
+            distribute()
+        end))
+        instance.own(frame, function()
+            for child in pairs(watchers) do forget(child) end
+        end)
     end
     local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
     if p.Wrap == true then
@@ -99,7 +123,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
     local minCellW = if typeof(p.MinCellWidth) == "number" then math.max(40, p.MinCellWidth) else 160
     local maxCols = if typeof(p.MaxColumns) == "number" then math.max(1, math.floor(p.MaxColumns)) else 3
     local cellH = if typeof(p.CellHeight) == "number" then math.max(20, p.CellHeight) else 36
-    local gap = if typeof(p.Gap) == "number" then p.Gap else 6
+    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
     local overflow = p.Overflow or "Clip"
 
     local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
@@ -126,7 +150,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         if w <= 0 then return end
         local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
         local cellW = math.floor((w - gap * (cols - 1)) / cols)
-        local nextCellSize = UDim2.fromOffset(math.max(40, cellW), cellH)
+        local nextCellSize = UDim2.fromOffset(math.max(1, cellW), cellH)
         if gridLayout.CellSize ~= nextCellSize then
             gridLayout.CellSize = nextCellSize
         end
