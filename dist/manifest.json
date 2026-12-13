@@ -1,8 +1,8 @@
 {
   "exampleSha256": "80136124e600300b4961986a11b4ea05cd8cf566031a97b1ee0595a889fe8443",
-  "showcaseSha256": "7f641cbe610e4819d1c5b01d4d4e36c36131898608647249d5ed1ae81a8e537f",
+  "showcaseSha256": "380b5219a4b92708e5cf66684fb105e58dc8b2b7713ff92af4a9a9bb581ea9a2",
   "version": "20.0",
-  "bundleSha256": "1cc89b503b099c40af8735b9fe6e353a568aa9f9a954c8d2d960b64159ed1ec5",
+  "bundleSha256": "3ddefa3ff1ad9791302db645f274460436a41be7e9a6afb872f8a6314381926a",
   "modules": [
     {
       "id": "src/components/autocomplete",
@@ -108,7 +108,7 @@
     },
     {
       "id": "src/components/dropdown",
-      "sha256": "d5ccdde103d4ddc3f7cd9daddac3237efeb152063ce5a6f2bd676f80d9f28754",
+      "sha256": "24d1e5781aba353e595b89550d246f39b088c33dcd6b3e093352330becfcfcf7",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",

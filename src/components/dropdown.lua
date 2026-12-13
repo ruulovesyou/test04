@@ -883,7 +883,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                 for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
                                 table.clear(dragConns)
                                 for _, item in ipairs(rowItems) do runtime.cancelTweens(item.btn, { Position = true }) end
-                                optsLayout.Enabled = true
+                                optsLayout.Parent = optsHolder
                                 manualLayout = false
                                 dragging = false
                                 activeInput = nil
@@ -928,7 +928,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     moved = true
                                     suppressClick = true
                                     if not manualLayout then
-                                        optsLayout.Enabled = false
+                                        optsLayout.Parent = nil
                                         manualLayout = true
                                     end
                                     local top = optsHolder.AbsolutePosition.Y
@@ -995,7 +995,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                             runtime.cancelTweens(optBtn, { Position = true })
                                             local snap = runtime.tween(optBtn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = snapPosition }, window._animations)
                                             local function finishLayout()
-                                                optsLayout.Enabled = true
+                                                optsLayout.Parent = optsHolder
                                                 manualLayout = false
                                                 if table.concat(committed, "\0") ~= table.concat(existing, "\0") then registry:set(flag, committed) end
                                             end
