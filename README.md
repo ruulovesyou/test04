@@ -2,7 +2,7 @@
 
 # SubUI V19.1
 
-**Borderless monochrome Roblox Luau UI library — modular, zero-asset capable, and built for real-time workflows.**
+**Borderless monochrome Roblox Luau UI library modular, zero-asset capable, and built for real-time workflows.**
 
 ![Luau](https://img.shields.io/badge/Luau-Strict-1C1C1C?style=flat-square&logo=lua&logoColor=EEEEEE)
 ![Version](https://img.shields.io/badge/Version-19.1-1C1C1C?style=flat-square)
