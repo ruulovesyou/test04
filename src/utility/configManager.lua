@@ -203,6 +203,13 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    if typeof(raw.updatesRead) == "table" then
+        local read: { [string]: boolean } = {}
+        for version, value in pairs(raw.updatesRead) do
+            if typeof(version) == "string" and value == true then read[version] = true end
+        end
+        ws.updatesRead = read
+    end
     ws.customTheme = validateTheme(raw.customTheme)
     if typeof(raw.docks) == "table" then
         local docks: { [string]: { edge: string, size: number } } = {}
@@ -643,6 +650,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        updatesRead = if win._framework and win._framework.UpdateManager then win._framework.UpdateManager.getReadState() else {},
         docks = table.clone(win._docks or {}),
     }
 end

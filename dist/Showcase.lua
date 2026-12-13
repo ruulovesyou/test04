@@ -3050,6 +3050,18 @@ local componentSettings = require(script.Parent.componentSettings)
 local dropdown = {}
 dropdown.__index = dropdown
 
+local function normalizePriority(value: any, options: { string }): { string }
+    local valid, out, seen = {}, {}, {}
+    for _, option in ipairs(options) do valid[option] = true end
+    if typeof(value) == "table" then
+        for _, item in ipairs(value) do
+            local option = tostring(item)
+            if valid[option] and not seen[option] then seen[option] = true; table.insert(out, option) end
+        end
+    end
+    return out
+end
+
 -- Preserved legacy overlay defaults for opt-in Style = "legacy" compatibility
 dropdown.LegacyMenuDefaults = {
     single = {
@@ -3411,7 +3423,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
     local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
     local options: { string } = props.Options or props.options or {}
-    local isMulti = props.Multi == true or props.multi == true
+    local isPriority = props.Priority == true or props.priority == true
+    local isMulti = isPriority or props.Multi == true or props.multi == true
     local defaultVal: any
     if props.Default ~= nil then
         defaultVal = props.Default
@@ -3536,6 +3549,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _isMulti = isMulti,
+        _isPriority = isPriority,
         _trigger = trigger,
         _valueLabel = valueLabel,
         _clearBtn = clearBtn,
@@ -3587,6 +3601,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             if #list == 0 then
                 valueLabel.Text = placeholderText
                 valueLabel.TextColor3 = tb:get("muted")
+            elseif isPriority then
+                valueLabel.Text = tostring(#list) .. " selected"
+                valueLabel.TextColor3 = tb:get("text")
             else
                 valueLabel.Text = table.concat(list, ", ")
                 valueLabel.TextColor3 = tb:get("text")
@@ -3685,10 +3702,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
 
         local keyConn: RBXScriptConnection? = nil
+        local dragCleanup: (() -> ())? = nil
         local function cleanupMulti()
             if keyConn then
                 keyConn:Disconnect()
                 keyConn = nil
+            end
+            if dragCleanup then
+                dragCleanup()
+                dragCleanup = nil
             end
         end
 
@@ -3700,6 +3722,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
             local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
             local focusIdx = 0
+            local suppressClick = false
+            local dragStops: { () -> () } = {}
 
             local function syncRows()
                 local current = registry:get(flag)
@@ -3754,7 +3778,11 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
                 selAllBtn.MouseButton1Click:Connect(function()
-                    registry:set(flag, table.clone(self._options))
+                    local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
+                    for _, option in ipairs(self._options) do
+                        if not table.find(nextList, option) then table.insert(nextList, option) end
+                    end
+                    registry:set(flag, nextList)
                     syncRows()
                 end)
 
@@ -3788,6 +3816,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 ZIndex = 65,
                 Parent = body,
             })
+            optsHolder.ClipsDescendants = true
             instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function toggleOption(opt: string)
@@ -3800,6 +3829,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             end
 
             local function renderOpts()
+                if dragCleanup then dragCleanup(); dragCleanup = nil end
+                table.clear(dragStops)
                 table.clear(rowItems)
                 focusIdx = 0
                 for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -3808,7 +3839,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 local q = if filterBox then filterBox.Text:lower() else ""
                 local current = registry:get(flag)
 
-                for idx, opt in ipairs(self._options) do
+                local orderedOptions = {}
+                local priority = normalizePriority(current, self._options)
+                if self._isPriority then
+                    for _, opt in ipairs(priority) do table.insert(orderedOptions, opt) end
+                    for _, opt in ipairs(self._options) do if not table.find(priority, opt) then table.insert(orderedOptions, opt) end end
+                else orderedOptions = self._options end
+                for idx, opt in ipairs(orderedOptions) do
                     if q == "" or opt:lower():find(q, 1, true) then
                         local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
                         local optBtn = instance.create("TextButton", {
@@ -3836,7 +3873,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                         local oLbl = instance.create("TextLabel", {
                             Name = "OptLabel",
-                            Text = opt,
+                            Text = if self._isPriority and selected then tostring(table.find(priority, opt)) .. ". " .. opt else opt,
                             Font = Enum.Font.Gotham,
                             TextSize = 11,
                             TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -3862,8 +3899,122 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             end
                         end)
                         optBtn.MouseButton1Click:Connect(function()
+                            if self._isPriority and suppressClick then
+                                suppressClick = false
+                                return
+                            end
                             toggleOption(opt)
                         end)
+
+                        if self._isPriority then
+                            local dragConns: { RBXScriptConnection } = {}
+                            local dragging = false
+                            local moved = false
+                            local activeInput: InputObject? = nil
+                            local startY = 0
+                            local workingOrder: { string } = {}
+
+                            local function stopDrag()
+                                for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
+                                table.clear(dragConns)
+                                dragging = false
+                                activeInput = nil
+                            end
+
+                            local function updateRanks(order: { string })
+                                for _, item in ipairs(rowItems) do
+                                    local rank = table.find(order, item.opt)
+                                    item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
+                                end
+                            end
+
+                            local function beginDrag(input: InputObject)
+                                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                                local current = registry:get(flag)
+                                workingOrder = normalizePriority(current, self._options)
+                                if not table.find(workingOrder, opt) then return end
+                                dragging = false
+                                moved = false
+                                activeInput = input
+                                startY = input.Position.Y
+
+                                local function finish()
+                                    if not activeInput then return end
+                                    local didMove = moved
+                                    stopDrag()
+                                    if didMove then
+                                        local committed = normalizePriority(workingOrder, self._options)
+                                        local existing = normalizePriority(registry:get(flag), self._options)
+                                        if table.concat(committed, "\0") ~= table.concat(existing, "\0") then
+                                            registry:set(flag, committed)
+                                        end
+                                    end
+                                end
+
+                                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(changed)
+                                    if not activeInput then return end
+                                    if changed.UserInputType ~= Enum.UserInputType.MouseMovement and changed ~= activeInput then return end
+                                    local y = changed.Position.Y
+                                    if not dragging and math.abs(y - startY) < 6 then return end
+                                    dragging = true
+                                    moved = true
+                                    suppressClick = true
+                                    local top = optsHolder.AbsolutePosition.Y
+                                    local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
+                                    local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
+                                    optBtn.Position = UDim2.fromOffset(0, clampedY - top)
+
+                                    local visibleSelected = {}
+                                    for _, item in ipairs(rowItems) do
+                                        if table.find(workingOrder, item.opt) then table.insert(visibleSelected, item.opt) end
+                                    end
+                                    local target = 1
+                                    for index, option in ipairs(visibleSelected) do
+                                        local item = nil
+                                        for _, candidate in ipairs(rowItems) do
+                                            if candidate.opt == option then item = candidate; break end
+                                        end
+                                        if item and item.btn ~= optBtn and clampedY > item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y * 0.5 then target = index + 1 end
+                                    end
+                                    local currentIndex = table.find(visibleSelected, opt)
+                                    if currentIndex and target ~= currentIndex then
+                                        table.remove(visibleSelected, currentIndex)
+                                        target = math.clamp(target, 1, #visibleSelected + 1)
+                                        table.insert(visibleSelected, target, opt)
+                                        local cursor = 0
+                                        for index, option in ipairs(workingOrder) do
+                                            if table.find(visibleSelected, option) then
+                                                cursor += 1
+                                                workingOrder[index] = visibleSelected[cursor]
+                                            end
+                                        end
+                                        updateRanks(workingOrder)
+                                        local unselectedIndex = 0
+                                        for _, item in ipairs(rowItems) do
+                                            local rank = table.find(workingOrder, item.opt)
+                                            if rank then
+                                                item.btn.LayoutOrder = rank
+                                            else
+                                                unselectedIndex += 1
+                                                item.btn.LayoutOrder = #workingOrder + unselectedIndex
+                                            end
+                                            runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(0, math.max(0, item.btn.LayoutOrder - 1) * (rowH + 2)) }, window._animations)
+                                        end
+                                    end
+                                end))
+                                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
+                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then finish() end
+                                end))
+                                table.insert(dragStops, stopDrag)
+                                dragCleanup = function()
+                                    for _, stop in ipairs(dragStops) do stop() end
+                                end
+                            end
+
+                            optBtn.InputBegan:Connect(function(input)
+                                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then beginDrag(input) end
+                            end)
+                        end
                     end
                 end
 
@@ -3972,6 +4123,8 @@ function dropdown:Refresh(newOptions: { string })
         end
     end
 
+    if self._isPriority then preserved = normalizePriority(preserved, self._options) end
+
     local spec = reg:getSpec(self._flag)
     spec.options = self._options
     spec.default = if self._isMulti then {} else (self._options[1] or "")
@@ -3980,8 +4133,11 @@ function dropdown:Refresh(newOptions: { string })
     reg:set(self._flag, preserved)
 end
 
-function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function dropdown:Get(): any return self._window._registry:get(self._flag) end
+function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, if self._isPriority then normalizePriority(val, self._options) else val, silent) end
+function dropdown:Get(): any
+    local value = self._window._registry:get(self._flag)
+    return if self._isPriority then table.clone(normalizePriority(value, self._options)) else value
+end
 
 return dropdown
 end
@@ -4610,7 +4766,6 @@ local lifecycle = require(utility.lifecycle)
 local stackContainer = require(script.Parent.container)
 local radioGroup = require(script.Parent.radioGroup)
 local checkboxGroup = require(script.Parent.checkboxGroup)
-local priorityList = require(script.Parent.priorityList)
 local autocomplete = require(script.Parent.autocomplete)
 local imageViewer = require(script.Parent.imageViewer)
 local tagInput = require(script.Parent.tagInput)
@@ -4836,6 +4991,7 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
         if elem.Lock == nil then
             function elem:Lock(reason: string?)
                 elem.Locked = true
+                if elem._cancelPriority then elem._cancelPriority() end
                 if typeof(reason) == "string" and elem._descLabel then
                     if elem._savedDescText == nil then
                         elem._savedDescText = elem._descLabel.Text
@@ -4961,7 +5117,7 @@ function group:CreateSlider(props: { [string]: any }?)
 end
 function group:CreateDropdown(props: { [string]: any }?)
     local p = controlProps(self, props, "Dropdown")
-    local kind = if p.Multi or p.multi then "multi" else "dropdown"
+    local kind = if p.Multi or p.multi or p.Priority or p.priority then "multi" else "dropdown"
     return self:_registerElement(dropdown.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, kind, p)
 end
 function group:CreateColorPicker(props: { [string]: any }?)
@@ -5202,9 +5358,6 @@ end
 function group:CreateCheckboxGroup(props: { [string]: any }?)
     return checkboxGroup.new(self, props or {})
 end
-function group:CreatePriorityList(props: { [string]: any }?)
-    return priorityList.new(self, props or {})
-end
 function group:CreateAutocomplete(props: { [string]: any }?)
     return autocomplete.new(self, props or {})
 end
@@ -5256,12 +5409,6 @@ function group:AddCheckboxGroup(flag: string, label: string, default: { string }
     p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
     if callback ~= nil then p.Callback = callback end
     return self:CreateCheckboxGroup(p)
-end
-function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Items = items
-    if callback ~= nil then p.Callback = callback end
-    return self:CreatePriorityList(p)
 end
 
 return group
@@ -9137,8 +9284,8 @@ function popover:Confirm(title: string, text: string, onConfirm: () -> (), opts:
 end
 
 -- Component E — Updates (delegated to updatesModal.lua)
-function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() -> ())?)
-    updatesModal.open(self, anchor, versionStr, onRead)
+function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() -> ())?, provided: any?)
+    updatesModal.open(self, anchor, versionStr, onRead, provided)
 end
 
 -- Component F — UI Settings (delegated to settingsModal.lua)
@@ -9171,209 +9318,6 @@ function popover:Destroy()
 end
 
 return popover
-end
-
-__getNode("src/components/priorityList")
-__modules["src/components/priorityList"] = function(script, require)
--- src/components/priorityList.lua
--- Ordered permutation Priority List with direct mouse/touch drag reorder.
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local componentRow = require(utility.componentRow)
-local runtime = require(utility.runtime)
-
-local priorityList = {}
-priorityList.__index = priorityList
-
-local function normalizePermutation(val: any, declaredIds: { string }): { string }
-    local validSet: { [string]: boolean } = {}
-    for _, id in ipairs(declaredIds) do validSet[id] = true end
-    local out = {}
-    local seen = {}
-    if typeof(val) == "table" then
-        for _, v in ipairs(val) do
-            local s = tostring(v)
-            if validSet[s] and not seen[s] then
-                seen[s] = true
-                table.insert(out, s)
-            end
-        end
-    end
-    for _, id in ipairs(declaredIds) do
-        if not seen[id] then
-            seen[id] = true
-            table.insert(out, id)
-        end
-    end
-    return out
-end
-
-local function sameOrder(a: { string }, b: { string }): boolean
-    if #a ~= #b then return false end
-    for i = 1, #a do
-        if a[i] ~= b[i] then return false end
-    end
-    return true
-end
-
-function priorityList.new(parentGroup: any, props: { [string]: any }?)
-    local p = props or {}
-    local win = parentGroup._window
-    local tb = win._themeBinder
-    local reg = win._registry
-    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("priorityList", p)
-    local title = tostring(p.Title or p.title or "Priority List")
-    local rawItems = p.Items or p.items or {}
-    local cb = p.Callback or p.callback or p.OnReorder or p.onReorder
-
-    local declaredIds: { string } = {}
-    local labels: { [string]: string } = {}
-    for _, item in ipairs(rawItems) do
-        if typeof(item) == "string" then
-            table.insert(declaredIds, item)
-            labels[item] = item
-        elseif typeof(item) == "table" and (item.Id or item.id) then
-            local id = tostring(item.Id or item.id)
-            table.insert(declaredIds, id)
-            labels[id] = tostring(item.Title or item.title or id)
-        end
-    end
-
-    local def = normalizePermutation(p.Default or p.default, declaredIds)
-    reg:register({ flag = flag, type = "priority", normalize = function(v) return normalizePermutation(v, declaredIds) end, default = def, persist = p.Persist ~= false and p.persist ~= false })
-
-    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
-    local listFrame = instance.create("Frame", {
-        Name = "PriorityItems",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Parent = rowMeta.controlSlot,
-    }) :: Frame
-    instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
-
-    local dragCleanup: (() -> ())? = nil
-    instance.own(rowMeta.row, function() if dragCleanup then dragCleanup() end end)
-
-    local function render(order: { string })
-        if dragCleanup then dragCleanup(); dragCleanup = nil end
-        for _, ch in ipairs(listFrame:GetChildren()) do
-            if ch:IsA("GuiObject") then ch:Destroy() end
-        end
-
-        for idx, id in ipairs(order) do
-            local itemRow = instance.create("Frame", {
-                Name = "Prio_" .. id,
-                Size = UDim2.new(1, 0, 0, 26),
-                BorderSizePixel = 0,
-                Active = true,
-                Parent = listFrame,
-            }) :: Frame
-            instance.corner(itemRow, 6)
-            tb:bind(itemRow, "BackgroundColor3", "row")
-            local lbl = instance.create("TextLabel", {
-                Size = UDim2.new(1, -16, 1, 0),
-                Position = UDim2.fromOffset(8, 0),
-                BackgroundTransparency = 1,
-                Text = tostring(idx) .. ". " .. (labels[id] or id),
-                TextSize = 12,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = itemRow,
-            }) :: TextLabel
-            tb:bind(lbl, "TextColor3", "text")
-
-            local uis = runtime.UserInputService
-            if uis then
-                itemRow.InputBegan:Connect(function(inp: InputObject)
-                    if dragCleanup or not instance.isInteractive(itemRow) or not win._popover:CanInteract(itemRow) then return end
-                    if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
-                    local preview = table.clone(order)
-                    local startY = inp.Position.Y
-                    local dragging = false
-                    local moveConn: RBXScriptConnection? = nil
-                    local endConn: RBXScriptConnection? = nil
-
-                    local function stopDrag()
-                        if moveConn then pcall(function() (moveConn :: RBXScriptConnection):Disconnect() end); moveConn = nil end
-                        if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
-                        if dragging and itemRow.Parent then
-                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0 }, win._animations)
-                        end
-                        if dragCleanup == stopDrag then dragCleanup = nil end
-                    end
-                    dragCleanup = stopDrag
-
-                    local function updatePreview(pointerY: number)
-                        local currentIndex = table.find(preview, id)
-                        if not currentIndex then return end
-                        local targetIndex = 1
-                        for _, child in ipairs(listFrame:GetChildren()) do
-                            if child:IsA("GuiObject") and child ~= itemRow then
-                                local center = child.AbsolutePosition.Y + child.AbsoluteSize.Y * 0.5
-                                if pointerY > center then targetIndex += 1 end
-                            end
-                        end
-                        targetIndex = math.clamp(targetIndex, 1, #preview)
-                        if currentIndex == targetIndex then return end
-                        table.remove(preview, currentIndex)
-                        table.insert(preview, targetIndex, id)
-                        for previewIndex, previewId in ipairs(preview) do
-                            local child = listFrame:FindFirstChild("Prio_" .. previewId)
-                            if child and child:IsA("GuiObject") then
-                                child.LayoutOrder = previewIndex
-                                runtime.tween(child, runtime.Presets.Fast, {
-                                    BackgroundTransparency = if previewId == id then 0.15 else 0,
-                                }, win._animations)
-                            end
-                        end
-                    end
-
-                    moveConn = uis.InputChanged:Connect(function(change: InputObject)
-                        local isMouseMove = inp.UserInputType == Enum.UserInputType.MouseButton1 and change.UserInputType == Enum.UserInputType.MouseMovement
-                        local isTouchMove = change.UserInputType == Enum.UserInputType.Touch and change == inp
-                        if not isMouseMove and not isTouchMove then return end
-                        local pointerY = change.Position.Y
-                        if not dragging and math.abs(pointerY - startY) >= 6 then
-                            dragging = true
-                            runtime.tween(itemRow, runtime.Presets.Fast, { BackgroundTransparency = 0.15 }, win._animations)
-                        end
-                        if dragging then updatePreview(pointerY) end
-                    end)
-                    endConn = uis.InputEnded:Connect(function(ended: InputObject)
-                        if ended ~= inp then return end
-                        local finalOrder = table.clone(preview)
-                        local changed = dragging and not sameOrder(finalOrder, order)
-                        stopDrag()
-                        if changed then reg:set(flag, finalOrder) end
-                    end)
-                end)
-            end
-        end
-    end
-
-    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
-        local norm = normalizePermutation(val, declaredIds)
-        render(norm)
-        if cb and not (meta and meta.silentCallback) then
-            pcall(cb, table.clone(norm), old)
-        end
-    end))
-    render(normalizePermutation(reg:get(flag), declaredIds))
-
-    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, priorityList)
-    function self:Set(v: any, silent: boolean?) reg:set(flag, normalizePermutation(v, declaredIds), {silentCallback = silent}) end
-    function self:Get(): { string } return normalizePermutation(reg:get(flag), declaredIds) end
-    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
-    function self:Destroy()
-        if dragCleanup then dragCleanup(); dragCleanup = nil end
-        pcall(function() rowMeta.row:Destroy() end)
-    end
-    parentGroup:_registerElement(self, flag, title, "PriorityList", p)
-    return self
-end
-
-return priorityList
 end
 
 __getNode("src/components/radioGroup")
@@ -13155,9 +13099,6 @@ end
 function tab:CreateCheckboxGroup(props: { [string]: any })
     return self:_ensureTargetGroup():CreateCheckboxGroup(props)
 end
-function tab:CreatePriorityList(props: { [string]: any })
-    return self:_ensureTargetGroup():CreatePriorityList(props)
-end
 function tab:CreateAutocomplete(props: { [string]: any })
     return self:_ensureTargetGroup():CreateAutocomplete(props)
 end
@@ -14055,331 +13996,197 @@ end
 
 __getNode("src/components/updatesModal")
 __modules["src/components/updatesModal"] = function(script, require)
--- src/components/updatesModal.lua
--- SubUI V19 Component E — Updates overlay (370px, 14px radius, 20px gap, scale+fade, borderless)
+-- Structured, theme-native release overview overlay.
 
 local utility = script.Parent.Parent.utility
+local manager = require(script.Parent.Parent.utility.updateManager)
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
-local icons = require(utility.icons)
-local updateManager = require(utility.updateManager)
 
 local updatesModal = {}
+local categories = { "All", "Added", "Improved", "Fixed", "Breaking" }
 
-function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, onRead: (() -> ())?)
+local function safeText(value: any, fallback: string?): string
+    if typeof(value) == "string" then return value end
+    return fallback or ""
+end
+
+local function normalize(data: any, fallbackVersion: string): any
+    local releases = if typeof(data) == "table" and typeof(data.Releases) == "table" then data.Releases else {}
+    local clean, seen = {}, {}
+    for _, rel in ipairs(releases) do
+        if typeof(rel) == "table" and typeof(rel.Version) == "string" and not seen[rel.Version] then
+            seen[rel.Version] = true
+            local changes = {}
+            if typeof(rel.Changes) == "table" then
+                for _, change in ipairs(rel.Changes) do
+                    if typeof(change) == "table" and typeof(change.Title) == "string" then table.insert(changes, change) end
+                end
+            end
+            table.insert(clean, { Version = rel.Version, Date = safeText(rel.Date), Summary = safeText(rel.Summary), Changes = changes })
+        end
+    end
+    table.sort(clean, function(a, b)
+        local cmp = utility.UpdateManager.compareVersions(a.Version, b.Version)
+        return if cmp == nil then a.Version > b.Version else cmp > 0
+    end)
+    if #clean == 0 then
+        local state = utility.UpdateManager.getState()
+        local lines = {}
+        for _, block in ipairs(state.blocks or {}) do table.insert(lines, "• " .. block.rawText) end
+        table.insert(clean, { Version = state.remoteVersion or fallbackVersion, Date = state.releaseDate or "", Summary = state.title or "Release notes", Changes = { { Type = "Added", Scope = "Library", Title = table.concat(lines, " "), Description = "" } } })
+    end
+    return { Latest = safeText(data and data.Latest, clean[1].Version), Releases = clean }
+end
+
+function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, onRead: (() -> ())?, provided: any?)
     local win = popMgr._window
     local tb = win._themeBinder
-    local fw = win._framework
+    local data = normalize(provided or manager.getStructuredUpdates(), versionStr)
+    local selectedVersion = data.Latest
+    local selectedRelease = data.Releases[1]
+    for _, rel in ipairs(data.Releases) do if rel.Version == selectedVersion then selectedRelease = rel; break end end
+    local selectedCategory = "All"
+    local generation = (popMgr._updatesGeneration or 0) + 1
+    popMgr._updatesGeneration = generation
+    local readState = manager.getReadState and manager.getReadState() or {}
+    local feedConn: RBXScriptConnection? = nil
+    if onRead then pcall(onRead) end
 
-    popMgr:Open("Updates", anchor, "update", 340, 304, function(body)
-        if onRead then pcall(onRead) end
+    popMgr:Open("Updates", anchor, "update", 420, 490, function(body: ScrollingFrame)
+        local content = instance.create("Frame", { Name = "ReleaseNotesBlock", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 63, Parent = body })
+        instance.list(content, { Padding = UDim.new(0, 5) })
 
-        -- Filled Surface 1: Version block (#252525)
-        local verCard = instance.create("Frame", {
-            Name = "VersionBlock",
-            Size = UDim2.new(1, 0, 0, 62),
-            BackgroundColor3 = tb:get("filledSection"),
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            ZIndex = 63,
-            Parent = body,
-        })
-        instance.corner(verCard, 10)
-        instance.padding(verCard, 10, 12, 10, 12)
-        tb:bind(verCard, "BackgroundColor3", "filledSection")
+        local header = instance.create("Frame", { Name = "OverviewHeader", Size = UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 64, Parent = content })
+        local title = instance.create("TextLabel", { Text = "UPDATES", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.fromOffset(72, 24), ZIndex = 65, Parent = header })
+        tb:bind(title, "TextColor3", "text")
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion .. "  ▾", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(76, 0), Size = UDim2.fromOffset(100, 24), ZIndex = 65, Parent = header })
+        tb:bind(versionButton, "TextColor3", "muted")
+        local close = instance.create("TextButton", { Name = "CloseBtn", Text = "×", Font = Enum.Font.Gotham, TextSize = 20, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(26, 26), ZIndex = 66, Parent = header })
+        tb:bind(close, "TextColor3", "muted")
+        close.MouseButton1Click:Connect(function() popMgr:Close() end)
 
-        local verTitle = instance.create("TextLabel", {
-            Name = "VersionTitle",
-            Text = "SubUI v" .. versionStr,
-            Font = Enum.Font.GothamBold,
-            TextSize = style.Text.NotificationTitle,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(0.50, 0, 0, 18),
-            ZIndex = 64,
-            Parent = verCard,
-        })
-        tb:bind(verTitle, "TextColor3", "text")
+        local meta = instance.create("Frame", { Name = "ReleaseMeta", Size = UDim2.new(1, 0, 0, 48), BackgroundTransparency = 1, LayoutOrder = 2, ZIndex = 64, Parent = content })
+        local date = instance.create("TextLabel", { Name = "ReleaseDate", Text = "", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 13), ZIndex = 65, Parent = meta })
+        tb:bind(date, "TextColor3", "muted")
+        local summary = instance.create("TextLabel", { Name = "ReleaseSummary", Text = "", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, -8, 0, 28), ZIndex = 65, Parent = meta })
+        tb:bind(summary, "TextColor3", "muted")
 
-        local verMeta = instance.create("TextLabel", {
-            Name = "VersionMeta",
-            Text = "Installed version",
-            Font = Enum.Font.Gotham,
-            TextSize = style.Text.Description,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 20),
-            Size = UDim2.new(1, 0, 0, 14),
-            ZIndex = 64,
-            Parent = verCard,
-        })
-        tb:bind(verMeta, "TextColor3", "muted")
-
-        local lastRefreshLabel = instance.create("TextLabel", {
-            Name = "LastRefreshLabel",
-            Text = "Last updated: Never",
-            Font = Enum.Font.Gotham,
-            TextSize = style.Text.Description,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 35),
-            Size = UDim2.new(1, 0, 0, 12),
-            ZIndex = 64,
-            Parent = verCard,
-        }) :: TextLabel
-        tb:bind(lastRefreshLabel, "TextColor3", "muted")
-
-        local statusText = instance.create("TextLabel", {
-            Name = "UpdateStatus",
-            Text = "Checking for updates...",
-            Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentValue,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Position = UDim2.new(0.45, 0, 0, 2),
-            Size = UDim2.new(0.55, 0, 0, 16),
-            ZIndex = 64,
-            Parent = verCard,
-        }) :: TextLabel
-        tb:bind(statusText, "TextColor3", "muted")
-
-        -- Filled Surface 2: Scrollable Release Notes block (#252525)
-        local notesCard = instance.create("Frame", {
-            Name = "ReleaseNotesBlock",
-            Size = UDim2.new(1, 0, 0, 138),
-            BackgroundColor3 = tb:get("filledSection"),
-            BorderSizePixel = 0,
-            LayoutOrder = 2,
-            ZIndex = 63,
-            Parent = body,
-        })
-        instance.corner(notesCard, 10)
-        instance.padding(notesCard, 10, 12, 10, 12)
-        tb:bind(notesCard, "BackgroundColor3", "filledSection")
-
-        local notesHdr = instance.create("TextLabel", {
-            Name = "ReleaseNotesHeader",
-            Text = "Release notes",
-            Font = Enum.Font.GothamBold,
-            TextSize = style.Text.NotificationTitle,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 16),
-            ZIndex = 64,
-            Parent = notesCard,
-        })
-        tb:bind(notesHdr, "TextColor3", "text")
-
-        local notesScroll = instance.create("ScrollingFrame", {
-            Name = "ReleaseNotesScroll",
-            Position = UDim2.fromOffset(0, 22),
-            Size = UDim2.new(1, 0, 1, -22),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ScrollBarThickness = 2,
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            CanvasSize = UDim2.new(0, 0, 0, 0),
-            ZIndex = 64,
-            Parent = notesCard,
-        }) :: ScrollingFrame
-        tb:bind(notesScroll, "ScrollBarImageColor3", "muted")
-        instance.list(notesScroll, { Padding = UDim.new(0, 4) })
-
-        local renderedLabels: { TextLabel } = {}
-
-        local function clearRenderedNotes()
-            for _, lbl in ipairs(renderedLabels) do
-                pcall(function() lbl:Destroy() end)
-            end
-            table.clear(renderedLabels)
+        local notesTitle = instance.create("TextLabel", { Text = "Release notes", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 3, ZIndex = 65, Parent = content })
+        tb:bind(notesTitle, "TextColor3", "text")
+        local filters = instance.create("Frame", { Name = "CategoryFilters", Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = 4, ZIndex = 65, Parent = content })
+        local filterButtons = {}
+        for i, category in ipairs(categories) do
+            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.GothamMedium, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset((i - 1) * 65, 1), Size = UDim2.fromOffset(61, 21), ZIndex = 66, Parent = filters })
+            instance.corner(button, 4)
+            tb:bind(button, "TextColor3", "muted")
+            tb:bind(button, "BackgroundColor3", "selected")
+            filterButtons[category] = button
         end
 
-        local function renderMarkdownBlocks(blocks: { any }, fallbackMsg: string?)
-            clearRenderedNotes()
-            if not blocks or #blocks == 0 then
-                local emptyLbl = instance.create("TextLabel", {
-                    Name = "NotesFallback",
-                    Text = fallbackMsg or "Loading release notes...",
-                    Font = Enum.Font.Gotham,
-                    TextSize = style.Text.Description,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    TextYAlignment = Enum.TextYAlignment.Top,
-                    TextWrapped = true,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, -6, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    LayoutOrder = 1,
-                    ZIndex = 65,
-                    Parent = notesScroll,
-                }) :: TextLabel
-                tb:bind(emptyLbl, "TextColor3", "muted")
-                table.insert(renderedLabels, emptyLbl)
-                return
-            end
+        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Size = UDim2.new(1, 0, 1, -158), AutomaticSize = Enum.AutomaticSize.None, BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), LayoutOrder = 5, ZIndex = 64, Parent = content })
+        instance.corner(list, 6)
+        instance.padding(list, 8, 9, 8, 9)
+        instance.list(list, { Padding = UDim.new(0, 7) })
+        tb:bind(list, "BackgroundColor3", "filledSection")
+        local rows, versionMenu = {}, nil
 
-            for idx, blk in ipairs(blocks) do
-                local isHeading = (blk.kind == "heading")
-                local token = if isHeading then "text" else "muted"
-                local fontSize = if isHeading then (if blk.level == 1 then style.Text.NotificationTitle else style.Text.Description) else style.Text.Description
-                local lbl = instance.create("TextLabel", {
-                    Name = "NoteBlock_" .. tostring(idx),
-                    Text = blk.richText or blk.rawText or "",
-                    RichText = true,
-                    Font = if isHeading then Enum.Font.GothamBold else Enum.Font.Gotham,
-                    TextSize = fontSize,
-                    LineHeight = 1.25,
-                    TextColor3 = tb:get(token),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    TextYAlignment = Enum.TextYAlignment.Top,
-                    TextWrapped = true,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, -6, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    LayoutOrder = idx,
-                    ZIndex = 65,
-                    Parent = notesScroll,
-                }) :: TextLabel
-                tb:bind(lbl, "TextColor3", token)
-                table.insert(renderedLabels, lbl)
-            end
-        end
-
-        -- Footer
-        local foot = instance.create("Frame", {
-            Name = "Footer",
-            Size = UDim2.new(1, 0, 0, 32),
-            BackgroundTransparency = 1,
-            LayoutOrder = 3,
-            ZIndex = 63,
-            Parent = body,
-        })
-
-        local checkBtn = instance.create("TextButton", {
-            Name = "CheckUpdatesBtn",
-            Text = "",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentValue,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("hover"),
-            Size = UDim2.fromOffset(24, 24),
-            Position = UDim2.new(1, -116, 0.5, -12),
-            ZIndex = 64,
-            Parent = foot,
-        }) :: TextButton
-        instance.corner(checkBtn, style.Radii.Control)
-        local refreshIcon = icons.create("rotate-cw", { Name = "RefreshIcon", Role = "inlineAction", Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = checkBtn })
-        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
-        tb:bind(checkBtn, "TextColor3", "text")
-        instance.attachHover(checkBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
-
-        local function applyState(st: any)
-            if not body.Parent then
-                return
-            end
-            statusText.Text = tostring(st.status or "Checking for updates...")
-            popMgr._updateState = statusText.Text
-
-            if st.checking then
-                checkBtn.Active = false
-                if refreshIcon then refreshIcon.Rotation = 0 end
-            else
-                checkBtn.Active = true
-            end
-
-            local metaParts: { string } = {}
-            if st.title and st.title ~= "" then
-                table.insert(metaParts, st.title)
-            else
-                table.insert(metaParts, "Latest stable release")
-            end
-            if st.remoteVersion and st.remoteVersion ~= "" then
-                table.insert(metaParts, "Latest v" .. st.remoteVersion)
-            end
-            if st.releaseDate and st.releaseDate ~= "" then
-                table.insert(metaParts, st.releaseDate)
-            end
-            verMeta.Text = table.concat(metaParts, "  •  ")
-
-            if st.lastRefreshedAt and st.lastRefreshedAt ~= "" then
-                lastRefreshLabel.Text = "Last updated: " .. st.lastRefreshedAt .. (if st.fromCache then " (cached)" else "")
-            else
-                lastRefreshLabel.Text = "Last updated: Never"
-            end
-
-            local fallbackMsg = if st.status == "Unable to connect"
-                then "Unable to connect to GitHub. Click Check updates to retry."
-                elseif st.checking then "Checking for updates..."
-                else "No release notes available."
-            renderMarkdownBlocks(st.blocks, fallbackMsg)
-        end
-
-        applyState(updateManager.getState())
-
-        local stateConn = updateManager.onChanged(function(st)
-            applyState(st)
-        end)
-
-        local destConn
-        destConn = body.Destroying:Connect(function()
-            if stateConn then pcall(function() stateConn:Disconnect() end) end
-            if destConn then pcall(function() destConn:Disconnect() end) end
-            clearRenderedNotes()
-        end)
-
-        checkBtn.MouseButton1Click:Connect(function()
-            if fw and typeof(fw.CheckUpdates) == "function" then
-                updateManager.setFetcher(function(_url)
-                    local ok, res = pcall(fw.CheckUpdates, versionStr)
-                    if ok and typeof(res) == "table" then
-                        return string.format(
-                            "Version: %s\nTitle: %s\n\n%s",
-                            tostring(res.latest or res.version or versionStr),
-                            tostring(res.title or "SubUI Update"),
-                            tostring(res.notes or "- Up to date")
-                        )
+        local function render()
+            for _, row in ipairs(rows) do row:Destroy() end
+            table.clear(rows)
+            local shown = 0
+            local placeId = 0
+            pcall(function() placeId = game.PlaceId end)
+            for _, change in ipairs(selectedRelease.Changes) do
+                local category = safeText(change.Type, "Added")
+                local placeIds = change.PlaceIds
+                local applies = typeof(placeIds) ~= "table" or #placeIds == 0 or table.find(placeIds, placeId) ~= nil
+                if applies and (selectedCategory == "All" or selectedCategory == category) then
+                    shown += 1
+                    local row = instance.create("Frame", { Name = "Change_" .. tostring(shown), Size = UDim2.new(1, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = shown, ZIndex = 65, Parent = list })
+                    instance.list(row, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), VerticalAlignment = Enum.VerticalAlignment.Top })
+                    local breaking = category == "Breaking" or category == "Removed"
+                    local marker = instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.fromRGB(if breaking then 223 else 121, if breaking then 119 else 185, if breaking then 119 else 138), BackgroundTransparency = 1, Size = UDim2.fromOffset(13, 18), ZIndex = 66, Parent = row })
+                    local words = instance.create("Frame", { Name = "EntryText", Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })
+                    instance.list(words, { Padding = UDim.new(0, 2) })
+                    local entryTitle = instance.create("TextLabel", { Text = safeText(change.Title), Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
+                    tb:bind(entryTitle, "TextColor3", "text")
+                    local descText = safeText(change.Description)
+                    if descText ~= "" then
+                        local desc = instance.create("TextLabel", { Text = descText, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
+                        tb:bind(desc, "TextColor3", "muted")
                     end
-                    error("check_failed")
-                end)
+                    table.insert(rows, row)
+                end
             end
-            updateManager.checkUpdates({ force = true })
-        end)
+            if shown == 0 then
+                local empty = instance.create("TextLabel", { Text = "No changes", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), ZIndex = 65, Parent = list })
+                tb:bind(empty, "TextColor3", "muted")
+                table.insert(rows, empty)
+            end
+            for name, button in pairs(filterButtons) do
+                local active = name == selectedCategory
+                button.BackgroundTransparency = if active then 0.35 else 1
+                button.TextColor3 = tb:get(if active then "text" else "muted")
+            end
+        end
 
-        local doneBtn = instance.create("TextButton", {
-            Name = "DoneBtn",
-            Text = "Done",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamBold,
-            TextSize = style.Text.ComponentValue,
-            TextColor3 = tb:get("ink"),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(68, 28),
-            Position = UDim2.new(1, -68, 0.5, -14),
-            ZIndex = 64,
-            Parent = foot,
-        })
-        instance.corner(doneBtn, style.Radii.Control)
-        tb:bind(doneBtn, "TextColor3", "ink")
-        doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
-    end, nil, {
-        hideScrollbar = true,
-        dimTransparency = 0.20,
-        duration = 0.16,
-        animType = "scale",
-        gap = 20,
-        placement = "right_aligned",
-        cornerRadius = 14,
-    })
+        local dateText = function() date.Text = selectedRelease.Date end
+        local function selectRelease(rel: any)
+            selectedRelease = rel
+            selectedVersion = rel.Version
+            selectedCategory = "All"
+            versionButton.Text = "v" .. selectedVersion .. "  ▾"
+            dateText()
+            summary.Text = rel.Summary
+            render()
+        end
+        versionButton.MouseButton1Click:Connect(function()
+            if versionMenu and versionMenu.Parent then versionMenu:Destroy(); versionMenu = nil; return end
+            versionMenu = instance.create("Frame", { Name = "VersionHistory", Size = UDim2.fromOffset(130, math.min(180, #data.Releases * 27 + 10)), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, Position = UDim2.fromOffset(72, 24), ZIndex = 80, Parent = header })
+            instance.corner(versionMenu, style.Radii.Control)
+            instance.list(versionMenu, { Padding = UDim.new(0, 2) })
+            tb:bind(versionMenu, "BackgroundColor3", "pop")
+            for index, rel in ipairs(data.Releases) do
+                local item = instance.create("TextButton", { Text = "v" .. rel.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 25), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                tb:bind(item, "TextColor3", "text")
+                item.MouseButton1Click:Connect(function() if versionMenu then versionMenu:Destroy(); versionMenu = nil end; selectRelease(rel) end)
+            end
+        end)
+        for category, button in pairs(filterButtons) do
+            button.MouseButton1Click:Connect(function() selectedCategory = category; render() end)
+        end
+
+        local footer = instance.create("Frame", { Name = "Footer", Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = 6, ZIndex = 65, Parent = content })
+        local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = "Latest: v" .. data.Latest, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(0.4, 0, 1, 0), ZIndex = 66, Parent = footer })
+        tb:bind(latest, "TextColor3", "muted")
+        local read = instance.create("TextButton", { Name = "MarkReadBtn", Text = if readState[selectedVersion] then "Read" else "Mark as read", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -65, 0, 1), Size = UDim2.fromOffset(92, 26), ZIndex = 66, Parent = footer })
+        tb:bind(read, "TextColor3", "muted")
+        local done = instance.create("TextButton", { Name = "DoneBtn", Text = "Close", Font = Enum.Font.GothamMedium, TextSize = 10, TextColor3 = tb:get("text"), BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.2, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(56, 26), ZIndex = 66, Parent = footer })
+        instance.corner(done, style.Radii.Control)
+        tb:bind(done, "TextColor3", "text")
+        tb:bind(done, "BackgroundColor3", "hover")
+        done.MouseButton1Click:Connect(function() popMgr:Close() end)
+        read.MouseButton1Click:Connect(function()
+            readState[selectedVersion] = true
+            manager.markRead(selectedVersion)
+            if win._configManager and win._configManager:IsPersistent() then win._configManager:MarkDirty() end
+            read.Text = "Read"
+            if onRead then pcall(onRead) end
+        end)
+        selectRelease(selectedRelease)
+        if manager.refreshStructured then manager.refreshStructured({ force = false }) end
+    end, function()
+        if feedConn then feedConn:Disconnect(); feedConn = nil end
+    end, { hideHeader = true, hideScrollbar = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, gap = 12, placement = "right_aligned", cornerRadius = 12, surfaceToken = "panel", padding = 12 })
+
+    if manager.onStructuredChanged then
+        feedConn = manager.onStructuredChanged(function(feed: any)
+            if generation ~= popMgr._updatesGeneration then if feedConn then feedConn:Disconnect(); feedConn = nil end; return end
+            data = normalize(feed, versionStr)
+        end)
+    end
 end
 
 return updatesModal
@@ -15210,6 +15017,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchBox = searchBox,
         _settingsButton = settingsBtn,
         _updateButton = updateBtn,
+        _updatesData = props.Updates or props.updates,
         _commands = {},
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
@@ -15401,7 +15209,7 @@ function window.new(framework: any, props: { [string]: any }?)
         popMgr:SetExternalDimming(nil)
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
-        end)
+        end, self._updatesData)
     end)
 
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
@@ -15637,6 +15445,9 @@ function window.new(framework: any, props: { [string]: any }?)
         gui = screenGui,
     })
 
+    if typeof(self._updatesData) == "table" and self._framework.UpdateManager and self._framework.UpdateManager.setStructuredUpdates then
+        self._framework.UpdateManager.setStructuredUpdates(self._updatesData)
+    end
     return self
     end)
     end, debug.traceback)
@@ -15976,6 +15787,9 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    if self._framework.UpdateManager and self._framework.UpdateManager.setReadState then
+        self._framework.UpdateManager.setReadState(ws.updatesRead)
+    end
     self._docks = table.clone(ws.docks or {})
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
@@ -16106,7 +15920,24 @@ function window:OpenSettings(page: string?)
 end
 
 function window:OpenUpdates()
-    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version))
+    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version), nil, self._updatesData)
+end
+
+function window:SetUpdates(data: any)
+    self._updatesData = data
+    if typeof(data) == "table" then
+        local manager = self._framework and self._framework.UpdateManager
+        if manager and manager.setStructuredUpdates then manager.setStructuredUpdates(data) end
+    end
+    return self
+end
+
+function window:ShowUpdates()
+    return self:OpenUpdates()
+end
+
+function window:HideUpdates()
+    if self._popover then return self._popover:Close() end
 end
 
 function window:LoadConfiguration()
@@ -19552,6 +19383,13 @@ local function validateWorkspace(raw: any): { [string]: any }
         end
         ws.favorites = favs
     end
+    if typeof(raw.updatesRead) == "table" then
+        local read: { [string]: boolean } = {}
+        for version, value in pairs(raw.updatesRead) do
+            if typeof(version) == "string" and value == true then read[version] = true end
+        end
+        ws.updatesRead = read
+    end
     ws.customTheme = validateTheme(raw.customTheme)
     if typeof(raw.docks) == "table" then
         local docks: { [string]: { edge: string, size: number } } = {}
@@ -19992,6 +19830,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        updatesRead = if win._framework and win._framework.UpdateManager then win._framework.UpdateManager.getReadState() else {},
         docks = table.clone(win._docks or {}),
     }
 end
@@ -30377,6 +30216,9 @@ updateManager.DEFAULT_URL = "https://raw.githubusercontent.com/ruulovesyou/test0
 updateManager.CACHE_PATH = "SubUI/liveupdate_cache.json"
 updateManager.MAX_PAYLOAD_BYTES = 65536
 updateManager.DEFAULT_TIMEOUT_SEC = 8
+updateManager.STRUCTURED_CACHE_PATH = "SubUI/updates_feed.json"
+updateManager.DEFAULT_CACHE_LIFETIME = 900
+updateManager.DEFAULT_STRUCTURED_URL = "https://raw.githubusercontent.com/ruulovesyou/test04/main/updates.json"
 
 export type UpdateStatus =
     "Checking for updates..."
@@ -30413,6 +30255,13 @@ local _requestToken = 0
 local _initialized = false
 local _customFetcher: ((string) -> string)? = nil
 local _customUrl: string? = nil
+local _structuredUrl: string? = updateManager.DEFAULT_STRUCTURED_URL
+local _structuredCacheUntil = 0
+local _structuredToken = 0
+local _structuredReleases: { any } = {}
+local _structuredLatest: string? = nil
+local _structuredChanged = signal.new()
+local _seenVersions: { [string]: boolean } = {}
 
 local _state: UpdateState = {
     status = "Checking for updates...",
@@ -30769,6 +30618,129 @@ function updateManager.setUrl(url: string?)
     _customUrl = url
 end
 
+local function sanitizeFeed(data: any): ({ any }?, string?, string?)
+    if typeof(data) ~= "table" or typeof(data.Releases) ~= "table" then return nil, nil, "invalid_releases" end
+    local releases, seen = {}, {}
+    for _, raw in ipairs(data.Releases) do
+        if typeof(raw) == "table" and typeof(raw.Version) == "string" and raw.Version ~= "" and not seen[raw.Version] then
+            seen[raw.Version] = true
+            local changes = {}
+            if typeof(raw.Changes) == "table" then
+                local changeSeen = {}
+                for _, change in ipairs(raw.Changes) do
+                    if typeof(change) == "table" and typeof(change.Title) == "string" and change.Title ~= "" then
+                        local kind = tostring(change.Type or "Added")
+                        if kind ~= "Added" and kind ~= "Improved" and kind ~= "Fixed" and kind ~= "Breaking" then kind = "Added" end
+                        local scope = tostring(change.Scope or "Library")
+                        if scope ~= "Library" and scope ~= "Games" and scope ~= "API" then scope = "Library" end
+                        local placeIds = {}
+                        if typeof(change.PlaceIds) == "table" then
+                            for _, id in ipairs(change.PlaceIds) do local n = tonumber(id); if n then table.insert(placeIds, n) end end
+                        end
+                        local key = kind .. "|" .. scope .. "|" .. change.Title
+                        if not changeSeen[key] then
+                            changeSeen[key] = true
+                            table.insert(changes, { Type = kind, Scope = scope, Title = change.Title, Description = tostring(change.Description or ""), PlaceIds = placeIds })
+                        end
+                    end
+                end
+            end
+            table.insert(releases, { Version = raw.Version, Date = tostring(raw.Date or ""), Summary = tostring(raw.Summary or ""), Changes = changes })
+        end
+    end
+    table.sort(releases, function(a, b)
+        local cmp = updateManager.compareVersions(a.Version, b.Version)
+        return if cmp == nil then a.Version > b.Version else cmp > 0
+    end)
+    if #releases == 0 then return nil, nil, "empty_releases" end
+    local latest = if typeof(data.Latest) == "string" and seen[data.Latest] then data.Latest else releases[1].Version
+    return releases, latest, nil
+end
+
+function updateManager.getStructuredUpdates(): any
+    local out = { Latest = _structuredLatest, Releases = {} }
+    for _, rel in ipairs(_structuredReleases) do
+        local copy = { Version = rel.Version, Date = rel.Date, Summary = rel.Summary, Changes = {} }
+        for _, ch in ipairs(rel.Changes) do table.insert(copy.Changes, { Type = ch.Type, Scope = ch.Scope, Title = ch.Title, Description = ch.Description, PlaceIds = table.clone(ch.PlaceIds) }) end
+        table.insert(out.Releases, copy)
+    end
+    return out
+end
+
+function updateManager.setStructuredUpdates(data: any)
+    local releases, latest = sanitizeFeed(data)
+    if not releases then return false end
+    _structuredReleases, _structuredLatest = releases, latest
+    _structuredCacheUntil = os.time() + updateManager.DEFAULT_CACHE_LIFETIME
+    _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    return true
+end
+
+function updateManager.setStructuredUrl(url: string?, cacheLifetime: number?)
+    _structuredUrl = if typeof(url) == "string" and url ~= "" then url else updateManager.DEFAULT_STRUCTURED_URL
+    updateManager.DEFAULT_CACHE_LIFETIME = math.max(0, tonumber(cacheLifetime) or updateManager.DEFAULT_CACHE_LIFETIME)
+end
+
+function updateManager.onStructuredChanged(fn: (any) -> ()): any return _structuredChanged:Connect(fn) end
+
+local function loadStructuredCache(): boolean
+    local http = security.getService("HttpService")
+    local adapter = storage.resolve(nil)
+    if not http or not adapter or not adapter:exists(updateManager.STRUCTURED_CACHE_PATH) then return false end
+    local okRead, raw = adapter:read(updateManager.STRUCTURED_CACHE_PATH)
+    if not okRead or typeof(raw) ~= "string" then return false end
+    local okDecode, data = pcall(function() return (http :: any):JSONDecode(raw) end)
+    if not okDecode then return false end
+    local releases, latest = sanitizeFeed(data)
+    if not releases then return false end
+    _structuredReleases, _structuredLatest = releases, latest
+    _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    return true
+end
+
+function updateManager.refreshStructured(opts: { force: boolean?, url: string? }?): boolean
+    local o = opts or {}
+    local url = o.url or _structuredUrl
+    if not url then return false end
+    if not o.force and os.time() < _structuredCacheUntil then return false end
+    _structuredToken += 1
+    local token = _structuredToken
+    task.spawn(function()
+        local okFetch, response = networkGuardian.fetch(url, defaultHttpFetch, 1, { requireRedirectVerification = (_customFetcher == nil) })
+        if token ~= _structuredToken or not okFetch then return end
+        local http = security.getService("HttpService")
+        if not http or typeof((http :: any).JSONDecode) ~= "function" then return end
+        local okDecode, data = pcall(function() return (http :: any):JSONDecode(response) end)
+        if not okDecode then return end
+        local releases, latest = sanitizeFeed(data)
+        if not releases or token ~= _structuredToken then return end
+        _structuredReleases, _structuredLatest = releases, latest
+        _structuredCacheUntil = os.time() + updateManager.DEFAULT_CACHE_LIFETIME
+        local adapter = storage.resolve(nil)
+        if adapter then
+            pcall(function() adapter:write(updateManager.STRUCTURED_CACHE_PATH, (http :: any):JSONEncode({ Latest = latest, Releases = releases })) end)
+        end
+        _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    end)
+    return true
+end
+
+function updateManager.getReadState(): { [string]: boolean } return table.clone(_seenVersions) end
+function updateManager.setReadState(state: any)
+    _seenVersions = {}
+    if typeof(state) == "table" then
+        for version, value in pairs(state) do
+            if typeof(version) == "string" and value == true then _seenVersions[version] = true end
+        end
+    end
+end
+function updateManager.isRead(version: string): boolean return _seenVersions[version] == true end
+function updateManager.markRead(version: string): boolean
+    if _seenVersions[version] then return false end
+    _seenVersions[version] = true
+    return true
+end
+
 function updateManager.getState(): UpdateState
     return deepClone(_state)
 end
@@ -30881,6 +30853,7 @@ function updateManager.init(localVersion: string?)
     end
     _initialized = true
     loadCache()
+    loadStructuredCache()
     updateManager.checkUpdates({ force = false })
 end
 
@@ -30889,6 +30862,11 @@ function updateManager._resetForTest(localVersion: string?)
     _inFlight = false
     _requestToken += 1
     _initialized = false
+    _structuredToken += 1
+    _structuredCacheUntil = 0
+    _structuredReleases = {}
+    _structuredLatest = nil
+    _seenVersions = {}
     _state = {
         status = "Checking for updates...",
         localVersion = localVersion or "19.0",
@@ -30919,6 +30897,15 @@ assert(SubUI and SubUI.Version == "20.0", "Pass the matching SubUI library")
 local win = SubUI:CreateWindow({
     Name = "Reading desk", Logo = "book-open", Theme = "Original",
     Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",
+    Updates = {
+        Latest = "20.1",
+        Releases = {
+            {Version = "20.1", Date = "2026-12-13", Summary = "Compact release overview.", Changes = {
+                {Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Drag-to-reorder selections."},
+                {Type = "Improved", Scope = "API", Title = "Update Overview", Description = "Structured release notes and filters."},
+            }},
+        },
+    },
 })
 local desk = win:CreateCategory("Library", "library")
 local home = desk:CreateTab("Today", "book-open")
@@ -30975,7 +30962,7 @@ library:CreateFilterChips({Title = "Format", Flag = "formats", Options = {"Print
 local shelf = library:CreateGroup({Title = "Shelf", Column = "Right"})
 shelf:CreateRadioGroup({Title = "Location", Flag = "location", Options = {"Home","Library"}})
 shelf:CreateCheckboxGroup({Title = "Reminders", Flag = "alerts", Options = {"Morning","Evening"}})
-shelf:CreatePriorityList({Title = "Next up", Flag = "next", Items = titles})
+shelf:CreateDropdown({Title = "Next up", Flag = "next", Priority = true, Options = titles, Default = table.clone(titles)})
 shelf:CreateImageViewer({Title = "Cover preview", Asset = "rbxassetid://6031280882"})
 
 local actions = lab:CreateGroup({Title = "Quick actions", Column = "Full"})

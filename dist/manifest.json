@@ -1,8 +1,8 @@
 {
-  "exampleSha256": "bd50c85776846c0cc30248781a44f36425026a7727d63ab4b38d530211231220",
-  "showcaseSha256": "3983177684ef6bda4b784576f9d29fe3f95d7e6d2a1c4820e1a380b7954868c8",
+  "exampleSha256": "80136124e600300b4961986a11b4ea05cd8cf566031a97b1ee0595a889fe8443",
+  "showcaseSha256": "8b421bd567aff385ff79ce71dd74e4de492578d633a805de63aa82466c124f5e",
   "version": "20.0",
-  "bundleSha256": "4a07ed443c5539c6f3bf7019e225cf12c85b9ee1dac97ada41dbd72c97df642a",
+  "bundleSha256": "e1dda7d534aee65ac1d8d95cb5a317127c222b78ae698dc1643956ad1d4b38c4",
   "modules": [
     {
       "id": "src/components/autocomplete",
@@ -108,7 +108,7 @@
     },
     {
       "id": "src/components/dropdown",
-      "sha256": "dd13e9ac22d10a58aa173a4b1b5a6e1df78605c6c1a12315913c03821cc3dcfb",
+      "sha256": "787cef0e7bb735c2859b76d1b9a45ec0605d9d072d50ec2c0830fad001062d4a",
       "requires": [
         "src/components/componentSettings",
         "src/utility/componentRow",
@@ -143,7 +143,7 @@
     },
     {
       "id": "src/components/group",
-      "sha256": "fc1e198c9967dc5ee3ed74a69e0415025a5af3b9dcbb9aaa2ae37a10fc2dd7a9",
+      "sha256": "5ca79493feb6fb6971454bcaa061b2d54083c82b065fd7f2301e417e8c8782d3",
       "requires": [
         "src/components/autocomplete",
         "src/components/button",
@@ -159,7 +159,6 @@
         "src/components/input",
         "src/components/keybind",
         "src/components/paragraph",
-        "src/components/priorityList",
         "src/components/radioGroup",
         "src/components/reviewTools",
         "src/components/segmented",
@@ -236,7 +235,7 @@
     },
     {
       "id": "src/components/popover",
-      "sha256": "9c7e086cd1f30240a736d1c7f7e801f52528c656b0b99de4bce5fd022ac9bdd8",
+      "sha256": "af7bdc78a194d8d984a3e97b958b8a448a1efb1907f50574808260052c8ae698",
       "requires": [
         "src/components/settingsModal",
         "src/components/updatesModal",
@@ -247,15 +246,6 @@
         "src/utility/positionEngine",
         "src/utility/runtime",
         "src/utility/style"
-      ]
-    },
-    {
-      "id": "src/components/priorityList",
-      "sha256": "cca8405a0e49ae92b3c3a0b922fca4cbf22d040f7d656bbbf6d786e4c4a74066",
-      "requires": [
-        "src/utility/componentRow",
-        "src/utility/instance",
-        "src/utility/runtime"
       ]
     },
     {
@@ -322,7 +312,7 @@
     },
     {
       "id": "src/components/tab",
-      "sha256": "aafd3cfd5204c2f7d903422721105818782ddffb26d2c9f59ab9b3ba47404267",
+      "sha256": "b9849bc7107dc422a121eb784c6b8be29f9ca0445aa875d4208a8276640e0de3",
       "requires": [
         "src/components/group",
         "src/utility/icons",
@@ -377,9 +367,8 @@
     },
     {
       "id": "src/components/updatesModal",
-      "sha256": "988103cb1ad7e3b780852ff362826596e591e80c8920274b8b97a0179455d3c4",
+      "sha256": "116ad703fc35161ad51acbba71001aa889f77f91b4fb03b81f993fdbb7c1c9c7",
       "requires": [
-        "src/utility/icons",
         "src/utility/instance",
         "src/utility/runtime",
         "src/utility/style",
@@ -388,7 +377,7 @@
     },
     {
       "id": "src/components/window",
-      "sha256": "ddc52510aab83fb223a71ce1e4fddfda9f59fe7fd81b1ef2b46a101ed612b089",
+      "sha256": "46a9a40f4ee2740f5d49bc77aadbec8ac4e5a79dde67f9f2903170534a31bbfa",
       "requires": [
         "src/components/favoritesView",
         "src/components/notification",
@@ -533,7 +522,7 @@
     },
     {
       "id": "src/utility/configManager",
-      "sha256": "fc5ac9bcaf64a7fc2844ffc4dd4d399f522e864002539b1a2094a48923465660",
+      "sha256": "76f42730e30cc9efcedc454ae564ee4af3d2b38487ddc31c38b45be3be94b7f7",
       "requires": [
         "src/themes",
         "src/utility/runtime",
@@ -746,7 +735,7 @@
     },
     {
       "id": "src/utility/updateManager",
-      "sha256": "aea2336cb52cd8bb190a72d678c362ab268a766b2791fde107c8612d401ea23a",
+      "sha256": "d45ce2acdf483e059b1f14175398f1c9140297b94eb0112de6744e2dac4f80ea",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",

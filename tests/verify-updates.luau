@@ -441,6 +441,26 @@ task.spawn = origSpawn
 if heldCoro then heldCoro() end
 assertEq(um.getState().status, "Unable to connect", "Late completion after timeout is ignored")
 
+-- Structured JSON feed, immutable read state, and category-ready release data.
+local structured = {
+    Latest = "20.1",
+    Releases = {
+        { Version = "20.1", Date = "2026-12-13", Summary = "Overview", Changes = {
+            { Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Ordered selection" },
+            { Type = "Breaking", Scope = "API", Title = "Legacy ordering API", Description = "Removed" },
+        } },
+    },
+}
+assertEq(um.setStructuredUpdates(structured), true, "Structured feed accepted")
+local feed = um.getStructuredUpdates()
+assertEq(feed.Latest, "20.1", "Structured latest version")
+assertEq(feed.Releases[1].Changes[2].Scope, "API", "Structured scope preserved")
+local readCopy = um.getReadState()
+readCopy["20.1"] = true
+assertEq(um.isRead("20.1"), false, "Read state is immutable")
+assertEq(um.markRead("20.1"), true, "Mark read succeeds")
+assertEq(um.markRead("20.1"), false, "Duplicate mark read is ignored")
+
 -- [6/6] Updates modal across all 6 themes
 print("[6/6] Testing Updates modal across all 6 themes...")
 um._resetForTest("19.0")

@@ -1945,8 +1945,8 @@ function popover:Confirm(title: string, text: string, onConfirm: () -> (), opts:
 end
 
 -- Component E — Updates (delegated to updatesModal.lua)
-function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() -> ())?)
-    updatesModal.open(self, anchor, versionStr, onRead)
+function popover:OpenUpdates(anchor: GuiObject, versionStr: string, onRead: (() -> ())?, provided: any?)
+    updatesModal.open(self, anchor, versionStr, onRead, provided)
 end
 
 -- Component F — UI Settings (delegated to settingsModal.lua)

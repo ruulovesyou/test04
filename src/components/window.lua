@@ -822,6 +822,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchBox = searchBox,
         _settingsButton = settingsBtn,
         _updateButton = updateBtn,
+        _updatesData = props.Updates or props.updates,
         _commands = {},
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
@@ -1013,7 +1014,7 @@ function window.new(framework: any, props: { [string]: any }?)
         popMgr:SetExternalDimming(nil)
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
-        end)
+        end, self._updatesData)
     end)
 
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
@@ -1249,6 +1250,9 @@ function window.new(framework: any, props: { [string]: any }?)
         gui = screenGui,
     })
 
+    if typeof(self._updatesData) == "table" and self._framework.UpdateManager and self._framework.UpdateManager.setStructuredUpdates then
+        self._framework.UpdateManager.setStructuredUpdates(self._updatesData)
+    end
     return self
     end)
     end, debug.traceback)
@@ -1588,6 +1592,9 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    if self._framework.UpdateManager and self._framework.UpdateManager.setReadState then
+        self._framework.UpdateManager.setReadState(ws.updatesRead)
+    end
     self._docks = table.clone(ws.docks or {})
     if typeof(ws.theme) == "string" then
         self:SetTheme(ws.theme)
@@ -1718,7 +1725,24 @@ function window:OpenSettings(page: string?)
 end
 
 function window:OpenUpdates()
-    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version))
+    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version), nil, self._updatesData)
+end
+
+function window:SetUpdates(data: any)
+    self._updatesData = data
+    if typeof(data) == "table" then
+        local manager = self._framework and self._framework.UpdateManager
+        if manager and manager.setStructuredUpdates then manager.setStructuredUpdates(data) end
+    end
+    return self
+end
+
+function window:ShowUpdates()
+    return self:OpenUpdates()
+end
+
+function window:HideUpdates()
+    if self._popover then return self._popover:Close() end
 end
 
 function window:LoadConfiguration()
