@@ -1,11 +1,11 @@
 <div align="center">
 
-# SubUI V20.1
+# SubUI V20.2
 
 **A modular, borderless monochrome Roblox Luau UI library with a zero-asset mode.**
 
 ![Luau](https://img.shields.io/badge/Luau-Strict-1C1C1C?style=flat-square&logo=lua&logoColor=EEEEEE)
-![Version](https://img.shields.io/badge/Version-20.1-1C1C1C?style=flat-square)
+![Version](https://img.shields.io/badge/Version-20.2-1C1C1C?style=flat-square)
 ![Themes](https://img.shields.io/badge/Themes-6_Built--in-1C1C1C?style=flat-square)
 ![Icons](https://img.shields.io/badge/Lucide_Icons-1,835-1C1C1C?style=flat-square)
 ![SecureMode](https://img.shields.io/badge/SecureMode-V2_%2F_Zero--Asset-1C1C1C?style=flat-square)
@@ -19,10 +19,10 @@
 In a permitted environment with HTTP and Luau compilation, load a reviewed build. Replace `main` with a trusted commit ID to pin the version.
 
 ```luau
-local url = "https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"
+local url = "https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua?v=20.2"
 local SubUI = assert(loadstring(game:HttpGet(url)))()
 local window = SubUI:CreateWindow({
-    Title = "SubUI V20.1",
+    Title = "SubUI V20.2",
     Size = UDim2.fromOffset(920, 590),
     ToggleKey = Enum.KeyCode.RightShift,
 })
@@ -31,7 +31,7 @@ local group = tab:CreateGroup({Title = "Preferences", Icon = "zap"})
 group:CreateToggle({Title = "Focus mode", Flag = "focus", Default = false,
     Callback = function(value) print("Focus", value) end})
 window:LoadConfiguration()
-window:Notify({Title = "SubUI V20.1", Content = "Loaded successfully."})
+window:Notify({Title = "SubUI V20.2", Content = "Loaded successfully."})
 ```
 
 [Getting started](Documentation.md#getting-started) · [All elements](Documentation.md#interactive-elements) · [API index](docs/API-Index.md) · [Example](example.lua) · [Release audit](docs/RELEASE_AUDIT.md) · [QA report](QA_REPORT.md)

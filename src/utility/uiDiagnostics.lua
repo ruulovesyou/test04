@@ -61,7 +61,7 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
     local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
     local secDiag = if window.GetSecurityDiagnostics then window:GetSecurityDiagnostics() else {}
     local payload = {
-        version = "20.1",
+        version = "20.2",
         securityProfile = secDiag.profile or "Balanced",
         resources = diag.resources,
         layoutIssueCount = #diag.layoutIssues,
@@ -75,7 +75,7 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
         return if http then http:JSONEncode(payload) else nil
     end)
     if not okEnc or typeof(jsonStr) ~= "string" then
-        jsonStr = string.format('{"version":"20.1","layoutIssueCount":%d,"contrastIssueCount":%d}',
+        jsonStr = string.format('{"version":"20.2","layoutIssueCount":%d,"contrastIssueCount":%d}',
             #diag.layoutIssues, #diag.contrastIssues)
     end
     local redacted = trustEngine.redact(jsonStr)

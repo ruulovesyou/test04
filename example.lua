@@ -1,13 +1,17 @@
--- SubUI V20.1 · A small workspace for planning a reading session
+-- SubUI V20.2 · A small workspace for planning a reading session
 -- Pass the library to this chunk, or use the standalone Showcase.lua.
 local SubUI = ...
-assert(SubUI and SubUI.Version == "20.1", "Pass the matching SubUI library")
+assert(SubUI and SubUI.Version == "20.2", "Pass the matching SubUI library")
 local win = SubUI:CreateWindow({
     Name = "Reading desk", Logo = "book-open", Theme = "Original",
     Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",
     Updates = {
-        Latest = "20.1",
+        Latest = "20.2",
         Releases = {
+            {Version = "20.2", Date = "2026-12-13", Summary = "A cleaner update history and readable release notes.", Changes = {
+                {Type = "Fixed", Scope = "Library", Title = "Release note formatting", Description = "Legacy Markdown markers are now removed from plain text notes."},
+                {Type = "Improved", Scope = "Library", Title = "Version history dropdown", Description = "The release list stays within the Updates panel and scrolls when needed."},
+            }},
             {Version = "20.1", Date = "2026-12-13", Summary = "Compact release overview.", Changes = {
                 {Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Drag-to-reorder selections."},
                 {Type = "Improved", Scope = "API", Title = "Update Overview", Description = "Structured release notes and filters."},

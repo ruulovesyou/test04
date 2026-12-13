@@ -1755,7 +1755,7 @@ local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityRepo
     end
     table.sort(unsupported)
     snap.securityVersion = security.VERSION
-    snap.subuiVersion = "20.1"
+    snap.subuiVersion = "20.2"
     snap.networkPolicy = networkGuardian.getPolicyStatus()
     snap.storagePolicy = storageGuardian.getStatus()
     snap.policyViolations = trustEngine.getViolations()

@@ -1,3 +1,12 @@
+# SubUI V20.2
+
+## Updates dropdown and release notes
+
+### Fixed
+- Removed stray Markdown emphasis markers from legacy release note text.
+- Kept release history inside the Updates panel with a scrollable menu and edge-aware placement.
+- Added a versioned quick-start loader URL to avoid stale HTTP cache responses.
+
 # SubUI V20.1
 
 ## Window geometry rebuild

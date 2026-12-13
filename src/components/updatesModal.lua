@@ -30,7 +30,11 @@ local function text(value: any, fallback: string?): string
 end
 
 local function plainMarkdown(value: string): string
-    return value:gsub("%*%*(.-)%*%*", "%1"):gsub("__(.-)__", "%1"):gsub("`([^`]*)`", "%1"):gsub("%[([^%]]+)%]%([^%)]+%)", "%1")
+    local plain = value:gsub("%[([^%]]+)%]%([^%)]+%)", "%1")
+        :gsub("%*%*(.-)%*%*", "%1")
+        :gsub("__(.-)__", "%1")
+        :gsub("`([^`]*)`", "%1")
+    return (plain:gsub("%*+", ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 local function parseLegacyMarkdown(state: any): { any }
@@ -123,6 +127,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
     for _, release in ipairs(data.Releases) do if release.Version == selectedVersion then selectedRelease = release; break end end
     selectedRelease = selectedRelease or { Version = "", Date = "", Summary = "No release notes available.", Changes = {} }
     local selectedCategory = "All"
+    local function selectorWidth(version: string): number
+        return math.clamp(58 + #version * 6, 82, 126)
+    end
     local generation = (popMgr._updatesGeneration or 0) + 1
     popMgr._updatesGeneration = generation
     local readState = manager.getReadState and manager.getReadState() or {}
@@ -137,8 +144,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         local header = instance.create("Frame", { Name = "UpdatesHeader", Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 64, Parent = body })
         local title = instance.create("TextLabel", { Name = "UpdatesTitle", Text = "UPDATES", Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.fromOffset(73, 20), ZIndex = 65, Parent = header })
         tb:bind(title, "TextColor3", "text")
-        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 0.35, AutoButtonColor = false, Position = UDim2.fromOffset(83, -2), Size = UDim2.fromOffset(72, 24), ZIndex = 65, Parent = header })
-        instance.corner(versionButton, 5)
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 0.25, AutoButtonColor = false, Position = UDim2.fromOffset(83, -2), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
+        instance.corner(versionButton, 7)
+        instance.padding(versionButton, 0, 24, 0, 9)
         tb:bind(versionButton, "BackgroundColor3", "selected")
         local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
@@ -242,13 +250,14 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             selectedVersion = release.Version
             selectedCategory = "All"
             versionButton.Text = "v" .. selectedVersion
+            versionButton.Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26)
             date.Text = formatReleaseDate(release.Date)
             releaseTitle.Text = release.Summary
             versionButton.TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor
             read.Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read"
             render()
         end
-        local versionMenu: Frame? = nil
+        local versionMenu: ScrollingFrame? = nil
         local function rotateChevron(open: boolean)
             if chevron then runtime.tween(chevron, headerTween, { Rotation = if open then 180 else 0 }, true) end
         end
@@ -264,17 +273,32 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         end)
         versionButton.MouseButton1Click:Connect(function()
             if versionMenu then closeVersionMenu(); return end
-            local menuWidth = 130
-            local menuHeight = math.min(180, #data.Releases * 27 + 10)
+            if #data.Releases == 0 then return end
+            local menuWidth = math.min(150, math.max(0, body.AbsoluteSize.X - 16))
+            local menuHeight = math.min(180, #data.Releases * 27 + 10, math.max(0, body.AbsoluteSize.Y - 16))
             local bodyPos, triggerPos = body.AbsolutePosition, versionButton.AbsolutePosition
-            local x = triggerPos.X - bodyPos.X
-            local y = triggerPos.Y - bodyPos.Y + versionButton.AbsoluteSize.Y
-            x = math.clamp(x, 0, math.max(0, body.AbsoluteSize.X - menuWidth))
-            y = math.clamp(y, 0, math.max(0, body.AbsoluteSize.Y - menuHeight))
-            versionMenu = instance.create("Frame", { Name = "VersionHistory", Position = UDim2.fromOffset(math.round(x), math.round(y)), Size = UDim2.fromOffset(menuWidth, menuHeight), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, ZIndex = 80, Parent = body })
+            local x = math.clamp(triggerPos.X - bodyPos.X, 8, math.max(8, body.AbsoluteSize.X - menuWidth - 8))
+            local belowY = triggerPos.Y - bodyPos.Y + versionButton.AbsoluteSize.Y + 4
+            local aboveY = triggerPos.Y - bodyPos.Y - menuHeight - 4
+            local y = if belowY + menuHeight <= body.AbsoluteSize.Y - 8 then belowY else math.max(8, aboveY)
+            versionMenu = instance.create("ScrollingFrame", {
+                Name = "VersionHistory",
+                Position = UDim2.fromOffset(math.round(x), math.round(y)),
+                Size = UDim2.fromOffset(menuWidth, menuHeight),
+                BackgroundColor3 = tb:get("pop"),
+                BorderSizePixel = 0,
+                ScrollBarThickness = 3,
+                ScrollBarImageTransparency = 0.25,
+                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                CanvasSize = UDim2.new(0, 0, 0, 0),
+                ClipsDescendants = true,
+                ZIndex = 80,
+                Parent = body,
+            }) :: ScrollingFrame
             instance.corner(versionMenu, 7)
             instance.list(versionMenu, { Padding = UDim.new(0, 2) })
             tb:bind(versionMenu, "BackgroundColor3", "pop")
+            tb:bind(versionMenu, "ScrollBarImageColor3", "muted")
             for index, release in ipairs(data.Releases) do
                 local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = if release.Version == selectedVersion then 0.35 else 1, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 25), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 instance.corner(item, 7)
