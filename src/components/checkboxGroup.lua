@@ -1,4 +1,5 @@
 --!strict
+local style = if script and script.Parent then require(script.Parent.Parent.utility.style) else require("../utility/style")
 -- src/components/checkboxGroup.lua
 -- Multi-select ordered unique Checkbox Group
 
@@ -79,7 +80,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
             Size = if p.Chips then UDim2.new(1 / #options, -5, 0, 26) else UDim2.new(1, 0, 0, 26),
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = opt.Title,
-            TextSize = 12,
+            TextSize = style.Text.ComponentName,
             AutoButtonColor = false,
             BorderSizePixel = 0,
             Parent = listFrame,

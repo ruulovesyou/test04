@@ -134,8 +134,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local minInput = instance.create("TextBox", {
         Name = "MinInput",
         Text = "",
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
         TextColor3 = tb:get("text"),
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
@@ -151,7 +151,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local dash = instance.create("TextLabel", {
         Text = "-",
         Font = Enum.Font.Gotham,
-        TextSize = 10,
+        TextSize = style.Text.Description,
         TextColor3 = tb:get("muted"),
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(40, 0),
@@ -163,8 +163,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     local maxInput = instance.create("TextBox", {
         Name = "MaxInput",
         Text = "",
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
         TextColor3 = tb:get("text"),
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
@@ -232,13 +232,16 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         local pA = math.clamp((a - min) / span, 0, 1)
         local pB = math.clamp((b - min) / span, 0, 1)
         if not activeIndex and animated and window._animations then
-            runtime.tween(fill, tweenInfo, {
+            runtime.tween(fill, runtime.Presets.Slider, {
                 Position = UDim2.fromScale(pA, 0),
                 Size = UDim2.new(pB - pA, 0, 1, 0),
             }, true)
-            runtime.tween(handleMin, tweenInfo, { Position = UDim2.fromScale(pA, 0.5) }, true)
-            runtime.tween(handleMax, tweenInfo, { Position = UDim2.fromScale(pB, 0.5) }, true)
+            runtime.tween(handleMin, runtime.Presets.Slider, { Position = UDim2.fromScale(pA, 0.5) }, true)
+            runtime.tween(handleMax, runtime.Presets.Slider, { Position = UDim2.fromScale(pB, 0.5) }, true)
         else
+            runtime.cancelTweens(fill, {Position = true, Size = true})
+            runtime.cancelTweens(handleMin, {Position = true})
+            runtime.cancelTweens(handleMax, {Position = true})
             fill.Position = UDim2.fromScale(pA, 0)
             fill.Size = UDim2.new(pB - pA, 0, 1, 0)
             handleMin.Position = UDim2.fromScale(pA, 0.5)

@@ -248,4 +248,107 @@ function layoutEngine.applyConstraints(target: GuiObject, opts: { MinSize: Vecto
     end
 end
 
+-- Allocate a line in logical pixels. Freeze constrained children before sharing the remainder.
+function layoutEngine.allocateLine(items, width, gap)
+    local remaining = math.max(0, width - gap * (#items - 1))
+    local widths, flexible = {}, {}
+    local minimum = 0
+    for i, item in ipairs(items) do
+        local fixed = item.width
+        if typeof(fixed) == "number" then
+            widths[i] = math.clamp(fixed, item.min, item.max)
+            remaining -= widths[i]
+        else
+            minimum += item.min
+            flexible[i] = true
+        end
+    end
+    if remaining < minimum then
+        local total = width - gap * (#items - 1) - remaining + minimum
+        local fraction = math.max(0, width - gap * (#items - 1)) / math.max(1, total)
+        for i, item in ipairs(items) do widths[i] = (widths[i] or item.min) * fraction end
+        return widths
+    end
+    while next(flexible) do
+        local weight = 0
+        for i in pairs(flexible) do weight += items[i].weight end
+        local freeze
+        for i in pairs(flexible) do
+            local item = items[i]
+            local ideal = remaining * item.weight / weight
+            widths[i] = math.clamp(ideal, item.min, item.max)
+            if ideal < item.min then freeze = i break end
+            if ideal > item.max then freeze = i end
+        end
+        if not freeze then break end
+        flexible[freeze] = nil
+        remaining -= widths[freeze]
+    end
+    return widths
+end
+
+function layoutEngine.arrangeGroup(owner, width, scale)
+    local cfg, host = owner._layout, owner._container
+    local y, line, required = 0, {}, 0
+    local singleLine = true
+    for _, item in ipairs(owner._items) do
+        if item.width == "full" and item.view.Parent == host and item.view.Visible then singleLine = false break end
+    end
+    local function flush()
+        if #line == 0 then return end
+        local gap = math.min(cfg.gap, width / math.max(1, #line - 1))
+        local stacked = cfg.direction == "column" or (cfg.responsive and #line > 1 and
+            width < required + (if line[1].stacked then HYSTERESIS_PX else 0))
+        line[1].stacked = stacked
+        local widths = if stacked then {} else layoutEngine.allocateLine(line, width, gap)
+        local tallest = 0
+        for i, item in ipairs(line) do
+            local view = item.view
+            local w = widths[i] or math.min(width, item.max, if typeof(item.width) == "number" then math.max(item.min, item.width) else width)
+            if item.width == "full" or (stacked and cfg.align == "stretch") then w = width end
+            item.w = math.max(0, w)
+            if item.group then
+                item.h = item.group:_measure(item.w, scale)
+            else
+                if view.Size.X.Scale ~= 0 or view.Size.X.Offset ~= math.round(w) then
+                    view.Size = UDim2.new(0, w, view.Size.Y.Scale, view.Size.Y.Offset)
+                end
+                item.h = view.AbsoluteSize.Y / scale
+            end
+            tallest = math.max(tallest, item.h)
+        end
+        if not stacked and cfg.height and singleLine then
+            local available = cfg.height - owner._padding * 2 - (if cfg.header then 36 else 0)
+            tallest = math.max(tallest, available)
+        end
+        local x = 0
+        local factor = if cfg.align == "center" then 0.5 elseif cfg.align == "end" then 1 else 0
+        for _, item in ipairs(line) do
+            local view = item.view
+            if stacked then
+                view.Position = UDim2.fromOffset((width - item.w) * factor, y)
+                y += item.h + cfg.gap
+            else
+                if cfg.align == "stretch" and item.group and not item.group._folded and not item.group._folding then
+                    view.Size = UDim2.fromOffset(item.w, tallest)
+                end
+                view.Position = UDim2.fromOffset(x, y + (if cfg.align == "stretch" then 0 else (tallest - item.h) * factor))
+                x += item.w + gap
+            end
+        end
+        if not stacked then y += tallest + cfg.gap end
+        line, required = {}, 0
+    end
+    for _, item in ipairs(owner._items) do
+        if item.view.Parent ~= host or not item.view.Visible then continue end
+        if item.width == "full" then flush() end
+        if #line > 0 then required += cfg.gap end
+        required += if typeof(item.width) == "number" then math.clamp(item.width, item.min, item.max) else item.min
+        table.insert(line, item)
+        if item.width == "full" or cfg.direction == "column" then flush() end
+    end
+    flush()
+    return math.max(0, y - cfg.gap)
+end
+
 return layoutEngine

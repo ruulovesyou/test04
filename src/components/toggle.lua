@@ -177,7 +177,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                     runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
                     runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
                     if anim then
-                        task.delay(cs.resolveDuration(resolved) + 0.02, function()
+                        runtime._afterMotion(descClip, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
                             if descToken == myToken and not descExpanded and descClip and descClip.Parent then
                                 descClip.Visible = false
                             end
@@ -234,7 +234,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
         local targetBg, targetKnob = resolveSwitchPalette(val)
 
-        runtime.tween(knob, tweenInfo, {
+        runtime.tween(knob, runtime.Presets.Toggle, {
             Position = UDim2.fromOffset(targetX, thumbPad),
             BackgroundColor3 = targetKnob,
         }, anim)

@@ -98,7 +98,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             Parent = hdr,
         }) :: TextButton
         instance.corner(copyBtn, 4)
-        local copyIcon = icons.create("copy", {
+        local copyIcon = icons._render("Inline", "copy", {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -168,7 +168,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             Name = "Description",
             Text = descText,
             Font = Enum.Font.Gotham,
-            TextSize = 10,
+            TextSize = style.Text.Description,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextWrapped = true,

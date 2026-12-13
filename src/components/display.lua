@@ -54,7 +54,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 6, 8, 8, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
+    local leadIcon = icons._render("Standard", iconInput, {
         Name = "RowIcon",
         Size = UDim2.fromOffset(15, 15),
         Position = UDim2.new(0, 0, 0, 1),
@@ -70,7 +70,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Progress",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-1),
+        TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
@@ -83,8 +83,8 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Name = "PctLabel",
         Text = "0%",
         TextColor3 = tb:get("muted"),
-        Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(-2),
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
         Position = UDim2.new(1, -64, 0, 0),
@@ -270,7 +270,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 4, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
+    local leadIcon = icons._render("Standard", iconInput, {
         Name = "RowIcon",
         Size = UDim2.fromOffset(15, 15),
         Position = UDim2.new(0, 0, 0.5, -7),
@@ -286,7 +286,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         Text = props.Title or props.title or props.Name or props.name or "Status",
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-1),
+        TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(textLeft, 0),
@@ -318,7 +318,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         Text = tostring(defaultText),
         TextColor3 = tb:get("muted"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-1),
+        TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
         Size = UDim2.new(1, -14, 1, 0),
@@ -399,7 +399,7 @@ function display.newStat(parentGroup: any, props: { [string]: any }?)
     instance.padding(row, 4, 8, 4, 8)
     instance.attachRowHover(row, tb, runtime, function() return window._animations end)
 
-    local leadIcon = icons.create(iconInput, {
+    local leadIcon = icons._render("Standard", iconInput, {
         Name = "RowIcon",
         Size = UDim2.fromOffset(15, 15),
         Position = UDim2.new(0, 0, 0.5, -7),
@@ -415,7 +415,7 @@ function display.newStat(parentGroup: any, props: { [string]: any }?)
         Text = titleText,
         TextColor3 = tb:get("text"),
         Font = Enum.Font.GothamMedium,
-        TextSize = window:_fontSize(-1),
+        TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -429,8 +429,8 @@ function display.newStat(parentGroup: any, props: { [string]: any }?)
         Name = "StatValue",
         Text = "",
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(-1),
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Right,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,

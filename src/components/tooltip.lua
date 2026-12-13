@@ -236,8 +236,11 @@ function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?
 
     self._token += 1
     local myToken = self._token
-    local dur = cs.resolveDuration(resolved, resolved.duration)
+    local dur = runtime.Presets.Tooltip.Time
     local easeName, easeDir = cs.resolveEasing(resolved)
+    local rest = self._frame.Position
+    self._frame.Position = rest + UDim2.fromOffset(0, 4)
+    runtime.tween(self._frame, runtime.Presets.Tooltip, {Position = rest}, self._window._animations)
     motionEngine.openScaleFade(
         self._frame,
         self._scale,
@@ -261,7 +264,7 @@ function tooltip:Hide(animated: boolean?)
     end
 
     if animated == true and self._frame.Visible and self._window._animations ~= false then
-        local dur = cs.resolveDuration(self._style, self._style.exitDuration or self._style.duration)
+        local dur = runtime.Presets.Tooltip.Time
         local easeName, easeDir = cs.resolveEasing(self._style)
         motionEngine.closeScaleFade(
             self._frame,

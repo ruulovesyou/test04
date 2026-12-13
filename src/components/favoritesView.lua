@@ -25,8 +25,8 @@ function favoritesView.render(win: any)
     })
     local crumb = instance.create("TextLabel", {
         Text = "Workspace",
-        Font = Enum.Font.GothamMedium,
-        TextSize = win:_fontSize(-3),
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Description,
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -37,7 +37,7 @@ function favoritesView.render(win: any)
     local pgTitle = instance.create("TextLabel", {
         Text = "Favorites",
         Font = Enum.Font.GothamBold,
-        TextSize = win:_fontSize(3),
+        TextSize = style.Text.PopupTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -48,7 +48,7 @@ function favoritesView.render(win: any)
     tb:bind(pgTitle, "TextColor3", "text")
 
     local pinnedList = {}
-    for _, entry in ipairs(win._controlEntries) do
+    for _, entry in ipairs(win:_orderedEntries()) do
         if entry.flag and win._pins[entry.flag] then
             table.insert(pinnedList, entry)
         end
@@ -78,7 +78,7 @@ function favoritesView.render(win: any)
         instance.corner(iconBadge, style.Radii.Pill)
         tb:bind(iconBadge, "BackgroundColor3", "input")
 
-        local starIcon = icons.create("star", {
+        local starIcon = icons._render("Standard", "star", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(18, 18),
@@ -89,7 +89,7 @@ function favoritesView.render(win: any)
         local esTitle = instance.create("TextLabel", {
             Text = "No favorites yet",
             Font = Enum.Font.GothamBold,
-            TextSize = win:_fontSize(0),
+            TextSize = style.Text.PopupTitle,
             TextColor3 = tb:get("text"),
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(0, 76),
@@ -101,7 +101,7 @@ function favoritesView.render(win: any)
         local esSub = instance.create("TextLabel", {
             Text = "Hover over a control and select its star to add it here.",
             Font = Enum.Font.Gotham,
-            TextSize = win:_fontSize(-2),
+            TextSize = style.Text.Description,
             TextColor3 = tb:get("muted"),
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(0, 98),
@@ -130,7 +130,7 @@ function favoritesView.render(win: any)
     local hdr = instance.create("TextLabel", {
         Text = "Favorites",
         Font = Enum.Font.GothamBold,
-        TextSize = win:_fontSize(0),
+        TextSize = style.Text.PopupTitle,
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -186,7 +186,7 @@ function favoritesView.render(win: any)
             local lbl = instance.create("TextLabel", {
                 Text = entry.label,
                 Font = Enum.Font.GothamMedium,
-                TextSize = win:_fontSize(0),
+                TextSize = style.Text.ComponentName,
                 TextColor3 = tb:get("text"),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 BackgroundTransparency = 1,
@@ -198,7 +198,7 @@ function favoritesView.render(win: any)
             local tabLbl = instance.create("TextLabel", {
                 Text = entry.tab._name .. " >",
                 Font = Enum.Font.Gotham,
-                TextSize = win:_fontSize(-2),
+                TextSize = style.Text.Description,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Right,
                 BackgroundTransparency = 1,
@@ -209,7 +209,11 @@ function favoritesView.render(win: any)
             tb:bind(tabLbl, "TextColor3", "muted")
 
             jumpRow.MouseButton1Click:Connect(function()
-                entry.group:SetFolded(false)
+                local ancestor = entry.group
+                while ancestor do
+                    ancestor:SetFolded(false)
+                    ancestor = ancestor._parentGroup
+                end
                 entry.tab:Select()
             end)
         end

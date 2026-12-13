@@ -1,3 +1,16 @@
+# SubUI V20.3
+
+## Global motion, compact typography and composable layout upgrades
+
+### Added
+- Added a shared motion policy with interrupt-safe presets and a saved animation toggle across windows, panels, tabs, groups, overlays and notifications.
+- Applied compact semantic typography and role-based icon slots while preserving custom assets and the six built-in themes.
+- Added dynamic group columns, nested tabs and recursive groups with responsive, weighted, constrained and full-width layout options.
+- Added the Dynamic Group Columns and nested layout showcase documentation.
+
+### Changed
+- Rebuilt the standalone distribution and manifest from the reconciled V20.2 baseline.
+
 # SubUI V20.2
 
 ## Updates dropdown and release notes

@@ -1,4 +1,5 @@
 --!strict
+local style = if script and script.Parent then require(script.Parent.Parent.utility.style) else require("../utility/style")
 -- src/components/radioGroup.lua
 -- Single-select Radio Group (radius 6, hover token / dark brightness 40, gap 5)
 
@@ -82,7 +83,7 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
             Name = "Radio_" .. opt.Id,
             Size = UDim2.new(1, 0, 0, 26),
             Text = opt.Title,
-            TextSize = 12,
+            TextSize = style.Text.ComponentName,
             AutoButtonColor = false,
             BorderSizePixel = 0,
             Parent = listFrame,

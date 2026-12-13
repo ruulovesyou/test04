@@ -40,7 +40,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         surface = "none",
         radius = "soft",
         leading = "none",
-        weight = "regular",
+        weight = "medium",
         spacing = "compact",
         track = "standard",
         thumb = "large",
@@ -71,7 +71,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         layout = "inline",
         surface = "none",
         radius = "none",
-        weight = "regular",
+        weight = "medium",
         leading = "none",
         spacing = "compact",
         width = "compact",
@@ -124,7 +124,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         contrast = "dark",
         label = "action",
         fontSize = "small",
-        weight = "regular",
+        weight = "medium",
         textAlign = "center",
         leading = "none",
         icon = "none",
@@ -170,7 +170,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         border = "none",
         padding = "compact",
         fontSize = "small",
-        fontWeight = "regular",
+        fontWeight = "medium",
         alignment = "left",
         textContrast = "light",
         placeholder = "name",
@@ -259,7 +259,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         rowRadius = "soft",
         spacing = "compact",
         leading = "none",
-        weight = "regular",
+        weight = "medium",
         swatch = "rectangle",
         swatchSize = "standard",
         swatchRadius = "soft",
@@ -322,7 +322,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         width = "full",
         alignment = "left",
         padding = "compact",
-        labelSize = "large",
+        labelSize = "small",
         labelWeight = "medium",
         labelContrast = "bright",
         labelCase = "normal",
@@ -390,7 +390,7 @@ local componentDefaults: { [string]: { [string]: any } } = {
         rowSpacing = "tight",
         rowSurface = "none",
         textSize = "small",
-        textWeight = "regular",
+        textWeight = "medium",
         textContrast = "light",
         alignment = "left",
         icons = "outline",
@@ -709,13 +709,15 @@ function componentStyle.resolveTextSize(val: any, defaultPx: number): number
         return math.max(8, val)
     end
     local s = string.lower(tostring(val or ""))
-    if s == "tiny" then
+    if s == "description" or s == "meta" or s == "tiny" then
         return 10
-    elseif s == "small" then
+    elseif s == "label" or s == "value" or s == "component" or s == "small" then
         return 11
-    elseif s == "normal" or s == "standard" then
+    elseif s == "tab" then
+        return 12
+    elseif s == "group" or s == "popup" or s == "normal" or s == "standard" then
         return 13
-    elseif s == "large" then
+    elseif s == "window" or s == "large" then
         return 15
     end
     return defaultPx
@@ -775,9 +777,9 @@ function componentStyle.attachPressScale(
     if not sc then
         sc = instance.create("UIScale", { Name = "PressScale", Scale = 1, Parent = target }) :: UIScale
     end
-    local down = downScale or 0.97
+    local down = downScale or 0.95
     local pressed = false
-    local info = runtime.makeTweenInfo(0.12, "Exponential", "Out")
+    local info = runtime.Presets.Button
 
     local function setPressed(state: boolean)
         if pressed == state then
@@ -785,9 +787,15 @@ function componentStyle.attachPressScale(
         end
         pressed = state
         local anim = not animFn or animFn()
-        runtime.tween(sc :: UIScale, info, { Scale = if state then down else 1 }, anim)
+        runtime.tween(sc :: UIScale, info, { Scale = if anim and state then down else 1 }, anim)
     end
 
+    instance.own(target, runtime._observeMotion(function(on)
+        if not on and pressed then
+            pressed = false
+            sc.Scale = 1
+        end
+    end))
     local c1 = target.InputBegan:Connect(function(inp)
         if not instance.isInteractive(target) then
             return
@@ -898,6 +906,7 @@ function componentStyle.createAnimatedDots(
         holder.Visible = true
         local step = 0
         local function tickDots()
+            if not runtime._motionEnabled() then return end
             if not running or token ~= myToken or not holder.Parent then
                 return
             end
@@ -910,6 +919,12 @@ function componentStyle.createAnimatedDots(
         tickDots()
     end
 
+    instance.own(holder, runtime._observeMotion(function(on)
+        if not running or not holder.Parent then return end
+        token += 1
+        for _, dot in ipairs(dots) do dot.BackgroundTransparency = 0.35 end
+        if on then running = false start() end
+    end))
     instance.own(holder, stop)
 
     return {

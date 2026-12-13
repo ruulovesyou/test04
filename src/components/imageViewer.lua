@@ -1,4 +1,5 @@
 --!strict
+local style = if script and script.Parent then require(script.Parent.Parent.utility.style) else require("../utility/style")
 -- src/components/imageViewer.lua
 -- Display-only Image Viewer (radius 3, hover token / dark brightness 38, gap 5, ZeroAsset/asset guard)
 
@@ -68,7 +69,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             Text = "Image unavailable (" .. tostring(resolvedAsset) .. ")",
-            TextSize = 11,
+            TextSize = style.Text.ComponentName,
             Parent = card,
         }) :: TextLabel
         tb:bind(ph, "TextColor3", "muted")

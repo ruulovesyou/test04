@@ -184,7 +184,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
                 Name = "Unit",
                 Text = unit,
                 Font = Enum.Font.Gotham,
-                TextSize = 10,
+                TextSize = style.Text.Description,
                 TextColor3 = tb:get("muted"),
                 TextXAlignment = Enum.TextXAlignment.Right,
                 BackgroundTransparency = 1,
@@ -374,7 +374,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             else
                 runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 1 }, anim)
                 if anim then
-                    task.delay(dur + 0.02, function()
+                    runtime._afterMotion(resetBtn, runtime.adaptDuration(dur), function()
                         if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and resetBtn and resetBtn.Parent then
                             resetBtn.Visible = false
                         end
@@ -398,7 +398,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
                 runtime.tween(minLbl, tweenInfo, { TextTransparency = 1 }, anim)
                 runtime.tween(maxLbl, tweenInfo, { TextTransparency = 1 }, anim)
                 if anim then
-                    task.delay(dur + 0.02, function()
+                    runtime._afterMotion(limitsRow, runtime.adaptDuration(dur), function()
                         if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and limitsRow and limitsRow.Parent then
                             limitsRow.Visible = false
                         end
@@ -423,7 +423,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
                 runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
                 runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
                 if anim then
-                    task.delay(dur + 0.02, function()
+                    runtime._afterMotion(descClip, runtime.adaptDuration(dur), function()
                         if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and descClip and descClip.Parent then
                             descClip.Visible = false
                         end
@@ -439,8 +439,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         local span = math.max(1e-6, max - min)
         local pct = math.clamp((v - min) / span, 0, 1)
         if not dragging and animated and window._animations then
-            runtime.tween(fill, tweenInfo, { Size = UDim2.new(pct, 0, 1, 0) }, true)
-            runtime.tween(handle, tweenInfo, { Position = UDim2.fromScale(pct, 0.5) }, true)
+            runtime.tween(fill, runtime.Presets.Slider, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+            runtime.tween(handle, runtime.Presets.Slider, { Position = UDim2.fromScale(pct, 0.5) }, true)
         else
             runtime.cancelTweens(fill, { Size = true })
             runtime.cancelTweens(handle, { Position = true })

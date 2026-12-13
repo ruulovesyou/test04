@@ -226,7 +226,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             Parent = cluster,
         }) :: TextButton
         instance.corner(clearBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        local xIc = icons.create("x", {
+        local xIc = icons._render("Accessory", "x", {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -403,7 +403,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             local myPulse = pulseToken
             local high = true
             local function tickPulse()
-                if not capturing or pulseToken ~= myPulse or not keyDisplay.Parent then
+                if not window._animations or not capturing or pulseToken ~= myPulse or not keyDisplay.Parent then
                     return
                 end
                 runtime.tween(keyDisplay, runtime.makeTweenInfo(0.45, "Sine", "InOut"), {
@@ -546,7 +546,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                 runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
                 runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, anim)
                 if anim then
-                    task.delay(cs.resolveDuration(resolved) + 0.02, function()
+                    runtime._afterMotion(clipRef, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
                         if descToken == myTok and clipRef.Parent then
                             clipRef.Visible = false
                         end

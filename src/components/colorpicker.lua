@@ -282,7 +282,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         if resetBtn and resetIcon and resolved.reset == "hover" then
             runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 1 }, window._animations)
             if window._animations then
-                task.delay(dur + 0.02, function()
+                runtime._afterMotion(resetBtn, runtime.adaptDuration(dur), function()
                     if hoverToken == myTok and resetBtn and resetBtn.Parent then
                         resetBtn.Visible = false
                     end
@@ -299,7 +299,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, window._animations)
             runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, window._animations)
             if window._animations then
-                task.delay(dur + 0.02, function()
+                runtime._afterMotion(clipRef, runtime.adaptDuration(dur), function()
                     if descToken == myDescTok and clipRef.Parent then
                         clipRef.Visible = false
                     end
@@ -541,8 +541,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             local formatBtn = instance.create("TextButton", {
                 Name = "FormatBtn",
                 Text = activeFormat,
-                Font = Enum.Font.Gotham,
-                TextSize = 10,
+                Font = Enum.Font.GothamMedium,
+                TextSize = style.Text.ComponentName,
                 TextColor3 = tb:get("text"),
                 AutoButtonColor = false,
                 BackgroundColor3 = tb:get("input"),
@@ -615,7 +615,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                 local chLbl = instance.create("TextLabel", {
                     Text = key,
                     Font = Enum.Font.Gotham,
-                    TextSize = 9,
+                    TextSize = style.Text.Description,
                     TextColor3 = tb:get("muted"),
                     TextXAlignment = Enum.TextXAlignment.Left,
                     BackgroundTransparency = 1,
@@ -629,8 +629,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                 local box = instance.create("TextBox", {
                     Name = key .. "Input",
                     Text = initVal,
-                    Font = Enum.Font.Gotham,
-                    TextSize = 11,
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = style.Text.ComponentName,
                     TextColor3 = tb:get("text"),
                     BackgroundColor3 = tb:get("input"),
                     TextXAlignment = Enum.TextXAlignment.Center,

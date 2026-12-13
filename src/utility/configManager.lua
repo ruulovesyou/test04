@@ -634,7 +634,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = win._pendingSelectedTab
     end
 
-    local mainPos = win._mainFrame.Position
+    local mainPos = win._restingPosition or win._mainFrame.Position
     local mainSize = win._mainFrame.Size
     return {
         theme = if win._savedTheme then win._savedTheme.base else win._themeName or "Original",
@@ -1265,7 +1265,7 @@ function configManager:ResetDefaults(): (boolean, string?)
     win:SetScale(nil)
     win:SetCollapsed(false)
     win:SetTouch(false)
-    win._animations = true
+    if win._setMotion then win:_setMotion(true) else win._animations = true end
     local defW = win._defaultW or 980
     local defH = win._defaultH or 640
     win._baseW = defW

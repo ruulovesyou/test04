@@ -192,7 +192,7 @@ function componentRow.create(
         instance.corner(favBtn :: TextButton, style.Radii.Accessory)
 
         local favIconPx = style.Layout.FavoriteIcon
-        favStarOutline = icons.create("star", {
+        favStarOutline = icons._render("Accessory", "star", {
             Name = "StarOutline",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -250,7 +250,7 @@ function componentRow.create(
         Name = "Label",
         Text = titleText,
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.Gotham,
+        Font = Enum.Font.GothamMedium,
         TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
@@ -298,7 +298,7 @@ function componentRow.create(
         }) :: TextButton
         instance.corner(gearBtn :: TextButton, style.Radii.Accessory)
 
-        gearIcon = icons.create("settings", {
+        gearIcon = icons._render("Accessory", "settings", {
             Name = "GearIcon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -577,7 +577,7 @@ function componentRow.create(
             Parent = rightCluster,
         }) :: TextButton
         instance.corner(b, style.Radii.Accessory)
-        local ic = icons.create(iconName, {
+        local ic = icons._render("Accessory", iconName, {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),

@@ -117,7 +117,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     if resolved.press == "scale" then
         cs.attachPressScale(btn, btnScale, function()
             return (not disabled) and (not loading) and window._animations
-        end, 0.96)
+        end, 0.95)
     end
 
     cs.attachFocusFeedback(btn, function(isFocused)

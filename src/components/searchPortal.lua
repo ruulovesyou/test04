@@ -77,8 +77,8 @@ function searchPortal.attach(win: any, initScope: any)
 
     local searchHdrTitle = instance.create("TextLabel", {
         Text = "",
-        Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -90,8 +90,8 @@ function searchPortal.attach(win: any, initScope: any)
 
     local searchHdrCount = instance.create("TextLabel", {
         Text = "",
-        Font = Enum.Font.GothamMedium,
-        TextSize = 10,
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Description,
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
@@ -105,8 +105,8 @@ function searchPortal.attach(win: any, initScope: any)
     local searchEmpty = instance.create("TextLabel", {
         Name = "EmptyNotice",
         Text = "No matching controls found.",
-        Font = Enum.Font.Gotham,
-        TextSize = 13,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
         TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
@@ -199,7 +199,11 @@ function searchPortal.attach(win: any, initScope: any)
             entry.tab:Select()
             return
         end
-        entry.group:SetFolded(false)
+        local ancestor = entry.group
+        while ancestor do
+            ancestor:SetFolded(false)
+            ancestor = ancestor._parentGroup
+        end
         if entry.tab._category then
             win:_expandCategory(entry.tab._category)
         end
@@ -250,7 +254,7 @@ function searchPortal.attach(win: any, initScope: any)
         })
         instance.corner(selBar, 1)
 
-        local ic = icons.create("search", {
+        local ic = icons._render("Inline", "search", {
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
             Size = UDim2.fromOffset(14, 14),
@@ -262,7 +266,7 @@ function searchPortal.attach(win: any, initScope: any)
         local lbl = instance.create("TextLabel", {
             Text = "",
             Font = Enum.Font.GothamMedium,
-            TextSize = 13,
+            TextSize = style.Text.ComponentName,
             RichText = true,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
@@ -277,8 +281,8 @@ function searchPortal.attach(win: any, initScope: any)
 
         local badge = instance.create("TextLabel", {
             Text = "",
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.ComponentName,
             RichText = true,
             TextColor3 = tb:get("muted"),
             TextXAlignment = Enum.TextXAlignment.Right,
@@ -371,7 +375,7 @@ function searchPortal.attach(win: any, initScope: any)
                     end
                 end
             end
-            for _, entry in ipairs(win._controlEntries) do
+            for _, entry in ipairs(win:_orderedEntries()) do
                 if entry.row and entry.row.Parent and entry.row.Visible ~= false then
                     local catName = if entry.tab._category then entry.tab._category._name else ""
                     local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()

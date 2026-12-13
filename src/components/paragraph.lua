@@ -76,7 +76,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     })
 
     local leadIcon = if showIcon
-        then icons.create(iconInput, {
+        then icons._render("Standard", iconInput, {
             Name = "RowIcon",
             Size = UDim2.fromOffset(13, 13),
             LayoutOrder = 1,

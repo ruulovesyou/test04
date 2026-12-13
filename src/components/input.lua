@@ -153,7 +153,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             Parent = boxFrame,
         }) :: TextButton
         instance.corner(minusBtn, 6)
-        local minusIc = icons.create("minus", {
+        local minusIc = icons._render("Inline", "minus", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(12, 12),
@@ -187,7 +187,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             Parent = boxFrame,
         }) :: TextButton
         instance.corner(plusBtn, 6)
-        local plusIc = icons.create("plus", {
+        local plusIc = icons._render("Inline", "plus", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(12, 12),
@@ -277,7 +277,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 ZIndex = 3,
                 Parent = boxFrame,
             }) :: TextButton
-            pwToggleIcon = icons.create("eye", {
+            pwToggleIcon = icons._render("Inline", "eye", {
                 Name = "Icon",
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
@@ -302,7 +302,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 ZIndex = 3,
                 Parent = boxFrame,
             }) :: TextButton
-            local xIc = icons.create("x", {
+            local xIc = icons._render("Accessory", "x", {
                 Name = "Icon",
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
@@ -328,7 +328,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         }) :: Frame
         local errOffset = 0
         if resolved.errorIndicator == "icon" then
-            local warnIc = icons.create("alert-circle", {
+            local warnIc = icons._render("Inline", "alert-circle", {
                 Name = "ErrorIcon",
                 Size = UDim2.fromOffset(11, 11),
                 Position = UDim2.new(0, 0, 0.5, -5),

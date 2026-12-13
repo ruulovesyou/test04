@@ -60,7 +60,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
     }) :: TextButton
     instance.corner(box, 5)
 
-    local checkIcon = icons.create("check", {
+    local checkIcon = icons._render("Accessory", "check", {
         Name = "CheckMark",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
