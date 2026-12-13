@@ -14076,7 +14076,7 @@ end
 local function parseLegacyMarkdown(state: any): { any }
     local raw = if typeof(state) == "table" then state.rawMarkdown else nil
     if typeof(raw) ~= "string" or raw == "" then return {} end
-    local entries, current = {}, nil
+    local entries, current, sectionType = {}, nil, "Neutral"
     local function flush()
         if current and current.Title ~= "" then
             current.Title = plainMarkdown(current.Title)
@@ -14090,7 +14090,12 @@ local function parseLegacyMarkdown(state: any): { any }
         local trimmed = line:match("^%s*(.-)%s*$") or ""
         local heading = trimmed:match("^#+%s+(.+)$")
         if heading then
-            -- Headings name sections; they are not changelog entries.
+            local lower = plainMarkdown(heading):lower()
+            sectionType = if lower:find("breaking", 1, true) or lower:find("removed", 1, true) then "Breaking"
+                elseif lower:find("improv", 1, true) then "Improved"
+                elseif lower:find("fix", 1, true) then "Fixed"
+                elseif lower:find("add", 1, true) or lower:find("new", 1, true) then "Added"
+                else "Neutral"
         elseif trimmed == "" then
             if current and #current._description > 0 then flush() end
         else
@@ -14101,7 +14106,12 @@ local function parseLegacyMarkdown(state: any): { any }
                 bullet = bullet:gsub("^[+−%-]%s*", "")
                 local title, description = bullet:match("^%*%*(.-)%*%*:%s*(.*)$")
                 if not title then title, description = bullet:match("^([^:]+):%s*(.*)$") end
-                current = { Type = if marker == "−" or marker == "-" then "Breaking" else "Added", Title = title or bullet, Description = description or "", _description = {} }
+                local lower = (title or bullet) .. " " .. (description or "")
+                local changeType = if marker == "−" then "Breaking"
+                    elseif lower:lower():find("breaking", 1, true) or lower:lower():find("removed", 1, true) then "Breaking"
+                    elseif sectionType ~= "Neutral" then sectionType
+                    else "Neutral"
+                current = { Type = changeType, Title = title or bullet, Description = description or "", _description = {} }
                 if description and description ~= "" then table.insert(current._description, description) end
             elseif current then
                 table.insert(current._description, trimmed)
@@ -14157,9 +14167,13 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
     popMgr._updatesGeneration = generation
     local readState = manager.getReadState and manager.getReadState() or {}
     local feedConn: RBXScriptConnection? = nil
+    local stateConn: RBXScriptConnection? = nil
+    local refreshFeed: (() -> ())? = nil
     if onRead then pcall(onRead) end
 
     popMgr:Open("Updates", anchor, "update", 420, 400, function(body: Frame)
+        local bodyLayout = body:FindFirstChildOfClass("UIListLayout")
+        if bodyLayout then bodyLayout:Destroy() end
         local header = instance.create("Frame", { Name = "UpdatesHeader", Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 64, Parent = body })
         local title = instance.create("TextLabel", { Name = "UpdatesTitle", Text = "UPDATES", Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.fromOffset(72, 20), ZIndex = 65, Parent = header })
         tb:bind(title, "TextColor3", "text")
@@ -14290,15 +14304,41 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         date.Text = selectedRelease.Date
         summary.Text = selectedRelease.Summary
         render()
+        refreshFeed = function()
+            local nextData = normalize(manager.getStructuredUpdates())
+            data = nextData
+            latest.Text = if data.Latest ~= "" then "Latest: v" .. data.Latest else "Latest: unavailable"
+            closeVersionMenu()
+            local nextRelease = data.Releases[1]
+            for _, release in ipairs(data.Releases) do
+                if release.Version == data.Latest then nextRelease = release; break end
+            end
+            if nextRelease then selectRelease(nextRelease) else
+                selectedVersion = ""
+                selectedRelease = { Version = "", Date = "", Summary = "No release notes available.", Changes = {} }
+                date.Text = ""
+                summary.Text = selectedRelease.Summary
+                render()
+            end
+        end
         if manager.refreshStructured then manager.refreshStructured({ force = false }) end
     end, function()
         if feedConn then feedConn:Disconnect(); feedConn = nil end
+        if stateConn then stateConn:Disconnect(); stateConn = nil end
     end, { rawBody = true, hideHeader = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, placement = "right_aligned", cornerRadius = 12, surfaceToken = "panel", padding = 16 })
 
+    if manager.onChanged and provided == nil then
+        stateConn = manager.onChanged(function()
+            if refreshFeed then refreshFeed() end
+        end)
+    end
     if manager.onStructuredChanged then
         feedConn = manager.onStructuredChanged(function(feed: any)
             if generation ~= popMgr._updatesGeneration then if feedConn then feedConn:Disconnect(); feedConn = nil end; return end
-            data = normalize(feed)
+            if provided == nil then
+                data = normalize(feed)
+                if refreshFeed then refreshFeed() end
+            end
         end)
     end
 end
