@@ -781,7 +781,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 Parent = body,
             })
             optsHolder.ClipsDescendants = true
-            instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+            local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function toggleOption(opt: string)
                 local cur = registry:get(flag)
@@ -877,10 +877,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             local activeInput: InputObject? = nil
                             local startY = 0
                             local workingOrder: { string } = {}
+                            local manualLayout = false
 
                             local function stopDrag()
                                 for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
                                 table.clear(dragConns)
+                                for _, item in ipairs(rowItems) do runtime.cancelTweens(item.btn, { Position = true }) end
+                                optsLayout.Enabled = true
+                                manualLayout = false
                                 dragging = false
                                 activeInput = nil
                             end
@@ -923,6 +927,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     dragging = true
                                     moved = true
                                     suppressClick = true
+                                    if not manualLayout then
+                                        optsLayout.Enabled = false
+                                        manualLayout = true
+                                    end
                                     local top = optsHolder.AbsolutePosition.Y
                                     local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
                                     local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
@@ -953,21 +961,49 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                             end
                                         end
                                         updateRanks(workingOrder)
-                                        local unselectedIndex = 0
-                                        for _, item in ipairs(rowItems) do
-                                            local rank = table.find(workingOrder, item.opt)
-                                            if rank then
-                                                item.btn.LayoutOrder = rank
-                                            else
-                                                unselectedIndex += 1
-                                                item.btn.LayoutOrder = #workingOrder + unselectedIndex
+                                        local orderedItems = {}
+                                        for _, option in ipairs(workingOrder) do
+                                            for _, item in ipairs(rowItems) do
+                                                if item.opt == option then table.insert(orderedItems, item); break end
                                             end
-                                            runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(0, math.max(0, item.btn.LayoutOrder - 1) * (rowH + 2)) }, window._animations)
+                                        end
+                                        for _, item in ipairs(rowItems) do
+                                            if not table.find(workingOrder, item.opt) then table.insert(orderedItems, item) end
+                                        end
+                                        for index, item in ipairs(orderedItems) do
+                                            item.btn.LayoutOrder = index
+                                            local targetPosition = UDim2.fromOffset(0, (index - 1) * (rowH + 2))
+                                            runtime.cancelTweens(item.btn, { Position = true })
+                                            if item.btn ~= optBtn then
+                                                runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPosition }, window._animations)
+                                            end
                                         end
                                     end
                                 end))
                                 table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
-                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then finish() end
+                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then
+                                        local wasDragging = dragging
+                                        if wasDragging then
+                                            local finalIndex = table.find(workingOrder, opt) or 1
+                                            local snapPosition = UDim2.fromOffset(0, (finalIndex - 1) * (rowH + 2))
+                                            local committed = normalizePriority(workingOrder, self._options)
+                                            local existing = normalizePriority(registry:get(flag), self._options)
+                                            for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
+                                            table.clear(dragConns)
+                                            dragging = false
+                                            activeInput = nil
+                                            runtime.cancelTweens(optBtn, { Position = true })
+                                            local snap = runtime.tween(optBtn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = snapPosition }, window._animations)
+                                            local function finishLayout()
+                                                optsLayout.Enabled = true
+                                                manualLayout = false
+                                                if table.concat(committed, "\0") ~= table.concat(existing, "\0") then registry:set(flag, committed) end
+                                            end
+                                            if snap then snap.Completed:Connect(finishLayout) else finishLayout() end
+                                        else
+                                            finish()
+                                        end
+                                    end
                                 end))
                                 table.insert(dragStops, stopDrag)
                                 dragCleanup = function()
