@@ -14203,12 +14203,18 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         local bodyLayout = body:FindFirstChildOfClass("UIListLayout")
         if bodyLayout then bodyLayout:Destroy() end
         local header = instance.create("Frame", { Name = "UpdatesHeader", Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 64, Parent = body })
-        local title = instance.create("TextLabel", { Name = "UpdatesTitle", Text = "UPDATES", Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.fromOffset(73, 20), ZIndex = 65, Parent = header })
+        local title = instance.create("TextLabel", { Name = "UpdatesTitle", Text = "UPDATES", Font = Enum.Font.GothamMedium, TextSize = 22, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(0, 12), Size = UDim2.fromOffset(160, 26), ZIndex = 65, Parent = header })
         tb:bind(title, "TextColor3", "text")
-        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 0.25, AutoButtonColor = false, Position = UDim2.fromOffset(83, -2), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
-        instance.corner(versionButton, 7)
-        instance.padding(versionButton, 0, 24, 0, 9)
-        tb:bind(versionButton, "BackgroundColor3", "selected")
+        local titleWidth = title.TextBounds.X
+        if titleWidth <= 0 and runtime.TextService then
+            local ok, measured = pcall(function()
+                return runtime.TextService:GetTextSize(title.Text, title.TextSize, title.Font, Vector2.new(1000, title.Size.Y.Offset))
+            end)
+            if ok then titleWidth = measured.X end
+        end
+        if titleWidth <= 0 then titleWidth = #title.Text * title.TextSize * 0.62 end
+        title.Size = UDim2.fromOffset(math.ceil(titleWidth), 26)
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
         local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
         local close = instance.create("TextButton", { Name = "CloseBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
@@ -14326,12 +14332,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             if versionMenu then versionMenu:Destroy(); versionMenu = nil end
             rotateChevron(false)
         end
-        versionButton.MouseEnter:Connect(function()
-            runtime.tween(versionButton, headerTween, { BackgroundTransparency = 0.15 }, true)
-        end)
-        versionButton.MouseLeave:Connect(function()
-            runtime.tween(versionButton, headerTween, { BackgroundTransparency = 0.35 }, true)
-        end)
         versionButton.MouseButton1Click:Connect(function()
             if versionMenu then closeVersionMenu(); return end
             if #data.Releases == 0 then return end
@@ -14366,13 +14366,11 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             tb:bind(versionMenu, "ScrollBarImageColor3", "muted")
             for index, release in ipairs(data.Releases) do
                 local selected = release.Version == selectedVersion
-                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = Color3.fromRGB(61, 61, 61), BackgroundTransparency = if selected then 0 else 1, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = Color3.fromRGB(61, 61, 61), BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 instance.corner(item, 4)
                 instance.padding(item, 0, 8, 0, 8)
-                item.MouseEnter:Connect(function() item.BackgroundTransparency = 0 end)
-                item.MouseLeave:Connect(function()
-                    if release.Version ~= selectedVersion then item.BackgroundTransparency = 1 end
-                end)
+                item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.95 end)
+                item.MouseLeave:Connect(function() item.BackgroundTransparency = 1 end)
                 if selected then
                     local check = instance.create("TextLabel", { Name = "SelectedCheck", Text = "✓", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = latestVersionColor, TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.fromOffset(16, 28), ZIndex = 82, Parent = item })
                     check.Active = false
