@@ -1,8 +1,8 @@
 {
   "exampleSha256": "80136124e600300b4961986a11b4ea05cd8cf566031a97b1ee0595a889fe8443",
-  "showcaseSha256": "8b421bd567aff385ff79ce71dd74e4de492578d633a805de63aa82466c124f5e",
+  "showcaseSha256": "606f0259d25285f3f54e3ef38b396d19c9185fce84bb2cbb2e3c3b8ebe8e3d53",
   "version": "20.0",
-  "bundleSha256": "e1dda7d534aee65ac1d8d95cb5a317127c222b78ae698dc1643956ad1d4b38c4",
+  "bundleSha256": "dd553a5f5acb2f5002b26fb29ca79ff9e1941b5f36dcf0c5463fccc5e61a1d45",
   "modules": [
     {
       "id": "src/components/autocomplete",
@@ -367,7 +367,7 @@
     },
     {
       "id": "src/components/updatesModal",
-      "sha256": "116ad703fc35161ad51acbba71001aa889f77f91b4fb03b81f993fdbb7c1c9c7",
+      "sha256": "4a310afa2e21b275740a610a3d5e5f39626bb484416445b8db6419a30e989680",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime",

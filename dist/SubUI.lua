@@ -14026,11 +14026,11 @@ local function normalize(data: any, fallbackVersion: string): any
         end
     end
     table.sort(clean, function(a, b)
-        local cmp = utility.UpdateManager.compareVersions(a.Version, b.Version)
+        local cmp = manager.compareVersions(a.Version, b.Version)
         return if cmp == nil then a.Version > b.Version else cmp > 0
     end)
     if #clean == 0 then
-        local state = utility.UpdateManager.getState()
+        local state = manager.getState()
         local lines = {}
         for _, block in ipairs(state.blocks or {}) do table.insert(lines, "• " .. block.rawText) end
         table.insert(clean, { Version = state.remoteVersion or fallbackVersion, Date = state.releaseDate or "", Summary = state.title or "Release notes", Changes = { { Type = "Added", Scope = "Library", Title = table.concat(lines, " "), Description = "" } } })
