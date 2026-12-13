@@ -1,3 +1,13 @@
+# SubUI V20.1
+
+## Window geometry rebuild
+
+### Changed
+- Set the main window radius to 16px and the default titlebar and sidebar to `#121212`.
+- Added a `#191919` workspace surface with a 28px curve only at the titlebar/sidebar junction.
+- Matched the search bar to the workspace color in each built-in theme.
+- Moved the 22×22px, 2px resize indicator 5px outside the bottom-right window corner with a 14px curve. The grip remains attached during window movement and resizing.
+
 # SubUI V20.0 recovery
 
 Recovered from V19.1 with subsystem commits. Repaired focus routing, panel ownership, restore positioning, config flushes, silent refreshes and resource disposal. Added the [41 requested upgrades](Features.md), a self-contained reading desk and reproducible source and distribution hashes. Four live checks remain unverified.

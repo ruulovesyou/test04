@@ -7,6 +7,8 @@ local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
     Radii = {
         Window = 7,
+        MainWindow = 16,
+        Workspace = 28,
         Panel = 6,
         Overlay = 8,
         SettingsPopup = 12,

@@ -1,4 +1,4 @@
-# SubUI V20.0
+# SubUI V20.1
 
 [Overview](#overview) · [Getting started](#getting-started) · [Interactive elements](#interactive-elements) · [Keybinds](#keybinds) · [Text and display](#text-and-display) · [Layout and containers](#layout-and-containers) · [Popovers and advanced controls](#popovers-and-advanced-controls) · [State](#state) · [Configuration](#configuration) · [Themes](#themes) · [Security](#security) · [Signature index](docs/API-Index.md)
 

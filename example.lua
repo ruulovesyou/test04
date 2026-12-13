@@ -1,7 +1,7 @@
--- SubUI V20.0 · A small workspace for planning a reading session
+-- SubUI V20.1 · A small workspace for planning a reading session
 -- Pass the library to this chunk, or use the standalone Showcase.lua.
 local SubUI = ...
-assert(SubUI and SubUI.Version == "20.0", "Pass the matching SubUI library")
+assert(SubUI and SubUI.Version == "20.1", "Pass the matching SubUI library")
 local win = SubUI:CreateWindow({
     Name = "Reading desk", Logo = "book-open", Theme = "Original",
     Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",

@@ -9,7 +9,7 @@ return {
     isLight = false,
     outer = fromHex("#101010"),
     main = fromHex("#191919"),
-    sidebar = fromHex("#101010"),
+    sidebar = fromHex("#121212"),
     panel = fromHex("#222222"),
     row = fromHex("#333333"),
     input = fromHex("#3A3A3A"),

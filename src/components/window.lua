@@ -118,7 +118,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 2,
         Parent = screenGui,
     })
-    instance.corner(main, style.Radii.Window)
+    instance.corner(main, style.Radii.MainWindow)
     tb:bind(main, "BackgroundColor3", "main")
 
     local uiScale = instance.create("UIScale", {
@@ -146,7 +146,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 10,
         Parent = top,
     })
-    instance.corner(topFill, style.Radii.Window)
+    instance.corner(topFill, style.Radii.MainWindow)
     tb:bind(topFill, "BackgroundColor3", "sidebar")
 
 
@@ -231,14 +231,14 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "SearchWrap",
         Position = UDim2.new(0, SIDEBAR_EXPANDED + 44, 0, 8),
         Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 44 + RIGHT_CONTROLS_W), 0, 30),
-        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
-        BackgroundTransparency = style.Alpha.Input,
+        BackgroundColor3 = initialPalette.main,
+        BackgroundTransparency = 0,
         BorderSizePixel = 0,
         ZIndex = 12,
         Parent = top,
     })
     instance.corner(searchWrap, style.Radii.Input)
-    tb:bind(searchWrap, "BackgroundColor3", "input")
+    tb:bind(searchWrap, "BackgroundColor3", "main")
 
     local searchIcon = icons.create("search", {
         Name = "SearchIcon",
@@ -642,10 +642,41 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "ContentArea",
         Size = UDim2.new(1, -SIDEBAR_EXPANDED, 1, 0),
         Position = UDim2.fromOffset(SIDEBAR_EXPANDED, 0),
-        BackgroundTransparency = 1,
+        BackgroundColor3 = initialPalette.sidebar,
+        BackgroundTransparency = 0,
         ClipsDescendants = true,
         Parent = body,
     })
+    tb:bind(contentArea, "BackgroundColor3", "sidebar")
+
+    local workspaceSurface = instance.create("Frame", {
+        Name = "WorkspaceSurface",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = initialPalette.main,
+        BorderSizePixel = 0,
+        ZIndex = 1,
+        Parent = contentArea,
+    })
+    instance.corner(workspaceSurface, style.Radii.Workspace)
+    tb:bind(workspaceSurface, "BackgroundColor3", "main")
+
+    for _, corner in ipairs({
+        { Name = "TopRight", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0) },
+        { Name = "BottomLeft", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0) },
+        { Name = "BottomRight", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0) },
+    }) do
+        local squareCorner = instance.create("Frame", {
+            Name = "WorkspaceSquare" .. corner.Name,
+            AnchorPoint = corner.AnchorPoint,
+            Position = corner.Position,
+            Size = UDim2.fromOffset(style.Radii.Workspace, style.Radii.Workspace),
+            BackgroundColor3 = initialPalette.main,
+            BorderSizePixel = 0,
+            ZIndex = 1,
+            Parent = contentArea,
+        })
+        tb:bind(squareCorner, "BackgroundColor3", "main")
+    end
 
     local favPage = instance.create("ScrollingFrame", {
         Name = "Favorites_Page",
@@ -667,28 +698,18 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = "",
         BackgroundTransparency = 1,
         Size = UDim2.fromOffset(22, 22),
-        Position = UDim2.new(1, -22, 1, -22),
+        Position = UDim2.new(1, 5, 1, 5),
         ZIndex = 20,
         Parent = main,
     })
-    local gripH = instance.create("Frame", {
-        Size = UDim2.fromOffset(10, 2),
-        Position = UDim2.new(1, -15, 1, -6),
-        BackgroundColor3 = Color3.fromRGB(160, 160, 160),
-        BorderSizePixel = 0,
-        ZIndex = 21,
+    instance.corner(resizeGrip, 14)
+    local resizeStroke = instance.create("UIStroke", {
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Thickness = 2,
+        Color = tb:get("muted"),
         Parent = resizeGrip,
-    })
-    local gripV = instance.create("Frame", {
-        Size = UDim2.fromOffset(2, 10),
-        Position = UDim2.new(1, -6, 1, -15),
-        BackgroundColor3 = Color3.fromRGB(160, 160, 160),
-        BorderSizePixel = 0,
-        ZIndex = 21,
-        Parent = resizeGrip,
-    })
-    tb:bind(gripH, "BackgroundColor3", "muted")
-    tb:bind(gripV, "BackgroundColor3", "muted")
+    }) :: UIStroke
+    tb:bind(resizeStroke, "Color", "muted")
 
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
