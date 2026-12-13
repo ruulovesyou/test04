@@ -94,10 +94,11 @@ Group:CreateCheckboxGroup({ Flag = "filters", Title = "Filters", Options = {
     { Id = "items", Title = "Items" },
 }, Default = { "players" }, MinSelected = 0, MaxSelected = 2 })
 
-Group:CreatePriorityList({ Flag = "order", Title = "Priority", Items = {
-    { Id = "one", Title = "One" },
-    { Id = "two", Title = "Two" },
-}, Default = { "one", "two" } })
+Group:CreateDropdown({ Flag = "order", Title = "Priority", Priority = true,
+    Options = { "One", "Two", "Three" },
+    Default = { "One", "Two" }, Persist = true,
+    Callback = function(order) print(table.concat(order, " > ")) end,
+})
 
 Group:CreateAutocomplete({ Flag = "zone", Title = "Zone", Suggestions = {
     "Forest",
@@ -107,15 +108,16 @@ Group:CreateAutocomplete({ Flag = "zone", Title = "Zone", Suggestions = {
 Group:CreateImageViewer({ Title = "Preview", Asset = "rbxassetid://123456" })
 ```
 
-The matching Gen2 shorthands are `AddRadio`, `AddCheckboxGroup`, `AddPriorityList`, `AddAutocomplete`, and `AddImageViewer`. Their exact positional signatures are:
+The matching Gen2 shorthands are `AddRadio`, `AddCheckboxGroup`, `AddAutocomplete`, and `AddImageViewer`. Priority ordering is a mode of `CreateDropdown` and has no standalone factory.
 
 ```lua
 Group:AddRadio(flag, label, default?, options, callback?, icon?, extraProps?)
 Group:AddCheckboxGroup(flag, label, default?, options, callback?, icon?, extraProps?)
-Group:AddPriorityList(flag, label, items, callback?, icon?, extraProps?)
 Group:AddAutocomplete(flag, label, default?, suggestions, callback?, icon?, extraProps?)
 Group:AddImageViewer(label, asset, extraProps?)
 ```
+
+`Priority = true` extends the existing multi-selection dropdown. `Get()` returns a cloned ordered array, `Set(order)` accepts valid option names in priority order, and `Refresh(options)` keeps valid priorities in their previous relative order. Clicking appends or removes an option; selected rows can be dragged vertically to reorder. The closed trigger shows `Select`, the selected value, or `<count> selected`. Search, Select All, Clear All, Lock/Unlock, silent registry updates, and persisted configuration use the normal dropdown APIs.
 
 The complete legacy shorthand set is:
 

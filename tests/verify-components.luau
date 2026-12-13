@@ -382,6 +382,60 @@ assertEq(win._popover._popBody:FindFirstChild("Footer"), nil, "Multi-select has 
 assertEq(win._popover._popBody:FindFirstChild("SearchWrap"), nil, "Search hidden for < 4 options")
 win._popover:Close()
 
+local priorityCallbacks = 0
+local priority = grp:CreateDropdown({
+    Flag = "dd_priority",
+    Title = "Priority",
+    Priority = true,
+    Options = { "Ice", "Water", "Earth", "Wind", "Fire" },
+    Default = { "Ice", "Water", "Earth", "dup", "Ice" },
+    Persist = true,
+    Callback = function() priorityCallbacks += 1 end,
+})
+assertEq(priority:Get()[1], "Ice", "Priority default preserves valid order")
+assertEq(#priority:Get(), 3, "Priority default removes duplicates and invalid options")
+local transientPriority = grp:CreateDropdown({ Flag = "dd_priority_transient", Title = "Transient priority", Priority = true, Options = { "A", "B" }, Default = { "A" }, Persist = false })
+assertEq(win._registry:isPersistent("dd_priority_transient"), false, "Priority Persist=false uses the normal registry persistence flag")
+assertEq(priority._valueLabel.Text, "3 selected", "Priority trigger uses compact selection summary")
+local priorityCopy = priority:Get(); table.remove(priorityCopy, 1)
+assertEq(#priority:Get(), 3, "Priority Get returns a defensive copy")
+priority._trigger.__events.MouseButton1Click:Fire()
+local priorityBody = win._popover._popBody
+local priorityOptions = priorityBody:FindFirstChild("OptionsList")
+assertEq(priorityOptions:FindFirstChild("Opt_1"):FindFirstChild("OptLabel").Text, "1. Ice", "Priority selected rows show inline rank")
+assertEq(priorityOptions:FindFirstChild("Opt_4"):FindFirstChild("OptLabel").Text, "Wind", "Priority unselected rows remain unnumbered")
+priorityOptions:FindFirstChild("Opt_4").__events.MouseButton1Click:Fire()
+assertEq(priority:Get()[4], "Wind", "Priority click appends unselected option")
+priorityOptions:FindFirstChild("Opt_2").__events.MouseButton1Click:Fire()
+assertEq(priority:Get()[2], "Earth", "Priority click removes selected option")
+assertEq(priorityCallbacks, 2, "Priority selection callbacks fire once per committed change")
+win._registry:set("dd_priority", { "Earth", "Ice" }, { silentCallback = true })
+assertEq(priorityCallbacks, 2, "Priority silent registry update suppresses callbacks")
+win._popover:Close()
+priority:Refresh({ "Fire", "Ice", "Wind" })
+assertEq(priority:Get()[1], "Ice", "Priority Refresh preserves remaining relative order")
+priority:Set({ "Wind", "Fire", "Wind", "missing" })
+assertEq(#priority:Get(), 2, "Priority Set normalizes duplicates and invalid options")
+assertEq(priority:Get()[1], "Wind", "Priority Set preserves ordered input")
+priority:Set({ "Ice", "Fire", "Wind" })
+priority._trigger.__events.MouseButton1Click:Fire()
+local dragBody = win._popover._popBody
+local dragList = dragBody:FindFirstChild("OptionsList")
+dragList.AbsoluteSize = Vector2.new(300, 100)
+local dragIce = dragList:FindFirstChild("Opt_1")
+local dragFire = dragList:FindFirstChild("Opt_2")
+local dragWind = dragList:FindFirstChild("Opt_3")
+dragIce.AbsolutePosition = Vector2.new(0, 20)
+dragFire.AbsolutePosition = Vector2.new(0, 50)
+dragWind.AbsolutePosition = Vector2.new(0, 80)
+local dragInput = { UserInputType = Enum.UserInputType.MouseButton1, Position = Vector2.new(0, 20) }
+dragIce.__events.InputBegan:Fire(dragInput)
+uisChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = Vector2.new(0, 80) })
+uisEnded:Fire(dragInput)
+assertEq(priority:Get()[1], "Fire", "Priority drag commits reordered selection")
+assertEq(priority:Get()[2], "Ice", "Priority drag moves the entire selected row")
+win._popover:Close()
+
 -- 5. Button
 print("[5/12] Testing Button component...")
 local btnRuns = 0

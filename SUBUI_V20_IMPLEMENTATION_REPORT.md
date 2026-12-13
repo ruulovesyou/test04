@@ -39,7 +39,7 @@ SubUI V20.0 implements all 41 blueprint features across P1–P8. The six built-i
 | 25 | P4 | Contextual Onboarding | `src/components/window.lua`, `src/components/tooltip.lua` |
 | 26 | P5 | Radio Group | `src/components/radioGroup.lua`, `src/components/group.lua` |
 | 27 | P5 | Checkbox Group | `src/components/checkboxGroup.lua`, `src/components/group.lua` |
-| 28 | P5 | Priority List | `src/components/priorityList.lua`, `src/components/group.lua` |
+| 28 | P5 | Priority Dropdown mode | `src/components/dropdown.lua`, `src/components/group.lua` |
 | 29 | P5 | Autocomplete Input | `src/components/autocomplete.lua`, `src/components/group.lua` |
 | 30 | P5 | Image Viewer | `src/components/imageViewer.lua`, `src/components/group.lua` |
 | 31 | P6 | Favorites Empty State | `src/components/favoritesView.lua` |

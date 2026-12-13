@@ -112,17 +112,17 @@ local SelectTab = SelectionCategory:CreateTab("Dropdowns")
 local ListTab = SelectionCategory:CreateTab("Groups & Ordering")
 
 local DropdownGroup = SelectTab:CreateGroup("Selection controls", "list-check")
-note(DropdownGroup, "Single, multi, and searchable selection", "The single dropdown has enough options to reveal live search. Multi-selection keeps a list of selected values and exposes Select All / Clear All behavior.")
+note(DropdownGroup, "Single, multi, priority, and searchable selection", "The single dropdown has enough options to reveal live search. Multi-selection exposes Select All / Clear All, while Priority mode preserves the selected order and supports drag-to-reorder.")
 DropdownGroup:AddDropdown("select_single", "Single dropdown", "Default", { "Default", "Automatic", "Manual", "Balanced", "Precision", "Stealth", "Custom", "Experimental" }, function(value) print("Single:", value) end)
 DropdownGroup:AddMulti("select_multi", "Multi-select", { "Players", "Items" }, { "Players", "Items", "NPCs", "Zones" }, function(value) print("Multi:", table.concat(value, ", ")) end)
+DropdownGroup:CreateDropdown({ Flag = "select_priority", Title = "Priority dropdown", Priority = true, Options = { "Ice", "Water", "Earth", "Wind", "Fire" }, Default = { "Ice", "Water", "Earth" }, Persist = true, Callback = function(order) print("Priority:", table.concat(order, " > ")) end })
 DropdownGroup:AddSegment("select_segment", "Compact selection", "Grid", { "Grid", "List" }, function(value) print("Compact:", value) end)
 DropdownGroup:CreateAutocomplete({ Flag = "select_autocomplete", Title = "Autocomplete", Placeholder = "Search a local zone", Suggestions = { "Spawn Hub", "Frost Citadel", "Sky Sanctum", "Abyssal Vault", "Volcano Raid" }, MaxResults = 4, Callback = function(value) print("Autocomplete:", value) end })
 
 local ListGroup = ListTab:CreateGroup("V20 selection lists", "list-ordered")
-note(ListGroup, "RadioGroup, CheckboxGroup, PriorityList", "RadioGroup selects one option, CheckboxGroup enforces selection bounds, and PriorityList lets users reorder local items. All three persist through flags.")
+note(ListGroup, "RadioGroup and CheckboxGroup", "RadioGroup selects one option and CheckboxGroup enforces selection bounds. Both persist through flags.")
 ListGroup:CreateRadioGroup({ Flag = "list_radio", Title = "Radio group", Options = { { Id = "safe", Title = "Safe" }, { Id = "fast", Title = "Fast" }, { Id = "custom", Title = "Custom" } }, Default = "safe", AllowNone = false, Callback = function(value) print("Radio:", value) end })
 ListGroup:CreateCheckboxGroup({ Flag = "list_checks", Title = "Checkbox group", Options = { { Id = "players", Title = "Players" }, { Id = "items", Title = "Items" }, { Id = "zones", Title = "Zones" } }, Default = { "players" }, MinSelected = 1, MaxSelected = 2, Callback = function(value) print("Checkbox group:", table.concat(value, ", ")) end })
-ListGroup:CreatePriorityList({ Flag = "list_priority", Title = "Priority list", Items = { { Id = "latency", Title = "Low latency" }, { Id = "quality", Title = "High quality" }, { Id = "battery", Title = "Battery saver" } }, Default = { "latency", "quality", "battery" }, Callback = function(value) print("Priority changed:", value) end })
 
 -- 4. Display & Media -------------------------------------------------------
 local DisplayCategory = Window:CreateCategory("Display & Media", "panels-top-left")

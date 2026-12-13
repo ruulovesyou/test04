@@ -32,7 +32,7 @@ SubUI includes the original controls and their Gen2 table forms: Button, Toggle,
 V20 adds:
 
 - **RadioGroup** and **CheckboxGroup** for single- and multi-selection.
-- **PriorityList** for ordered permutations with keyboard and button reordering.
+- **Priority Dropdown** (`CreateDropdown({ Priority = true, ... })`) for ordered multi-selection with drag-to-reorder.
 - **Autocomplete** with local suggestions, result limits, and stale-query cancellation.
 - **ImageViewer** with constrained asset validation, zoom bounds, and zero-asset placeholders.
 - **Split Action Button** through `SecondaryActions`, including danger, disabled, and confirmation metadata.
@@ -41,7 +41,7 @@ V20 adds:
 - **Pinnable tooltips** and contextual onboarding tours through `Window:StartTour(steps, opts?)`.
 - **Actionable toast notifications** through `Window:Notify({ Actions = { { Title, Callback } } })`, with up to three actions and one-shot dismissal.
 
-Legacy positional shorthands remain available through `Group:Add*` and container proxies. V20 shorthands include `AddRadio`, `AddCheckboxGroup`, `AddPriorityList`, `AddAutocomplete`, and `AddImageViewer`.
+Legacy positional shorthands remain available through `Group:Add*` and container proxies. V20 shorthands include `AddRadio`, `AddCheckboxGroup`, `AddAutocomplete`, and `AddImageViewer`.
 
 ### 3. Layout and Workspace
 
