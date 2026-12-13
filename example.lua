@@ -134,5 +134,26 @@ options:CreateButton({Title="Hide workspace", ButtonText="Hide", Callback=functi
 options:CreateInlineConfirm({Title="Close workspace", ButtonText="Unload", Callback=function() stop(); win:Unload() end})
 win:LoadConfiguration()
 home:Select()
-win:Notify({Title="Reading desk",Content="Use the star to save your favorite controls.",Actions={{Title="Review", Callback=function() review:Select() end}}})
+-- Notification examples initialize immediately so the showcase demonstrates each API state.
+win:Notify({Title="Reading desk", Content="Your reading workspace is ready.", Type="Info", Duration=4})
+win:Notify({Title="Confirm session reset", Content="Reset today's reading progress?", Type="Warning", Actions={
+    {Title="Cancel", Callback=function() end},
+    {Title="Reset", Primary=true, Callback=function() bar:Set(0); badge:Set("Planned") end},
+}})
+win:Notify({Title="Page goal updated", Content="The goal is now 30 pages.", Type="Success", Actions={undo}})
+win:Notify({Title="Sync paused", Content="The reading list could not be refreshed.", Type="Error", Actions={
+    {Title="Retry", Primary=true, Callback=function() note("Retry requested") end},
+}})
+local loadingNotice = win:Notify({Title="Loading collection", Content="Checking for saved books…", Type="Loading"})
+task.delay(1.4, function()
+    if loadingNotice and loadingNotice:IsActive() then
+        loadingNotice:Update({Title="Collection ready", Content="Your saved books are up to date.", Type="Success", Duration=4})
+    end
+end)
+local changingNotice = win:Notify({Title="Preparing export", Content="Gathering your reading notes…", Type="Loading"})
+task.delay(0.7, function()
+    if changingNotice and changingNotice:IsActive() then
+        changingNotice:Update({Title="Export ready", Content="Your notes are ready to save.", Type="Success", Actions={{Title="Review", Callback=function() review:Select() end}}})
+    end
+end)
 return win

@@ -6892,8 +6892,7 @@ end
 
 __getNode("src/components/notification")
 __modules["src/components/notification"] = function(script, require)
--- src/components/notification.lua
--- Scaled V18 toast stack supporting { Title, Content/Message, Duration, Icon, Actions }
+-- Responsive, theme-bound notification stack.
 
 local utility = script.Parent.Parent.utility
 local instance = require(utility.instance)
@@ -6901,182 +6900,322 @@ local runtime = require(utility.runtime)
 local security = require(utility.security)
 local lifecycle = require(utility.lifecycle)
 local icons = require(utility.icons)
-local style = require(utility.style)
 
 local notification = {}
 notification.__index = notification
 
-export type NotifyInput = {
-    Title: string?, title: string?, Content: string?, content: string?,
-    Message: string?, message: string?, Duration: number?, duration: number?,
-    Icon: (string | number)?, icon: (string | number)?, Variant: string?,
-    Persistent: boolean?, ShowClose: boolean?, Animated: boolean?,
-    Progress: number?, Value: number?, Max: number?, ProgressBar: boolean?, Actions: { any }?,
-} | string
-
+export type NotifyInput = { [string]: any } | string
 export type NotificationStack = {
-    Notify: (self: NotificationStack, props: NotifyInput) -> any,
-    Destroy: (self: NotificationStack) -> (),
+	Notify: (self: NotificationStack, props: NotifyInput) -> any,
+	Destroy: (self: NotificationStack) -> (),
 }
 
+local COLORS = {
+	Info = Color3.fromRGB(221, 221, 221), Success = Color3.fromRGB(74, 222, 128),
+	Warning = Color3.fromRGB(245, 190, 75), Error = Color3.fromRGB(248, 113, 113),
+}
+local ICONS = { Info = "info", Success = "circle-check", Warning = "triangle-alert", Error = "circle-x", Loading = "loader-circle" }
+
+local function copyProps(source: any): { [string]: any }
+	if typeof(source) == "string" then return { Content = source } end
+	local result = {}
+	if typeof(source) == "table" then for key, value in pairs(source) do result[key] = value end end
+	return result
+end
+
+local function rounded(gui: Instance, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = gui
+	return corner
+end
+
 function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (() -> boolean)?): NotificationStack
-    local secCtx = security.getContextFor(parentGui, nil)
-    local holder = instance.create("Frame", {
-        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
-        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -20),
-        Size = UDim2.fromOffset(320, 340), BackgroundTransparency = 1, ZIndex = 100, Parent = parentGui,
-    })
-    instance.list(holder, { VerticalAlignment = Enum.VerticalAlignment.Bottom, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 6) })
-    local self = setmetatable({
-        _holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
-        _scope = lifecycle.new(secCtx), _destroyed = false, _toasts = {} :: { Frame }, _queue = {},
-    }, notification)
-    return (self :: any) :: NotificationStack
+	local secCtx = security.getContextFor(parentGui, nil)
+	local holder = instance.create("Frame", {
+		Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -20),
+		Size = UDim2.new(0, math.min(300, math.max(240, runtime.getViewportSize().X - 40)), 1, -40),
+		BackgroundTransparency = 1, ZIndex = 100, ClipsDescendants = false, Parent = parentGui,
+	})
+	local self = setmetatable({
+		_holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
+		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {},
+	}, notification)
+	return (self :: any) :: NotificationStack
+end
+
+function notification:_animationsEnabled(props: any): boolean
+	if props.Animation == false or props.Animated == false then return false end
+	return if self._animatedFn then self._animatedFn() else true
+end
+
+function notification:_reflow(animate: boolean?)
+	local bottom = 0
+	for index = #self._records, 1, -1 do
+		local record = self._records[index]
+		if not record.closed and record.slot.Parent then
+			local target = UDim2.new(0, 0, 1, -bottom - record.height)
+			if animate then
+				runtime.tween(record.slot, runtime.makeTweenInfo(0.18, "Quad", "Out"), { Position = target }, true)
+			else record.slot.Position = target end
+			bottom += record.height + 6
+		end
+	end
+end
+
+function notification:_releaseSlot(record: any)
+	if record.closed then return end
+	record.closed = true
+	if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
+	if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
+	if record.contentScope then record.contentScope:clean(); record.contentScope = nil end
+	local idx = table.find(self._records, record)
+	if idx then table.remove(self._records, idx) end
+	self:_reflow(true)
+	local nextTicket = table.remove(self._queue, 1)
+	if nextTicket and not self._destroyed then nextTicket.handle = self:_show(nextTicket.props) end
+end
+
+function notification:_makeToast(props: any)
+	local holderWidth = self._holder.AbsoluteSize.X
+	if holderWidth <= 0 then holderWidth = math.min(300, math.max(240, runtime.getViewportSize().X - 40)) end
+	local isTouch = runtime.UserInputService and runtime.UserInputService.TouchEnabled == true
+	local hitHeight = 18
+	local actions = if typeof(props.Actions) == "table" then props.Actions else {}
+	local titleValue = props.Title or props.title
+	local contentValue = props.Content or props.content or props.Message or props.message or ""
+	local title = if titleValue ~= nil then tostring(titleValue) else ""
+	local content = tostring(contentValue)
+	local messageWidth = math.max(80, holderWidth - 84)
+	local titleBounds = if title ~= "" then runtime.getTextSize(title, 12, Enum.Font.GothamMedium, Vector2.new(messageWidth, 1000)) else Vector2.zero
+	local bodyBounds = if content ~= "" then runtime.getTextSize(content, 11, Enum.Font.Gotham, Vector2.new(messageWidth, 1000)) else Vector2.zero
+	local textHeight = math.ceil((if title ~= "" then math.max(15, titleBounds.Y) else 0) + (if content ~= "" then (if title ~= "" then 2 else 0) + math.max(14, bodyBounds.Y) else 0))
+	local mainHeight = math.max(26, textHeight)
+	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0)
+	local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, height), Position = UDim2.new(0, 0, 1, -height), BackgroundTransparency = 1, ZIndex = 100, Parent = self._holder })
+	local toast = instance.create("Frame", { Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 0), BackgroundColor3 = self._themeBinder:get("panel"), BackgroundTransparency = 0, BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 101, Parent = slot })
+	rounded(toast, 6)
+	self._themeBinder:bind(toast, "BackgroundColor3", "panel")
+	local contentRoot = instance.create("Frame", { Name = "ToastContent", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 102, Parent = toast })
+	local leftIcon = icons.create(props.Icon or props.icon or ICONS[tostring(props.Type or props.Variant or "Info"):gsub("^%l", string.upper)] or "info", {
+		Name = "LeadIcon", Role = "notification", Position = UDim2.fromOffset(10, 8 + math.floor((mainHeight - 26) / 2)), Size = UDim2.fromOffset(26, 26), ZIndex = 103, Parent = contentRoot,
+	})
+	local kind = tostring(props.Type or props.Variant or "Info"):lower()
+	local tint = COLORS[if kind == "success" then "Success" elseif kind == "warning" then "Warning" elseif kind == "error" then "Error" else "Info"]
+	if leftIcon and not icons.isCustomAsset(props.Icon or props.icon) then
+		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
+	end
+	local spinnerTween
+	if leftIcon and kind == "loading" then
+		if runtime.TweenService then
+			spinnerTween = runtime.TweenService:Create(leftIcon, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
+			spinnerTween:Play()
+		end
+	end
+	local textX = 46
+	local labelWidth = math.max(50, holderWidth - textX - 38)
+	local titleLabel
+	local contentY = 8
+	if title ~= "" then
+		titleLabel = instance.create("TextLabel", { Name = "Title", Text = title, TextColor3 = Color3.fromRGB(238, 238, 238), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 12, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, 8), Size = UDim2.new(1, -(textX + 38), 0, math.max(15, math.ceil(titleBounds.Y))), ZIndex = 103, Parent = contentRoot })
+		contentY += math.max(15, math.ceil(titleBounds.Y)) + (if content ~= "" then 2 else 0)
+	end
+	if titleLabel then self._themeBinder:bind(titleLabel, "TextColor3", "text") end
+	local bodyLabel
+	if content ~= "" then
+		bodyLabel = instance.create("TextLabel", { Name = "Content", Text = content, TextColor3 = Color3.fromRGB(167, 167, 167), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 11, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, contentY), Size = UDim2.new(1, -(textX + 38), 0, math.max(14, math.ceil(bodyBounds.Y))), ZIndex = 103, Parent = contentRoot })
+		self._themeBinder:bind(bodyLabel, "TextColor3", "muted")
+	end
+	local close = instance.create("TextButton", { Name = "Close", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -34, 0, 4), Visible = props.Closable ~= false and props.ShowClose ~= false, ZIndex = 105, Parent = contentRoot })
+	local closeIcon = icons.create("x", { Name = "CloseIcon", Position = UDim2.fromScale(0.25, 0.25), Size = UDim2.fromScale(0.5, 0.5), ZIndex = 106, Parent = close })
+	if closeIcon then self._themeBinder:bind(closeIcon, "ImageColor3", "muted") end
+	local actionRow
+	local buttons = {}
+	if #actions > 0 then
+		actionRow = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 8 + mainHeight + 6), Size = UDim2.new(1, -20, 0, hitHeight), ZIndex = 104, Parent = contentRoot })
+		local list = Instance.new("UIListLayout")
+		list.FillDirection = Enum.FillDirection.Horizontal; list.HorizontalAlignment = Enum.HorizontalAlignment.Left; list.VerticalAlignment = Enum.VerticalAlignment.Center; list.Padding = UDim.new(0, 5); list.Parent = actionRow
+		for i, action in ipairs(actions) do
+			local textValue = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
+			local textWidth = math.ceil(runtime.getTextSize(textValue, 10, Enum.Font.GothamMedium, Vector2.new(240, 30)).X)
+			local width = textWidth + 20
+			local button = instance.create("TextButton", { Name = "Action" .. i, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(width, hitHeight), ZIndex = 105, Parent = actionRow })
+			local visual = instance.create("Frame", { Name = "Visual", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = self._themeBinder:get(if action.Primary then "notificationActionPrimary" else "notificationAction"), BorderSizePixel = 0, ZIndex = 105, Parent = button })
+			rounded(visual, 3)
+			local labelToken = if action.Primary then "notificationActionPrimaryText" else "notificationActionText"
+			local label = instance.create("TextLabel", { Name = "Label", Text = textValue, TextColor3 = self._themeBinder:get(labelToken), Font = Enum.Font.GothamMedium, TextSize = 10, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), ZIndex = 106, Parent = visual })
+			local baseToken = if action.Primary then "notificationActionPrimary" else "notificationAction"
+			self._themeBinder:bind(visual, "BackgroundColor3", baseToken)
+			self._themeBinder:bind(label, "TextColor3", labelToken)
+			local scale = Instance.new("UIScale"); scale.Scale = 1; scale.Parent = visual
+			local hovering = false
+			button.MouseEnter:Connect(function()
+				hovering = true
+				runtime.tween(visual, runtime.makeTweenInfo(0.12, "Quad", "Out"), { BackgroundColor3 = self._themeBinder:get("notificationActionHover") }, true)
+			end)
+			button.MouseLeave:Connect(function()
+				hovering = false
+				runtime.tween(visual, runtime.makeTweenInfo(0.12, "Quad", "Out"), { BackgroundColor3 = self._themeBinder:get(baseToken) }, true)
+				runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, true)
+			end)
+			button.MouseButton1Down:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 0.95 }, true) end)
+			button.MouseButton1Up:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, true) end)
+			table.insert(buttons, { button = button, action = action })
+		end
+	end
+	return { slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+end
+
+function notification:_show(props: any)
+	local rendered = self:_makeToast(props)
+	local record: any = { props = props, slot = rendered.slot, toast = rendered.toast, root = rendered.root, height = rendered.height, closed = false, generation = 0 }
+	local enabled = self:_animationsEnabled(props)
+	local scale = Instance.new("UIScale"); scale.Scale = if enabled then 0.97 else 1; scale.Parent = rendered.toast
+	record.scale = scale
+	table.insert(self._records, record)
+	self:_reflow(true)
+	if enabled then
+		rendered.toast.Position = UDim2.fromOffset(20, 0)
+		rendered.toast.BackgroundTransparency = 1
+		for _, child in ipairs(rendered.root:GetDescendants()) do
+			if child:IsA("TextLabel") then child.TextTransparency = 1
+			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then child.ImageTransparency = 1
+			elseif child:IsA("Frame") and child.Name == "Visual" then child.BackgroundTransparency = 1 end
+		end
+		runtime.tween(rendered.toast, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
+		runtime.tween(scale, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Scale = 1 }, true)
+		for _, child in ipairs(rendered.root:GetDescendants()) do
+			if child:IsA("TextLabel") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { TextTransparency = 0 }, true)
+			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { ImageTransparency = 0 }, true)
+			elseif child:IsA("Frame") and child.Name == "Visual" then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { BackgroundTransparency = 0 }, true) end
+		end
+	end
+	local handle = {}
+	record.handle = handle
+	local function bindInteractions(rendering: any)
+		if record.contentScope then record.contentScope:clean() end
+		record.contentScope = self._scope:child("notification-content")
+		record.contentScope:connect(rendering.close.MouseButton1Click, function() record.dismiss("close") end)
+		for _, entry in ipairs(rendering.actions) do
+			record.contentScope:connect(entry.button.Activated, function()
+				if record.closed or self._destroyed then return end
+				local generation = record.generation
+				local callback = entry.action.Callback or entry.action.OnClick
+				if typeof(callback) == "function" then pcall(callback) end
+				if record.generation == generation and entry.action.DismissOnClick ~= false then record.dismiss("action") end
+			end)
+		end
+	end
+	local function dismiss(reason: string?)
+		if record.closed then return end
+		local animate = self:_animationsEnabled(record.props)
+		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
+		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
+		record.closed = true
+		local idx = table.find(self._records, record); if idx then table.remove(self._records, idx) end
+		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
+		self:_reflow(true)
+		if animate and rendered.slot.Parent then
+			runtime.tween(rendered.toast, runtime.makeTweenInfo(0.15, "Quad", "In"), { Position = UDim2.fromOffset(20, 0), BackgroundTransparency = 1 }, true)
+			runtime.tween(scale, runtime.makeTweenInfo(0.15, "Quad", "In"), { Scale = 0.97 }, true)
+			self._scope:delay(0.16, function() if rendered.slot.Parent then rendered.slot:Destroy() end end)
+		elseif rendered.slot.Parent then rendered.slot:Destroy() end
+		local function showQueued()
+			local ticket = table.remove(self._queue, 1)
+			if ticket and not self._destroyed then ticket.handle = self:_show(ticket.props) end
+		end
+		if animate and rendered.slot.Parent then self._scope:delay(0.16, showQueued) else showQueued() end
+	end
+	local function update(newProps: any)
+		if record.closed or self._destroyed then return handle end
+		local merged = copyProps(record.props)
+		for key, value in pairs(newProps or {}) do merged[key] = value end
+		local wasActions = typeof(record.props.Actions) == "table" and #record.props.Actions > 0
+		local nextActions = typeof(merged.Actions) == "table" and #merged.Actions > 0
+		if not wasActions and not nextActions and (merged.Title or merged.Content or merged.Message) then
+			if merged.Content == nil and merged.Message == nil then merged.Content = (record.props.Content or record.props.Message or "") end
+		end
+		local oldRoot, oldToast = record.root, record.toast
+		local replacement = self:_makeToast(merged)
+		if not oldToast.Parent then replacement.slot:Destroy(); return handle end
+		replacement.root.Parent = oldToast
+		replacement.slot:Destroy()
+		if oldRoot.Parent then oldRoot:Destroy() end
+		record.root = replacement.root
+		record.rendering = replacement
+		record.height, record.props = replacement.height, merged
+		record.generation += 1
+		record.slot.Size = UDim2.new(1, 0, 0, record.height)
+		bindInteractions(replacement)
+		self:_reflow(true)
+		local animate = self:_animationsEnabled(merged)
+		if animate then
+			for _, child in ipairs(record.root:GetDescendants()) do
+				if child:IsA("TextLabel") then
+					local target = child.TextTransparency
+					child.TextTransparency = 1
+					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { TextTransparency = target }, true)
+				elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
+					local target = child.ImageTransparency
+					child.ImageTransparency = 1
+					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { ImageTransparency = target }, true)
+				elseif child:IsA("Frame") and child.Name == "Visual" then
+					local target = child.BackgroundTransparency
+					child.BackgroundTransparency = 1
+					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { BackgroundTransparency = target }, true)
+				end
+			end
+		end
+		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
+		if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end
+		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
+		local typ = tostring(merged.Type or merged.Variant or ""):lower()
+		local interactive = typ == "loading" or (typeof(merged.Actions) == "table" and #merged.Actions > 0)
+		local persistent = merged.Persistent == true or (merged.Persistent == nil and merged.Duration == nil and interactive)
+		if not persistent then record.stopTimer = self._scope:delay(math.max(0.1, tonumber(merged.Duration) or 3.5), function() dismiss("timeout") end) end
+		return handle
+	end
+	function handle.Update(_, newProps) return update(newProps) end
+	function handle.Dismiss() dismiss("programmatic") end
+	function handle.IsActive() return not record.closed and not self._destroyed end
+	function handle.SetProgress(_, _) end
+	function handle.Complete() dismiss("complete") end
+	record.dismiss = dismiss
+	record.spinnerTween = rendered.spinnerTween
+	record.rendering = rendered
+	bindInteractions(rendered)
+	local kind = tostring(props.Type or props.Variant or ""):lower()
+	local interactive = kind == "loading" or #rendered.actions > 0
+	local persistent = props.Persistent == true or (props.Persistent == nil and props.Duration == nil and interactive)
+	if not persistent then record.stopTimer = self._scope:delay(math.max(0.1, tonumber(props.Duration or props.duration) or 3.5), function() dismiss("timeout") end) end
+	return handle
 end
 
 function notification:Notify(props: NotifyInput)
-    if self._destroyed or props == nil then return end
-    if #self._toasts >= 4 then
-        local queue = self._queue
-        local ticket: any = { props = props }
-        table.insert(queue, ticket)
-        local function dismiss()
-            local index = table.find(queue, ticket)
-            if index then table.remove(queue, index) elseif ticket.handle then ticket.handle.Dismiss() end
-        end
-        function ticket.IsActive() return not self._destroyed and (table.find(queue, ticket) ~= nil or (ticket.handle ~= nil and ticket.handle.IsActive())) end
-        function ticket.SetProgress(first, second)
-            local value = second or first
-            ticket.value = value
-            if ticket.handle then ticket.handle.SetProgress(value) end
-        end
-        ticket.Dismiss, ticket.Complete = dismiss, dismiss
-        return ticket
-    end
-    local isTbl = typeof(props) == "table"
-    local p: any = if isTbl then props else {}
-    local rawMsg = if isTbl then (p.Content or p.content or p.Message or p.message or "") else tostring(props)
-    local rawHeading = if isTbl then (p.Title or p.title) else nil
-    local msg = runtime.escapeRichText(tostring(rawMsg))
-    local heading = if rawHeading ~= nil then runtime.escapeRichText(tostring(rawHeading)) else nil
-    local variant = if isTbl then string.lower(tostring(p.Variant or "")) else ""
-    local persistent = isTbl and p.Persistent == true
-    local ttl = if persistent then nil elseif isTbl and (p.Duration or p.duration) then math.max(0.5, tonumber(p.Duration or p.duration) or 3.5) else 3.5
-    local variantIcons = { success = "circle-check", warning = "triangle-alert", error = "circle-x", progress = "loader-circle", action = "download", grouped = "package", paragraph = "file-text" }
-    local iconInput = if isTbl and (p.Icon or p.icon) then (p.Icon or p.icon) else (variantIcons[variant] or "check")
-    local actions: { any } = if isTbl and typeof(p.Actions) == "table" then p.Actions else {}
-    local isCustomIcon = icons.isCustomAsset(iconInput)
-    local animated = (not isTbl or p.Animated ~= false) and (if self._animatedFn then self._animatedFn() else true)
-    local hasProgress = isTbl and (p.ProgressBar == true or variant == "progress")
-    local leadW = if isCustomIcon then 32 else 27
-    local plainText = (if rawHeading ~= nil then (tostring(rawHeading) .. "\n") else "") .. tostring(rawMsg)
-    local textBounds = runtime.getTextSize(plainText, style.Text.NotificationTitle, Enum.Font.Gotham, Vector2.new(320 - 24 - leadW - 22, 1000))
-    local slotH = math.max(if heading then 60 else 44, math.ceil(textBounds.Y) + 22) + (if #actions > 0 then 30 else 0) + (if hasProgress then 6 else 0)
-    local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, slotH), BackgroundTransparency = 1, ZIndex = 50, Parent = self._holder })
-    local toast = instance.create("Frame", {
-        Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, if animated then 6 else 0),
-        BackgroundColor3 = self._themeBinder:get("pop"), BackgroundTransparency = if animated then 1 else style.Alpha.Overlay,
-        ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 51, Parent = slot,
-    })
-    instance.shadow(toast, 24, style.Alpha.Shadow, slot)
-    instance.corner(toast, style.Radii.Overlay)
-    instance.padding(toast, 10, 12, 10, 12)
-    self._themeBinder:bind(toast, "BackgroundColor3", "pop")
-    local iconSize = if isCustomIcon then 22 else 17
-    local leadIcon = icons.create(iconInput, { Name = "LeadIcon", Role = "notification", Size = UDim2.fromOffset(iconSize, iconSize), Position = UDim2.new(0, 0, 0.5, -math.floor(iconSize / 2)), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = toast })
-    if leadIcon and not isCustomIcon then self._themeBinder:bind(leadIcon, "ImageColor3", "accent") end
-    local textLeft = if leadIcon then (iconSize + 10) else 0
-    local text = instance.create("TextLabel", {
-        Name = "Message", Text = (if heading then "<b>" .. heading .. "</b>\n" else "") .. msg, RichText = true,
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
-        TextColor3 = self._themeBinder:get("text"), TextTransparency = if animated then 1 else 0,
-        TextWrapped = true, Font = Enum.Font.Gotham, TextSize = style.Text.NotificationTitle, LineHeight = 1.2, BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textLeft, 0), Size = UDim2.new(1, -(textLeft + 22), 1, if #actions > 0 then -30 else 0), ZIndex = 52, Parent = toast,
-    })
-    self._themeBinder:bind(text, "TextColor3", "text")
-    local close = instance.create("TextButton", { Name = "Close", Text = "", BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -20, 0, 6), Visible = not isTbl or p.ShowClose ~= false, ZIndex = 52, Parent = toast })
-    local closeIcon = icons.create("x", { Name = "CloseIcon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ImageTransparency = if animated then 1 else 0, ZIndex = 52, Parent = close })
-    if closeIcon then self._themeBinder:bind(closeIcon, "ImageColor3", "muted") end
-    local actionButtons: { TextButton } = {}
-    if #actions > 0 then
-        local actionBar = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, textLeft, 1, -28), Size = UDim2.new(1, -(textLeft + 22), 0, 24), ZIndex = 53, Parent = toast })
-        instance.list(actionBar, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Left, Padding = UDim.new(0, 6) })
-        for i, action in ipairs(actions) do
-            local title = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
-            local button = instance.create("TextButton", { Name = "Action" .. i, Text = title, AutoButtonColor = false, BackgroundColor3 = self._themeBinder:get("accent"), TextColor3 = self._themeBinder:get("text"), Font = Enum.Font.GothamMedium, TextSize = style.Text.ComponentValue, Size = UDim2.fromOffset(math.max(54, #title * 7 + 20), 22), ZIndex = 54, Parent = actionBar })
-            instance.corner(button, style.Radii.Control)
-            self._themeBinder:bind(button, "BackgroundColor3", "accent")
-            self._themeBinder:bind(button, "TextColor3", "text")
-            table.insert(actionButtons, button)
-        end
-    end
-    local progressFill: Frame? = nil
-    if hasProgress then
-        local progressTrack = instance.create("Frame", { Name = "ProgressBar", BackgroundColor3 = self._themeBinder:get("rail"), BorderSizePixel = 0, Position = UDim2.new(0, 0, 1, -5), Size = UDim2.new(1, 0, 0, 2), ZIndex = 54, Parent = toast })
-        progressFill = instance.create("Frame", { Name = "Progress", BackgroundColor3 = self._themeBinder:get("accent"), BorderSizePixel = 0, Size = UDim2.new(math.clamp(tonumber(p.Progress or p.Value) or 0, 0, tonumber(p.Max) or 1) / math.max(1, tonumber(p.Max) or 1), 0, 1, 0), ZIndex = 55, Parent = progressTrack })
-        self._themeBinder:bind(progressTrack, "BackgroundColor3", "rail")
-        self._themeBinder:bind(progressFill, "BackgroundColor3", "accent")
-    end
-    if animated then
-        local enterInfo = TweenInfo.new(style.Timing.Overlay, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(toast, enterInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = style.Alpha.Overlay }, true)
-        runtime.tween(text, enterInfo, { TextTransparency = 0 }, true)
-        if leadIcon then runtime.tween(leadIcon, enterInfo, { ImageTransparency = 0 }, true) end
-        if closeIcon then runtime.tween(closeIcon, enterInfo, { ImageTransparency = 0 }, true) end
-    end
-    table.insert(self._toasts, slot)
-    local stopTimer
-    local dismissed = false
-    local function dismiss()
-        if dismissed or not slot.Parent then return end
-        dismissed = true
-        if stopTimer then stopTimer() end
-        local idx = table.find(self._toasts, slot); if idx then table.remove(self._toasts, idx) end
-        if self._animatedFn and self._animatedFn() then
-            local exitInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            runtime.tween(toast, exitInfo, { Position = UDim2.fromOffset(0, 5), BackgroundTransparency = 1 }, true)
-            runtime.tween(text, exitInfo, { TextTransparency = 1 }, true)
-            if leadIcon then runtime.tween(leadIcon, exitInfo, { ImageTransparency = 1 }, true) end
-            if closeIcon then runtime.tween(closeIcon, exitInfo, { ImageTransparency = 1 }, true) end
-            self._scope:delay(0.15, function() if slot.Parent then slot:Destroy() end end)
-        else slot:Destroy() end
-        local nextTicket = table.remove(self._queue, 1)
-        if nextTicket and not self._destroyed then
-            nextTicket.handle = self:Notify(nextTicket.props)
-            if nextTicket.value then nextTicket.handle.SetProgress(nextTicket.value) end
-        end
-    end
-    close.MouseButton1Click:Connect(dismiss)
-    for i, button in ipairs(actionButtons) do
-        local action = actions[i]
-        button.MouseButton1Click:Connect(function()
-            if dismissed or self._destroyed then return end
-            if typeof(action.OnClick) == "function" then pcall(action.OnClick) elseif typeof(action.Callback) == "function" then pcall(action.Callback) end
-            if action.DismissOnClick ~= false then dismiss() end
-        end)
-    end
-    if ttl then stopTimer = self._scope:delay(ttl, dismiss) end
-    return {
-        Dismiss = dismiss,
-        IsActive = function() return not self._destroyed and not dismissed end,
-        SetProgress = function(first: any, second: number?)
-            local value = second or first
-            if progressFill then progressFill.Size = UDim2.new(math.clamp(value, 0, 1), 0, 1, 0) end
-        end,
-        Complete = dismiss,
-    }
+	if self._destroyed or props == nil then return nil end
+	local normalized = copyProps(props)
+	if #self._records >= 4 then
+		local ticket: any = { props = normalized }
+		table.insert(self._queue, ticket)
+		function ticket.Update(_, values) for key, value in pairs(values or {}) do ticket.props[key] = value end; if ticket.handle then ticket.handle:Update(values) end; return ticket end
+		function ticket.Dismiss() local i = table.find(self._queue, ticket); if i then table.remove(self._queue, i) elseif ticket.handle then ticket.handle:Dismiss() end end
+		function ticket.IsActive() return table.find(self._queue, ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
+		ticket.Complete = ticket.Dismiss
+		return ticket
+	end
+	return self:_show(normalized)
 end
 
 function notification:Destroy()
-    if self._destroyed then return end
-    self._destroyed = true
-    if self._scope then self._scope:clean() end
-    if self._holder then
-        runtime.cancelTweensRecursive(self._holder)
-        if self._holder.Parent then pcall(function() self._holder:Destroy() end) end
-    end
-    table.clear(self._queue)
-    table.clear(self._toasts)
+	if self._destroyed then return end
+	self._destroyed = true
+	for _, record in ipairs(table.clone(self._records)) do
+		if not record.closed then record.closed = true; if record.stopTimer then record.stopTimer() end; if record.contentScope then record.contentScope:clean() end; if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end) end; if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, "destroy") end end
+	end
+	self._scope:clean()
+	if self._holder then runtime.cancelTweensRecursive(self._holder); if self._holder.Parent then pcall(function() self._holder:Destroy() end) end end
+	table.clear(self._queue); table.clear(self._records)
 end
 
 return notification
@@ -17240,6 +17379,11 @@ return {
     main = fromHex("#202020"),
     sidebar = fromHex("#232323"),
     panel = fromHex("#2A2A2A"),
+    notificationAction = fromHex("#343434"),
+    notificationActionPrimary = fromHex("#3E3E3E"),
+    notificationActionHover = fromHex("#4A4A4A"),
+    notificationActionText = fromHex("#CCCCCC"),
+    notificationActionPrimaryText = fromHex("#EEEEEE"),
     row = fromHex("#343434"),
     input = fromHex("#3A3A3A"),
     hover = fromHex("#434343"),
@@ -17324,6 +17468,11 @@ return {
     main = fromHex("#20242C"),
     sidebar = fromHex("#20252E"),
     panel = fromHex("#2A2F38"),
+    notificationAction = fromHex("#333A45"),
+    notificationActionPrimary = fromHex("#3D4655"),
+    notificationActionHover = fromHex("#4A5360"),
+    notificationActionText = fromHex("#D6DCE5"),
+    notificationActionPrimaryText = fromHex("#F0F3F8"),
     row = fromHex("#333A45"),
     input = fromHex("#3A404B"),
     hover = fromHex("#434B59"),
@@ -17357,6 +17506,11 @@ return {
     main = fromHex("#202020"),
     sidebar = fromHex("#202020"),
     panel = fromHex("#2A2A2A"),
+    notificationAction = fromHex("#333333"),
+    notificationActionPrimary = fromHex("#3D3D3D"),
+    notificationActionHover = fromHex("#484848"),
+    notificationActionText = fromHex("#CCCCCC"),
+    notificationActionPrimaryText = fromHex("#EEEEEE"),
     row = fromHex("#333333"),
     input = fromHex("#3A3A3A"),
     hover = fromHex("#434343"),
@@ -17391,6 +17545,11 @@ return {
     main = fromHex("#191919"),
     sidebar = fromHex("#121212"),
     panel = fromHex("#222222"),
+    notificationAction = fromHex("#303030"),
+    notificationActionPrimary = fromHex("#373737"),
+    notificationActionHover = fromHex("#484848"),
+    notificationActionText = fromHex("#CCCCCC"),
+    notificationActionPrimaryText = fromHex("#EEEEEE"),
     row = fromHex("#333333"),
     input = fromHex("#3A3A3A"),
     hover = fromHex("#434343"),
@@ -17424,6 +17583,11 @@ return {
     main = fromHex("#F2F2F2"),
     sidebar = fromHex("#EAEAEA"),
     panel = fromHex("#E3E3E3"),
+    notificationAction = fromHex("#D8D8D8"),
+    notificationActionPrimary = fromHex("#C8C8C8"),
+    notificationActionHover = fromHex("#BFBFBF"),
+    notificationActionText = fromHex("#404040"),
+    notificationActionPrimaryText = fromHex("#181818"),
     row = fromHex("#D8D8D8"),
     input = fromHex("#DCDCDC"),
     hover = fromHex("#D2D2D2"),
@@ -17457,6 +17621,11 @@ return {
     main = fromHex("#202426"),
     sidebar = fromHex("#24292B"),
     panel = fromHex("#2A2F31"),
+    notificationAction = fromHex("#353B3E"),
+    notificationActionPrimary = fromHex("#41484C"),
+    notificationActionHover = fromHex("#4B5357"),
+    notificationActionText = fromHex("#D5DDE0"),
+    notificationActionPrimaryText = fromHex("#EFF3F4"),
     row = fromHex("#353B3E"),
     input = fromHex("#3A3F42"),
     hover = fromHex("#434A4D"),
