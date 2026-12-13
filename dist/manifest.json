@@ -1,8 +1,8 @@
 {
   "exampleSha256": "80136124e600300b4961986a11b4ea05cd8cf566031a97b1ee0595a889fe8443",
-  "showcaseSha256": "0cd08a2107d2b5e2c3c40552f77330dfa905b98f057cb031d322112d101264c8",
+  "showcaseSha256": "31b99f7911092364b1538470173185c6068a58ccd8c3dc9e7f4e6a3fbff42da5",
   "version": "20.0",
-  "bundleSha256": "c22b6524c1af2e6982180eb21449f09533caf5474fb76b647d9eae029e4e98cf",
+  "bundleSha256": "afd0f8546d0a7e3e8530d1194f1b5e3e7fab15da267e71277b5cfa80b160efbe",
   "modules": [
     {
       "id": "src/components/autocomplete",
@@ -312,7 +312,7 @@
     },
     {
       "id": "src/components/tab",
-      "sha256": "b9849bc7107dc422a121eb784c6b8be29f9ca0445aa875d4208a8276640e0de3",
+      "sha256": "d9de91fdee8fa26abf0bd3b0f4ac29f885e979fec775e848ff1bc32b595de38a",
       "requires": [
         "src/components/group",
         "src/utility/icons",
@@ -367,17 +367,17 @@
     },
     {
       "id": "src/components/updatesModal",
-      "sha256": "7a2c0e4129a021602189a49eead1fee49bb97114217760ee5dac73975b2cf7d7",
+      "sha256": "a122f754adeb988133b51ea7bfc4fd89754e54b7f5b1811268bcdc1f6a81c80b",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
-        "src/utility/style",
+        "src/utility/runtime",
         "src/utility/updateManager"
       ]
     },
     {
       "id": "src/components/window",
-      "sha256": "46a9a40f4ee2740f5d49bc77aadbec8ac4e5a79dde67f9f2903170534a31bbfa",
+      "sha256": "8b476b7a8296f43292db8396520dfd9060a8d718b629c6febc92fe6eafbfeb02",
       "requires": [
         "src/components/favoritesView",
         "src/components/notification",
@@ -475,7 +475,7 @@
     },
     {
       "id": "src/themes/original",
-      "sha256": "7e32f2735e7f0d70114749f170e1657d347e8ca7627ee7df3b3c6c28366390a7",
+      "sha256": "a503446cafdca3d886afdcbf2acef5ee8ec9cad7c141ae4f0a2eb12e1537e06b",
       "requires": [
         "src/themes/color"
       ]
@@ -695,7 +695,7 @@
     },
     {
       "id": "src/utility/style",
-      "sha256": "b553d15679ed8a41debec42757362a57f70e28abbdd7dfd910d071d7544a87a0",
+      "sha256": "59fb5e8d78f077e299bcc1dddd94d9165c04b5ec3071631eaf50e53f23165bea",
       "requires": [
         "src/themes/color"
       ]

@@ -59,6 +59,7 @@ function window.new(framework: any, props: { [string]: any }?)
     props = props or {}
     local winTitle = tostring(props.Title or props.title or props.Name or props.name or "SubUI")
     local initialTheme = props.Theme or props.theme or "Original"
+    local initialPalette = themes.resolve(initialTheme)
     local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
     local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
     local logoInput = props.Logo or props.logo or props.Icon or props.icon or "layout-grid"
@@ -110,7 +111,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
         Position = UDim2.fromOffset(startX, startY),
-        BackgroundColor3 = Color3.fromRGB(16, 16, 16),
+        BackgroundColor3 = initialPalette.main,
         BackgroundTransparency = style.Alpha.Window,
         BorderSizePixel = 0,
         ClipsDescendants = false,
@@ -139,7 +140,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local topFill = instance.create("Frame", {
         Name = "TopBarFill",
         Size = UDim2.new(1, 0, 1, 10),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundColor3 = initialPalette.sidebar,
         BackgroundTransparency = style.Alpha.Topbar,
         BorderSizePixel = 0,
         ZIndex = 10,
@@ -296,7 +297,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "SearchPopup",
         Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 44, TOPBAR_HEIGHT + 4),
         Size = UDim2.fromOffset(380, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundColor3 = initialPalette.pop,
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
@@ -342,7 +343,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local sidebar = instance.create("Frame", {
         Name = "Sidebar",
         Size = UDim2.new(0, SIDEBAR_EXPANDED, 1, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundColor3 = initialPalette.sidebar,
         BackgroundTransparency = style.Alpha.Sidebar,
         BorderSizePixel = 0,
         Parent = body,

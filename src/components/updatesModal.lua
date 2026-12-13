@@ -5,10 +5,25 @@ local utility = script.Parent.Parent.utility
 local manager = require(script.Parent.Parent.utility.updateManager)
 local instance = require(utility.instance)
 local icons = require(utility.icons)
-local style = require(utility.style)
+local runtime = require(utility.runtime)
 
 local updatesModal = {}
 local categories = { "All", "Added", "Improved", "Fixed", "Breaking" }
+local latestVersionColor = Color3.fromRGB(139, 198, 160)
+local olderVersionColor = Color3.fromRGB(213, 139, 139)
+
+local function formatReleaseDate(value: string): string
+    local year, month, day = value:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+    local monthNames = {
+        ["01"] = "January", ["02"] = "February", ["03"] = "March", ["04"] = "April",
+        ["05"] = "May", ["06"] = "June", ["07"] = "July", ["08"] = "August",
+        ["09"] = "September", ["10"] = "October", ["11"] = "November", ["12"] = "December",
+    }
+    if year and month and day and monthNames[month] then
+        return monthNames[month] .. " " .. tostring(tonumber(day)) .. ", " .. year
+    end
+    return value
+end
 
 local function text(value: any, fallback: string?): string
     return if typeof(value) == "string" then value else (fallback or "")
@@ -120,20 +135,30 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         local bodyLayout = body:FindFirstChildOfClass("UIListLayout")
         if bodyLayout then bodyLayout:Destroy() end
         local header = instance.create("Frame", { Name = "UpdatesHeader", Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 64, Parent = body })
-        local title = instance.create("TextLabel", { Name = "UpdatesTitle", Text = "UPDATES", Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.fromOffset(72, 20), ZIndex = 65, Parent = header })
+        local title = instance.create("TextLabel", { Name = "UpdatesTitle", Text = "UPDATES", Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.fromOffset(73, 20), ZIndex = 65, Parent = header })
         tb:bind(title, "TextColor3", "text")
-        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(78, 0), Size = UDim2.fromOffset(68, 20), ZIndex = 65, Parent = header })
-        tb:bind(versionButton, "TextColor3", "muted")
-        local chevron = icons.create("chevron-down", { Name = "VersionChevron", Position = UDim2.fromOffset(146, 4), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = header })
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 0.35, AutoButtonColor = false, Position = UDim2.fromOffset(83, -2), Size = UDim2.fromOffset(72, 24), ZIndex = 65, Parent = header })
+        instance.corner(versionButton, 5)
+        tb:bind(versionButton, "BackgroundColor3", "selected")
+        local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
-        local close = instance.create("TextButton", { Name = "CloseBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(26, 26), ZIndex = 66, Parent = header })
+        local close = instance.create("TextButton", { Name = "CloseBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
         local closeIcon = icons.create("x", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(15, 15), ZIndex = 67, Parent = close })
         if closeIcon then tb:bind(closeIcon, "ImageColor3", "muted") end
         close.MouseButton1Click:Connect(function() popMgr:Close() end)
-        local date = instance.create("TextLabel", { Name = "ReleaseDate", Text = "", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 25), Size = UDim2.new(1, 0, 0, 13), ZIndex = 65, Parent = header })
+        local headerTween = runtime.makeTweenInfo(0.14, "Quad", "Out")
+        close.MouseEnter:Connect(function()
+            if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("text") }, true) end
+        end)
+        close.MouseLeave:Connect(function()
+            if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("muted") }, true) end
+        end)
+        local dateIcon = icons.create("calendar", { Name = "ReleaseDateIcon", Position = UDim2.fromOffset(0, 48), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = header })
+        if dateIcon then tb:bind(dateIcon, "ImageColor3", "muted") end
+        local date = instance.create("TextLabel", { Name = "ReleaseDate", Text = "", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(17, 47), Size = UDim2.new(1, -17, 0, 13), ZIndex = 65, Parent = header })
         tb:bind(date, "TextColor3", "muted")
-        local summary = instance.create("TextLabel", { Name = "ReleaseSummary", Text = "", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 45), Size = UDim2.new(1, 0, 0, 20), ZIndex = 65, Parent = header })
-        tb:bind(summary, "TextColor3", "muted")
+        local releaseTitle = instance.create("TextLabel", { Name = "ReleaseTitle", Text = "", Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 25), Size = UDim2.new(1, -30, 0, 18), ZIndex = 65, Parent = header })
+        tb:bind(releaseTitle, "TextColor3", "text")
 
         local notes = instance.create("TextLabel", { Name = "ReleaseNotesTitle", Text = "Release notes", Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 76), Size = UDim2.new(1, 0, 0, 18), ZIndex = 65, Parent = body })
         tb:bind(notes, "TextColor3", "text")
@@ -217,15 +242,26 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             selectedVersion = release.Version
             selectedCategory = "All"
             versionButton.Text = "v" .. selectedVersion
-            date.Text = release.Date
-            summary.Text = release.Summary
+            date.Text = formatReleaseDate(release.Date)
+            releaseTitle.Text = release.Summary
+            versionButton.TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor
             read.Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read"
             render()
         end
         local versionMenu: Frame? = nil
+        local function rotateChevron(open: boolean)
+            if chevron then runtime.tween(chevron, headerTween, { Rotation = if open then 180 else 0 }, true) end
+        end
         local function closeVersionMenu()
             if versionMenu then versionMenu:Destroy(); versionMenu = nil end
+            rotateChevron(false)
         end
+        versionButton.MouseEnter:Connect(function()
+            runtime.tween(versionButton, headerTween, { BackgroundTransparency = 0.15 }, true)
+        end)
+        versionButton.MouseLeave:Connect(function()
+            runtime.tween(versionButton, headerTween, { BackgroundTransparency = 0.35 }, true)
+        end)
         versionButton.MouseButton1Click:Connect(function()
             if versionMenu then closeVersionMenu(); return end
             local menuWidth = 130
@@ -236,18 +272,26 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             x = math.clamp(x, 0, math.max(0, body.AbsoluteSize.X - menuWidth))
             y = math.clamp(y, 0, math.max(0, body.AbsoluteSize.Y - menuHeight))
             versionMenu = instance.create("Frame", { Name = "VersionHistory", Position = UDim2.fromOffset(math.round(x), math.round(y)), Size = UDim2.fromOffset(menuWidth, menuHeight), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, ZIndex = 80, Parent = body })
-            instance.corner(versionMenu, style.Radii.Control)
+            instance.corner(versionMenu, 7)
             instance.list(versionMenu, { Padding = UDim.new(0, 2) })
             tb:bind(versionMenu, "BackgroundColor3", "pop")
             for index, release in ipairs(data.Releases) do
-                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 25), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = if release.Version == selectedVersion then 0.35 else 1, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 25), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                instance.corner(item, 7)
                 tb:bind(item, "TextColor3", "text")
+                tb:bind(item, "BackgroundColor3", "selected")
+                instance.padding(item, 8, 8, 0, 0)
+                if release.Version == data.Latest then
+                    local latestLabel = instance.create("TextLabel", { Text = "Latest", Font = Enum.Font.Gotham, TextSize = 9, TextColor3 = latestVersionColor, TextXAlignment = Enum.TextXAlignment.Right, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = UDim2.fromOffset(42, 25), ZIndex = 82, Parent = item })
+                    latestLabel.Active = false
+                end
                 item.MouseButton1Click:Connect(function() closeVersionMenu(); selectRelease(release) end)
             end
+            rotateChevron(true)
         end)
         for category, button in pairs(filterButtons) do button.MouseButton1Click:Connect(function() closeVersionMenu(); selectedCategory = category; render() end) end
-        date.Text = selectedRelease.Date
-        summary.Text = selectedRelease.Summary
+        date.Text = formatReleaseDate(selectedRelease.Date)
+        releaseTitle.Text = selectedRelease.Summary
         render()
         refreshFeed = function()
             local nextData = normalize(manager.getStructuredUpdates())
@@ -262,7 +306,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
                 selectedVersion = ""
                 selectedRelease = { Version = "", Date = "", Summary = "No release notes available.", Changes = {} }
                 date.Text = ""
-                summary.Text = selectedRelease.Summary
+                releaseTitle.Text = selectedRelease.Summary
                 render()
             end
         end

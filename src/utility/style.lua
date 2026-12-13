@@ -7,7 +7,7 @@ local style = {
     -- Radii (consistent 6-10px geometric hierarchy)
     Radii = {
         Window = 7,
-        Panel = 5,
+        Panel = 6,
         Overlay = 8,
         SettingsPopup = 12,
         ResetDialog = 10,
@@ -60,7 +60,7 @@ local style = {
         GroupHeaderHeight = 30,
         ControlGap = 4,
         PagePadding = 16,
-        ColumnGap = 12,
+        ColumnGap = 8,
         RowHeight = 36,
         CompactRowHeight = 36, -- Minimum 36px row height floor
         RowPadH = 8,

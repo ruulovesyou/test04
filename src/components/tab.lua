@@ -392,7 +392,10 @@ function tab:Reflow()
         if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
     end
     local hasRight = nonFullCount >= 2
-    local useTwoCols = hasRight and (contentW == 0 or self:GetBreakpoint() ~= "sm")
+    -- Modular workspace pages use one full-width card stack. Keep the existing
+    -- column metadata for compatibility and detached-panel bookkeeping, but do
+    -- not split cards into side-by-side columns in the main workspace.
+    local useTwoCols = false
     self._fullStack.Visible = fullCount > 0
     self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
@@ -422,9 +425,10 @@ function tab:Reflow()
         self._leftStack.Size = UDim2.new(1, 0, 0, 0)
         self._leftStack.Position = UDim2.fromOffset(0, 0)
         self._rightStack.Visible = false
+        self._fullStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                grp._panel.Parent = if grp._columnPref == "Full" then self._fullStack else self._leftStack
+                grp._panel.Parent = self._leftStack
             end
         end
     end
