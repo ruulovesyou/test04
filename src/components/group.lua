@@ -27,7 +27,6 @@ local lifecycle = require(utility.lifecycle)
 local stackContainer = require(script.Parent.container)
 local radioGroup = require(script.Parent.radioGroup)
 local checkboxGroup = require(script.Parent.checkboxGroup)
-local priorityList = require(script.Parent.priorityList)
 local autocomplete = require(script.Parent.autocomplete)
 local imageViewer = require(script.Parent.imageViewer)
 local tagInput = require(script.Parent.tagInput)
@@ -253,6 +252,7 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
         if elem.Lock == nil then
             function elem:Lock(reason: string?)
                 elem.Locked = true
+                if elem._cancelPriority then elem._cancelPriority() end
                 if typeof(reason) == "string" and elem._descLabel then
                     if elem._savedDescText == nil then
                         elem._savedDescText = elem._descLabel.Text
@@ -378,7 +378,7 @@ function group:CreateSlider(props: { [string]: any }?)
 end
 function group:CreateDropdown(props: { [string]: any }?)
     local p = controlProps(self, props, "Dropdown")
-    local kind = if p.Multi or p.multi then "multi" else "dropdown"
+    local kind = if p.Multi or p.multi or p.Priority or p.priority then "multi" else "dropdown"
     return self:_registerElement(dropdown.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, kind, p)
 end
 function group:CreateColorPicker(props: { [string]: any }?)
@@ -619,9 +619,6 @@ end
 function group:CreateCheckboxGroup(props: { [string]: any }?)
     return checkboxGroup.new(self, props or {})
 end
-function group:CreatePriorityList(props: { [string]: any }?)
-    return priorityList.new(self, props or {})
-end
 function group:CreateAutocomplete(props: { [string]: any }?)
     return autocomplete.new(self, props or {})
 end
@@ -673,12 +670,6 @@ function group:AddCheckboxGroup(flag: string, label: string, default: { string }
     p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
     if callback ~= nil then p.Callback = callback end
     return self:CreateCheckboxGroup(p)
-end
-function group:AddPriorityList(flag: string, label: string, items: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Items = items
-    if callback ~= nil then p.Callback = callback end
-    return self:CreatePriorityList(p)
 end
 
 return group

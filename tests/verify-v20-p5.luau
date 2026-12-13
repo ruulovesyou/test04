@@ -1,5 +1,5 @@
 -- tests/verify-v20-p5.luau
--- SubUI V20 Phase 5 verification: RadioGroup, CheckboxGroup, PriorityList, Autocomplete, ImageViewer
+-- SubUI V20 Phase 5 verification: RadioGroup, CheckboxGroup, Priority Dropdown, Autocomplete, ImageViewer
 
 local SubUI = require("./dist/SubUI")
 
@@ -21,10 +21,14 @@ assertEq(rg:Get(), "c", "RadioGroup Set")
 local cbg = grp:CreateCheckboxGroup({ Flag = "p5_cbg", Options = { "x", "y", "z" }, Default = { "x", "z" } })
 assertEq(#cbg:Get(), 2, "CheckboxGroup default count")
 
-local pl = grp:CreatePriorityList({ Flag = "p5_prio", Items = { "first", "second", "third" }, Default = { "third", "dup", "third" } })
+local pl = grp:CreateDropdown({ Flag = "p5_prio", Title = "Priority", Priority = true, Options = { "first", "second", "third" }, Default = { "third", "dup", "third" } })
 local order = pl:Get()
-assertEq(#order, 3, "PriorityList normalized to full permutation")
-assertEq(order[1], "third", "PriorityList preserved valid first item")
+assertEq(#order, 1, "Priority Dropdown rejects invalid and duplicate items")
+assertEq(order[1], "third", "Priority Dropdown preserves valid order")
+pl:Set({ "second", "third", "first" })
+assertEq(pl:Get()[1], "second", "Priority Dropdown Set preserves order")
+local copy = pl:Get(); table.remove(copy, 1)
+assertEq(#pl:Get(), 3, "Priority Dropdown Get returns a copy")
 
 local ac = grp:CreateAutocomplete({ Flag = "p5_auto", Suggestions = { "Apple", "Apricot", "Banana" }, MaxResults = 2 })
 local sugg = ac:GetSuggestions("ap")

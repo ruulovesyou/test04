@@ -76,9 +76,9 @@ probe("nested reset",function(w,g)
     g:ResetControls({IncludeNested=true})
     assert(not x:Get())
 end)
-probe("AddPriorityList",function(w,g)
+probe("Priority Dropdown",function(w,g)
     local calls=0
-    local p=g:AddPriorityList("order","Order",{"a","b"},function() calls+=1 end)
+    local p=g:CreateDropdown({Flag="order", Priority=true, Options={"a","b"},Callback=function() calls+=1 end})
     p:Set({"b","a"})
     assert(calls==1)
 end)
@@ -178,7 +178,7 @@ probe("all positional group adapters",function(w,g)
         g:AddDual("adu","Pair",{1,2},0,4,1),g:AddColor("acl","Color","#778899"),
         g:AddKeybind("ak","Shortcut","F7"),g:AddButton("ab","Button","Run",function() end),
         g:AddRadio("ar","Radio","A",opts),g:AddCheckboxGroup("acg","Many",{"A"},opts),
-        g:AddPriorityList("apl","Order",opts),
+        g:CreateDropdown({Flag="apl",Priority=true,Options=opts}),
     }
     for i=1,19 do
         local handle = handles[i]

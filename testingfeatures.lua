@@ -27,11 +27,11 @@ DropdownGroup:CreateDropdown({
     end,
 })
 
-DropdownGroup:CreatePriorityList({
+DropdownGroup:CreateDropdown({
     Flag = "ex_priority",
     Title = "Priority",
-    Items = { "Alpha", "Beta", "Gamma", "Delta" },
-    OnReorder = function(order)
+    Priority = true, Default = {"Gamma", "Alpha"}, Options = { "Alpha", "Beta", "Gamma", "Delta" },
+    Callback = function(order)
         print("Priority:", table.concat(order, ", "))
     end,
 })

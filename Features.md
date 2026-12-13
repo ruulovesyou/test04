@@ -5,11 +5,11 @@ The following 41 entries follow the recovery brief. Headless coverage is grouped
 ## Original 20
 
 1. Favorites empty state explains starring controls.
-2. Updates presents installed version, release notes and refresh.
+2. Updates presents structured version history, category filters, release notes, mark-as-read state, and cached remote-feed fallback.
 3. Notifications support Actions with callbacks.
 4. CreateRadioGroup accepts a single selection.
 5. CreateCheckboxGroup returns a list.
-6. CreatePriorityList preserves a permutation.
+6. CreateDropdown with Priority enabled preserves selection order.
 7. CreateAutocomplete filters Suggestions with keyboard selection.
 8. CreateImageViewer provides guarded previews and zoom.
 9. CreateContainer uses Horizontal or Vertical direction.

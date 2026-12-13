@@ -5,6 +5,15 @@ assert(SubUI and SubUI.Version == "20.0", "Pass the matching SubUI library")
 local win = SubUI:CreateWindow({
     Name = "Reading desk", Logo = "book-open", Theme = "Original",
     Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",
+    Updates = {
+        Latest = "20.1",
+        Releases = {
+            {Version = "20.1", Date = "2026-12-13", Summary = "Compact release overview.", Changes = {
+                {Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Drag-to-reorder selections."},
+                {Type = "Improved", Scope = "API", Title = "Update Overview", Description = "Structured release notes and filters."},
+            }},
+        },
+    },
 })
 local desk = win:CreateCategory("Library", "library")
 local home = desk:CreateTab("Today", "book-open")
@@ -61,7 +70,7 @@ library:CreateFilterChips({Title = "Format", Flag = "formats", Options = {"Print
 local shelf = library:CreateGroup({Title = "Shelf", Column = "Right"})
 shelf:CreateRadioGroup({Title = "Location", Flag = "location", Options = {"Home","Library"}})
 shelf:CreateCheckboxGroup({Title = "Reminders", Flag = "alerts", Options = {"Morning","Evening"}})
-shelf:CreatePriorityList({Title = "Next up", Flag = "next", Items = titles})
+shelf:CreateDropdown({Title = "Next up", Flag = "next", Priority = true, Options = titles, Default = table.clone(titles)})
 shelf:CreateImageViewer({Title = "Cover preview", Asset = "rbxassetid://6031280882"})
 
 local actions = lab:CreateGroup({Title = "Quick actions", Column = "Full"})

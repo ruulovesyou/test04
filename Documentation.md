@@ -312,7 +312,7 @@ Group:CreateSearchableDropdown({Flag = "browse", Options = genres}) -- Search = 
 Group:CreateSegmented({Flag = "period", Options = {"Day", "Week"}}):Set("Week")
 ```
 
-For radio groups, checkbox groups and priority lists, an **option** is a string or `{Id = "key", Title = "Label"}`. Values and callbacks use IDs. These three widgets, filter chips and autocomplete also support `:SetVisible(boolean)`.
+For radio groups and checkbox groups, an **option** is a string or `{Id = "key", Title = "Label"}`. Values and callbacks use IDs. These two widgets, filter chips and autocomplete also support `:SetVisible(boolean)`.
 
 ### CreateRadioGroup
 
@@ -352,21 +352,12 @@ Group:CreateFilterChips({Flag = "filters", Options = {"New", "Read"}})
 
 `CreateFilterChips(props?)` uses the checkbox group API with `Chips = true`.
 
-### CreatePriorityList
+### Priority Dropdown
 
-`Group:CreatePriorityList(props: table?)` · Reorder items.
-
-| Parameter | Type | Default | Required |
-|---|---|---|---|
-| `Title` | string | Priority List | No |
-| `Items` | option[] | {} | No |
-| `Default` | string[] | declared order | No |
-| `Callback / OnReorder` | function(ids, previous) | none | No |
-
-**Returns** a value row containing a permutation of the IDs.
+Set `Priority = true` on CreateDropdown to select ordered strings. Click to append or remove, then drag selected rows to change rank. Search keeps hidden ranks fixed. Select All appends missing options. Get returns a copy. Set(order, true) suppresses the callback. Refresh retains valid ranks in order.
 
 ```luau
-Group:CreatePriorityList({Flag = "order", Items = {"First", "Second"}}):Set({"Second", "First"})
+Group:CreateDropdown({Flag = "order", Priority = true, Options = {"First", "Second"}, Default = {"Second"}}):Set({"Second", "First"})
 ```
 
 ### CreateAutocomplete
@@ -719,7 +710,7 @@ Detached panels expose `:IsDetached()`, `:SetPosition(Vector2)`, `:SetSize(Vecto
 | `Duration` | seconds | 0.44 | No |
 | `EasingStyle / EasingDirection` | enum | modal preset | No |
 
-Return false from OnConfirm to keep the dialog open. `Window:OpenSettings(page?)` opens Themes, UI Settings or Configs. `Window:OpenUpdates()` opens the updates panel.
+Return false from OnConfirm to keep the dialog open. `Window:OpenSettings(page?)` opens Themes, UI Settings or Configs. `Window:OpenUpdates()` and `Window:ShowUpdates()` open the updates panel; `Window:HideUpdates()` closes it. Structured release data can be supplied as `Updates = { Latest = "20.1", Releases = {{Version = "20.1", Date = "2026-12-13", Summary = "...", Changes = {{Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Drag-to-reorder selections."}}}} }` in `CreateWindow`, or later with `Window:SetUpdates(data)`. The manager also accepts `UpdateManager.setStructuredUrl(url, cacheLifetime)` and keeps a cached fallback when a trusted feed is unavailable.
 
 ```luau
 local dialog = Window:CreateModal({
@@ -910,7 +901,6 @@ These wrappers forward to the table factories. Use nil to skip a positional opti
 | AddProgress | flag, label, default, min, max, icon |
 | AddStatus | flag, label, defaultText, icon |
 | AddRadio, AddCheckboxGroup | flag, label, default, options, callback |
-| AddPriorityList | flag, label, items, callback |
 
 ```luau
 Group:AddSlider("brightness", "Brightness", 50, 0, 100, 1, function(value) print(value) end, "%")

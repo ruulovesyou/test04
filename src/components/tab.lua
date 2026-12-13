@@ -585,9 +585,6 @@ end
 function tab:CreateCheckboxGroup(props: { [string]: any })
     return self:_ensureTargetGroup():CreateCheckboxGroup(props)
 end
-function tab:CreatePriorityList(props: { [string]: any })
-    return self:_ensureTargetGroup():CreatePriorityList(props)
-end
 function tab:CreateAutocomplete(props: { [string]: any })
     return self:_ensureTargetGroup():CreateAutocomplete(props)
 end

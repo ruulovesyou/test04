@@ -14,6 +14,18 @@ local componentSettings = require(script.Parent.componentSettings)
 local dropdown = {}
 dropdown.__index = dropdown
 
+local function normalizePriority(value: any, options: { string }): { string }
+    local valid, out, seen = {}, {}, {}
+    for _, option in ipairs(options) do valid[option] = true end
+    if typeof(value) == "table" then
+        for _, item in ipairs(value) do
+            local option = tostring(item)
+            if valid[option] and not seen[option] then seen[option] = true; table.insert(out, option) end
+        end
+    end
+    return out
+end
+
 -- Preserved legacy overlay defaults for opt-in Style = "legacy" compatibility
 dropdown.LegacyMenuDefaults = {
     single = {
@@ -375,7 +387,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
     local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
     local options: { string } = props.Options or props.options or {}
-    local isMulti = props.Multi == true or props.multi == true
+    local isPriority = props.Priority == true or props.priority == true
+    local isMulti = isPriority or props.Multi == true or props.multi == true
     local defaultVal: any
     if props.Default ~= nil then
         defaultVal = props.Default
@@ -500,6 +513,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _isMulti = isMulti,
+        _isPriority = isPriority,
         _trigger = trigger,
         _valueLabel = valueLabel,
         _clearBtn = clearBtn,
@@ -551,6 +565,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             if #list == 0 then
                 valueLabel.Text = placeholderText
                 valueLabel.TextColor3 = tb:get("muted")
+            elseif isPriority then
+                valueLabel.Text = tostring(#list) .. " selected"
+                valueLabel.TextColor3 = tb:get("text")
             else
                 valueLabel.Text = table.concat(list, ", ")
                 valueLabel.TextColor3 = tb:get("text")
@@ -649,10 +666,15 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
 
         local keyConn: RBXScriptConnection? = nil
+        local dragCleanup: (() -> ())? = nil
         local function cleanupMulti()
             if keyConn then
                 keyConn:Disconnect()
                 keyConn = nil
+            end
+            if dragCleanup then
+                dragCleanup()
+                dragCleanup = nil
             end
         end
 
@@ -664,6 +686,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
             local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
             local focusIdx = 0
+            local suppressClick = false
+            local dragStops: { () -> () } = {}
 
             local function syncRows()
                 local current = registry:get(flag)
@@ -718,7 +742,11 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
                 selAllBtn.MouseButton1Click:Connect(function()
-                    registry:set(flag, table.clone(self._options))
+                    local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
+                    for _, option in ipairs(self._options) do
+                        if not table.find(nextList, option) then table.insert(nextList, option) end
+                    end
+                    registry:set(flag, nextList)
                     syncRows()
                 end)
 
@@ -752,6 +780,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 ZIndex = 65,
                 Parent = body,
             })
+            optsHolder.ClipsDescendants = true
             instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function toggleOption(opt: string)
@@ -764,6 +793,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             end
 
             local function renderOpts()
+                if dragCleanup then dragCleanup(); dragCleanup = nil end
+                table.clear(dragStops)
                 table.clear(rowItems)
                 focusIdx = 0
                 for _, ch in ipairs(optsHolder:GetChildren()) do
@@ -772,7 +803,13 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 local q = if filterBox then filterBox.Text:lower() else ""
                 local current = registry:get(flag)
 
-                for idx, opt in ipairs(self._options) do
+                local orderedOptions = {}
+                local priority = normalizePriority(current, self._options)
+                if self._isPriority then
+                    for _, opt in ipairs(priority) do table.insert(orderedOptions, opt) end
+                    for _, opt in ipairs(self._options) do if not table.find(priority, opt) then table.insert(orderedOptions, opt) end end
+                else orderedOptions = self._options end
+                for idx, opt in ipairs(orderedOptions) do
                     if q == "" or opt:lower():find(q, 1, true) then
                         local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
                         local optBtn = instance.create("TextButton", {
@@ -800,7 +837,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                         local oLbl = instance.create("TextLabel", {
                             Name = "OptLabel",
-                            Text = opt,
+                            Text = if self._isPriority and selected then tostring(table.find(priority, opt)) .. ". " .. opt else opt,
                             Font = Enum.Font.Gotham,
                             TextSize = 11,
                             TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -826,8 +863,122 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             end
                         end)
                         optBtn.MouseButton1Click:Connect(function()
+                            if self._isPriority and suppressClick then
+                                suppressClick = false
+                                return
+                            end
                             toggleOption(opt)
                         end)
+
+                        if self._isPriority then
+                            local dragConns: { RBXScriptConnection } = {}
+                            local dragging = false
+                            local moved = false
+                            local activeInput: InputObject? = nil
+                            local startY = 0
+                            local workingOrder: { string } = {}
+
+                            local function stopDrag()
+                                for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
+                                table.clear(dragConns)
+                                dragging = false
+                                activeInput = nil
+                            end
+
+                            local function updateRanks(order: { string })
+                                for _, item in ipairs(rowItems) do
+                                    local rank = table.find(order, item.opt)
+                                    item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
+                                end
+                            end
+
+                            local function beginDrag(input: InputObject)
+                                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                                local current = registry:get(flag)
+                                workingOrder = normalizePriority(current, self._options)
+                                if not table.find(workingOrder, opt) then return end
+                                dragging = false
+                                moved = false
+                                activeInput = input
+                                startY = input.Position.Y
+
+                                local function finish()
+                                    if not activeInput then return end
+                                    local didMove = moved
+                                    stopDrag()
+                                    if didMove then
+                                        local committed = normalizePriority(workingOrder, self._options)
+                                        local existing = normalizePriority(registry:get(flag), self._options)
+                                        if table.concat(committed, "\0") ~= table.concat(existing, "\0") then
+                                            registry:set(flag, committed)
+                                        end
+                                    end
+                                end
+
+                                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(changed)
+                                    if not activeInput then return end
+                                    if changed.UserInputType ~= Enum.UserInputType.MouseMovement and changed ~= activeInput then return end
+                                    local y = changed.Position.Y
+                                    if not dragging and math.abs(y - startY) < 6 then return end
+                                    dragging = true
+                                    moved = true
+                                    suppressClick = true
+                                    local top = optsHolder.AbsolutePosition.Y
+                                    local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
+                                    local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
+                                    optBtn.Position = UDim2.fromOffset(0, clampedY - top)
+
+                                    local visibleSelected = {}
+                                    for _, item in ipairs(rowItems) do
+                                        if table.find(workingOrder, item.opt) then table.insert(visibleSelected, item.opt) end
+                                    end
+                                    local target = 1
+                                    for index, option in ipairs(visibleSelected) do
+                                        local item = nil
+                                        for _, candidate in ipairs(rowItems) do
+                                            if candidate.opt == option then item = candidate; break end
+                                        end
+                                        if item and item.btn ~= optBtn and clampedY > item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y * 0.5 then target = index + 1 end
+                                    end
+                                    local currentIndex = table.find(visibleSelected, opt)
+                                    if currentIndex and target ~= currentIndex then
+                                        table.remove(visibleSelected, currentIndex)
+                                        target = math.clamp(target, 1, #visibleSelected + 1)
+                                        table.insert(visibleSelected, target, opt)
+                                        local cursor = 0
+                                        for index, option in ipairs(workingOrder) do
+                                            if table.find(visibleSelected, option) then
+                                                cursor += 1
+                                                workingOrder[index] = visibleSelected[cursor]
+                                            end
+                                        end
+                                        updateRanks(workingOrder)
+                                        local unselectedIndex = 0
+                                        for _, item in ipairs(rowItems) do
+                                            local rank = table.find(workingOrder, item.opt)
+                                            if rank then
+                                                item.btn.LayoutOrder = rank
+                                            else
+                                                unselectedIndex += 1
+                                                item.btn.LayoutOrder = #workingOrder + unselectedIndex
+                                            end
+                                            runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(0, math.max(0, item.btn.LayoutOrder - 1) * (rowH + 2)) }, window._animations)
+                                        end
+                                    end
+                                end))
+                                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
+                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then finish() end
+                                end))
+                                table.insert(dragStops, stopDrag)
+                                dragCleanup = function()
+                                    for _, stop in ipairs(dragStops) do stop() end
+                                end
+                            end
+
+                            optBtn.InputBegan:Connect(function(input)
+                                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then beginDrag(input) end
+                            end)
+                        end
                     end
                 end
 
@@ -936,6 +1087,8 @@ function dropdown:Refresh(newOptions: { string })
         end
     end
 
+    if self._isPriority then preserved = normalizePriority(preserved, self._options) end
+
     local spec = reg:getSpec(self._flag)
     spec.options = self._options
     spec.default = if self._isMulti then {} else (self._options[1] or "")
@@ -944,7 +1097,10 @@ function dropdown:Refresh(newOptions: { string })
     reg:set(self._flag, preserved)
 end
 
-function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function dropdown:Get(): any return self._window._registry:get(self._flag) end
+function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, if self._isPriority then normalizePriority(val, self._options) else val, silent) end
+function dropdown:Get(): any
+    local value = self._window._registry:get(self._flag)
+    return if self._isPriority then table.clone(normalizePriority(value, self._options)) else value
+end
 
 return dropdown
