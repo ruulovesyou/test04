@@ -3712,6 +3712,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 dragCleanup()
                 dragCleanup = nil
             end
+            self._rerenderPriority = nil
         end
 
         window._popover:Open(titleText, trigger, "multi_" .. flag, menuW, popH, function(body)
@@ -3724,9 +3725,11 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local focusIdx = 0
             local suppressClick = false
             local dragStops: { () -> () } = {}
+            local rerender: (() -> ())? = nil
 
             local function syncRows()
                 local current = registry:get(flag)
+                local priorityNow = normalizePriority(current, self._options)
                 for idx, item in ipairs(rowItems) do
                     local selected = typeof(current) == "table" and table.find(current, item.opt) ~= nil
                     local isFocused = (idx == focusIdx)
@@ -3741,6 +3744,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         item.btn.BackgroundTransparency = 1
                     end
                     item.label.TextColor3 = if selected or isFocused then tb:get("text") else tb:get("muted")
+                    if self._isPriority then
+                        local rank = table.find(priorityNow, item.opt)
+                        item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
+                    end
                     if item.ringStroke then
                         item.ringStroke.Color = if selected then tb:get("text") else tb:get("muted")
                         item.ringStroke.Transparency = if selected then 0.1 else 0.45
@@ -3783,7 +3790,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         if not table.find(nextList, option) then table.insert(nextList, option) end
                     end
                     registry:set(flag, nextList)
-                    syncRows()
+                    if self._isPriority and rerender then rerender() else syncRows() end
                 end)
 
                 local clrAllBtn = instance.create("TextButton", {
@@ -3803,7 +3810,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 tb:bind(clrAllBtn, "TextColor3", "muted")
                 clrAllBtn.MouseButton1Click:Connect(function()
                     registry:set(flag, {})
-                    syncRows()
+                    if self._isPriority and rerender then rerender() else syncRows() end
                 end)
             end
 
@@ -3825,10 +3832,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 local existing = table.find(nextList, opt)
                 if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
                 registry:set(flag, nextList)
-                syncRows()
+                if self._isPriority and rerender then rerender() else syncRows() end
             end
 
-            local function renderOpts()
+            rerender = function()
                 if dragCleanup then dragCleanup(); dragCleanup = nil end
                 table.clear(dragStops)
                 table.clear(rowItems)
@@ -3862,7 +3869,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         instance.corner(optBtn, 6)
                         instance.padding(optBtn, 0, 8, 0, 8)
 
-                        local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
+                        local showRadio = not self._isPriority and (resolved.indicator ~= "none" and resolved.indicator ~= false)
                         local ringStroke: UIStroke? = nil
                         local dot: Frame? = nil
                         if showRadio then
@@ -3914,6 +3921,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             local startY = 0
                             local workingOrder: { string } = {}
                             local manualLayout = false
+                            local targetPositions: { [TextButton]: UDim2 } = {}
 
                             local function stopDrag()
                                 for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
@@ -3937,6 +3945,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                 local current = registry:get(flag)
                                 workingOrder = normalizePriority(current, self._options)
                                 if not table.find(workingOrder, opt) then return end
+                                table.clear(targetPositions)
                                 dragging = false
                                 moved = false
                                 activeInput = input
@@ -4009,9 +4018,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         for index, item in ipairs(orderedItems) do
                                             item.btn.LayoutOrder = index
                                             local targetPosition = UDim2.fromOffset(0, (index - 1) * (rowH + 2))
-                                            runtime.cancelTweens(item.btn, { Position = true })
                                             if item.btn ~= optBtn then
-                                                runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPosition }, window._animations)
+                                                if targetPositions[item.btn] ~= targetPosition then
+                                                    targetPositions[item.btn] = targetPosition
+                                                    runtime.cancelTweens(item.btn, { Position = true })
+                                                    runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPosition }, window._animations)
+                                                end
                                             end
                                         end
                                     end
@@ -4020,7 +4032,17 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then
                                         local wasDragging = dragging
                                         if wasDragging then
-                                            local finalIndex = table.find(workingOrder, opt) or 1
+                                            local finalIndex = 1
+                                            local visibleRank = 0
+                                            for _, option in ipairs(workingOrder) do
+                                                for _, visibleItem in ipairs(rowItems) do
+                                                    if visibleItem.opt == option then
+                                                        visibleRank += 1
+                                                        if option == opt then finalIndex = visibleRank end
+                                                        break
+                                                    end
+                                                end
+                                            end
                                             local snapPosition = UDim2.fromOffset(0, (finalIndex - 1) * (rowH + 2))
                                             local committed = normalizePriority(workingOrder, self._options)
                                             local existing = normalizePriority(registry:get(flag), self._options)
@@ -4070,11 +4092,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     instance.padding(empty, 0, 8, 0, 8)
                 end
             end
+            self._rerenderPriority = rerender
 
             if filterBox then
-                filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+                filterBox:GetPropertyChangedSignal("Text"):Connect(function() if rerender then rerender() end end)
             end
-            renderOpts()
+            if rerender then rerender() end
 
             if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
                 keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
@@ -4121,6 +4144,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
     instance.own(row, registry:on(flag, function(val, old, meta)
         paintTrigger()
+        if self._isPriority and self._rerenderPriority then self._rerenderPriority() end
         if not (meta and meta.silentCallback) then
             pcall(self._callback, val, old)
         end
@@ -14241,20 +14265,30 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             read.Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read"
             render()
         end
+        local versionMenu: Frame? = nil
+        local function closeVersionMenu()
+            if versionMenu then versionMenu:Destroy(); versionMenu = nil end
+        end
         versionButton.MouseButton1Click:Connect(function()
-            local menu = body:FindFirstChild("VersionHistory")
-            if menu then menu:Destroy(); return end
-            local versionMenu = instance.create("Frame", { Name = "VersionHistory", Position = UDim2.fromOffset(76, 22), Size = UDim2.fromOffset(130, math.min(180, #data.Releases * 27 + 10)), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, ZIndex = 80, Parent = body })
+            if versionMenu then closeVersionMenu(); return end
+            local menuWidth = 130
+            local menuHeight = math.min(180, #data.Releases * 27 + 10)
+            local bodyPos, triggerPos = body.AbsolutePosition, versionButton.AbsolutePosition
+            local x = triggerPos.X - bodyPos.X
+            local y = triggerPos.Y - bodyPos.Y + versionButton.AbsoluteSize.Y
+            x = math.clamp(x, 0, math.max(0, body.AbsoluteSize.X - menuWidth))
+            y = math.clamp(y, 0, math.max(0, body.AbsoluteSize.Y - menuHeight))
+            versionMenu = instance.create("Frame", { Name = "VersionHistory", Position = UDim2.fromOffset(math.round(x), math.round(y)), Size = UDim2.fromOffset(menuWidth, menuHeight), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, ZIndex = 80, Parent = body })
             instance.corner(versionMenu, style.Radii.Control)
             instance.list(versionMenu, { Padding = UDim.new(0, 2) })
             tb:bind(versionMenu, "BackgroundColor3", "pop")
             for index, release in ipairs(data.Releases) do
                 local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 25), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 tb:bind(item, "TextColor3", "text")
-                item.MouseButton1Click:Connect(function() versionMenu:Destroy(); selectRelease(release) end)
+                item.MouseButton1Click:Connect(function() closeVersionMenu(); selectRelease(release) end)
             end
         end)
-        for category, button in pairs(filterButtons) do button.MouseButton1Click:Connect(function() selectedCategory = category; render() end) end
+        for category, button in pairs(filterButtons) do button.MouseButton1Click:Connect(function() closeVersionMenu(); selectedCategory = category; render() end) end
         date.Text = selectedRelease.Date
         summary.Text = selectedRelease.Summary
         render()

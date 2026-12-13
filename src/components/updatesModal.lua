@@ -208,20 +208,30 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             read.Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read"
             render()
         end
+        local versionMenu: Frame? = nil
+        local function closeVersionMenu()
+            if versionMenu then versionMenu:Destroy(); versionMenu = nil end
+        end
         versionButton.MouseButton1Click:Connect(function()
-            local menu = body:FindFirstChild("VersionHistory")
-            if menu then menu:Destroy(); return end
-            local versionMenu = instance.create("Frame", { Name = "VersionHistory", Position = UDim2.fromOffset(76, 22), Size = UDim2.fromOffset(130, math.min(180, #data.Releases * 27 + 10)), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, ZIndex = 80, Parent = body })
+            if versionMenu then closeVersionMenu(); return end
+            local menuWidth = 130
+            local menuHeight = math.min(180, #data.Releases * 27 + 10)
+            local bodyPos, triggerPos = body.AbsolutePosition, versionButton.AbsolutePosition
+            local x = triggerPos.X - bodyPos.X
+            local y = triggerPos.Y - bodyPos.Y + versionButton.AbsoluteSize.Y
+            x = math.clamp(x, 0, math.max(0, body.AbsoluteSize.X - menuWidth))
+            y = math.clamp(y, 0, math.max(0, body.AbsoluteSize.Y - menuHeight))
+            versionMenu = instance.create("Frame", { Name = "VersionHistory", Position = UDim2.fromOffset(math.round(x), math.round(y)), Size = UDim2.fromOffset(menuWidth, menuHeight), BackgroundColor3 = tb:get("pop"), BorderSizePixel = 0, ZIndex = 80, Parent = body })
             instance.corner(versionMenu, style.Radii.Control)
             instance.list(versionMenu, { Padding = UDim.new(0, 2) })
             tb:bind(versionMenu, "BackgroundColor3", "pop")
             for index, release in ipairs(data.Releases) do
                 local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 25), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 tb:bind(item, "TextColor3", "text")
-                item.MouseButton1Click:Connect(function() versionMenu:Destroy(); selectRelease(release) end)
+                item.MouseButton1Click:Connect(function() closeVersionMenu(); selectRelease(release) end)
             end
         end)
-        for category, button in pairs(filterButtons) do button.MouseButton1Click:Connect(function() selectedCategory = category; render() end) end
+        for category, button in pairs(filterButtons) do button.MouseButton1Click:Connect(function() closeVersionMenu(); selectedCategory = category; render() end) end
         date.Text = selectedRelease.Date
         summary.Text = selectedRelease.Summary
         render()
