@@ -472,8 +472,14 @@ um.checkUpdates({ force = true })
 for _, themeName in ipairs({ "Original", "Obsidian", "Graphite", "Midnight", "Titanium", "Porcelain" }) do
     local w = SubUI:CreateWindow({ Name = "Upd_" .. themeName, Theme = themeName })
     w._popover:OpenUpdates(w._mainFrame, "19.0")
-    local scroll = w._popover._popBody:FindFirstChild("ReleaseNotesBlock"):FindFirstChild("ReleaseNotesScroll")
+    local body = w._popover._popBody
+    local header = body:FindFirstChild("UpdatesHeader")
+    local scroll = body:FindFirstChild("ReleaseNotesScroll")
+    local footer = body:FindFirstChild("Footer")
+    assertTrue(header ~= nil and footer ~= nil, themeName .. ": fixed header and footer exist")
     assertTrue(scroll ~= nil, themeName .. ": ReleaseNotesScroll exists")
+    assertTrue(scroll.Position.Y.Offset == 132 and scroll.Size.Y.Offset == -168, themeName .. ": changelog occupies the content region")
+    assertTrue(footer.Position.Y.Offset == -28, themeName .. ": footer is anchored")
     local blocker = w._popover._pop and w._popover._pop:FindFirstChild("ClickBlocker")
     assertTrue(blocker ~= nil and blocker.ZIndex > w._popover._backdrop.ZIndex, themeName .. ": ClickBlocker shields modal above OutsideCatcher")
     if blocker and blocker.MouseButton1Click then
