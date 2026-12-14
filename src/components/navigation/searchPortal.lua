@@ -28,6 +28,12 @@ local kindIconMap: { [string]: string } = {
     keybind = "keyboard",
     button = "mouse-pointer-click",
     paragraph = "file-text",
+    radiogroup = "circle-dot",
+    checkboxgroup = "check-square",
+    autocomplete = "search",
+    taginput = "tag",
+    imageviewer = "image",
+    prioritylist = "list-ordered",
     tab = "folder",
     control = "search",
 }
@@ -415,7 +421,7 @@ function searchPortal.attach(win: any, initScope: any)
                 local catPrefix = if entry.tab and entry.tab._category then (entry.tab._category._name .. " / ") else ""
                 local pathText = if entry.kind == "command" then "Command" elseif entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 slot.badge.Text = emphasizeMatch(pathText, q)
-                local iconName = kindIconMap[entry.kind or "control"] or "search"
+                local iconName = kindIconMap[string.lower(tostring(entry.kind or "control"))] or "search"
                 if slot.icon then
                     icons.setIcon(slot.icon, iconName)
                 end

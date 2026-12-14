@@ -8935,6 +8935,12 @@ local kindIconMap: { [string]: string } = {
     keybind = "keyboard",
     button = "mouse-pointer-click",
     paragraph = "file-text",
+    radiogroup = "circle-dot",
+    checkboxgroup = "check-square",
+    autocomplete = "search",
+    taginput = "tag",
+    imageviewer = "image",
+    prioritylist = "list-ordered",
     tab = "folder",
     control = "search",
 }
@@ -9322,7 +9328,7 @@ function searchPortal.attach(win: any, initScope: any)
                 local catPrefix = if entry.tab and entry.tab._category then (entry.tab._category._name .. " / ") else ""
                 local pathText = if entry.kind == "command" then "Command" elseif entry.kind == "tab" then (catPrefix .. "Page") else (catPrefix .. entry.tab._name)
                 slot.badge.Text = emphasizeMatch(pathText, q)
-                local iconName = kindIconMap[entry.kind or "control"] or "search"
+                local iconName = kindIconMap[string.lower(tostring(entry.kind or "control"))] or "search"
                 if slot.icon then
                     icons.setIcon(slot.icon, iconName)
                 end
@@ -26749,7 +26755,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
     local win = self._window
     local uis = runtime.UserInputService
     if not uis then return end
-    local pending: { input: InputObject, start: Vector2, last: Vector2, offset: Vector2, panel: any?, fromHold: boolean, moved: boolean }? = nil
+    local pending: { input: InputObject, start: Vector2, last: Vector2, offset: Vector2, panel: any?, fromHold: boolean, moved: boolean, leftZone: boolean }? = nil
     local dragged = false
     local holdToken = 0
 
@@ -26792,6 +26798,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             panel = existing,
             fromHold = false,
             moved = false,
+            leftZone = false,
         }
         dragged = false
         holdToken += 1
@@ -26838,7 +26845,12 @@ function panelManager:BindGroup(group: any, header: GuiObject)
                 local dz = pending.panel._dropZone
                 if dz and pending.moved then
                     local ovPoint = self:_overlayPoint(point)
-                    overZone = pointInRect(ovPoint, Vector2.new(dz.Position.X.Offset, dz.Position.Y.Offset), Vector2.new(dz.Size.X.Offset, dz.Size.Y.Offset))
+                    local inDz = pointInRect(ovPoint, Vector2.new(dz.Position.X.Offset, dz.Position.Y.Offset), Vector2.new(dz.Size.X.Offset, dz.Size.Y.Offset))
+                    if not inDz then
+                        pending.leftZone = true
+                    elseif pending.leftZone then
+                        overZone = true
+                    end
                 end
             else
                 local mainPos, mainSize = self:_mainRect()
@@ -26917,7 +26929,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         BackgroundColor3 = if tb then tb:get("pop") else Color3.fromRGB(28, 28, 28),
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
-        ZIndex = 400,
+        ZIndex = 50,
         Parent = hostLayer,
     }) :: Frame
     floatWin.Active = true
@@ -26938,7 +26950,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         Size = UDim2.new(1, 0, 0, 12),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ZIndex = 402,
+        ZIndex = 52,
         Parent = floatWin,
     }) :: Frame
 
@@ -26952,7 +26964,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
-        ZIndex = 401,
+        ZIndex = 51,
         Parent = floatWin,
     }) :: Frame
     if tb then tb:bind(body, "ScrollBarImageColor3", "muted") end
@@ -26986,7 +26998,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         BorderSizePixel = 0,
         Visible = false,
         Active = false,
-        ZIndex = 390,
+        ZIndex = 48,
         Parent = hostLayer,
     }) :: Frame
     if tb then tb:bind(dropZone, "BackgroundColor3", "accent") end
