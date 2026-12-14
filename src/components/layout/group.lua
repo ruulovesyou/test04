@@ -331,6 +331,8 @@ local function renderClone(self, container: Frame, kind: string, props: { [strin
         return checkboxGroup.new(proxy,cloneProps)
     elseif kind == "Autocomplete" then
         return autocomplete.new(proxy,cloneProps)
+    elseif kind == "TagInput" then
+        return tagInput.new(proxy,cloneProps)
     end
     return nil
 end

@@ -418,7 +418,9 @@ function handles.attach(item,owner,state)
         end
         function item:Set(...) return write("Programmatic",...) end
         function item:Reset()
-            if family=="ColorPicker" then return write("Reset",copy(state.props.Default),defaultAlpha) end
+            if family=="ColorPicker" then return write("Reset",copy(state.props.Default),defaultAlpha)
+            elseif family=="Stat" then return write("Reset",copy(state.props.Default),state.props.Delta)
+            elseif family=="Status" then return write("Reset",copy(state.props.Default),state.props.Active) end
             return write("Reset",copy(state.props.Default))
         end
         if family=="Console" then
@@ -7745,7 +7747,7 @@ function tagInput.new(group: any, p: any)
     instance.corner(box, 6)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
-    local self = { _row = row.row, _flag = flag, _textBox = box, _window = win }
+    local self = { _row = row.row, _rowMeta = row, _flag = flag, _textBox = box, _window = win }
     function self:Get() return table.clone(reg:get(flag)) end
     function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
     function self:RemoveTag(tag)
@@ -8301,6 +8303,8 @@ local function renderClone(self, container: Frame, kind: string, props: { [strin
         return checkboxGroup.new(proxy,cloneProps)
     elseif kind == "Autocomplete" then
         return autocomplete.new(proxy,cloneProps)
+    elseif kind == "TagInput" then
+        return tagInput.new(proxy,cloneProps)
     end
     return nil
 end
@@ -13774,13 +13778,14 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
     end))
     paint(reg:get(flag))
 
-    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, checkboxGroup)
+    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win, _options = rawOpts }, checkboxGroup)
     self._rowMeta=rowMeta
     function self:_replaceOptions(list)
         for _,btn in pairs(buttons) do btn:Destroy() end
         table.clear(buttons)
         table.clear(options)
         table.clear(validSet)
+        self._options=list
         populate(list)
         buildOptions()
         paint(reg:get(flag))
@@ -15246,6 +15251,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         _title = titleText,
         _row = rowMeta.row,
         _rowMeta = rowMeta,
+        _options = options,
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _props = props,
@@ -15280,6 +15286,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         for _,btn in pairs(optionBtns) do btn:Destroy() end
         table.clear(optionBtns)
         options=list
+        self._options=options
         count=math.max(1,#options)
         pill.Size=UDim2.new(1/count,0,1,0)
         registry:getSpec(flag).options=options

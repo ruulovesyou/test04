@@ -114,13 +114,14 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
     end))
     paint(reg:get(flag))
 
-    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, checkboxGroup)
+    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win, _options = rawOpts }, checkboxGroup)
     self._rowMeta=rowMeta
     function self:_replaceOptions(list)
         for _,btn in pairs(buttons) do btn:Destroy() end
         table.clear(buttons)
         table.clear(options)
         table.clear(validSet)
+        self._options=list
         populate(list)
         buildOptions()
         paint(reg:get(flag))

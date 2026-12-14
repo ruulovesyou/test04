@@ -35,7 +35,7 @@ function tagInput.new(group: any, p: any)
     instance.corner(box, 6)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
-    local self = { _row = row.row, _flag = flag, _textBox = box, _window = win }
+    local self = { _row = row.row, _rowMeta = row, _flag = flag, _textBox = box, _window = win }
     function self:Get() return table.clone(reg:get(flag)) end
     function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
     function self:RemoveTag(tag)

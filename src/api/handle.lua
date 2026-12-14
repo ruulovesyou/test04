@@ -230,7 +230,9 @@ function handles.attach(item,owner,state)
         end
         function item:Set(...) return write("Programmatic",...) end
         function item:Reset()
-            if family=="ColorPicker" then return write("Reset",copy(state.props.Default),defaultAlpha) end
+            if family=="ColorPicker" then return write("Reset",copy(state.props.Default),defaultAlpha)
+            elseif family=="Stat" then return write("Reset",copy(state.props.Default),state.props.Delta)
+            elseif family=="Status" then return write("Reset",copy(state.props.Default),state.props.Active) end
             return write("Reset",copy(state.props.Default))
         end
         if family=="Console" then

@@ -1,8 +1,8 @@
 {
   "exampleSha256": "ecfe19f331aba5822d252f3f300b418b901a9bb1975134ebf0ce3c60175f1491",
-  "showcaseSha256": "8b3854c92eb439bf099f34751f8512a2ca5a8fb7430f7d05a00ededca69a36e2",
+  "showcaseSha256": "1608fcf7dc22681d255bdbef8e1e166d56ec57786df3ff32f602d947e1dd3e6f",
   "version": "20.3",
-  "bundleSha256": "25843a6c97c7fa5a5634f554e71560ec6998246c67fe5f601f6568977d3ea151",
+  "bundleSha256": "52f108b1a551eb393d5b841f47f16c148396e153f08aa95649cf881be118fefa",
   "modules": [
     {
       "id": "src/api/compatibility",
@@ -20,7 +20,7 @@
     },
     {
       "id": "src/api/handle",
-      "sha256": "2713b95548604bae459080e7c1b702e37b10fb8c9e16cae8ea9297b3c849b78e",
+      "sha256": "c7f33f2d3e15eb33f5060b1120c1871a8d125b2aa0c43f7dd975f73285330fd5",
       "requires": [
         "src/api/schemas",
         "src/utility/icons",
@@ -185,7 +185,7 @@
     },
     {
       "id": "src/components/inputs/tagInput",
-      "sha256": "1a37b703deea2480b687d79d7eb86ce809f0787ec53bba1cc10ff91763bd1452",
+      "sha256": "09b7054013199500cb06e213038838c7efe8c57a6bffa8197370dc681e8405b6",
       "requires": [
         "src/utility/componentRow",
         "src/utility/instance",
@@ -202,7 +202,7 @@
     },
     {
       "id": "src/components/layout/group",
-      "sha256": "045ea8941a9fde6f6e108031c55ecca6f62014ffa5fb113ce9e888d98a3ce21d",
+      "sha256": "af494dc1da1a0820d7941bee0ce7223c2e71178bc53d5ae9452ec68eb2c90490",
       "requires": [
         "src/api/factory",
         "src/components/actions/button",
@@ -338,7 +338,7 @@
     },
     {
       "id": "src/components/selection/checkboxGroup",
-      "sha256": "b9e3a235c175f6387963f037a84dd8dc4a712e50edca6ba383de9ff6a1a6fd06",
+      "sha256": "7c94488da488b01c6ead21ec2e85c119a4fc80b4586ec033a8a32b4e2c51cb02",
       "requires": [
         "src/utility/componentRow",
         "src/utility/instance",
@@ -371,7 +371,7 @@
     },
     {
       "id": "src/components/selection/segmented",
-      "sha256": "dfc960e61ff5e07dbbaf56eea76aefd5ccf0d52dea375d73a6354625a4b2a6ef",
+      "sha256": "2d25315e01fdc63839dac179f6b2ff03ceab797dc9cb254d85d3b9a54103a249",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
