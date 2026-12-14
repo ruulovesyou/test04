@@ -1069,8 +1069,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                             local cb = act.Callback or act.onClick
                             if typeof(cb) == "function" then
                                 pcall(cb)
-                            if props._api then props._api.emit("Clicked","User") end
                             end
+                            if props._api then props._api.emit("Clicked","User") end
                         end,
                     })
                 end
@@ -2179,6 +2179,16 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     }) :: TextLabel
     tb:bind(titleLabel, "TextColor3", if resolved.labelContrast == "dim" then "muted" else "text")
 
+    local function syncTitleSizing(hasBadge: boolean)
+        if hasBadge then
+            titleLabel.Size = UDim2.new(0, 0, 0, 0)
+            titleLabel.AutomaticSize = Enum.AutomaticSize.XY
+        else
+            titleLabel.Size = UDim2.new(1, if leadIcon then -19 else 0, 0, 0)
+            titleLabel.AutomaticSize = Enum.AutomaticSize.Y
+        end
+    end
+
     local badgeLabel: TextLabel? = nil
     if showBadge or props._api then
         badgeLabel = instance.create("TextLabel", {
@@ -2345,6 +2355,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
         _style = resolved,
         _props = props,
         _syncBodyHeight = syncBodyHeight,
+        _syncTitleSizing = syncTitleSizing,
         _setExpanded = function(state: boolean)
             expanded = state == true
             syncBodyHeight(true)
@@ -2367,11 +2378,15 @@ end
 
 function paragraph:SetBadge(text: string?)
     if self._badgeLabel then
-        if typeof(text) == "string" and text ~= "" then
-            self._badgeLabel.Text = text
+        local show = typeof(text) == "string" and text ~= ""
+        if show then
+            self._badgeLabel.Text = text :: string
             self._badgeLabel.Visible = true
         else
             self._badgeLabel.Visible = false
+        end
+        if self._syncTitleSizing then
+            self._syncTitleSizing(show)
         end
     end
 end
@@ -13866,14 +13881,15 @@ local function computeMenuWidth(window: any, anchor: GuiObject, resolved: { [str
     return math.max(192, math.round(fieldW * mult))
 end
 
-local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean): TextBox
+local function buildSearchField(body: GuiObject, tb: any, showIcon: boolean, baseZ: number?): TextBox
+    local zBase = baseZ or 65
     local wrap = instance.create("Frame", {
         Name = "SearchWrap",
         Size = UDim2.new(1, 0, 0, 28),
         BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
         LayoutOrder = 1,
-        ZIndex = 65,
+        ZIndex = zBase,
         Parent = body,
     }) :: Frame
     instance.corner(wrap, 6)
@@ -13886,7 +13902,7 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, -18, 0.5, 0),
             Size = UDim2.fromOffset(12, 12),
-            ZIndex = 66,
+            ZIndex = zBase + 1,
             Parent = wrap,
         })
         if ic then
@@ -13906,7 +13922,7 @@ local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean
         ClearTextOnFocus = false,
         BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
-        ZIndex = 66,
+        ZIndex = zBase + 1,
         Parent = wrap,
     }) :: TextBox
     tb:bind(filterBox, "TextColor3", "text")
@@ -14468,9 +14484,10 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         end
 
         local function buildMulti(body)
+            local baseZ = if props.InlinePriority then math.max(1, rowMeta.controlSlot.ZIndex) else 65
             local filterBox: TextBox? = nil
             if showSearch then
-                filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
+                filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false, baseZ)
             end
 
             local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
@@ -14518,7 +14535,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     Size = UDim2.new(1, 0, 0, 22),
                     BackgroundTransparency = 1,
                     LayoutOrder = 2,
-                    ZIndex = 65,
+                    ZIndex = baseZ,
                     Parent = body,
                 })
                 local selAllBtn = instance.create("TextButton", {
@@ -14532,11 +14549,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     BackgroundTransparency = 1,
                     Size = UDim2.fromScale(0.5, 1),
                     Position = UDim2.fromOffset(4, 0),
-                    ZIndex = 66,
+                    ZIndex = baseZ + 1,
                     Parent = bulkBar,
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
                 selAllBtn.MouseButton1Click:Connect(function()
+                    if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
                     local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
                     for _, option in ipairs(self._options) do
                         if not table.find(nextList, option) then table.insert(nextList, option) end
@@ -14556,11 +14574,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     BackgroundTransparency = 1,
                     Size = UDim2.new(0.5, -4, 1, 0),
                     Position = UDim2.fromScale(0.5, 0),
-                    ZIndex = 66,
+                    ZIndex = baseZ + 1,
                     Parent = bulkBar,
                 })
                 tb:bind(clrAllBtn, "TextColor3", "muted")
                 clrAllBtn.MouseButton1Click:Connect(function()
+                    if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
                     registry:set(flag, {})
                     if self._isPriority and rerender then rerender() else syncRows() end
                 end)
@@ -14572,13 +14591,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
                 LayoutOrder = 3,
-                ZIndex = 65,
+                ZIndex = baseZ,
                 Parent = body,
             })
             optsHolder.ClipsDescendants = true
             local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function toggleOption(opt: string)
+                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
                 local cur = registry:get(flag)
                 local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
                 local existing = table.find(nextList, opt)
@@ -14615,7 +14635,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             BackgroundTransparency = if selected then 0 else 1,
                             Size = UDim2.new(1, 0, 0, rowH),
                             LayoutOrder = idx,
-                            ZIndex = 66,
+                            ZIndex = baseZ + 1,
                             Parent = optsHolder,
                         }) :: TextButton
                         instance.corner(optBtn, 6)
@@ -14625,7 +14645,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         local ringStroke: UIStroke? = nil
                         local dot: Frame? = nil
                         if showRadio then
-                            local _, st, d = buildRadioIndicator(optBtn, tb, selected, 67)
+                            local _, st, d = buildRadioIndicator(optBtn, tb, selected, baseZ + 2)
                             ringStroke = st
                             dot = d
                         end
@@ -14640,7 +14660,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             TextTruncate = Enum.TextTruncate.AtEnd,
                             BackgroundTransparency = 1,
                             Size = UDim2.new(1, if showRadio then -18 else 0, 1, 0),
-                            ZIndex = 67,
+                            ZIndex = baseZ + 2,
                             Parent = optBtn,
                         }) :: TextLabel
 
@@ -14838,7 +14858,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         TextXAlignment = Enum.TextXAlignment.Left,
                         BackgroundTransparency = 1,
                         Size = UDim2.new(1, 0, 0, rowH),
-                        ZIndex = 66,
+                        ZIndex = baseZ + 1,
                         Parent = optsHolder,
                     })
                     instance.padding(empty, 0, 8, 0, 8)

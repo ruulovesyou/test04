@@ -283,8 +283,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                             local cb = act.Callback or act.onClick
                             if typeof(cb) == "function" then
                                 pcall(cb)
-                            if props._api then props._api.emit("Clicked","User") end
                             end
+                            if props._api then props._api.emit("Clicked","User") end
                         end,
                     })
                 end
