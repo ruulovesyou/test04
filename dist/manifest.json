@@ -1,8 +1,8 @@
 {
   "exampleSha256": "ecfe19f331aba5822d252f3f300b418b901a9bb1975134ebf0ce3c60175f1491",
-  "showcaseSha256": "1608fcf7dc22681d255bdbef8e1e166d56ec57786df3ff32f602d947e1dd3e6f",
+  "showcaseSha256": "1f137ba9eae6bbb432a7fd51d24e667df85474f12915ca3b8226aa2bc425c39c",
   "version": "20.3",
-  "bundleSha256": "52f108b1a551eb393d5b841f47f16c148396e153f08aa95649cf881be118fefa",
+  "bundleSha256": "57d98de86f5fdff3450faa9205c7b67fd3f29a5494de62298b2657e16a3e07f2",
   "modules": [
     {
       "id": "src/api/compatibility",
@@ -668,7 +668,7 @@
     },
     {
       "id": "src/utility/panelManager",
-      "sha256": "c75f605e6b93414bc38ccec317503eea04a93652a801f36c5a1a3bacaa7bf7f7",
+      "sha256": "2475c6683e2be4887e6558a97828affe44514b5ea81f2367c89ebbeeef497eb0",
       "requires": [
         "src/utility/drag",
         "src/utility/instance",
