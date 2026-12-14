@@ -1963,6 +1963,33 @@ function icons.roleSize(role: string?): number?
     if typeof(role) ~= "string" then return nil end
     return ROLE_SIZES[string.lower(role)]
 end
+
+-- Internal role-aware slot renderer used by component call sites. Keep this
+-- private-facing helper separate from the public create API so custom assets
+-- retain their explicit slot while built-ins use consistent optical sizing.
+function icons._render(role: string?, icon: (string | number)?, props: { [string]: any }?): any
+    local input = props or {}
+    if icons.isCustomAsset(icon) then
+        return icons.create(icon, input)
+    end
+
+    local slotSize = icons.roleSize(role) or ROLE_SIZES.standard
+    local rendered: { [string]: any } = {}
+    for key, value in pairs(input) do
+        rendered[key] = value
+    end
+
+    local slot = rendered.Size
+    if slot and slot.X and slot.Y and slot.X.Scale == 0 and slot.Y.Scale == 0 then
+        local anchor = rendered.AnchorPoint or Vector2.zero
+        local dx = (slot.X.Offset - slotSize) * (0.5 - anchor.X)
+        local dy = (slot.Y.Offset - slotSize) * (0.5 - anchor.Y)
+        rendered.Position = (rendered.Position or UDim2.fromOffset(0, 0)) + UDim2.fromOffset(math.round(dx), math.round(dy))
+    end
+    rendered.Role = role
+    rendered.Size = UDim2.fromOffset(slotSize, slotSize)
+    return icons.create(icon, rendered)
+end
 icons.assets = assets
 icons.glyphs = glyphs
 

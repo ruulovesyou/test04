@@ -10,7 +10,7 @@
 ![Icons](https://img.shields.io/badge/Lucide_Icons-1,835-1C1C1C?style=flat-square)
 ![SecureMode](https://img.shields.io/badge/SecureMode-V2_%2F_Zero--Asset-1C1C1C?style=flat-square)
 
-[Documentation](Documentation.md) · [Full showcase](dist/Showcase.lua) · [Dist bundle](dist/SubUI.lua)
+[Component API V2](API.md) · [Documentation](Documentation.md) · [Full showcase](dist/Showcase.lua) · [Dist bundle](dist/SubUI.lua)
 
 </div>
 
@@ -38,7 +38,7 @@ window:Notify({Title = "SubUI V20.3", Content = "Loaded successfully."})
 
 ## Run the example
 
-[Showcase.lua](dist/Showcase.lua) is the self-contained reading desk. [SubUI.lua](dist/SubUI.lua) returns the library alone. To run the example from reviewed local files in an environment that supports file access and Luau compilation, use this block.
+[Showcase.lua](dist/Showcase.lua) is the self-contained component gallery. [SubUI.lua](dist/SubUI.lua) returns the library alone. To run the example from reviewed local files in an environment that supports file access and Luau compilation, use this block.
 
 ```luau
 local ui = assert(loadstring(readfile("dist/SubUI.lua")))()

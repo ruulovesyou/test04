@@ -261,6 +261,16 @@ function componentRow.create(
         Parent = nameContainer,
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
+    if p.Icon or p.icon then
+        local icon=icons._render("Inline",p.Icon or p.icon,{
+            Name="RowIcon", Position=UDim2.new(0,0,0.5,-7),
+            Size=UDim2.fromOffset(14,14),Parent=nameContainer})
+        if icon then
+            if not icons.isCustomAsset(p.Icon or p.icon) then tb:bind(icon,"ImageColor3","muted") end
+            nameLabel.Position=UDim2.fromOffset(18,0)
+            nameLabel.Size=UDim2.new(1,-18,1,0)
+        end
+    end
 
     -- 3. Right Cluster: [ExtraHeaderBtns | Settings Gear | 8px | ControlSlot]
     local rightCluster = instance.create("Frame", {

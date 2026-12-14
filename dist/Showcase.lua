@@ -38,189 +38,762 @@ local function __require(target)
     return result
 end
 
-__getNode("src/components/autocomplete")
-__modules["src/components/autocomplete"] = function(script, require)
--- src/components/autocomplete.lua
--- Autocomplete Input with debounced local suggestions and generation-based stale cancellation
+__getNode("src/api/compatibility")
+__modules["src/api/compatibility"] = function(script, require)
+-- Only translate legacy entry points. All construction goes through factory.create.
+local compatibility = {}
+local aliases = {
+    Multi={"Dropdown","Multi"}, Dual={"Slider","Range"}, Segmented={"Selection","Segmented"},
+    RadioGroup={"Selection","Radio"}, CheckboxGroup={"Checkbox","Group"},
+    PriorityList={"Selection","PriorityList"}, Autocomplete={"Input","Autocomplete"},
+    Grid={"Container","Grid"}, Text={"Paragraph","Text"}, Label={"Paragraph","Text"},
+    Textbox={"Input","Text"}, MultiSelectDropdown={"Dropdown","Multi"}, ProgressBar={"Progress","Determinate"},
+}
 
-local utility = script.Parent.Parent.utility
-local runtime = require(utility.runtime)
-local instance = require(utility.instance)
-local componentRow = require(utility.componentRow)
-
-local autocomplete = {}
-autocomplete.__index = autocomplete
-
-function autocomplete.new(parentGroup: any, props: { [string]: any }?)
-    local p = props or {}
-    local win = parentGroup._window
-    local tb = win._themeBinder
-    local reg = win._registry
-    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("autocomplete", p)
-    local title = tostring(p.Title or p.title or "Autocomplete")
-    local suggestionsProp = p.Suggestions or p.suggestions or {}
-    local maxResults = if typeof(p.MaxResults) == "number" then math.max(1, math.floor(p.MaxResults)) else 8
-    local cb = p.Callback or p.callback
-
-    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), persist = p.Persist ~= false and p.persist ~= false })
-
-    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
-    instance.list(rowMeta.controlSlot, { Padding = UDim.new(0, 3) })
-    local box = instance.create("TextBox", {
-        Name = "AutocompleteBox",
-        Size = UDim2.new(1, 0, 0, 28),
-        Text = tostring(reg:get(flag) or ""),
-        PlaceholderText = tostring(p.Placeholder or "Type to search..."),
-        TextSize = 12,
-        ClearTextOnFocus = false, TextEditable = true, Active = true, Interactable = true,
-        BorderSizePixel = 0,
-        Parent = rowMeta.controlSlot,
-    }) :: TextBox
-    instance.corner(box, 6)
-    tb:bind(box, "BackgroundColor3", "input")
-    tb:bind(box, "TextColor3", "text")
-
-    local gen = 0
-    local function querySuggestions(q: string): { string }
-        gen += 1
-        local myGen = gen
-        local raw = suggestionsProp
-        if typeof(raw) == "function" then
-            local ok, result = pcall(raw, q)
-            raw = if ok then result else {}
+function compatibility.install(group, create)
+    for name, pair in pairs(aliases) do
+        group["Create"..name] = function(owner, input)
+            local p = table.clone(input or {})
+            p.Mode = pair[2]
+            if pair[1]=="Dropdown" and (p.Priority==true or (p.Priority==nil and p.priority)) then p.Mode="Priority" end
+            if name=="Textbox" and (p.Mode=="Text") and input then p.Mode=input.Mode or input.mode or "Text" end
+            if name=="ProgressBar" and (p.Indeterminate or p.indeterminate) then p.Mode="Indeterminate" end
+            return create(owner,pair[1],p,true)
         end
-        if myGen ~= gen or typeof(raw) ~= "table" then
-            return {}
-        end
-        local out = {}
-        local ql = string.lower(q)
-        for _, item in ipairs(raw) do
-            local s = tostring(item)
-            if ql == "" or string.find(string.lower(s), ql, 1, true) then
-                table.insert(out, s)
-                if #out >= maxResults then break end
+    end
+end
+
+function compatibility.forward(tab, group)
+    for name, method in pairs(group) do
+        if typeof(method)=="function" and (name:match("^Add") or name:match("^Create")) and not tab[name] then
+            tab[name]=function(self, ...)
+                local owner=self:_ensureTargetGroup()
+                return owner[name](owner,...)
             end
         end
+    end
+end
+return compatibility
+end
+
+__getNode("src/api/factory")
+__modules["src/api/factory"] = function(script, require)
+local schemas = require(script.Parent.schemas)
+local handles = require(script.Parent.handle)
+local compatibility = require(script.Parent.compatibility)
+local factory = {}
+local variants = {
+    Checkbox={Group="CheckboxGroup"}, Slider={Range="Dual"},
+    Selection={Radio="RadioGroup", Segmented="Segmented", PriorityList="Dropdown"},
+    Input={Autocomplete="Autocomplete"}, Container={Grid="Grid"},
+}
+
+local function settingsFlags(p)
+    local settings = p.Settings or p.SubSettings
+    if not settings then return {} end
+    local items = typeof(settings)=="table" and (settings.Controls or settings.controls)
+    if not items then return {p.Flag.."_mode", p.Flag.."_adj", p.Flag.."_extra"} end
+    local flags={}
+    for _, item in ipairs(items) do
+        table.insert(flags,item.Flag or item.flag or (p.Flag.."_"..tostring(item.Title or item.title or "opt")))
+    end
+    return flags
+end
+
+function factory.install(group)
+    local renderers = {}
+    for name, render in pairs(group) do
+        if name:match("^Create") then renderers[name:sub(7)] = render end
+    end
+    local function create(owner, family, input, legacy)
+        assert(not rawget(owner,"_disposed"), "Cannot add to destroyed layout")
+        local win = owner._window
+        local reg = win._registry
+        local strict = win._strictComponents or (not legacy and (family=="Selection" or
+            (typeof(input)=="table" and input.Mode~=nil and (family~="Input" or tostring(input.Mode):match("^%u")))))
+        local p = schemas.normalize(family, input, strict)
+        local mode = p.Mode
+        local key = (variants[family] or {})[mode] or family
+        if family=="Section" then
+            return group.new(owner._tab,p,nil,owner)
+        end
+        local render = renderers[key]
+        assert(render, "Missing renderer for "..key)
+        local view = schemas.copy(p)
+        if family=="Input" then view.Mode=string.lower(mode) end
+        if family=="Console" and view.Text==nil then view.Text=view.Default end
+        if family=="ColorPicker" and view.Transparency~=nil then
+            view.Alpha=1-math.clamp(view.Transparency,0,1)
+            p.Alpha=view.Alpha
+        end
+        if mode=="PriorityList" then view.Priority=true view.Multi=true view.InlinePriority=true end
+        if not p.Flag and not schemas.layout[family] and family~="Paragraph" and family~="Divider" and family~="ImageViewer" then
+            if key=="RadioGroup" or key=="CheckboxGroup" or key=="Autocomplete" or key=="TagInput" then
+                p.Flag=owner:_widgetFlag(if key=="TagInput" then "tags" else key:gsub("^%u",string.lower),p)
+            else
+                local base=p.Name or (if key=="Dual" then "DualSlider" else key)
+                local flag, i=base,1
+                while reg:getSpec(flag) or win._entriesByFlag[flag] do
+                    i+=1
+                    flag=base.."_"..i
+                end
+                p.Flag=flag
+            end
+        end
+        view.Flag=p.Flag
+        local children=if p.Flag and (schemas.state[family] or family=="Button") then settingsFlags(p) else {}
+        local claimed={}
+        local function reserve(flag)
+            assert(typeof(flag)=="string" and flag~="" and flag~="*" and not claimed[flag]
+                and not reg:getSpec(flag) and not win._entriesByFlag[flag] and not win._apiFlags[flag],
+                "Duplicate or invalid Flag: "..tostring(flag))
+            claimed[flag]=true
+        end
+        if p.Flag then reserve(p.Flag) end
+        for _,flag in ipairs(children) do reserve(flag) end
+        for flag in pairs(claimed) do win._apiFlags[flag]=true end
+        -- Native registry subscribers paint each representation. Only the owner notifies clients.
+        if schemas.state[family] then view.Callback=nil end
+        local state=handles.state(win,p,family,view,claimed)
+        view._api=state
+        if family=="Button" or family=="ImageViewer" then
+            view.Callback=function(...) state.action(...) end
+        end
+        local ok,result=pcall(function()
+            local item=render(owner,view)
+            return handles.attach(item,owner,state)
+        end)
+        if not ok then
+            for flag in pairs(claimed) do win._apiFlags[flag]=nil reg:unregister(flag) end
+            error(result,2)
+        end
+        return result
+    end
+    for family in pairs(schemas.modes) do
+        group["Create"..family]=function(self,p) return create(self,family,p,false) end
+    end
+    group.CreateGroup=group.CreateSection
+    compatibility.install(group,create)
+end
+
+function factory.sectionProps(p)
+    return schemas.normalize("Section",p,false)
+end
+
+function factory.section(item,parent,p)
+    local normalized=schemas.copy(p)
+    return handles.attach(item,parent,handles.state(item._window,normalized,"Section",p,{}))
+end
+return factory
+end
+
+__getNode("src/api/handle")
+__modules["src/api/handle"] = function(script, require)
+local utility = script.Parent.Parent.utility
+local Signal = require(utility.signal)
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local schemas = require(script.Parent.schemas)
+local copy = schemas.copy
+local handles = {}
+
+local function remove(list,item)
+    local i = list and table.find(list,item)
+    if i then table.remove(list,i) end
+end
+
+function handles.state(win,p,family,view,claimed)
+    local state = {win=win, props=p, family=family, view=view, claimed=claimed,
+        signals={}, connections={}, mirrors=setmetatable({},{__mode="k"})}
+    function state.emit(event,source,...)
+        local signal=state.signals[event]
+        if state.dead or not signal then return end
+        local args=table.pack(...)
+        args[args.n+1]={Source=source, Flag=p.Flag, Type=family, Mode=p.Mode}
+        signal:Fire(table.unpack(args,1,args.n+1))
+    end
+    function state.action(...)
+        if state.dead then return end
+        if state.props.Callback then
+            local ok,err=pcall(state.props.Callback,...)
+            if not ok then runtime.warn(tostring(err)) end
+        end
+        if family=="Button" then state.emit("Clicked",state.source or "User") end
+    end
+    function state.changed(value,old,meta)
+        if state.dead or (meta and meta.silentCallback) then return end
+        local source=meta and meta.source
+        if source=="restore" or source=="config" or source=="profile" then source="Config"
+        elseif source=="reset" then source="Reset"
+        elseif source=="transaction" then source="Programmatic" end
+        source=source or "User"
+        state.action(copy(value),copy(old))
+        state.emit("Changed",source,copy(value),copy(old))
+        if (p.Mode=="Priority" or p.Mode=="PriorityList") and typeof(old)=="table" and #old==#value then
+            for _,v in ipairs(old) do if not table.find(value,v) then return end end
+            state.emit("Reordered",source,copy(value),copy(old))
+        end
+    end
+    return state
+end
+
+local function presentation(item,root,p,delta,win)
+    if delta.LayoutOrder~=nil then root.LayoutOrder=p.LayoutOrder end
+    if delta.Title~=nil then
+        local label=if rawget(item,"_header") and rawget(item,"_panel") then item._header:FindFirstChild("HeaderLabel") else root:FindFirstChild("Label",true) or root:FindFirstChild("Title",true)
+        if item.SetTitle then item:SetTitle(p.Title)
+        elseif label then label.Text=p.Title end
+        item._title=p.Title
+    end
+    if delta.Description~=nil then
+        local label=root:FindFirstChild("DescriptionText",true) or root:FindFirstChild("Description",true)
+        if label and label:IsA("TextLabel") then
+            label.Text=p.Description or ""
+            label.Visible=p.Description~=nil and p.Description~=""
+            local clip=label.Parent
+            if clip.Name=="DescriptionClip" and clip.Visible then
+                clip.Size=UDim2.new(1,0,0,if label.Visible then math.max(16,label.TextBounds.Y+4) else 0)
+            end
+        elseif item._bodyLabel and not p.Text then item:SetText(p.Description or "") end
+        local info=root:FindFirstChild("DescTooltipBtn",true)
+        if info and win._tooltip then win._tooltip:Attach(info,p.Description,{trigger="click"}) end
+    end
+    if (delta.Tooltip~=nil or delta.Description~=nil) and win._tooltip then
+        local tip=p.Tooltip
+        if not tip and not root:FindFirstChild("DescriptionText",true) and not root:FindFirstChild("DescTooltipBtn",true) then tip=p.Description end
+        win._tooltip:Attach(root,tip,{showDisabled=true,shortcut=p.Shortcut})
+    end
+    if delta.Icon~=nil then
+        local ic=if rawget(item,"_header") then item._header:FindFirstChild("GroupIcon") else root:FindFirstChild("RowIcon",true)
+        if ic then
+            ic.Visible=p.Icon~=nil
+            if p.Icon then icons.setIcon(ic,p.Icon) end
+        end
+    end
+end
+
+local function closeOwned(state)
+    local pop=state.win._popover
+    if not pop or state.win._destroyed then return end
+    for _,entry in ipairs(pop._stack) do
+        if entry.apiOwner==state then pop:_closeInvalidEntry(entry) break end
+    end
+    if pop._menuAnchor and pop._menuAnchor:IsDescendantOf(state.root) then pop:CloseContextMenu(false) end
+end
+
+function handles.attach(item,owner,state)
+    local family,p,view,win=state.family,state.props,state.view,state.win
+    local mode,flag=p.Mode,p.Flag
+    local defaultAlpha=p.Alpha or 1
+    local reg=win._registry
+    local spec=flag and reg:getSpec(flag)
+    local layout=schemas.layout[family]
+    local root=rawget(item,"_row") or rawget(item,"_panel") or rawget(item,"_holder") or rawget(item,"_container")
+    assert(root,"Missing "..family.." view")
+    state.root=root
+    state.primary=item
+    item._api=state
+    win._apiRows[root]=state
+    if spec then
+        spec.apiOwner=state
+        if p.Persist~=nil and not (p.Password or p.Sensitive) then spec.persist=p.Persist end
+        p.Persist=spec.persist
+        if p.Default==nil then p.Default=copy(spec.default) end
+        if spec.min then p.Min=spec.min p.Max=spec.max p.Step=spec.step end
+        if not p.Options and spec.options then p.Options=copy(spec.options) end
+    end
+    if mode=="Group" or mode=="Radio" or mode=="PriorityList" or family=="Dropdown" then p.Options=p.Options or {} end
+    if family=="Stat" and p.Default==nil then p.Default=item:Get() end
+    if family=="Console" and p.Default==nil then p.Default=item:Get() end
+    local entry=flag and win._entriesByFlag[flag]
+    if not entry then
+        for _,e in ipairs(win._controlEntries) do if e.elem==item then entry=e break end end
+    end
+    if entry then p.Title=p.Title or entry.label end
+    if family=="Section" then p.Title=item._title end
+    if layout then
+        if owner._elements then
+            table.insert(owner._elements,item)
+            root.LayoutOrder=#owner._elements
+        end
+        item._row=root
+        if family~="Nested" then
+            function item:GetChildren() return table.clone(self._elements) end
+            function item:Clear()
+                for _,child in ipairs(self:GetChildren()) do child:Destroy() end
+            end
+        end
+        if family=="Container" then
+            function item:SetFolded(value)
+                self._folded=value==true
+                root.Visible=state.props.Visible and not self._folded
+            end
+        end
+    end
+    if p.LayoutOrder then root.LayoutOrder=p.LayoutOrder end
+    p.LayoutOrder=root.LayoutOrder
+    local events={Updated=true,Destroyed=true,VisibilityChanged=true,DisabledChanged=true}
+    if spec or family=="Stat" or family=="Console" then events.Changed=true end
+    if family=="Button" then events.Clicked=true end
+    if family=="Input" then events.Submitted=true end
+    if family=="Dropdown" or family=="ColorPicker" or family=="Keybind" or mode=="Autocomplete" or mode=="Split" then
+        events.Opened=true events.Closed=true
+    end
+    if mode=="Priority" or mode=="PriorityList" then events.Reordered=true end
+    function item:On(event,fn)
+        assert(not state.dead and events[event],"Unsupported event: "..tostring(event))
+        assert(typeof(fn)=="function","Expected listener")
+        local sig=state.signals[event] or Signal.new()
+        state.signals[event]=sig
+        local connection=sig:Connect(function(...)
+            if state.dead then return end
+            local args=table.pack(...)
+            for i=1,args.n do args[i]=copy(args[i]) end
+            fn(table.unpack(args,1,args.n))
+        end)
+        table.insert(state.connections,connection)
+        return connection
+    end
+    for name in pairs(events) do
+        item["On"..name]=function(self,fn) return self:On(name,fn) end
+    end
+    function item:GetType() return family end
+    function item:GetMode() return mode end
+    function item:GetFlag() return flag end
+    function item:IsVisible() return not state.dead and root.Visible end
+    function item:IsDisabled() return state.dead or state.props.Disabled or self.Locked==true end
+    function item:GetProperties()
+        local out=copy(state.props)
+        out.Visible=self:IsVisible()
+        out.Disabled=self:IsDisabled()
+        out.LayoutOrder=root.LayoutOrder
         return out
     end
+    local function setVisible(value)
+        assert(not state.dead,"Destroyed component")
+        local before=root.Visible
+        state.props.Visible=value
+        if not value then closeOwned(state) end
+        if entry and flag and win._entriesByFlag[flag]==entry then win:SetControlVisible(flag,value)
+        else root.Visible=value and not (family=="Container" and item._folded==true) end
+        for mirror in pairs(state.mirrors) do mirror._row.Visible=value end
+        if before~=root.Visible then state.emit("VisibilityChanged","Programmatic",root.Visible) end
+    end
+    local function setDisabled(value)
+        assert(not state.dead,"Destroyed component")
+        local before=item:IsDisabled()
+        state.props.Disabled=value
+        if value then closeOwned(state) end
+        if entry then win:SetControlDisabled(flag,value,entry) else instance.setDisabled(root,value) end
+        for mirror in pairs(state.mirrors) do instance.setDisabled(mirror._row,value) end
+        if before~=value then state.emit("DisabledChanged","Programmatic",value) end
+    end
+    function item:Show() setVisible(true) end
+    function item:Hide() setVisible(false) end
+    function item:SetVisible(value) setVisible(value==true) end
+    function item:Enable() setDisabled(false) end
+    function item:Disable() setDisabled(true) end
+    function item:SetDisabled(value) setDisabled(value==true) end
+    if family=="Container" and p.Folded then item:SetFolded(true) end
+    if not p.Visible then setVisible(false) end
+    if p.Disabled then setDisabled(true) end
+    if p.Description and not p.Tooltip then presentation(item,root,p,{Tooltip=true},win) end
 
-    local results = instance.create("Frame", {
-        Name = "Suggestions", LayoutOrder = 2, Visible = false, BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0), Parent = rowMeta.controlSlot,
-    })
-    instance.list(results, { Padding = UDim.new(0, 2) })
-    local matches, rows = {}, {}
-    local selected, editing, pressing = 1, false, false
-    local function paint()
-        for i, btn in ipairs(rows) do
-            btn.Visible = matches[i] ~= nil
-            btn.Text = matches[i] or ""
-            runtime.tween(btn, runtime.Presets.Component, {
-                BackgroundTransparency = if i == selected then 0 else 0.65,
-            }, win._animations)
+    local function invoke(source,fn,...)
+        assert(not state.dead,"Destroyed component")
+        local prev=state.source
+        state.source=source
+        local ok,res=pcall(fn,item,...)
+        state.source=prev
+        if not ok then error(res,2) end
+        return res
+    end
+    local nativeSet,nativeGet=item.Set,item.Get
+    if events.Changed then
+        function item:Get() return copy(nativeGet(self)) end
+        local function write(source,...)
+            local old=item:Get()
+            local result=invoke(source,nativeSet,...)
+            if not spec and old~=item:Get() then state.changed(item:Get(),old,{source=source}) end
+            return result
         end
-    end
-    local function finish(value)
-        editing, pressing = false, false
-        gen += 1
-        results.Visible = false
-        box.Text = value
-        reg:set(flag, value)
-        if runtime.focusedBox() == box then box:ReleaseFocus(false) end
-    end
-    local function refresh()
-        if not editing then return end
-        local ticket = gen + 1
-        local found = querySuggestions(box.Text)
-        if gen ~= ticket or not editing then return end
-        table.clear(matches)
-        for i, item in ipairs(found) do
-            matches[i] = item
-            if rows[i] then continue end
-            local btn = instance.create("TextButton", {
-                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), TextSize = 12,
-                AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i, Parent = results,
-            })
-            rows[i] = btn
-            instance.corner(btn, 5)
-            tb:bind(btn, "BackgroundColor3", "selected")
-            tb:bind(btn, "TextColor3", "text")
-            btn.MouseEnter:Connect(function() selected = i; paint() end)
-            btn.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    pressing = true
-                    if matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+        function item:Set(...) return write("Programmatic",...) end
+        function item:Reset()
+            if family=="ColorPicker" then return write("Reset",copy(state.props.Default),defaultAlpha) end
+            return write("Reset",copy(state.props.Default))
+        end
+        if family=="Console" then
+            for _,name in ipairs({"Append","Clear","SetMaxLines"}) do
+                local fn=item[name]
+                item[name]=function(self,...)
+                    local old=self:Get()
+                    invoke("Programmatic",fn,...)
+                    if old~=self:Get() then state.changed(self:Get(),old,{source="Programmatic"}) end
                 end
-            end)
-            btn.MouseButton1Click:Connect(function()
-                if editing and matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
-            end)
-        end
-        selected = 1
-        results.Visible = #matches > 0
-        results.Size = UDim2.new(1, 0, 0, #matches * 26)
-        paint()
-    end
-    box:GetPropertyChangedSignal("Text"):Connect(refresh)
-    box.Focused:Connect(function() editing = true; refresh() end)
-    box.FocusLost:Connect(function(enter)
-        if not editing then return end
-        if enter then finish(matches[selected] or box.Text); return end
-        local ticket = gen
-        task.defer(function()
-            if box.Parent and editing and not pressing and ticket == gen and runtime.focusedBox() ~= box then finish(box.Text) end
-        end)
-    end)
-    if runtime.UserInputService then
-        instance.own(rowMeta.row, runtime.UserInputService.InputBegan:Connect(function(inp)
-            if not editing or runtime.focusedBox() ~= box or not instance.isInteractive(box) then return end
-            local k = inp.KeyCode
-            if k == Enum.KeyCode.Escape then finish(reg:get(flag) or "")
-            elseif k == Enum.KeyCode.Return or k == Enum.KeyCode.KeypadEnter then finish(matches[selected] or box.Text)
-            elseif #matches > 0 and (k == Enum.KeyCode.Up or k == Enum.KeyCode.Down) then
-                selected = (selected - 1 + (if k == Enum.KeyCode.Up then -1 else 1)) % #matches + 1
-                paint()
             end
-        end))
-    end
-    instance.own(rowMeta.row, function() gen += 1; editing = false end)
-
-    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
-        box.Text = tostring(val or "")
-        if cb and not (meta and meta.silentCallback) then
-            pcall(cb, val, old)
         end
-    end))
+    end
 
-    local self = setmetatable({
-        _flag = flag,
-        _row = rowMeta.row,
-        _window = win,
-        _query = querySuggestions, _textBox = box, _results = results, _matches = matches,
-    }, autocomplete)
-    function self:Set(v: any, silent: boolean?) reg:set(flag, tostring(v or ""), {silentCallback = silent}) end
-    function self:Get(): string return tostring(reg:get(flag) or "") end
-    function self:GetSuggestions(q: string): { string } return querySuggestions(q) end
-    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
-    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
-    parentGroup:_registerElement(self, flag, title, "Autocomplete", p)
-    return self
+    local options=family=="Dropdown" or family=="Selection" or mode=="Group"
+    local allowed={Title=family~="Divider" and family~="Container" and family~="Nested",
+        Description=not layout and family~="Divider", Tooltip=true, Visible=true, Disabled=true,
+        LayoutOrder=true, Default=events.Changed, Callback=events.Changed or events.Clicked or family=="ImageViewer",
+        Persist=spec~=nil and not (p.Password or p.Sensitive), Options=options, Min=family=="Slider" or family=="Progress",
+        Max=family=="Slider" or family=="Progress", Step=family=="Slider",
+        Text=family=="Paragraph" or family=="Progress" or family=="Console", Badge=family=="Paragraph",
+        ButtonText=family=="Button", Height=family=="Console", MaxLines=family=="Console",
+        Asset=family=="ImageViewer", Suggestions=mode=="Autocomplete",
+        Icon=root:FindFirstChild("RowIcon",true)~=nil or root:FindFirstChild("GroupIcon",true)~=nil}
+    local nativeRange=item.SetRange
+    local nativeRefresh=item.Refresh
+    function item:Update(changes)
+        assert(not state.dead,"Destroyed component")
+        local nextProps,delta=schemas.patch(family,state.props,changes,allowed)
+        local disabled=delta.Disabled
+        if disabled~=nil then nextProps.Disabled=state.props.Disabled end
+        state.props=nextProps
+        for k in pairs(delta) do
+            if k~="Callback" then view[k]=copy(nextProps[k]) end
+        end
+        if delta.Default~=nil and spec then spec.default=copy(nextProps.Default) end
+        if delta.Persist~=nil then spec.persist=delta.Persist end
+        if entry and delta.Title then entry.label=delta.Title end
+        presentation(self,root,nextProps,delta,win)
+        for mirror in pairs(state.mirrors) do presentation(mirror,mirror._row,nextProps,delta,win) end
+        if delta.Visible~=nil then setVisible(delta.Visible) end
+        if disabled~=nil then setDisabled(disabled) end
+        if delta.ButtonText then self:SetText(delta.ButtonText) end
+        if delta.Badge~=nil then self:SetBadge(nextProps.Badge) end
+        if delta.Text~=nil then
+            if family=="Console" then self:Set(nextProps.Text) else self:SetText(nextProps.Text) end
+        end
+        if delta.Height then self:SetHeight(delta.Height) end
+        if delta.MaxLines then self:SetMaxLines(delta.MaxLines) end
+        if delta.Asset~=nil then self:SetImage(delta.Asset) end
+        if delta.Suggestions then self:SetSuggestions(delta.Suggestions) end
+        if delta.Min or delta.Max or delta.Step then
+            if family=="Progress" then invoke("Programmatic",nativeRange,nextProps.Min,nextProps.Max)
+            else
+                spec.min,spec.max,spec.step=nextProps.Min,nextProps.Max,nextProps.Step
+                self:_bounds(spec)
+                for mirror in pairs(state.mirrors) do mirror:_bounds(spec) end
+                self:Set(self:Get())
+            end
+        end
+        if delta.Options then
+            closeOwned(state)
+            if family=="Dropdown" or mode=="PriorityList" then
+                for mirror in pairs(state.mirrors) do mirror._options=copy(delta.Options) end
+                invoke("Programmatic",nativeRefresh,copy(delta.Options))
+                spec.default=copy(nextProps.Default)
+            else
+                self:_replaceOptions(copy(delta.Options))
+                for mirror in pairs(state.mirrors) do mirror:_replaceOptions(copy(delta.Options)) end
+                local current=self:Get()
+                if mode=="Segmented" and not table.find(delta.Options,current) then current="" end
+                if mode=="Radio" and nextProps.AllowNone and not table.find(spec.options,current) then current="" end
+                self:Set(current)
+            end
+        end
+        state.emit("Updated","Programmatic",copy(delta))
+        return self
+    end
+    if options then
+        function item:GetOptions() return copy(state.props.Options or {}) end
+        function item:SetOptions(list) assert(typeof(list)=="table","Options required") return self:Update({Options=list}) end
+        if family=="Dropdown" or mode=="PriorityList" then item.Refresh=item.SetOptions end
+        function item:Clear()
+            assert(mode~="Radio" or state.props.AllowNone,"Radio Clear requires AllowNone")
+            self:Set(if mode=="Group" or mode=="PriorityList" or mode=="Multi" or mode=="Priority" then {} else "")
+        end
+        if mode=="Priority" or mode=="Multi" then
+            function item:SelectAll()
+                local list=if mode=="Priority" then self:Get() else {}
+                for _,v in ipairs(self:GetOptions()) do if not table.find(list,v) then table.insert(list,v) end end
+                self:Set(list)
+            end
+        end
+        if events.Reordered then
+            function item:Reorder(order)
+                local current=self:Get()
+                assert(typeof(order)=="table" and #order==#current,"Expected a permutation of the selection")
+                for _,v in ipairs(current) do assert(table.find(order,v),"Missing selected option") end
+                self:Set(order)
+            end
+        end
+    end
+    if family=="Dropdown" then
+        function item:Open()
+            if self:IsDisabled() then error("Dropdown disabled") end
+            if not state.open then
+                invoke("Programmatic",self._open)
+                assert(state.open,"Dropdown is hidden or blocked by another overlay")
+            end
+        end
+        function item:Close() invoke("Programmatic",function() closeOwned(state) end) end
+    elseif family=="Button" then
+        function item:Click() return invoke("Programmatic",self._click) end
+    elseif family=="Input" then
+        function item:Focus() assert(not self:IsDisabled(),"Input disabled") self._textBox:CaptureFocus() end
+        function item:Blur() self._textBox:ReleaseFocus(false) end
+        function item:Clear() self:Set(if mode=="Text" or mode=="Autocomplete" then "" else 0) end
+    end
+    if allowed.Min then
+        function item:SetRange(low,high)
+            assert(typeof(low)=="number" and typeof(high)=="number","Expected two bounds")
+            self:Update({Min=math.min(low,high),Max=math.max(low,high)})
+        end
+        if family=="Slider" then
+            function item:SetStep(step) assert(typeof(step)=="number","Step required") self:Update({Step=step}) end
+        end
+    end
+    -- Keep snapshots current even when callers use a renderer-specific setter.
+    local function bindProperty(method,key)
+        local original=item[method]
+        if not original then return end
+        item[method]=function(self,value,...)
+            assert(not state.dead,"Destroyed component")
+            local result=original(self,value,...)
+            state.props[key]=copy(value)
+            view[key]=copy(value)
+            if key=="Title" and entry then entry.label=value end
+            for mirror in pairs(state.mirrors) do
+                if mirror[method] then mirror[method](mirror,copy(value),...) end
+            end
+            return result
+        end
+    end
+    if family=="Paragraph" then
+        bindProperty("SetTitle","Title")
+        bindProperty("SetBadge","Badge")
+        bindProperty("SetExpanded","Expanded")
+    end
+    if family=="Console" then bindProperty("SetHeight","Height") bindProperty("SetMaxLines","MaxLines") end
+    if family=="ImageViewer" then bindProperty("SetImage","Asset") end
+    if mode=="Autocomplete" then bindProperty("SetSuggestions","Suggestions") end
+    if family=="Button" then bindProperty("SetLoading","Loading") end
+    if item.SetText then bindProperty("SetText",if family=="Button" then "ButtonText" else "Text") end
+    if family=="Progress" then bindProperty("SetIndeterminate","Indeterminate") end
+    if family=="Section" or family=="Container" then bindProperty("SetFolded","Folded") end
+
+    if family=="ImageViewer" then bindProperty("SetZoom","Zoom") end
+    local function dispose()
+        if state.dead or state.disposing then return end
+        state.disposing=true
+        item._disposed=true
+        closeOwned(state)
+        if family=="Section" and owner._groups and win._panelManager and not win._destroyed then win._panelManager:UnbindGroup(item) end
+        if family=="Nested" then
+            for _,page in pairs(item._groups) do
+                page._disposed=true
+                for _,child in ipairs(table.clone(page._elements)) do child:Destroy() end
+            end
+        elseif layout then item:Clear() end
+        for mirror in pairs(state.mirrors) do mirror._row:Destroy() end
+        if root.Parent then runtime.cancelTweensRecursive(root) end
+        win._apiRows[root]=nil
+        for id in pairs(state.claimed) do
+            win._apiFlags[id]=nil
+            if win._entriesByFlag[id]==entry then win._entriesByFlag[id]=nil end
+            reg:unregister(id)
+            win._pins[id]=nil
+        end
+        if entry then remove(win._controlEntries,entry) remove(win._recentSearches,entry) end
+        remove(owner._elements,item)
+        if family=="Section" then
+            remove(owner._groups,item)
+            if owner._activeSection==item then owner._activeSection=nil end
+        end
+        state.emit("Destroyed","Programmatic")
+        state.dead=true
+        for _,conn in ipairs(state.connections) do conn:Disconnect() end
+        for _,sig in pairs(state.signals) do sig:Destroy() end
+    end
+    instance.own(root,dispose)
+    function item:Destroy()
+        if state.dead or state.disposing then return end
+        dispose()
+        root:Destroy()
+        if family=="Section" and owner.Reflow and not win._destroyed then owner:Reflow() end
+    end
+    item.Remove=item.Destroy
+    return item
+end
+return handles
 end
 
-return autocomplete
+__getNode("src/api/schemas")
+__modules["src/api/schemas"] = function(script, require)
+local schemas: any = {}
+schemas.Clear = table.freeze({})
+schemas.modes = {
+    Button = {"Standard", "Split"}, Toggle = {"Standard"}, Checkbox = {"Single", "Group"},
+    Slider = {"Single", "Range"}, Dropdown = {"Single", "Multi", "Priority"},
+    Selection = {"Radio", "Segmented", "PriorityList"},
+    Input = {"Text", "Number", "Stepper", "Autocomplete"}, Keybind = {"Standard"},
+    ColorPicker = {"Color"}, Paragraph = {"Paragraph", "Text"},
+    Progress = {"Determinate", "Indeterminate"}, Status = {"Standard"}, Stat = {"Standard"},
+    Console = {"Standard"}, ImageViewer = {"Standard"}, Divider = {"Standard"},
+    Container = {"Vertical", "Horizontal", "Grid"}, Nested = {"Tabs"}, Section = {"Standard"},
+    TagInput = {"Standard"},
+}
+schemas.state = { Toggle=true, Checkbox=true, Slider=true, Dropdown=true, Selection=true,
+    Input=true, Keybind=true, ColorPicker=true, TagInput=true }
+schemas.layout = {Section=true, Container=true, Nested=true}
+local optional = {Description=true, Tooltip=true, Callback=true, Badge=true, Icon=true}
+local kinds = {Title="string", Description="string", Tooltip="string", Callback="function",
+    Visible="boolean", Disabled="boolean", Persist="boolean", LayoutOrder="number",
+    Min="number", Max="number", Step="number", Flag="string", Mode="string", Options="table",
+    ButtonText="string", Folded="boolean", Tabs="table", SecondaryActions="table"}
+local function copy(value: any, seen: any?): any
+    if typeof(value) ~= "table" or value == schemas.Clear or getmetatable(value) ~= nil then return value end
+    local visited = seen or {}
+    if visited[value] then return visited[value] end
+    local out = {}
+    visited[value] = out
+    for k,v in pairs(value) do out[k] = copy(v, visited) end
+    return out
+end
+schemas.copy = copy
+
+function schemas.keys(input)
+    assert(typeof(input) == "table", "Expected a property table")
+    local out = {}
+    for key,v in pairs(input) do
+        assert(typeof(key) == "string", "Property names must be strings")
+        local prop = key:gsub("^%l", string.upper)
+        if input[prop] == nil or key == prop then out[prop] = copy(v) end
+    end
+    return out
 end
 
-__getNode("src/components/button")
-__modules["src/components/button"] = function(script, require)
--- src/components/button.lua
+local function validateOptions(family, mode, options)
+    local seen = {}
+    for i,item in ipairs(options) do
+        local id = item
+        if typeof(item) == "table" and (mode == "Radio" or mode == "Group") then
+            id = item.Id or item.id
+            if typeof(id)=="number" then id=tostring(id) end
+        end
+        assert(typeof(id) == "string" and not seen[id], family .. " invalid or duplicate option #" .. i)
+        seen[id] = true
+    end
+end
+
+local function validate(family, mode, p, patch)
+    for k,v in pairs(p) do
+        if v == schemas.Clear then
+            assert(patch and optional[k], "Cannot clear " .. k)
+        elseif kinds[k] then
+            assert(typeof(v) == kinds[k], k .. " must be a " .. kinds[k])
+            if kinds[k] == "number" then assert(math.abs(v) < math.huge, k .. " must be finite") end
+        end
+    end
+    if patch and p.Text~=nil then assert(typeof(p.Text)=="string","Text must be a string") end
+    if patch and p.Badge and p.Badge~=schemas.Clear then assert(typeof(p.Badge)=="string","Badge must be text") end
+    if p.Asset~=nil then assert(typeof(p.Asset)=="number" or typeof(p.Asset)=="string","Invalid Asset") end
+    if p.LayoutOrder then assert(p.LayoutOrder % 1 == 0, "LayoutOrder must be an integer") end
+    if p.Flag then assert(p.Flag:find("%S") and p.Flag ~= "*", "Invalid Flag") end
+    if p.Options~=nil and (family=="Dropdown" or family=="Selection" or mode=="Group") then
+        validateOptions(family, mode, p.Options)
+    end
+    if p.Icon~=nil and p.Icon ~= schemas.Clear then
+        assert(typeof(p.Icon)=="string" or typeof(p.Icon)=="number", "Invalid Icon")
+    end
+    if p.Suggestions~=nil then assert(typeof(p.Suggestions)=="table" or typeof(p.Suggestions)=="function","Invalid Suggestions") end
+    if p.Default ~= nil and patch then
+        local v = p.Default
+        if family=="Toggle" or (family=="Checkbox" and mode=="Single") then
+            assert(typeof(v)=="boolean","Boolean Default expected")
+        elseif mode=="Range" then
+            assert(typeof(v)=="table" and tonumber(v[1]) and tonumber(v[2]), "Range Default requires two numbers")
+        elseif family=="Slider" or family=="Progress" or mode=="Stepper" or mode=="Number" then
+            assert(tonumber(v), "Numeric Default expected")
+        elseif mode=="Group" or mode=="PriorityList" or mode=="Multi" or mode=="Priority" or family=="TagInput" then
+            assert(typeof(v)=="table", "List Default expected")
+        elseif family=="ColorPicker" then
+            assert(typeof(v)=="Color3" or (typeof(v)=="string" and v:match("^#?%x%x%x%x%x%x$")), "Expected Color3 or hex Default")
+        elseif family=="Keybind" then
+            assert(typeof(v)=="string" or typeof(v)=="EnumItem" or (typeof(v)=="table" and typeof(v.key)=="string"),"Invalid key Default")
+        elseif family=="Selection" or family=="Dropdown" or family=="Input" then
+            assert(typeof(v)=="string","String Default expected")
+        end
+    end
+end
+
+function schemas.normalize(family, input, strict)
+    local p = schemas.keys(input or {})
+    local modes = schemas.modes[family]
+    local requested = p.Mode
+    if requested == nil then
+        if family=="Dropdown" then requested = if p.Priority then "Priority" elseif p.Multi then "Multi" else "Single"
+        elseif family=="Container" then requested = p.Direction
+        elseif family=="Button" and p.SecondaryActions and #p.SecondaryActions>0 then requested="Split"
+        elseif family=="Progress" and p.Indeterminate then requested="Indeterminate" end
+    end
+    local mode
+    for _,candidate in ipairs(modes) do
+        if string.lower(tostring(requested or modes[1])) == string.lower(candidate) then mode=candidate break end
+    end
+    assert(mode, "Invalid " .. family .. " Mode " .. tostring(requested))
+    if schemas.layout[family] then p.Flag=nil end
+    if strict and schemas.state[family] then assert(p.Flag, family .. " requires a manual Flag") end
+    p.Mode = mode
+    if family=="Dropdown" then p.Priority=mode=="Priority" p.Multi=mode~="Single" end
+    if family=="Container" then p.Direction=mode end
+    if family=="Progress" then p.Indeterminate=mode=="Indeterminate" end
+    if family=="Button" and mode=="Split" then
+        p.SecondaryActions=p.SecondaryActions or p.Actions
+        assert(typeof(p.SecondaryActions)=="table" and #p.SecondaryActions>0,"Split requires SecondaryActions")
+    elseif family=="Button" then p.SecondaryActions=nil end
+    if family=="Nested" and not p.Tabs then p.Tabs={"General","Advanced"} end
+    if p.Visible==nil then p.Visible=true end
+    if p.Disabled==nil then p.Disabled=false end
+    if family=="Nested" and p.Tabs then
+        local names={}
+        assert(#p.Tabs>0,"Tabs cannot be empty")
+        for _,name in ipairs(p.Tabs) do
+            assert(typeof(name)=="string" and not names[name],"Invalid or duplicate tab")
+            names[name]=true
+        end
+    end
+    validate(family,mode,p,false)
+    if strict and p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
+    return p
+end
+
+function schemas.patch(family, current, changes, allowed)
+    local delta = schemas.keys(changes)
+    for key in pairs(delta) do
+        assert(key~="Mode" and key~="Type" and key~="Flag" and key~="Family", key.." is immutable")
+        assert(allowed[key], "Unsupported "..family.." patch: "..key)
+    end
+    validate(family,current.Mode,delta,true)
+    local nextProps = copy(current)
+    for k,v in pairs(delta) do nextProps[k]=if v==schemas.Clear then nil else v end
+    if delta.Min or delta.Max or delta.Step then
+        assert(nextProps.Min<=nextProps.Max and (nextProps.Step or 0)>=0, "Invalid bounds or step")
+    end
+    if delta.Height~=nil or delta.MaxLines~=nil then
+        assert((delta.Height==nil or typeof(delta.Height)=="number") and (delta.MaxLines==nil or typeof(delta.MaxLines)=="number"), "Invalid console dimensions")
+    end
+    return nextProps, delta
+end
+return schemas
+end
+
+__getNode("src/components/actions/button")
+__modules["src/components/actions/button"] = function(script, require)
+-- src/components/actions/button.lua
 -- SubUI V19 Button using shared componentRow (Name -> Favorite -> Settings -> Pill Action Button)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
 
 local button = {}
 button.__index = button
@@ -422,8 +995,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         if armedAt then armedAt = nil; btn.Text = savedText; paintButton(true) end
     end
     btn.MouseLeave:Connect(cancelInline)
-    btn.MouseButton1Click:Connect(function()
-        if disabled or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
+    local function click(programmatic)
+        if disabled or (not programmatic and (not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row))) then
             return
         end
         if loading and resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
@@ -457,7 +1030,9 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         else
             executeAction()
         end
-    end)
+    end
+    self._click=function() click(true) end
+    btn.MouseButton1Click:Connect(function() click(false) end)
 
     instance.own(rowMeta.row, tb:onChange(function()
         paintButton(false)
@@ -494,6 +1069,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                             local cb = act.Callback or act.onClick
                             if typeof(cb) == "function" then
                                 pcall(cb)
+                            if props._api then props._api.emit("Clicked","User") end
                             end
                         end,
                     })
@@ -535,1500 +1111,12 @@ end
 return button
 end
 
-__getNode("src/components/checkbox")
-__modules["src/components/checkbox"] = function(script, require)
--- src/components/checkbox.lua
--- SubUI V19 Checkbox using shared componentRow (Name -> Favorite -> Settings -> 18x18 flat monochrome box)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
-
-local checkbox = {}
-checkbox.__index = checkbox
-
-function checkbox.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "toggle", props)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "Checkbox")
-    local titleText = props.Title or props.title or props.Name or props.name or "Checkbox"
-    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = "check",
-        default = defaultVal,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        adaptiveField = false,
-    })
-    rowMeta.controlSlot.Size = UDim2.fromOffset(22, 24)
-
-    local box = instance.create("TextButton", {
-        Name = "CheckBox",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundColor3 = tb:get("hover"),
-        BorderSizePixel = 0,
-        Size = UDim2.fromOffset(18, 18),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Parent = rowMeta.controlSlot,
-    }) :: TextButton
-    instance.corner(box, 5)
-
-    local checkIcon = icons._render("Accessory", "check", {
-        Name = "CheckMark",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(12, 12),
-        ImageColor3 = tb:get("text"),
-        ImageTransparency = 1,
-        Parent = box,
-    })
-
-    local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
-        _row = rowMeta.row,
-        _rowMeta = rowMeta,
-        _box = box,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, checkbox)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
-        end)
-    end
-
-    local function updateVisual(val: boolean, animate: boolean?)
-        local anim = if animate ~= nil then (animate and window._animations) else false
-        local isLight = cs.isLightTheme(tb)
-        local offBg = cs.resolveColor(tb, nil, "hover", 0.06)
-        local onBg = cs.resolveColor(tb, nil, "selectionChip", if isLight then 0.14 else 0.18)
-        local markCol = cs.resolveColor(tb, nil, if isLight then "main" else "text", 0)
-
-        runtime.tween(box, tweenInfo, { BackgroundColor3 = if val then onBg else offBg }, anim)
-        if checkIcon then
-            icons.setColor(checkIcon, markCol)
-            runtime.tween(checkIcon, tweenInfo, { ImageTransparency = if val then 0 else 1 }, anim)
-        end
-    end
-
-    box.MouseButton1Click:Connect(function()
-        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        registry:set(flag, not registry:get(flag))
-    end)
-
-    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
-        updateVisual(val, not (meta and meta.silentCallback))
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(rowMeta.row, tb:onChange(function()
-        updateVisual(registry:get(flag), false)
-    end))
-
-    updateVisual(registry:get(flag), false)
-    return self
-end
-
-function checkbox:Set(val: boolean, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function checkbox:Get(): boolean return self._window._registry:get(self._flag) end
-
-return checkbox
-end
-
-__getNode("src/components/checkboxGroup")
-__modules["src/components/checkboxGroup"] = function(script, require)
-local style = require(script.Parent.Parent.utility.style)
--- src/components/checkboxGroup.lua
--- Multi-select ordered unique Checkbox Group
-
-local utility = script.Parent.Parent.utility
-local runtime = require(utility.runtime)
-local instance = require(utility.instance)
-local componentRow = require(utility.componentRow)
-
-local checkboxGroup = {}
-checkboxGroup.__index = checkboxGroup
-
-local function normalizeList(val: any, validSet: { [string]: boolean }): { string }
-    local out = {}
-    local seen = {}
-    if typeof(val) ~= "table" then return out end
-    for _, v in ipairs(val) do
-        local s = tostring(v)
-        if validSet[s] and not seen[s] then
-            seen[s] = true
-            table.insert(out, s)
-        end
-    end
-    return out
-end
-
-function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
-    local p = props or {}
-    local win = parentGroup._window
-    local tb = win._themeBinder
-    local reg = win._registry
-    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("checkboxGroup", p)
-    local title = tostring(p.Title or p.title or "Checkbox Group")
-    local rawOpts = p.Options or p.options or {}
-    local cb = p.Callback or p.callback
-
-    local options = {}
-    local validSet: { [string]: boolean } = {}
-    for _, item in ipairs(rawOpts) do
-        if typeof(item) == "string" then
-            table.insert(options, { Id = item, Title = item })
-            validSet[item] = true
-        elseif typeof(item) == "table" and (item.Id or item.id) then
-            local id = tostring(item.Id or item.id)
-            table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
-            validSet[id] = true
-        end
-    end
-
-    local def = normalizeList(p.Default or p.default or {}, validSet)
-    reg:register({ flag = flag, type = "checks", normalize = function(v) return normalizeList(v, validSet) end, default = def, persist = p.Persist ~= false and p.persist ~= false })
-
-    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
-    local listFrame = instance.create("Frame", {
-        Name = "CheckboxOptions",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Parent = rowMeta.controlSlot,
-    }) :: Frame
-    instance.list(listFrame, { FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
-
-    local buttons: { [string]: TextButton } = {}
-    local function paint(arr: any)
-        local set = {}
-        if typeof(arr) == "table" then
-            for _, id in ipairs(arr) do set[id] = true end
-        end
-        for id, btn in pairs(buttons) do
-            tb:bind(btn, "BackgroundColor3", if set[id] then "selected" else "row")
-            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if set[id] then 0 else 0.32}, win._animations)
-            tb:bind(btn, "TextColor3", if set[id] then "text" else "muted")
-        end
-    end
-
-    for _, opt in ipairs(options) do
-        local btn = instance.create("TextButton", {
-            Name = "Check_" .. opt.Id,
-            Size = if p.Chips then UDim2.new(1 / #options, -5, 0, 26) else UDim2.new(1, 0, 0, 26),
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            Text = opt.Title,
-            TextSize = style.Text.ComponentName,
-            AutoButtonColor = false,
-            BorderSizePixel = 0,
-            Parent = listFrame,
-        }) :: TextButton
-        instance.corner(btn, 6)
-        buttons[opt.Id] = btn
-        btn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
-            local cur = normalizeList(reg:get(flag), validSet)
-            local idx = table.find(cur, opt.Id)
-            if idx then
-                table.remove(cur, idx)
-            else
-                table.insert(cur, opt.Id)
-            end
-            reg:set(flag, cur)
-        end)
-    end
-
-    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
-        paint(val)
-        if cb and not (meta and meta.silentCallback) then
-            pcall(cb, table.clone(val or {}), old)
-        end
-    end))
-    paint(reg:get(flag))
-
-    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, checkboxGroup)
-    function self:Set(v: any, silent: boolean?) reg:set(flag, normalizeList(v, validSet), {silentCallback = silent}) end
-    function self:Get(): { string } return table.clone(reg:get(flag) or {}) end
-    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
-    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
-    parentGroup:_registerElement(self, flag, title, "CheckboxGroup", p)
-    return self
-end
-
-return checkboxGroup
-end
-
-__getNode("src/components/colorpicker")
-__modules["src/components/colorpicker"] = function(script, require)
--- src/components/colorpicker.lua
--- SubUI V19 upgraded ColorPicker (inline HEX + 34x20 checkerboard swatch, 240px floating panel, 145px SV, 9px Hue+Opacity, HEX/RGB/HSV, 8 recent)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
-local dropdown = require(script.Parent.dropdown)
-
-local colorpicker = {}
-colorpicker.__index = colorpicker
-
-local function toColor3(val: any): Color3
-    if typeof(val) == "Color3" then
-        return val
-    elseif typeof(val) == "string" then
-        return instance.hex(val)
-    end
-    return Color3.fromRGB(187, 187, 187)
-end
-
-local function toHex(col: Color3, alpha: number?): string
-    local r = math.clamp(math.round(col.R * 255), 0, 255)
-    local g = math.clamp(math.round(col.G * 255), 0, 255)
-    local b = math.clamp(math.round(col.B * 255), 0, 255)
-    if alpha ~= nil then
-        local a = math.clamp(math.round(math.clamp(alpha, 0, 1) * 255), 0, 255)
-        return string.format("#%02X%02X%02X%02X", r, g, b, a)
-    end
-    return string.format("#%02X%02X%02X", r, g, b)
-end
-
-local function recordRecentColor(window: any, col: Color3, maxCount: number)
-    if not window._recentColors then
-        window._recentColors = {}
-    end
-    local list: { Color3 } = window._recentColors
-    local targetHex = toHex(col)
-    for i = #list, 1, -1 do
-        if toHex(list[i]) == targetHex then
-            table.remove(list, i)
-        end
-    end
-    table.insert(list, 1, col)
-    while #list > maxCount do
-        table.remove(list)
-    end
-end
-
-function colorpicker.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "colorpicker", props)
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "ColorPicker")
-    local titleText = props.Title or props.title or props.Name or props.name or "Display color"
-    local defaultColor = toColor3(props.Default or props.default)
-    local defaultAlpha = math.clamp(tonumber(props.Alpha or props.alpha) or 1, 0, 1)
-    local descText = props.Description or props.description
-    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
-    local opacityEnabled = (resolved.opacity ~= "none" and resolved.opacity ~= false)
-    local showHexValue = (resolved.swatchValue ~= "none" and resolved.swatchValue ~= false)
-    local showReset = not cs.isNone(resolved.reset)
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = "color",
-        default = defaultColor,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local swatchW = if resolved.swatchSize == "small" then 28 elseif resolved.swatchSize == "large" then 42 else 34
-    local swatchH = if resolved.swatchSize == "small" then 18 elseif resolved.swatchSize == "large" then 24 else 20
-    local hexW = if showHexValue then 54 else 0
-    local totalCtrlW = swatchW + (if showHexValue then (hexW + 6) else 0)
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        hoverSurface = false,
-        adaptiveField = false,
-    })
-    rowMeta.controlSlot.Size = UDim2.fromOffset(totalCtrlW, 24)
-    local row = rowMeta.row
-    local headHost = rowMeta.topRow
-
-    local resetBtn: TextButton? = nil
-    local resetIcon: GuiObject? = nil
-    if showReset and rowMeta.addHeaderButton then
-        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
-        resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
-    end
-
-    local hexValueLbl: TextLabel? = nil
-    if showHexValue then
-        hexValueLbl = instance.create("TextLabel", {
-            Name = "HexReadout",
-            Text = toHex(toColor3(registry:get(flag))),
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(hexW, swatchH),
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.fromScale(0, 0.5),
-            Parent = rowMeta.controlSlot,
-        }) :: TextLabel
-        tb:bind(hexValueLbl :: TextLabel, "TextColor3", "muted")
-    end
-
-    local swatchHost = instance.create("Frame", {
-        Name = "SwatchHost",
-        Size = UDim2.fromOffset(swatchW, swatchH),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        Parent = rowMeta.controlSlot,
-    }) :: Frame
-    instance.corner(swatchHost, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
-    if resolved.swatchAlpha == "checker" then
-        local chk = cs.createCheckerboard(swatchHost, 6, 4, 1)
-        instance.corner(chk, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
-    end
-
-    local swatch = instance.create("TextButton", {
-        Name = "Swatch",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundColor3 = toColor3(registry:get(flag)),
-        BackgroundTransparency = 1 - defaultAlpha,
-        BorderSizePixel = 0,
-        Size = UDim2.fromScale(1, 1),
-        ZIndex = 2,
-        Parent = swatchHost,
-    }) :: TextButton
-    instance.corner(swatch, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
-
-    local swatchScale = instance.create("UIScale", {
-        Name = "SwatchScale",
-        Scale = 1,
-        Parent = swatchHost,
-    }) :: UIScale
-
-    if resolved.press == "scale" then
-        cs.attachPressScale(swatch, swatchScale, function() return window._animations end, 0.94)
-    end
-
-    -- Hover-revealed description (10px dim, no indicator)
-    local descClip: Frame? = nil
-    local descLabel: TextLabel? = nil
-    local descToken = 0
-    if hasDesc then
-        local descSizePx = cs.resolveTextSize(resolved.descSize, 10)
-        descClip = instance.create("Frame", {
-            Name = "DescriptionClip",
-            Size = UDim2.new(1, 0, 0, 0),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Visible = false,
-            LayoutOrder = 3,
-            Parent = row,
-        }) :: Frame
-        descLabel = instance.create("TextLabel", {
-            Name = "DescriptionText",
-            Text = tostring(descText),
-            Font = Enum.Font.Gotham,
-            TextSize = descSizePx,
-            LineHeight = 1.35,
-            TextColor3 = tb:get("muted"),
-            TextTransparency = 1,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = descClip,
-        }) :: TextLabel
-        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
-    end
-
-    local currentAlpha = defaultAlpha
-    local activeFormat = string.upper(tostring(resolved.format or "HEX"))
-    if activeFormat ~= "HEX" and activeFormat ~= "RGB" and activeFormat ~= "HSV" then
-        activeFormat = "HEX"
-    end
-    local onAlphaChanged = props.OnAlphaChanged or props.onAlphaChanged
-
-    local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
-        _row = row,
-        _rowMeta = rowMeta,
-        _head = headHost,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _swatch = swatch,
-        _swatchHost = swatchHost,
-        _hexReadout = hexValueLbl,
-        _alpha = currentAlpha,
-        _defaultAlpha = defaultAlpha,
-        _style = resolved,
-        _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, colorpicker)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
-        end)
-    end
-
-    local function syncClosedVisuals(col: Color3)
-        swatch.BackgroundColor3 = col
-        swatch.BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0
-        if hexValueLbl then
-            hexValueLbl.Text = toHex(col)
-        end
-    end
-
-    local function setAlphaInternal(nextAlpha: number, notify: boolean)
-        local clamped = math.clamp(nextAlpha, 0, 1)
-        currentAlpha = clamped
-        self._alpha = clamped
-        syncClosedVisuals(toColor3(registry:get(flag)))
-        if notify and typeof(onAlphaChanged) == "function" then
-            pcall(onAlphaChanged, clamped)
-        end
-    end
-    self._setAlphaInternal = setAlphaInternal
-
-    local hoverToken = 0
-    row.MouseEnter:Connect(function()
-        if not instance.isInteractive(row) then return end
-        hoverToken += 1
-        if resetBtn and resetIcon and resolved.reset == "hover" then
-            resetBtn.Visible = true
-            runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 0.15 }, window._animations)
-        end
-        if descClip and descLabel and resolved.desc == "hover" then
-            local clipRef = descClip
-            local lblRef = descLabel
-            descToken += 1
-            runtime.cancelTweens(clipRef, { Size = true })
-            runtime.cancelTweens(lblRef, { TextTransparency = true })
-            local availW = math.max(120, row.AbsoluteSize.X - 16)
-            local b = runtime.getTextSize(tostring(descText), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
-            local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
-            clipRef.Visible = true
-            runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, window._animations)
-            runtime.tween(lblRef, tweenInfo, { TextTransparency = 0 }, window._animations)
-        end
-    end)
-
-    row.MouseLeave:Connect(function()
-        hoverToken += 1
-        local myTok = hoverToken
-        local dur = cs.resolveDuration(resolved)
-        if resetBtn and resetIcon and resolved.reset == "hover" then
-            runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 1 }, window._animations)
-            if window._animations then
-                runtime._afterMotion(resetBtn, runtime.adaptDuration(dur), function()
-                    if hoverToken == myTok and resetBtn and resetBtn.Parent then
-                        resetBtn.Visible = false
-                    end
-                end)
-            else
-                resetBtn.Visible = false
-            end
-        end
-        if descClip and descLabel and resolved.desc == "hover" then
-            local clipRef = descClip
-            local lblRef = descLabel
-            descToken += 1
-            local myDescTok = descToken
-            runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, window._animations)
-            runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, window._animations)
-            if window._animations then
-                runtime._afterMotion(clipRef, runtime.adaptDuration(dur), function()
-                    if descToken == myDescTok and clipRef.Parent then
-                        clipRef.Visible = false
-                    end
-                end)
-            else
-                clipRef.Visible = false
-            end
-        end
-    end)
-
-    if resetBtn then
-        resetBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            setAlphaInternal(defaultAlpha, true)
-            registry:reset(flag)
-        end)
-    end
-
-    swatch.MouseButton1Click:Connect(function()
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-
-        local dragConns: { RBXScriptConnection } = {}
-        local function clearDrags()
-            for _, c in ipairs(dragConns) do c:Disconnect() end
-            table.clear(dragConns)
-            local finalCol = toColor3(registry:get(flag))
-            if resolved.recent ~= "none" and resolved.recent ~= false then
-                recordRecentColor(window, finalCol, 8)
-            end
-        end
-
-        local panelW = if resolved.panelWidth == "wide" then 280 else 240
-        local padVal = if resolved.panelPadding == "standard" then 14 else 10
-        local showRecent = (resolved.recent ~= "none" and resolved.recent ~= false)
-        local panelH = 145 + 9 + (if opacityEnabled then 15 else 0) + 26 + 44 + (if showRecent then 30 else 0) + padVal * 2 + 28
-        local dur = cs.resolveDuration(resolved)
-        local easeStyleName, easeDirName = cs.resolveEasing(resolved)
-        local originalColor = toColor3(registry:get(flag))
-        local originalAlpha = currentAlpha
-
-        window._popover:Open(titleText, swatchHost, "color_" .. flag, panelW, panelH, function(body)
-            local curCol = toColor3(registry:get(flag))
-            local h, s, v = curCol:ToHSV()
-            local updatingUI = false
-
-            -- 1. 145px SV Square with 13px circular ring cursor
-            local svBox = instance.create("TextButton", {
-                Name = "SVBox",
-                Text = "",
-                AutoButtonColor = false,
-                Size = UDim2.new(1, 0, 0, 145),
-                BackgroundColor3 = Color3.fromHSV(h, 1, 1),
-                BorderSizePixel = 0,
-                ClipsDescendants = false,
-                LayoutOrder = 1,
-                ZIndex = 65,
-                Parent = body,
-            }) :: TextButton
-            instance.corner(svBox, cs.resolveRadius(resolved.pickerRadius, 6))
-
-            local satOverlay = instance.create("Frame", {
-                Size = UDim2.fromScale(1, 1),
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-                BorderSizePixel = 0,
-                ZIndex = 66,
-                Parent = svBox,
-            })
-            instance.corner(satOverlay, cs.resolveRadius(resolved.pickerRadius, 6))
-            instance.create("UIGradient", {
-                Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
-                Parent = satOverlay,
-            })
-
-            local valOverlay = instance.create("Frame", {
-                Size = UDim2.fromScale(1, 1),
-                BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-                BorderSizePixel = 0,
-                ZIndex = 67,
-                Parent = svBox,
-            })
-            instance.corner(valOverlay, cs.resolveRadius(resolved.pickerRadius, 6))
-            instance.create("UIGradient", {
-                Rotation = 90,
-                Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
-                Parent = valOverlay,
-            })
-
-            local svKnob = instance.create("Frame", {
-                Name = "SVCursor",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(s, 1 - v),
-                Size = UDim2.fromOffset(13, 13),
-                BackgroundTransparency = 1,
-                BorderSizePixel = 0,
-                ZIndex = 69,
-                Parent = svBox,
-            }) :: Frame
-            instance.corner(svKnob, 7)
-            instance.stroke(svKnob, Color3.fromRGB(255, 255, 255), 2, 0)
-
-            -- 2. 9px Horizontal Hue Slider with circular ring thumb
-            local hueBar = instance.create("TextButton", {
-                Name = "HueBar",
-                Text = "",
-                AutoButtonColor = false,
-                Size = UDim2.new(1, 0, 0, 9),
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-                BorderSizePixel = 0,
-                LayoutOrder = 2,
-                ZIndex = 65,
-                Parent = body,
-            }) :: TextButton
-            instance.corner(hueBar, 5)
-            instance.create("UIGradient", {
-                Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0.00, Color3.fromHSV(0.00, 1, 1)),
-                    ColorSequenceKeypoint.new(0.17, Color3.fromHSV(0.17, 1, 1)),
-                    ColorSequenceKeypoint.new(0.33, Color3.fromHSV(0.33, 1, 1)),
-                    ColorSequenceKeypoint.new(0.50, Color3.fromHSV(0.50, 1, 1)),
-                    ColorSequenceKeypoint.new(0.67, Color3.fromHSV(0.67, 1, 1)),
-                    ColorSequenceKeypoint.new(0.83, Color3.fromHSV(0.83, 1, 1)),
-                    ColorSequenceKeypoint.new(1.00, Color3.fromHSV(1.00, 1, 1)),
-                }),
-                Parent = hueBar,
-            })
-
-            local hueKnob = instance.create("Frame", {
-                Name = "HueThumb",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(h, 0.5),
-                Size = UDim2.fromOffset(13, 13),
-                BackgroundTransparency = 1,
-                BorderSizePixel = 0,
-                ZIndex = 68,
-                Parent = hueBar,
-            }) :: Frame
-            instance.corner(hueKnob, 7)
-            instance.stroke(hueKnob, Color3.fromRGB(255, 255, 255), 2, 0)
-
-            -- 3. 9px Opacity Slider below Hue with checkerboard
-            local alphaBar: TextButton? = nil
-            local alphaFill: Frame? = nil
-            local alphaKnob: Frame? = nil
-            if opacityEnabled then
-                alphaBar = instance.create("TextButton", {
-                    Name = "OpacityBar",
-                    Text = "",
-                    AutoButtonColor = false,
-                    Size = UDim2.new(1, 0, 0, 9),
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    LayoutOrder = 3,
-                    ZIndex = 65,
-                    Parent = body,
-                }) :: TextButton
-                instance.corner(alphaBar :: TextButton, 5)
-                local chk = cs.createCheckerboard(alphaBar :: TextButton, 18, 2, 65)
-                instance.corner(chk, 5)
-
-                alphaFill = instance.create("Frame", {
-                    Name = "AlphaGradient",
-                    Size = UDim2.fromScale(1, 1),
-                    BackgroundColor3 = curCol,
-                    BorderSizePixel = 0,
-                    ZIndex = 66,
-                    Parent = alphaBar,
-                }) :: Frame
-                instance.corner(alphaFill :: Frame, 5)
-                instance.create("UIGradient", {
-                    Transparency = NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 1),
-                        NumberSequenceKeypoint.new(1, 0),
-                    }),
-                    Parent = alphaFill,
-                })
-
-                alphaKnob = instance.create("Frame", {
-                    Name = "OpacityThumb",
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(currentAlpha, 0.5),
-                    Size = UDim2.fromOffset(13, 13),
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    ZIndex = 68,
-                    Parent = alphaBar,
-                }) :: Frame
-                instance.corner(alphaKnob :: Frame, 7)
-                instance.stroke(alphaKnob :: Frame, Color3.fromRGB(255, 255, 255), 2, 0)
-            end
-
-            -- 4. Original vs Current Preview + Format Dropdown Row
-            local metaRow = instance.create("Frame", {
-                Name = "PreviewAndFormat",
-                Size = UDim2.new(1, 0, 0, 22),
-                BackgroundTransparency = 1,
-                LayoutOrder = 4,
-                ZIndex = 65,
-                Parent = body,
-            })
-
-            local curPreviewFill: Frame? = nil
-            if resolved.preview ~= "none" and resolved.preview ~= false then
-                local previewWrap = instance.create("Frame", {
-                    Name = "PreviewWrap",
-                    Size = UDim2.fromOffset(64, 20),
-                    Position = UDim2.new(0, 0, 0.5, -10),
-                    BackgroundTransparency = 1,
-                    ClipsDescendants = true,
-                    ZIndex = 65,
-                    Parent = metaRow,
-                })
-                instance.corner(previewWrap, 5)
-                local pChk = cs.createCheckerboard(previewWrap, 8, 3, 65)
-                instance.corner(pChk, 5)
-
-                instance.create("Frame", {
-                    Name = "OriginalPreview",
-                    Size = UDim2.fromScale(0.5, 1),
-                    Position = UDim2.fromScale(0, 0),
-                    BackgroundColor3 = originalColor,
-                    BackgroundTransparency = if opacityEnabled then (1 - originalAlpha) else 0,
-                    BorderSizePixel = 0,
-                    ZIndex = 66,
-                    Parent = previewWrap,
-                })
-
-                curPreviewFill = instance.create("Frame", {
-                    Name = "CurrentPreview",
-                    Size = UDim2.fromScale(0.5, 1),
-                    Position = UDim2.fromScale(0.5, 0),
-                    BackgroundColor3 = curCol,
-                    BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0,
-                    BorderSizePixel = 0,
-                    ZIndex = 66,
-                    Parent = previewWrap,
-                }) :: Frame
-            end
-
-            local formatBtn = instance.create("TextButton", {
-                Name = "FormatBtn",
-                Text = activeFormat,
-                Font = Enum.Font.GothamMedium,
-                TextSize = style.Text.ComponentName,
-                TextColor3 = tb:get("text"),
-                AutoButtonColor = false,
-                BackgroundColor3 = tb:get("input"),
-                Size = UDim2.fromOffset(54, 22),
-                Position = UDim2.new(1, -54, 0, 0),
-                ZIndex = 66,
-                Parent = metaRow,
-            }) :: TextButton
-            instance.corner(formatBtn, 5)
-            tb:bind(formatBtn, "BackgroundColor3", "input")
-            tb:bind(formatBtn, "TextColor3", "text")
-
-            -- 5. Channel Inputs Container (labels above inputs, subtle surface, soft corners)
-            local inputsWrap = instance.create("Frame", {
-                Name = "ChannelInputs",
-                Size = UDim2.new(1, 0, 0, 40),
-                BackgroundTransparency = 1,
-                LayoutOrder = 5,
-                ZIndex = 65,
-                Parent = body,
-            }) :: Frame
-
-            local activeChannelBoxes: { [string]: TextBox } = {}
-            local rebuildChannelInputs: () -> ()
-
-            local function syncInputs(col: Color3)
-                updatingUI = true
-                h, s, v = col:ToHSV()
-                svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-                svKnob.Position = UDim2.fromScale(s, 1 - v)
-                hueKnob.Position = UDim2.fromScale(h, 0.5)
-                if alphaFill then
-                    alphaFill.BackgroundColor3 = col
-                end
-                if alphaKnob then
-                    alphaKnob.Position = UDim2.fromScale(currentAlpha, 0.5)
-                end
-                if curPreviewFill then
-                    curPreviewFill.BackgroundColor3 = col
-                    curPreviewFill.BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0
-                end
-                if activeChannelBoxes.HEX then
-                    activeChannelBoxes.HEX.Text = toHex(col)
-                end
-                if activeChannelBoxes.R then
-                    activeChannelBoxes.R.Text = tostring(math.round(col.R * 255))
-                    activeChannelBoxes.G.Text = tostring(math.round(col.G * 255))
-                    activeChannelBoxes.B.Text = tostring(math.round(col.B * 255))
-                end
-                if activeChannelBoxes.H then
-                    activeChannelBoxes.H.Text = tostring(math.round(h * 360))
-                    activeChannelBoxes.S.Text = tostring(math.round(s * 100))
-                    activeChannelBoxes.V.Text = tostring(math.round(v * 100))
-                end
-                if activeChannelBoxes.A then
-                    activeChannelBoxes.A.Text = tostring(math.round(currentAlpha * 100))
-                end
-                updatingUI = false
-            end
-
-            local function addChannelColumn(key: string, xScale: number, wScale: number, initVal: string, onCommit: (string) -> ())
-                local colFrame = instance.create("Frame", {
-                    Name = "Ch_" .. key,
-                    Size = UDim2.new(wScale, -4, 1, 0),
-                    Position = UDim2.new(xScale, 2, 0, 0),
-                    BackgroundTransparency = 1,
-                    ZIndex = 65,
-                    Parent = inputsWrap,
-                })
-                local chLbl = instance.create("TextLabel", {
-                    Text = key,
-                    Font = Enum.Font.Gotham,
-                    TextSize = style.Text.Description,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, 0, 0, 12),
-                    Position = UDim2.fromOffset(2, 0),
-                    ZIndex = 66,
-                    Parent = colFrame,
-                })
-                tb:bind(chLbl, "TextColor3", "muted")
-
-                local box = instance.create("TextBox", {
-                    Name = key .. "Input",
-                    Text = initVal,
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = style.Text.ComponentName,
-                    TextColor3 = tb:get("text"),
-                    BackgroundColor3 = tb:get("input"),
-                    TextXAlignment = Enum.TextXAlignment.Center,
-                    ClearTextOnFocus = false,
-                    Size = UDim2.new(1, 0, 0, 24),
-                    Position = UDim2.fromOffset(0, 14),
-                    ZIndex = 66,
-                    Parent = colFrame,
-                }) :: TextBox
-                instance.corner(box, cs.resolveRadius(resolved.inputRadius, 6))
-                tb:bind(box, "BackgroundColor3", "input")
-                tb:bind(box, "TextColor3", "text")
-                activeChannelBoxes[key] = box
-
-                box.FocusLost:Connect(function()
-                    if updatingUI then return end
-                    onCommit(box.Text)
-                end)
-            end
-
-            rebuildChannelInputs = function()
-                table.clear(activeChannelBoxes)
-                for _, ch in ipairs(inputsWrap:GetChildren()) do
-                    if ch:IsA("GuiObject") then ch:Destroy() end
-                end
-                local col = toColor3(registry:get(flag))
-                local chH, chS, chV = col:ToHSV()
-
-                if activeFormat == "HEX" then
-                    local hexWScale = if opacityEnabled then 0.7 else 1.0
-                    addChannelColumn("HEX", 0, hexWScale, toHex(col), function(txt)
-                        local cleaned = txt:gsub("%s+", "")
-                        if cleaned:match("^#?%x%x%x%x%x%x$") or cleaned:match("^#?%x%x%x$") then
-                            local parsed = instance.hex(cleaned)
-                            registry:set(flag, parsed)
-                            syncInputs(parsed)
-                        else
-                            syncInputs(toColor3(registry:get(flag)))
-                        end
-                    end)
-                    if opacityEnabled then
-                        addChannelColumn("A", 0.7, 0.3, tostring(math.round(currentAlpha * 100)), function(txt)
-                            local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
-                                setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
-                            end
-                            syncInputs(toColor3(registry:get(flag)))
-                        end)
-                    end
-                elseif activeFormat == "RGB" then
-                    local cols = if opacityEnabled then 4 else 3
-                    local stepW = 1 / cols
-                    local function commitRGB()
-                        local r = math.clamp(math.round(tonumber(activeChannelBoxes.R.Text) or 0), 0, 255)
-                        local g = math.clamp(math.round(tonumber(activeChannelBoxes.G.Text) or 0), 0, 255)
-                        local b = math.clamp(math.round(tonumber(activeChannelBoxes.B.Text) or 0), 0, 255)
-                        local nextCol = Color3.fromRGB(r, g, b)
-                        registry:set(flag, nextCol)
-                        syncInputs(nextCol)
-                    end
-                    addChannelColumn("R", 0, stepW, tostring(math.round(col.R * 255)), commitRGB)
-                    addChannelColumn("G", stepW, stepW, tostring(math.round(col.G * 255)), commitRGB)
-                    addChannelColumn("B", stepW * 2, stepW, tostring(math.round(col.B * 255)), commitRGB)
-                    if opacityEnabled then
-                        addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
-                            local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
-                                setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
-                            end
-                            syncInputs(toColor3(registry:get(flag)))
-                        end)
-                    end
-                else
-                    local cols = if opacityEnabled then 4 else 3
-                    local stepW = 1 / cols
-                    local function commitHSV()
-                        local nh = math.clamp(math.round(tonumber(activeChannelBoxes.H.Text) or 0), 0, 360) / 360
-                        local ns = math.clamp(math.round(tonumber(activeChannelBoxes.S.Text) or 0), 0, 100) / 100
-                        local nv = math.clamp(math.round(tonumber(activeChannelBoxes.V.Text) or 0), 0, 100) / 100
-                        local nextCol = Color3.fromHSV(math.min(0.9999, nh), ns, nv)
-                        registry:set(flag, nextCol)
-                        syncInputs(nextCol)
-                    end
-                    addChannelColumn("H", 0, stepW, tostring(math.round(chH * 360)), commitHSV)
-                    addChannelColumn("S", stepW, stepW, tostring(math.round(chS * 100)), commitHSV)
-                    addChannelColumn("V", stepW * 2, stepW, tostring(math.round(chV * 100)), commitHSV)
-                    if opacityEnabled then
-                        addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
-                            local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
-                                setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
-                            end
-                            syncInputs(toColor3(registry:get(flag)))
-                        end)
-                    end
-                end
-            end
-
-            rebuildChannelInputs()
-
-            formatBtn.MouseButton1Click:Connect(function()
-                dropdown.openSingleMenu(
-                    window,
-                    formatBtn,
-                    "Format",
-                    "color_fmt_" .. flag,
-                    { "HEX", "RGB", "HSV" },
-                    function() return activeFormat end,
-                    function(opt)
-                        activeFormat = opt
-                        formatBtn.Text = opt
-                        rebuildChannelInputs()
-                    end,
-                    true
-                )
-            end)
-
-            -- 6. Recent Colors (up to 8 compact rounded square swatches)
-            if showRecent then
-                local recentList: { Color3 } = window._recentColors or {}
-                if #recentList == 0 then
-                    recordRecentColor(window, curCol, 8)
-                    recentList = window._recentColors
-                end
-                local recentRow = instance.create("Frame", {
-                    Name = "RecentColors",
-                    Size = UDim2.new(1, 0, 0, 22),
-                    BackgroundTransparency = 1,
-                    LayoutOrder = 6,
-                    ZIndex = 65,
-                    Parent = body,
-                })
-                instance.list(recentRow, {
-                    FillDirection = Enum.FillDirection.Horizontal,
-                    Padding = UDim.new(0, 4),
-                    VerticalAlignment = Enum.VerticalAlignment.Center,
-                })
-                for idx = 1, math.min(8, #recentList) do
-                    local rCol = recentList[idx]
-                    local rBtn = instance.create("TextButton", {
-                        Name = "Recent_" .. tostring(idx),
-                        Text = "",
-                        AutoButtonColor = false,
-                        Size = UDim2.fromOffset(22, 22),
-                        BackgroundColor3 = rCol,
-                        BorderSizePixel = 0,
-                        LayoutOrder = idx,
-                        ZIndex = 66,
-                        Parent = recentRow,
-                    }) :: TextButton
-                    instance.corner(rBtn, 4)
-                    rBtn.MouseButton1Click:Connect(function()
-                        registry:set(flag, rCol)
-                        syncInputs(rCol)
-                    end)
-                end
-            end
-
-            local dragMode: string? = nil
-            local updateSV = runtime.frameThrottle(function(x: number, y: number)
-                s = math.clamp((x - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
-                v = 1 - math.clamp((y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
-                local col = Color3.fromHSV(h, s, v)
-                registry:set(flag, col)
-                syncInputs(col)
-            end)
-            local updateHue = runtime.frameThrottle(function(x: number)
-                h = math.clamp((x - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 0.9999)
-                local col = Color3.fromHSV(h, s, v)
-                registry:set(flag, col)
-                syncInputs(col)
-            end)
-            local updateAlpha = runtime.frameThrottle(function(x: number)
-                if not alphaBar then return end
-                local a = math.clamp((x - alphaBar.AbsolutePosition.X) / math.max(1, alphaBar.AbsoluteSize.X), 0, 1)
-                setAlphaInternal(a, true)
-                syncInputs(toColor3(registry:get(flag)))
-            end)
-
-            svBox.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    dragMode = "sv"; updateSV(inp.Position.X, inp.Position.Y)
-                end
-            end)
-            hueBar.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    dragMode = "hue"; updateHue(inp.Position.X)
-                end
-            end)
-            if alphaBar then
-                alphaBar.InputBegan:Connect(function(inp)
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                        dragMode = "alpha"; updateAlpha(inp.Position.X)
-                    end
-                end)
-            end
-
-            if runtime.UserInputService then
-                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(inp)
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                        dragMode = nil
-                    end
-                end))
-                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(inp)
-                    if dragMode and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                        if dragMode == "sv" then
-                            updateSV(inp.Position.X, inp.Position.Y)
-                        elseif dragMode == "hue" then
-                            updateHue(inp.Position.X)
-                        elseif dragMode == "alpha" then
-                            updateAlpha(inp.Position.X)
-                        end
-                    end
-                end))
-            end
-        end, clearDrags, {
-            hideHeader = true,
-            hideScrollbar = true,
-            dimTransparency = 0.82,
-            duration = dur,
-            animType = "scale",
-            scaleFade = true,
-            easingStyle = (Enum.EasingStyle :: any)[easeStyleName],
-            easingDirection = (Enum.EasingDirection :: any)[easeDirName],
-            surfaceToken = if resolved.panelSurface == "match" then "panel" else "pop",
-            padding = padVal,
-            gap = 6,
-            placement = "adaptive_below",
-            cornerRadius = if resolved.panelRadius == "none" then 0 else 8,
-        })
-    end)
-
-    instance.own(row, registry:on(flag, function(val, old, meta)
-        local col = toColor3(val)
-        syncClosedVisuals(col)
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, col, old)
-        end
-    end))
-
-    syncClosedVisuals(toColor3(registry:get(flag)))
-    return self
-end
-
-function colorpicker:Set(col: Color3 | string, alpha: number?)
-    if alpha ~= nil and self._setAlphaInternal then
-        self._setAlphaInternal(alpha, false)
-    end
-    self._window._registry:set(self._flag, toColor3(col))
-end
-
-function colorpicker:Get(): Color3
-    return self._window._registry:get(self._flag)
-end
-
-function colorpicker:GetAlpha(): number
-    return self._alpha or 1
-end
-
-function colorpicker:SetAlpha(alpha: number)
-    if self._setAlphaInternal then
-        self._setAlphaInternal(alpha, true)
-    end
-end
-
-function colorpicker:GetHex(includeAlpha: boolean?): string
-    return toHex(self._window._registry:get(self._flag), if includeAlpha then self._alpha else nil)
-end
-
-return colorpicker
-end
-
-__getNode("src/components/componentSettings")
-__modules["src/components/componentSettings"] = function(script, require)
--- src/components/componentSettings.lua
--- Reusable Component Settings floating popup (280px, 12px corners, plain header, scrolling content, text-only Reset defaults / Done footer, icon-free reset confirm)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-
-local componentSettings = {}
-
-function componentSettings.registerItems(registry: any, parentFlag: string, settingsSpec: any): { any }
-    if settingsSpec == nil or settingsSpec == false then
-        return {}
-    end
-    local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
-    local subItems: { any } = specTbl.Controls or specTbl.controls or {
-        { type = "dropdown", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
-        { type = "slider", flag = parentFlag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
-        { type = "checkbox", flag = parentFlag .. "_extra", title = "Additional option", default = false },
-    }
-    for _, item in ipairs(subItems) do
-        local subFlag = item.flag or item.Flag or (parentFlag .. "_" .. tostring(item.title or item.Title or "opt"))
-        local kind = string.lower(tostring(item.type or item.Type or "toggle"))
-        if kind == "segmented" or kind == "dropdown" then
-            local opts = item.options or item.Options or { "Standard", "Fast" }
-            registry:register({
-                flag = subFlag,
-                type = "select",
-                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
-                options = opts,
-                persist = if item.Persist ~= nil then item.Persist else item.persist,
-            })
-        elseif kind == "slider" or kind == "number" or kind == "stepper" then
-            registry:register({
-                flag = subFlag,
-                type = if kind == "slider" then "range" else kind,
-                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else (item.min or item.Min or 0),
-                min = item.min or item.Min or 0,
-                max = item.max or item.Max or 100,
-                step = item.step or item.Step or 1,
-                unit = item.unit or item.Unit or "",
-                persist = if item.Persist ~= nil then item.Persist else item.persist,
-            })
-        elseif kind == "keybind" or kind == "key" then
-            registry:register({
-                flag = subFlag,
-                type = "key",
-                default = item.default or item.Default or { key = "", mode = "Press" },
-                persist = if item.Persist ~= nil then item.Persist else item.persist,
-            })
-        elseif kind == "color" or kind == "colorpicker" then
-            registry:register({
-                flag = subFlag,
-                type = "color",
-                default = item.default or item.Default or "#bbbbbb",
-                persist = if item.Persist ~= nil then item.Persist else item.persist,
-            })
-        elseif kind == "input" or kind == "textbox" or kind == "text" then
-            registry:register({
-                flag = subFlag,
-                type = "text",
-                default = item.default or item.Default or "",
-                persist = if item.Persist ~= nil then item.Persist else item.persist,
-            })
-        elseif kind ~= "button" then
-            registry:register({
-                flag = subFlag,
-                type = if kind == "toggle" then "toggle" else "check",
-                default = (item.default == true or item.Default == true),
-                persist = if item.Persist ~= nil then item.Persist else item.persist,
-            })
-        end
-    end
-    return subItems
-end
-
-function componentSettings.open(
-    window: any,
-    anchor: GuiObject,
-    parentFlag: string,
-    parentTitle: string,
-    settingsSpec: any,
-    onActiveChanged: ((active: boolean) -> ())?
-)
-    if not settingsSpec then return end
-    local tb = window._themeBinder
-    local reg = window._registry
-    local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
-    local title = specTbl.Title or specTbl.title or (parentTitle .. " settings")
-    local items = componentSettings.registerItems(reg, parentFlag, settingsSpec)
-
-    -- Lazy-load component constructors to avoid circular module load
-    local componentsFolder = script.Parent
-    local toggle = require(componentsFolder.toggle)
-    local slider = require(componentsFolder.slider)
-    local dropdown = require(componentsFolder.dropdown)
-    local inputCtrl = require(componentsFolder.input)
-    local button = require(componentsFolder.button)
-    local keybind = require(componentsFolder.keybind)
-    local colorpicker = require(componentsFolder.colorpicker)
-    local checkbox = require(componentsFolder.checkbox)
-    local segmented = require(componentsFolder.segmented)
-
-    if onActiveChanged then
-        pcall(onActiveChanged, true)
-    end
-
-    local padVal = 10
-    local headerH = 18
-    local footerH = 22
-    local contentGap = 4
-    local estContentH = math.max(32, #items * 34)
-    local maxAvailH = math.max(160, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
-    local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
-
-    local function onPopupClosed()
-        if onActiveChanged then
-            pcall(onActiveChanged, false)
-        end
-    end
-
-    window._popover:Open(title, anchor, "comp_settings_" .. parentFlag, style.Layout.SettingsPopupWidth, totalH, function(body: Frame)
-        -- 1. Plain left-aligned header (no leading icon, no close icon, no separator)
-        local headerLbl = instance.create("TextLabel", {
-            Name = "SettingsTitle",
-            Text = title,
-            Font = Enum.Font.GothamBold,
-            TextSize = style.Text.PopupTitle,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, headerH),
-            LayoutOrder = 1,
-            ZIndex = 65,
-            Parent = body,
-        }) :: TextLabel
-        tb:bind(headerLbl, "TextColor3", "text")
-
-        -- 2. Scrolling content area (stays inside title + footer)
-        local scrollH = math.max(36, totalH - (padVal * 2 + headerH + footerH + contentGap * 2))
-        local scrollContent = instance.create("ScrollingFrame", {
-            Name = "SettingsScroll",
-            Size = UDim2.new(1, 0, 0, scrollH),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ScrollBarThickness = 0,
-            ScrollBarImageTransparency = 1,
-            TopImage = "",
-            MidImage = "",
-            BottomImage = "",
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            CanvasSize = UDim2.new(0, 0, 0, 0),
-            LayoutOrder = 2,
-            ZIndex = 65,
-            Parent = body,
-        }) :: ScrollingFrame
-        tb:bind(scrollContent, "ScrollBarImageColor3", "muted")
-        local scrollList = instance.list(scrollContent, { Padding = UDim.new(0, contentGap) })
-
-        local proxyGroup = {
-            _container = scrollContent,
-            _tab = { _window = window },
-            _window = window,
-            _title = title,
-            _isSettingsPopup = true,
-        }
-
-        for _, item in ipairs(items) do
-            local subFlag = item.flag or item.Flag or (parentFlag .. "_" .. tostring(item.title or item.Title or "opt"))
-            local kind = string.lower(tostring(item.type or item.Type or "toggle"))
-            local subProps: { [string]: any } = {
-                Flag = subFlag,
-                Title = item.title or item.Title or "Setting",
-                Default = if item.default ~= nil then item.default else item.Default,
-                Options = item.options or item.Options,
-                Min = item.min or item.Min,
-                Max = item.max or item.Max,
-                Step = item.step or item.Step,
-                Unit = item.unit or item.Unit,
-                Callback = item.callback or item.Callback,
-                ButtonText = item.buttonText or item.ButtonText,
-                Placeholder = item.placeholder or item.Placeholder,
-                HideAccessories = true,
-                HoverSurface = false,
-                Inline = true,
-                Compact = true,
-                SettingsField = true,
-                StyleOverrides = {
-                    width = style.Layout.SettingsFieldScale,
-                    desc = "none",
-                    description = "none",
-                },
-            }
-
-            if kind == "dropdown" or kind == "multi" or kind == "segmented" then
-                subProps.Multi = (kind == "multi")
-                dropdown.new(proxyGroup, subProps)
-            elseif kind == "slider" then
-                slider.new(proxyGroup, subProps)
-            elseif kind == "number" or kind == "stepper" or kind == "input" or kind == "textbox" or kind == "text" then
-                subProps.Mode = if kind == "number" or kind == "stepper" then kind else "text"
-                inputCtrl.new(proxyGroup, subProps)
-            elseif kind == "button" then
-                button.new(proxyGroup, subProps)
-            elseif kind == "keybind" or kind == "key" then
-                keybind.new(proxyGroup, subProps)
-            elseif kind == "color" or kind == "colorpicker" then
-                colorpicker.new(proxyGroup, subProps)
-            elseif kind == "toggle" then
-                toggle.new(proxyGroup, subProps)
-            else
-                checkbox.new(proxyGroup, subProps)
-            end
-        end
-
-        -- 3. Text-only footer (no divider, no filled button backgrounds at rest)
-        local foot = instance.create("Frame", {
-            Name = "SettingsFooter",
-            Size = UDim2.new(1, 0, 0, footerH),
-            BackgroundTransparency = 1,
-            LayoutOrder = 3,
-            ZIndex = 65,
-            Parent = body,
-        }) :: Frame
-
-        local resetBtn = instance.create("TextButton", {
-            Name = "ResetDefaultsBtn",
-            Text = "Reset",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentName,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(96, footerH),
-            Position = UDim2.fromOffset(0, 0),
-            ZIndex = 66,
-            Parent = foot,
-        }) :: TextButton
-        resetBtn.MouseEnter:Connect(function()
-            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
-        end)
-        resetBtn.MouseLeave:Connect(function()
-            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("muted") }, window._animations)
-        end)
-
-        local doneBtn = instance.create("TextButton", {
-            Name = "DoneBtn",
-            Text = "Done",
-            AutoButtonColor = false,
-            Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentName,
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(56, footerH),
-            Position = UDim2.new(1, -56, 0, 0),
-            ZIndex = 66,
-            Parent = foot,
-        }) :: TextButton
-        doneBtn.MouseEnter:Connect(function()
-            runtime.tween(doneBtn, runtime.Presets.Component, {
-                TextColor3 = cs.shiftColor(tb:get("text"), 0.25, cs.isLightTheme(tb)),
-            }, window._animations)
-        end)
-        doneBtn.MouseLeave:Connect(function()
-            runtime.tween(doneBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
-        end)
-
-        doneBtn.MouseButton1Click:Connect(function()
-            window._popover:Close()
-        end)
-
-        resetBtn.MouseButton1Click:Connect(function()
-            window._popover:ConfirmTextOnly(
-                "Reset defaults",
-                "Restore this component's settings to their default values?",
-                function()
-                    for _, item in ipairs(items) do
-                        local subFlag = item.flag or item.Flag or (parentFlag .. "_" .. tostring(item.title or item.Title or "opt"))
-                        reg:reset(subFlag)
-                    end
-                    if specTbl.ResetPrimary == true then
-                        reg:reset(parentFlag)
-                    end
-                end,
-                nil,
-                { ConfirmText = "Reset", CancelText = "Cancel" }
-            )
-        end)
-
-        -- Sync scroll frame height to measured content when AutomaticSize updates
-        local function syncMeasuredHeight()
-            local cH = scrollList.AbsoluteContentSize.Y
-            if cH > 0 then
-                local nextScrollH = math.min(maxAvailH - (padVal * 2 + headerH + footerH + contentGap * 2), math.max(36, cH))
-                scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)
-                window._popover:ResizeHeight(padVal * 2 + headerH + footerH + contentGap * 2 + nextScrollH)
-            end
-        end
-        instance.own(scrollContent, scrollList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncMeasuredHeight))
-    end, onPopupClosed, {
-        hideHeader = true,
-        hideScrollbar = true,
-        rawBody = true,
-        dimTransparency = 0.65,
-        duration = 0.44,
-        animType = "scale",
-        scaleFade = true,
-        easingStyle = Enum.EasingStyle.Sine,
-        easingDirection = Enum.EasingDirection.InOut,
-        surfaceToken = "pop",
-        padding = padVal,
-        gap = 6,
-        placement = "right_aligned",
-        cornerRadius = style.Radii.SettingsPopup,
-    })
-end
-
-return componentSettings
-end
-
-__getNode("src/components/console")
-__modules["src/components/console"] = function(script, require)
--- src/components/console.lua
+__getNode("src/components/display/console")
+__modules["src/components/display/console"] = function(script, require)
+-- src/components/display/console.lua
 -- SubUI V19 Console / Code Viewer (monochrome borderless scrolling block, timestamps, log levels, maxLines ring buffer, Copy/Clear/Follow)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
@@ -2338,183 +1426,12 @@ end
 return console
 end
 
-__getNode("src/components/container")
-__modules["src/components/container"] = function(script, require)
--- src/components/container.lua
--- HStack / VStack (CreateContainer) and Grid Container (CreateGrid) using native Roblox layouts
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local layoutEngine = require(utility.layoutEngine)
-
-local container = {}
-
-local function createProxyGroup(parentGroup: any, frame: Frame)
-    local proxy = setmetatable({
-        _window = parentGroup._window,
-        _tab = parentGroup._tab,
-        _container = frame,
-        _elements = {},
-        _nestedGroups = {},
-    }, { __index = parentGroup })
-    parentGroup._nestedGroups = parentGroup._nestedGroups or {}
-    table.insert(parentGroup._nestedGroups, proxy)
-    function proxy:Destroy() frame:Destroy() end
-    proxy.Remove = proxy.Destroy
-    instance.own(frame, function()
-        local idx = table.find(parentGroup._nestedGroups, proxy)
-        if idx then table.remove(parentGroup._nestedGroups, idx) end
-    end)
-    return proxy
-end
-
-function container.newStack(parentGroup: any, props: { [string]: any }?)
-    local p = props or {}
-    local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
-    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
-    local align = p.Align or "Start"
-    local overflow = p.Overflow or "Clip"
-
-    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
-    local frame = instance.create(hostClass, {
-        Name = p.Name or "SubUIStack",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
-        Parent = parentGroup._container,
-    }) :: Frame
-
-    if overflow == "Scroll" then
-        pcall(function()
-            local sf: any = frame
-            sf.ScrollBarThickness = 2
-            sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
-            sf.CanvasSize = UDim2.fromOffset(0, 0)
-        end)
-    end
-
-    local hAlign = Enum.HorizontalAlignment.Left
-    local vAlign = Enum.VerticalAlignment.Top
-    if dir == Enum.FillDirection.Horizontal then
-        if align == "Center" then vAlign = Enum.VerticalAlignment.Center
-        elseif align == "End" then vAlign = Enum.VerticalAlignment.Bottom end
-    else
-        if align == "Center" then hAlign = Enum.HorizontalAlignment.Center
-        elseif align == "End" then hAlign = Enum.HorizontalAlignment.Right end
-    end
-
-    local listLayout = instance.list(frame, {
-        FillDirection = dir,
-        Padding = UDim.new(0, gap),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        HorizontalAlignment = hAlign,
-        VerticalAlignment = vAlign,
-    })
-    if dir == Enum.FillDirection.Horizontal then
-        local function distribute()
-            local rows = {}
-            for _, child in ipairs(frame:GetChildren()) do
-                if child:IsA("GuiObject") and child.Visible then table.insert(rows, child) end
-            end
-            local count = #rows
-            for _, row in ipairs(rows) do
-                row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
-            end
-        end
-        local watchers = {}
-        local function forget(child)
-            if watchers[child] then watchers[child]:Disconnect() end
-            watchers[child] = nil
-        end
-        instance.own(frame, frame.ChildAdded:Connect(function(child)
-            if not child:IsA("GuiObject") then return end
-            forget(child)
-            watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
-            distribute()
-        end))
-        instance.own(frame, frame.ChildRemoved:Connect(function(child)
-            forget(child)
-            distribute()
-        end))
-        instance.own(frame, function()
-            for child in pairs(watchers) do forget(child) end
-        end)
-    end
-    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
-    if p.Wrap == true then
-        pcall(function()
-            (listLayout :: any).Wraps = true
-        end)
-    end
-    syncFrameHeight()
-
-    layoutEngine.applyConstraints(frame, {
-        MinSize = p.MinSize,
-        MaxSize = p.MaxSize,
-        AspectRatio = p.AspectRatio,
-    })
-
-    return createProxyGroup(parentGroup, frame)
-end
-
-function container.newGrid(parentGroup: any, props: { [string]: any }?)
-    local p = props or {}
-    local minCellW = if typeof(p.MinCellWidth) == "number" then math.max(40, p.MinCellWidth) else 160
-    local maxCols = if typeof(p.MaxColumns) == "number" then math.max(1, math.floor(p.MaxColumns)) else 3
-    local cellH = if typeof(p.CellHeight) == "number" then math.max(20, p.CellHeight) else 36
-    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
-    local overflow = p.Overflow or "Clip"
-
-    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
-    local frame = instance.create(hostClass, {
-        Name = p.Name or "SubUIGrid",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
-        Parent = parentGroup._container,
-    }) :: Frame
-
-    local gridLayout = instance.create("UIGridLayout", {
-        CellSize = UDim2.fromOffset(minCellW, cellH),
-        CellPadding = UDim2.fromOffset(gap, gap),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        Parent = frame,
-    }) :: UIGridLayout
-    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
-
-    local function reflowGrid()
-        local w = frame.AbsoluteSize.X
-        if w <= 0 then return end
-        local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
-        local cellW = math.floor((w - gap * (cols - 1)) / cols)
-        local nextCellSize = UDim2.fromOffset(math.max(1, cellW), cellH)
-        if gridLayout.CellSize ~= nextCellSize then
-            gridLayout.CellSize = nextCellSize
-        end
-    end
-
-    if typeof((frame :: any).GetPropertyChangedSignal) == "function" then
-        instance.own(frame, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid))
-    end
-    reflowGrid()
-    syncFrameHeight()
-
-    return createProxyGroup(parentGroup, frame)
-end
-
-return container
-end
-
-__getNode("src/components/display")
-__modules["src/components/display"] = function(script, require)
--- src/components/display.lua
+__getNode("src/components/display/display")
+__modules["src/components/display/display"] = function(script, require)
+-- src/components/display/display.lua
 -- V18 live Progress bar (.progressbox) and live Status dot (.statusdot) controls
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
@@ -2551,7 +1468,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         default = defaultVal,
         min = min,
         max = max,
-        persist = false,
+        persist = props.Persist == true,
     })
 
     local row = instance.create("Frame", {
@@ -2767,7 +1684,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         flag = flag,
         type = "status",
         default = tostring(defaultText),
-        persist = false,
+        persist = props.Persist == true,
     })
 
     local row = instance.create("Frame", {
@@ -2872,7 +1789,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, registry:on(flag, function(val)
-        applyStatusVisual(val, nil)
+        applyStatusVisual(val, lastActive)
     end))
 
 instance.own(row, tb:onChange(function()
@@ -3034,2461 +1951,13 @@ end
 return display
 end
 
-__getNode("src/components/dropdown")
-__modules["src/components/dropdown"] = function(script, require)
--- src/components/dropdown.lua
--- SubUI V19 upgraded inline Dropdown (Single & Multi-Select, 35% field, 135% wide menu, radio indicators, 240ms Sine InOut scale+fade)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
-
-local dropdown = {}
-dropdown.__index = dropdown
-
-local function normalizePriority(value: any, options: { string }): { string }
-    local valid, out, seen = {}, {}, {}
-    for _, option in ipairs(options) do valid[option] = true end
-    if typeof(value) == "table" then
-        for _, item in ipairs(value) do
-            local option = tostring(item)
-            if valid[option] and not seen[option] then seen[option] = true; table.insert(out, option) end
-        end
-    end
-    return out
-end
-
--- Preserved legacy overlay defaults for opt-in Style = "legacy" compatibility
-dropdown.LegacyMenuDefaults = {
-    single = {
-        gap = 16,
-        cornerRadius = 14,
-        duration = 0.27,
-        animType = "slide",
-    },
-    multi = {
-        gap = 0,
-        cornerRadius = 14,
-        duration = 0.27,
-        animType = "slide",
-    },
-}
-
-local function buildRadioIndicator(parent: GuiObject, tb: any, selected: boolean, zIndex: number): (Frame, UIStroke, Frame)
-    local ring = instance.create("Frame", {
-        Name = "RadioIndicator",
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Size = UDim2.fromOffset(12, 12),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ZIndex = zIndex,
-        Parent = parent,
-    }) :: Frame
-    instance.corner(ring, 6)
-    local ringStroke = instance.stroke(ring, if selected then tb:get("text") else tb:get("muted"), 1.2, if selected then 0.1 else 0.45)
-
-    local dot = instance.create("Frame", {
-        Name = "RadioDot",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(6, 6),
-        BackgroundColor3 = tb:get("text"),
-        BackgroundTransparency = if selected then 0 else 1,
-        BorderSizePixel = 0,
-        Visible = selected,
-        ZIndex = zIndex + 1,
-        Parent = ring,
-    }) :: Frame
-    instance.corner(dot, 3)
-
-    return ring, ringStroke, dot
-end
-
-local function computeMenuWidth(window: any, anchor: GuiObject, resolved: { [string]: any }): number
-    local scale = math.max(0.5, window._scale or 1)
-    local fieldW = if anchor.AbsoluteSize.X > 0 then (anchor.AbsoluteSize.X / scale) else 146
-    local mult = if resolved.menuWidth == "match" then 1.0 elseif resolved.menuWidth == "wide" then 1.48 else 1.32
-    return math.max(192, math.round(fieldW * mult))
-end
-
-local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean): TextBox
-    local wrap = instance.create("Frame", {
-        Name = "SearchWrap",
-        Size = UDim2.new(1, 0, 0, 28),
-        BackgroundColor3 = tb:get("input"),
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        ZIndex = 65,
-        Parent = body,
-    }) :: Frame
-    instance.corner(wrap, 6)
-    instance.padding(wrap, 0, 8, 0, if showIcon then 26 else 8)
-    tb:bind(wrap, "BackgroundColor3", "input")
-
-    if showIcon then
-        local ic = icons.create("search", {
-            Name = "SearchIcon",
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, -18, 0.5, 0),
-            Size = UDim2.fromOffset(12, 12),
-            ZIndex = 66,
-            Parent = wrap,
-        })
-        if ic then
-            tb:bind(ic, "ImageColor3", "muted")
-        end
-    end
-
-    local filterBox = instance.create("TextBox", {
-        Name = "Filter",
-        Text = "",
-        PlaceholderText = "Search...",
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
-        TextColor3 = tb:get("text"),
-        PlaceholderColor3 = tb:get("muted"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ClearTextOnFocus = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
-        ZIndex = 66,
-        Parent = wrap,
-    }) :: TextBox
-    tb:bind(filterBox, "TextColor3", "text")
-    tb:bind(filterBox, "PlaceholderColor3", "muted")
-    wrap.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if not filterBox:IsFocused() then filterBox:CaptureFocus() end
-        end
-    end)
-    return filterBox
-end
-
--- Reusable Single-Select menu primitive (also invoked as nested overlay from Toggle sub-settings)
-function dropdown.openSingleMenu(
-    window: any,
-    anchor: GuiObject,
-    titleText: string,
-    kindKey: string,
-    options: { string },
-    getValue: () -> string,
-    onSelect: (opt: string) -> (),
-    nested: boolean?,
-    styleOverride: { [string]: any }?
-)
-    local tb = window._themeBinder
-    local resolved = styleOverride or cs.resolve(window, "dropdown", nil)
-    local isLegacy = (resolved.menuStyle == "legacy")
-    local showSearch = if resolved.search == "always"
-        then true
-        elseif resolved.search == "none" or resolved.search == false then false
-        else (#options >= 4)
-
-    local rowH = if resolved.rowHeight == "standard" then 34 else 30
-    local maxVisible = if typeof(resolved.menuHeight) == "number" then resolved.menuHeight elseif resolved.menuHeight == "five" then 5 else 5
-    local visibleRows = math.min(maxVisible, math.max(1, #options))
-    local menuW = computeMenuWidth(window, anchor, resolved)
-    local padVal = 6
-    local extraH = if showSearch then 34 else 0
-    local popH = padVal * 2 + extraH + (visibleRows * rowH) + math.max(0, visibleRows - 1) * 2
-    local menuRadius = if isLegacy then dropdown.LegacyMenuDefaults.single.cornerRadius else (if resolved.menuRadius == "none" then 0 else 8)
-    local menuGap = if isLegacy then dropdown.LegacyMenuDefaults.single.gap else 4
-    local dur = if isLegacy then dropdown.LegacyMenuDefaults.single.duration else cs.resolveDuration(resolved)
-    local easeStyleName, easeDirName = cs.resolveEasing(resolved)
-    local easeStyle = (Enum.EasingStyle :: any)[easeStyleName] or Enum.EasingStyle.Sine
-    local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
-
-    local keyConn: RBXScriptConnection? = nil
-    local function cleanup()
-        if keyConn then
-            keyConn:Disconnect()
-            keyConn = nil
-        end
-    end
-
-    window._popover:Open(titleText, anchor, kindKey, menuW, popH, function(body: ScrollingFrame)
-        local filterBox: TextBox? = nil
-        if showSearch then
-            filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
-        end
-
-        local optsHolder = instance.create("Frame", {
-            Name = "OptionsList",
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundTransparency = 1,
-            LayoutOrder = 2,
-            ZIndex = 65,
-            Parent = body,
-        })
-        instance.list(optsHolder, { Padding = UDim.new(0, 2) })
-
-        local visibleBtns: { { btn: TextButton, opt: string, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
-        local focusIdx = 0
-
-        local function paintRows()
-            local cur = getValue()
-            for idx, item in ipairs(visibleBtns) do
-                local isFocused = (idx == focusIdx)
-                local isSel = (cur == item.opt)
-                if isSel then
-                    item.btn.BackgroundColor3 = tb:get("selected")
-                    item.btn.BackgroundTransparency = 0
-                elseif isFocused then
-                    item.btn.BackgroundColor3 = tb:get("hover")
-                    item.btn.BackgroundTransparency = 0.45
-                else
-                    item.btn.BackgroundColor3 = tb:get("hover")
-                    item.btn.BackgroundTransparency = 1
-                end
-                item.label.TextColor3 = if isSel or isFocused then tb:get("text") else tb:get("muted")
-                if item.ringStroke then
-                    item.ringStroke.Color = if isSel then tb:get("text") else tb:get("muted")
-                    item.ringStroke.Transparency = if isSel then 0.1 else 0.45
-                end
-                if item.dot then
-                    item.dot.Visible = isSel
-                    item.dot.BackgroundColor3 = tb:get("text")
-                    item.dot.BackgroundTransparency = if isSel then 0 else 1
-                end
-            end
-        end
-
-        local function renderOpts()
-            table.clear(visibleBtns)
-            focusIdx = 0
-            for _, ch in ipairs(optsHolder:GetChildren()) do
-                if ch:IsA("GuiObject") then ch:Destroy() end
-            end
-
-            local q = if filterBox then filterBox.Text:lower() else ""
-            local current = getValue()
-
-            for idx, opt in ipairs(options) do
-                if q == "" or opt:lower():find(q, 1, true) then
-                    local selected = (current == opt)
-                    local optBtn = instance.create("TextButton", {
-                        Name = "Opt_" .. tostring(idx),
-                        Text = "",
-                        AutoButtonColor = false,
-                        BackgroundColor3 = if selected then tb:get("selected") else tb:get("hover"),
-                        BackgroundTransparency = if selected then 0 else 1,
-                        Size = UDim2.new(1, 0, 0, rowH),
-                        LayoutOrder = idx,
-                        ZIndex = 66,
-                        Parent = optsHolder,
-                    }) :: TextButton
-                    instance.corner(optBtn, 6)
-                    instance.padding(optBtn, 0, 8, 0, 8)
-
-                    local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
-                    local ringStroke: UIStroke? = nil
-                    local dot: Frame? = nil
-                    if showRadio then
-                        local _, st, d = buildRadioIndicator(optBtn, tb, selected, 67)
-                        ringStroke = st
-                        dot = d
-                    end
-
-                    local oLbl = instance.create("TextLabel", {
-                        Name = "OptLabel",
-                        Text = opt,
-                        Font = Enum.Font.Gotham,
-                        TextSize = 11,
-                        TextColor3 = if selected then tb:get("text") else tb:get("muted"),
-                        TextXAlignment = Enum.TextXAlignment.Left,
-                        TextTruncate = Enum.TextTruncate.AtEnd,
-                        BackgroundTransparency = 1,
-                        Position = UDim2.fromOffset(0, 0),
-                        Size = UDim2.new(1, if showRadio then -18 else 0, 1, 0),
-                        ZIndex = 67,
-                        Parent = optBtn,
-                    }) :: TextLabel
-
-                    table.insert(visibleBtns, { btn = optBtn, opt = opt, label = oLbl, ringStroke = ringStroke, dot = dot })
-                    local myVIdx = #visibleBtns
-
-                    optBtn.MouseEnter:Connect(function()
-                        focusIdx = myVIdx
-                        paintRows()
-                    end)
-                    optBtn.MouseLeave:Connect(function()
-                        if focusIdx == myVIdx then
-                            focusIdx = 0
-                            paintRows()
-                        end
-                    end)
-                    optBtn.MouseButton1Click:Connect(function()
-                        onSelect(opt)
-                        if resolved.close ~= "manual" then
-                            if nested then
-                                window._popover:CloseTop()
-                            else
-                                window._popover:Close()
-                            end
-                        else
-                            paintRows()
-                        end
-                    end)
-                end
-            end
-
-            if #visibleBtns == 0 then
-                local empty = instance.create("TextLabel", {
-                    Name = "EmptyState",
-                    Text = "No matching options",
-                    Font = Enum.Font.Gotham,
-                    TextSize = 11,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, 0, 0, rowH),
-                    ZIndex = 66,
-                    Parent = optsHolder,
-                })
-                instance.padding(empty, 0, 8, 0, 8)
-            end
-        end
-
-        if filterBox then
-            filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
-        end
-        renderOpts()
-
-        if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
-            keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
-                if not window._popover:CanInteract(body) then return end
-                local owner = runtime.focusedBox()
-                if owner and owner ~= filterBox then return end
-                if owner and input.KeyCode == Enum.KeyCode.Escape then
-                    owner:ReleaseFocus()
-                    window._popover:CloseTop()
-                    return
-                end
-                if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
-                if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
-                if input.KeyCode == Enum.KeyCode.Down then
-                    focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
-                    paintRows()
-                elseif input.KeyCode == Enum.KeyCode.Up then
-                    focusIdx = if focusIdx <= 1 then #visibleBtns else focusIdx - 1
-                    paintRows()
-                elseif input.KeyCode == Enum.KeyCode.Return and focusIdx >= 1 and visibleBtns[focusIdx] then
-                    onSelect(visibleBtns[focusIdx].opt)
-                    if resolved.close ~= "manual" then
-                        if nested then
-                            window._popover:CloseTop()
-                        else
-                            window._popover:Close()
-                        end
-                    else
-                        paintRows()
-                    end
-                end
-            end)
-        end
-    end, cleanup, {
-        hideHeader = true,
-        hideScrollbar = (resolved.scrollbar == "none" or resolved.scrollbar == false),
-        nested = nested == true,
-        dimTransparency = 0.82,
-        duration = dur,
-        animType = if isLegacy then "slide" else "scale",
-        scaleFade = not isLegacy,
-        easingStyle = easeStyle,
-        easingDirection = easeDir,
-        surfaceToken = if resolved.menuSurface == "match" then "panel" else "pop",
-        padding = padVal,
-        gap = menuGap,
-        placement = "adaptive_below",
-        cornerRadius = menuRadius,
-    })
-end
-
-function dropdown.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = table.clone(cs.resolve(window, "dropdown", props))
-    local search = if props.Search ~= nil then props.Search else props.search
-    if search == nil then search = if props.Searchable ~= nil then props.Searchable else props.searchable end
-    if search ~= nil then resolved.search = if search == true then "always" else search end
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
-    local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
-    local options: { string } = props.Options or props.options or {}
-    local isPriority = props.Priority == true or props.priority == true
-    local isMulti = isPriority or props.Multi == true or props.multi == true
-    local defaultVal: any
-    if props.Default ~= nil then
-        defaultVal = props.Default
-    elseif props.default ~= nil then
-        defaultVal = props.default
-    elseif isMulti then
-        defaultVal = {}
-    else
-        defaultVal = options[1] or ""
-    end
-
-    local descText = props.Description or props.description
-    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
-    local placeholderText = props.Placeholder or props.placeholder or "Select option"
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = if isMulti then "multi" else "select",
-        default = defaultVal,
-        options = options,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        hoverSurface = false,
-        controlHeight = 26,
-        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
-    })
-
-    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
-        local dIconName = if resolved.descIcon == "info" then "info" else "plus"
-        local descBtn = rowMeta.addHeaderButton(dIconName, "DescTooltipBtn", function() end)
-        if window._tooltip and descBtn then
-            window._tooltip:Attach(descBtn, tostring(descText), { trigger = "click" })
-        end
-    end
-
-    local trigger = instance.create("TextButton", {
-        Name = "Trigger",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
-        Size = UDim2.new(1, 0, 0, 26),
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.fromScale(0, 0.5),
-        Parent = rowMeta.controlSlot,
-    }) :: TextButton
-    instance.corner(trigger, cs.resolveRadius(resolved.fieldRadius, style.Radii.Input))
-    instance.padding(trigger, 0, 22, 0, 8)
-
-    local valueLabel = instance.create("TextLabel", {
-        Name = "ValueText",
-        Text = placeholderText,
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
-        TextColor3 = tb:get("text"),
-        TextXAlignment = if resolved.alignment == "right" then Enum.TextXAlignment.Right elseif resolved.alignment == "center" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
-        Parent = trigger,
-    }) :: TextLabel
-
-    local chev = if resolved.arrow ~= "none" and resolved.arrow ~= false
-        then icons.create("chevron-down", {
-            Name = "Chevron",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Size = UDim2.fromOffset(12, 12),
-            Position = UDim2.new(1, 11, 0.5, 0),
-            Parent = trigger,
-        })
-        else nil
-    if chev then
-        tb:bind(chev, "ImageColor3", "muted")
-    end
-
-    local showClear = not cs.isNone(resolved.clear)
-    local clearBtn: TextButton? = nil
-    if showClear then
-        clearBtn = instance.create("TextButton", {
-            Name = "ClearBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(16, 16),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, 0, 0.5, 0),
-            Visible = false,
-            ZIndex = 3,
-            Parent = trigger,
-        }) :: TextButton
-        local xIc = icons.create("x", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(10, 10),
-            Parent = clearBtn,
-        })
-        if xIc then
-            tb:bind(xIc, "ImageColor3", "muted")
-        end
-    end
-
-    local row = rowMeta.row
-    local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
-        _row = row,
-        _rowMeta = rowMeta,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _isMulti = isMulti,
-        _isPriority = isPriority,
-        _trigger = trigger,
-        _valueLabel = valueLabel,
-        _clearBtn = clearBtn,
-        _options = options,
-        _style = resolved,
-        _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, dropdown)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
-        end)
-    end
-
-    local fieldHovered = false
-    local fieldPressed = false
-
-    local function hasSelection(): boolean
-        local val = registry:get(flag)
-        if isMulti then
-            return typeof(val) == "table" and #val > 0
-        end
-        return typeof(val) == "string" and val ~= ""
-    end
-
-    local function paintFieldState(animated: boolean)
-        local isLight = cs.isLightTheme(tb)
-        local baseCol = cs.resolveColor(tb, resolved.fieldColor, "input", 0)
-        local targetCol = baseCol
-        if fieldPressed and resolved.press == "dim" then
-            targetCol = cs.shiftColor(baseCol, -0.08, isLight)
-        elseif fieldHovered and resolved.hover == "field" then
-            targetCol = cs.shiftColor(baseCol, 0.08, isLight)
-        end
-        runtime.tween(trigger, tweenInfo, { BackgroundColor3 = targetCol }, animated and window._animations)
-        if clearBtn then
-            local canClear = hasSelection() and (resolved.clear == "always" or fieldHovered)
-            clearBtn.Visible = canClear
-            valueLabel.Size = UDim2.new(1, if canClear then -16 else 0, 1, 0)
-        end
-    end
-
-    local function paintTrigger()
-        local val = registry:get(flag)
-        if isMulti then
-            local list: { string } = if typeof(val) == "table" then val else {}
-            if #list == 0 then
-                valueLabel.Text = placeholderText
-                valueLabel.TextColor3 = tb:get("muted")
-            elseif isPriority then
-                valueLabel.Text = tostring(#list) .. " selected"
-                valueLabel.TextColor3 = tb:get("text")
-            else
-                valueLabel.Text = table.concat(list, ", ")
-                valueLabel.TextColor3 = tb:get("text")
-            end
-        else
-            local str = if val ~= nil then tostring(val) else ""
-            if str == "" then
-                valueLabel.Text = placeholderText
-                valueLabel.TextColor3 = tb:get("muted")
-            else
-                valueLabel.Text = str
-                valueLabel.TextColor3 = tb:get("text")
-            end
-        end
-        paintFieldState(false)
-    end
-
-    trigger.MouseEnter:Connect(function()
-        if not instance.isInteractive(row) then return end
-        fieldHovered = true
-        paintFieldState(true)
-    end)
-    trigger.MouseLeave:Connect(function()
-        fieldHovered = false
-        fieldPressed = false
-        paintFieldState(true)
-    end)
-    trigger.InputBegan:Connect(function(inp)
-        if not instance.isInteractive(row) then return end
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            fieldPressed = true
-            paintFieldState(true)
-        end
-    end)
-    trigger.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            fieldPressed = false
-            paintFieldState(true)
-        end
-    end)
-
-    if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            if isMulti then
-                registry:set(flag, {})
-            else
-                registry:set(flag, "")
-            end
-        end)
-    end
-
-    local function openPopover()
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
-            return
-        end
-        local isNestedInPopup = (parentGroup._isSettingsPopup == true)
-        local menuResolved = resolved
-        if isNestedInPopup and menuResolved.menuWidth ~= "match" then
-            menuResolved = table.clone(resolved)
-            menuResolved.menuWidth = "match"
-        end
-        if not isMulti then
-            dropdown.openSingleMenu(
-                window,
-                trigger,
-                titleText,
-                "drop_" .. flag,
-                self._options,
-                function() return tostring(registry:get(flag) or "") end,
-                function(opt) registry:set(flag, opt) end,
-                isNestedInPopup,
-                menuResolved
-            )
-            return
-        end
-
-        local isLegacy = (resolved.menuStyle == "legacy")
-        local showSearch = if resolved.search == "always"
-            then true
-            elseif resolved.search == "none" or resolved.search == false then false
-            else (#self._options >= 4)
-        local showBulk = (resolved.bulk ~= "none" and resolved.bulk ~= false)
-        local rowH = if resolved.rowHeight == "standard" then 34 else 30
-        local maxVisible = if typeof(resolved.menuHeight) == "number" then resolved.menuHeight else 5
-        local visibleRows = math.min(maxVisible, math.max(1, #self._options))
-        local menuW = computeMenuWidth(window, trigger, resolved)
-        local padVal = 6
-        local extraH = (if showSearch then 34 else 0) + (if showBulk then 26 else 0)
-        local popH = padVal * 2 + extraH + (visibleRows * rowH) + math.max(0, visibleRows - 1) * 2
-        local menuRadius = if isLegacy then dropdown.LegacyMenuDefaults.multi.cornerRadius else (if resolved.menuRadius == "none" then 0 else 8)
-        local menuGap = if isLegacy then dropdown.LegacyMenuDefaults.multi.gap else 4
-        local dur = if isLegacy then dropdown.LegacyMenuDefaults.multi.duration else cs.resolveDuration(resolved)
-        local easeStyleName, easeDirName = cs.resolveEasing(resolved)
-        local easeStyle = (Enum.EasingStyle :: any)[easeStyleName] or Enum.EasingStyle.Sine
-        local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
-
-        local keyConn: RBXScriptConnection? = nil
-        local dragCleanup: (() -> ())? = nil
-        local function cleanupMulti()
-            if keyConn then
-                keyConn:Disconnect()
-                keyConn = nil
-            end
-            if dragCleanup then
-                dragCleanup()
-                dragCleanup = nil
-            end
-            self._rerenderPriority = nil
-        end
-
-        window._popover:Open(titleText, trigger, "multi_" .. flag, menuW, popH, function(body)
-            local filterBox: TextBox? = nil
-            if showSearch then
-                filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
-            end
-
-            local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
-            local focusIdx = 0
-            local suppressClick = false
-            local dragStops: { () -> () } = {}
-            local rerender: (() -> ())? = nil
-
-            local function syncRows()
-                local current = registry:get(flag)
-                local priorityNow = normalizePriority(current, self._options)
-                for idx, item in ipairs(rowItems) do
-                    local selected = typeof(current) == "table" and table.find(current, item.opt) ~= nil
-                    local isFocused = (idx == focusIdx)
-                    if selected then
-                        item.btn.BackgroundColor3 = tb:get("selected")
-                        item.btn.BackgroundTransparency = 0
-                    elseif isFocused then
-                        item.btn.BackgroundColor3 = tb:get("hover")
-                        item.btn.BackgroundTransparency = 0.45
-                    else
-                        item.btn.BackgroundColor3 = tb:get("hover")
-                        item.btn.BackgroundTransparency = 1
-                    end
-                    item.label.TextColor3 = if selected or isFocused then tb:get("text") else tb:get("muted")
-                    if self._isPriority then
-                        local rank = table.find(priorityNow, item.opt)
-                        item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
-                    end
-                    if item.ringStroke then
-                        item.ringStroke.Color = if selected then tb:get("text") else tb:get("muted")
-                        item.ringStroke.Transparency = if selected then 0.1 else 0.45
-                    end
-                    if item.dot then
-                        item.dot.Visible = selected
-                        item.dot.BackgroundColor3 = tb:get("text")
-                        item.dot.BackgroundTransparency = if selected then 0 else 1
-                    end
-                end
-            end
-
-            if showBulk then
-                local bulkBar = instance.create("Frame", {
-                    Name = "BulkActions",
-                    Size = UDim2.new(1, 0, 0, 22),
-                    BackgroundTransparency = 1,
-                    LayoutOrder = 2,
-                    ZIndex = 65,
-                    Parent = body,
-                })
-                local selAllBtn = instance.create("TextButton", {
-                    Name = "SelectAllBtn",
-                    Text = "Select All",
-                    AutoButtonColor = false,
-                    Font = Enum.Font.Gotham,
-                    TextSize = 10,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromScale(0.5, 1),
-                    Position = UDim2.fromOffset(4, 0),
-                    ZIndex = 66,
-                    Parent = bulkBar,
-                })
-                tb:bind(selAllBtn, "TextColor3", "muted")
-                selAllBtn.MouseButton1Click:Connect(function()
-                    local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
-                    for _, option in ipairs(self._options) do
-                        if not table.find(nextList, option) then table.insert(nextList, option) end
-                    end
-                    registry:set(flag, nextList)
-                    if self._isPriority and rerender then rerender() else syncRows() end
-                end)
-
-                local clrAllBtn = instance.create("TextButton", {
-                    Name = "ClearAllBtn",
-                    Text = "Clear All",
-                    AutoButtonColor = false,
-                    Font = Enum.Font.Gotham,
-                    TextSize = 10,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Right,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(0.5, -4, 1, 0),
-                    Position = UDim2.fromScale(0.5, 0),
-                    ZIndex = 66,
-                    Parent = bulkBar,
-                })
-                tb:bind(clrAllBtn, "TextColor3", "muted")
-                clrAllBtn.MouseButton1Click:Connect(function()
-                    registry:set(flag, {})
-                    if self._isPriority and rerender then rerender() else syncRows() end
-                end)
-            end
-
-            local optsHolder = instance.create("Frame", {
-                Name = "OptionsList",
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                LayoutOrder = 3,
-                ZIndex = 65,
-                Parent = body,
-            })
-            optsHolder.ClipsDescendants = true
-            local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
-
-            local function toggleOption(opt: string)
-                local cur = registry:get(flag)
-                local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
-                local existing = table.find(nextList, opt)
-                if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
-                registry:set(flag, nextList)
-                if self._isPriority and rerender then rerender() else syncRows() end
-            end
-
-            rerender = function()
-                if dragCleanup then dragCleanup(); dragCleanup = nil end
-                table.clear(dragStops)
-                table.clear(rowItems)
-                focusIdx = 0
-                for _, ch in ipairs(optsHolder:GetChildren()) do
-                    if ch:IsA("GuiObject") then ch:Destroy() end
-                end
-                local q = if filterBox then filterBox.Text:lower() else ""
-                local current = registry:get(flag)
-
-                local orderedOptions = {}
-                local priority = normalizePriority(current, self._options)
-                if self._isPriority then
-                    for _, opt in ipairs(priority) do table.insert(orderedOptions, opt) end
-                    for _, opt in ipairs(self._options) do if not table.find(priority, opt) then table.insert(orderedOptions, opt) end end
-                else orderedOptions = self._options end
-                for idx, opt in ipairs(orderedOptions) do
-                    if q == "" or opt:lower():find(q, 1, true) then
-                        local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
-                        local optBtn = instance.create("TextButton", {
-                            Name = "Opt_" .. tostring(idx),
-                            Text = "",
-                            AutoButtonColor = false,
-                            BackgroundColor3 = if selected then tb:get("selected") else tb:get("hover"),
-                            BackgroundTransparency = if selected then 0 else 1,
-                            Size = UDim2.new(1, 0, 0, rowH),
-                            LayoutOrder = idx,
-                            ZIndex = 66,
-                            Parent = optsHolder,
-                        }) :: TextButton
-                        instance.corner(optBtn, 6)
-                        instance.padding(optBtn, 0, 8, 0, 8)
-
-                        local showRadio = not self._isPriority and (resolved.indicator ~= "none" and resolved.indicator ~= false)
-                        local ringStroke: UIStroke? = nil
-                        local dot: Frame? = nil
-                        if showRadio then
-                            local _, st, d = buildRadioIndicator(optBtn, tb, selected, 67)
-                            ringStroke = st
-                            dot = d
-                        end
-
-                        local oLbl = instance.create("TextLabel", {
-                            Name = "OptLabel",
-                            Text = if self._isPriority and selected then tostring(table.find(priority, opt)) .. ". " .. opt else opt,
-                            Font = Enum.Font.Gotham,
-                            TextSize = 11,
-                            TextColor3 = if selected then tb:get("text") else tb:get("muted"),
-                            TextXAlignment = Enum.TextXAlignment.Left,
-                            TextTruncate = Enum.TextTruncate.AtEnd,
-                            BackgroundTransparency = 1,
-                            Size = UDim2.new(1, if showRadio then -18 else 0, 1, 0),
-                            ZIndex = 67,
-                            Parent = optBtn,
-                        }) :: TextLabel
-
-                        table.insert(rowItems, { opt = opt, btn = optBtn, label = oLbl, ringStroke = ringStroke, dot = dot })
-                        local myVIdx = #rowItems
-
-                        optBtn.MouseEnter:Connect(function()
-                            focusIdx = myVIdx
-                            syncRows()
-                        end)
-                        optBtn.MouseLeave:Connect(function()
-                            if focusIdx == myVIdx then
-                                focusIdx = 0
-                                syncRows()
-                            end
-                        end)
-                        optBtn.MouseButton1Click:Connect(function()
-                            if self._isPriority and suppressClick then
-                                suppressClick = false
-                                return
-                            end
-                            toggleOption(opt)
-                        end)
-
-                        if self._isPriority then
-                            local dragConns: { RBXScriptConnection } = {}
-                            local dragging = false
-                            local moved = false
-                            local activeInput: InputObject? = nil
-                            local startY = 0
-                            local workingOrder: { string } = {}
-                            local manualLayout = false
-                            local targetPositions: { [TextButton]: UDim2 } = {}
-
-                            local function stopDrag()
-                                for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
-                                table.clear(dragConns)
-                                for _, item in ipairs(rowItems) do runtime.cancelTweens(item.btn, { Position = true }) end
-                                optsLayout.Parent = optsHolder
-                                manualLayout = false
-                                dragging = false
-                                activeInput = nil
-                            end
-
-                            local function updateRanks(order: { string })
-                                for _, item in ipairs(rowItems) do
-                                    local rank = table.find(order, item.opt)
-                                    item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
-                                end
-                            end
-
-                            local function beginDrag(input: InputObject)
-                                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
-                                local current = registry:get(flag)
-                                workingOrder = normalizePriority(current, self._options)
-                                if not table.find(workingOrder, opt) then return end
-                                table.clear(targetPositions)
-                                dragging = false
-                                moved = false
-                                activeInput = input
-                                startY = input.Position.Y
-
-                                local function finish()
-                                    if not activeInput then return end
-                                    local didMove = moved
-                                    stopDrag()
-                                    if didMove then
-                                        local committed = normalizePriority(workingOrder, self._options)
-                                        local existing = normalizePriority(registry:get(flag), self._options)
-                                        if table.concat(committed, "\0") ~= table.concat(existing, "\0") then
-                                            registry:set(flag, committed)
-                                        end
-                                    end
-                                end
-
-                                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(changed)
-                                    if not activeInput then return end
-                                    if changed.UserInputType ~= Enum.UserInputType.MouseMovement and changed ~= activeInput then return end
-                                    local y = changed.Position.Y
-                                    if not dragging and math.abs(y - startY) < 6 then return end
-                                    dragging = true
-                                    moved = true
-                                    suppressClick = true
-                                    if not manualLayout then
-                                        optsLayout.Parent = nil
-                                        manualLayout = true
-                                    end
-                                    local top = optsHolder.AbsolutePosition.Y
-                                    local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
-                                    local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
-                                    optBtn.Position = UDim2.fromOffset(0, clampedY - top)
-
-                                    local visibleSelected = {}
-                                    for _, item in ipairs(rowItems) do
-                                        if table.find(workingOrder, item.opt) then table.insert(visibleSelected, item.opt) end
-                                    end
-                                    local target = 1
-                                    for index, option in ipairs(visibleSelected) do
-                                        local item = nil
-                                        for _, candidate in ipairs(rowItems) do
-                                            if candidate.opt == option then item = candidate; break end
-                                        end
-                                        if item and item.btn ~= optBtn and clampedY > item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y * 0.5 then target = index + 1 end
-                                    end
-                                    local currentIndex = table.find(visibleSelected, opt)
-                                    if currentIndex and target ~= currentIndex then
-                                        table.remove(visibleSelected, currentIndex)
-                                        target = math.clamp(target, 1, #visibleSelected + 1)
-                                        table.insert(visibleSelected, target, opt)
-                                        local cursor = 0
-                                        for index, option in ipairs(workingOrder) do
-                                            if table.find(visibleSelected, option) then
-                                                cursor += 1
-                                                workingOrder[index] = visibleSelected[cursor]
-                                            end
-                                        end
-                                        updateRanks(workingOrder)
-                                        local orderedItems = {}
-                                        for _, option in ipairs(workingOrder) do
-                                            for _, item in ipairs(rowItems) do
-                                                if item.opt == option then table.insert(orderedItems, item); break end
-                                            end
-                                        end
-                                        for _, item in ipairs(rowItems) do
-                                            if not table.find(workingOrder, item.opt) then table.insert(orderedItems, item) end
-                                        end
-                                        for index, item in ipairs(orderedItems) do
-                                            item.btn.LayoutOrder = index
-                                            local targetPosition = UDim2.fromOffset(0, (index - 1) * (rowH + 2))
-                                            if item.btn ~= optBtn then
-                                                if targetPositions[item.btn] ~= targetPosition then
-                                                    targetPositions[item.btn] = targetPosition
-                                                    runtime.cancelTweens(item.btn, { Position = true })
-                                                    runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPosition }, window._animations)
-                                                end
-                                            end
-                                        end
-                                    end
-                                end))
-                                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
-                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then
-                                        local wasDragging = dragging
-                                        if wasDragging then
-                                            local finalIndex = 1
-                                            local visibleRank = 0
-                                            for _, option in ipairs(workingOrder) do
-                                                for _, visibleItem in ipairs(rowItems) do
-                                                    if visibleItem.opt == option then
-                                                        visibleRank += 1
-                                                        if option == opt then finalIndex = visibleRank end
-                                                        break
-                                                    end
-                                                end
-                                            end
-                                            local snapPosition = UDim2.fromOffset(0, (finalIndex - 1) * (rowH + 2))
-                                            local committed = normalizePriority(workingOrder, self._options)
-                                            local existing = normalizePriority(registry:get(flag), self._options)
-                                            for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
-                                            table.clear(dragConns)
-                                            dragging = false
-                                            activeInput = nil
-                                            runtime.cancelTweens(optBtn, { Position = true })
-                                            local snap = runtime.tween(optBtn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = snapPosition }, window._animations)
-                                            local function finishLayout()
-                                                optsLayout.Parent = optsHolder
-                                                manualLayout = false
-                                                if table.concat(committed, "\0") ~= table.concat(existing, "\0") then registry:set(flag, committed) end
-                                            end
-                                            if snap then snap.Completed:Connect(finishLayout) else finishLayout() end
-                                        else
-                                            finish()
-                                        end
-                                    end
-                                end))
-                                table.insert(dragStops, stopDrag)
-                                dragCleanup = function()
-                                    for _, stop in ipairs(dragStops) do stop() end
-                                end
-                            end
-
-                            optBtn.InputBegan:Connect(function(input)
-                                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then beginDrag(input) end
-                            end)
-                        end
-                    end
-                end
-
-                if #rowItems == 0 then
-                    local empty = instance.create("TextLabel", {
-                        Name = "EmptyState",
-                        Text = "No matching options",
-                        Font = Enum.Font.Gotham,
-                        TextSize = 11,
-                        TextColor3 = tb:get("muted"),
-                        TextXAlignment = Enum.TextXAlignment.Left,
-                        BackgroundTransparency = 1,
-                        Size = UDim2.new(1, 0, 0, rowH),
-                        ZIndex = 66,
-                        Parent = optsHolder,
-                    })
-                    instance.padding(empty, 0, 8, 0, 8)
-                end
-            end
-            self._rerenderPriority = rerender
-
-            if filterBox then
-                filterBox:GetPropertyChangedSignal("Text"):Connect(function() if rerender then rerender() end end)
-            end
-            if rerender then rerender() end
-
-            if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
-                keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
-                    if not window._popover:CanInteract(body) then return end
-                    local owner = runtime.focusedBox()
-                    if owner and owner ~= filterBox then return end
-                    if owner and input.KeyCode == Enum.KeyCode.Escape then
-                        owner:ReleaseFocus()
-                        window._popover:CloseTop()
-                        return
-                    end
-                    if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
-                    if input.UserInputType ~= Enum.UserInputType.Keyboard or #rowItems == 0 then return end
-                    if input.KeyCode == Enum.KeyCode.Down then
-                        focusIdx = if focusIdx >= #rowItems then 1 else focusIdx + 1
-                        syncRows()
-                    elseif input.KeyCode == Enum.KeyCode.Up then
-                        focusIdx = if focusIdx <= 1 then #rowItems else focusIdx - 1
-                        syncRows()
-                    elseif (input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.Space) and focusIdx >= 1 and rowItems[focusIdx] then
-                        toggleOption(rowItems[focusIdx].opt)
-                    end
-                end)
-            end
-        end, cleanupMulti, {
-            hideHeader = true,
-            nested = isNestedInPopup,
-            hideScrollbar = (resolved.scrollbar == "none" or resolved.scrollbar == false),
-            dimTransparency = 0.82,
-            duration = dur,
-            animType = if isLegacy then "slide" else "scale",
-            scaleFade = not isLegacy,
-            easingStyle = easeStyle,
-            easingDirection = easeDir,
-            surfaceToken = if resolved.menuSurface == "match" then "panel" else "pop",
-            padding = padVal,
-            gap = menuGap,
-            placement = "adaptive_below",
-            cornerRadius = menuRadius,
-        })
-    end
-
-    trigger.MouseButton1Click:Connect(openPopover)
-
-    instance.own(row, registry:on(flag, function(val, old, meta)
-        paintTrigger()
-        if self._isPriority and self._rerenderPriority then self._rerenderPriority() end
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(row, tb:onChange(function()
-        paintTrigger()
-    end))
-
-    paintTrigger()
-    return self
-end
-
--- Preserves still-valid selections when updating available options
-function dropdown:Refresh(newOptions: { string })
-    local popup = self._window._popover
-    if popup._anchor == self._trigger then popup:Close() end
-    self._options = table.clone(newOptions or {})
-    local reg = self._window._registry
-    local current = reg:get(self._flag)
-    local preserved: any
-    if self._isMulti then
-        preserved = {}
-        if typeof(current) == "table" then
-            for _, item in ipairs(current) do
-                if table.find(self._options, item) then
-                    table.insert(preserved, item)
-                end
-            end
-        end
-    else
-        if typeof(current) == "string" and current ~= "" and table.find(self._options, current) then
-            preserved = current
-        else
-            preserved = ""
-        end
-    end
-
-    if self._isPriority then preserved = normalizePriority(preserved, self._options) end
-
-    local spec = reg:getSpec(self._flag)
-    spec.options = self._options
-    spec.default = if self._isMulti then {} else (self._options[1] or "")
-    -- Validate against the new options while the previous value is still
-    -- observable. Re-registering first would swallow the change notification.
-    reg:set(self._flag, preserved)
-end
-
-function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, if self._isPriority then normalizePriority(val, self._options) else val, silent) end
-function dropdown:Get(): any
-    local value = self._window._registry:get(self._flag)
-    return if self._isPriority then table.clone(normalizePriority(value, self._options)) else value
-end
-
-return dropdown
-end
-
-__getNode("src/components/dualSlider")
-__modules["src/components/dualSlider"] = function(script, require)
--- src/components/dualSlider.lua
--- SubUI V19 stacked dual range slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Rail + Twin Inputs)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
-
-local dualSlider = {}
-dualSlider.__index = dualSlider
-
-function dualSlider.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "slider", props)
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
-    local titleText = props.Title or props.title or props.Name or props.name or "Range"
-    local min = tonumber(props.Min or props.min) or 0
-    local max = tonumber(props.Max or props.max) or 100
-    if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
-    if step <= 0 then step = 0 end
-    local unit = props.Unit or props.unit or ""
-    local defaultVal = props.Default or props.default or { min, max }
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = "dual",
-        default = defaultVal,
-        min = min,
-        max = max,
-        step = step,
-        unit = unit,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        stacked = true,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        adaptiveField = false,
-    })
-
-    local dualBoxW = 40 + 10 + 40
-    local thumbD = 16
-    local halfThumb = 8
-
-    local trackRow = instance.create("Frame", {
-        Name = "TrackRow",
-        Size = UDim2.new(1, 0, 0, 24),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = rowMeta.controlSlot,
-    }) :: Frame
-
-    local track = instance.create("TextButton", {
-        Name = "Track",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, -(dualBoxW + 8), 1, 0),
-        Position = UDim2.fromOffset(0, 0),
-        Parent = trackRow,
-    })
-
-    local rail = instance.create("Frame", {
-        Name = "Rail",
-        Position = UDim2.new(0, halfThumb, 0.5, -2),
-        Size = UDim2.new(1, -(halfThumb * 2), 0, 5),
-        BackgroundColor3 = tb:get("rail"),
-        BorderSizePixel = 0,
-        Parent = track,
-    })
-    instance.corner(rail, 3)
-
-    local fill = instance.create("Frame", {
-        Name = "Fill",
-        BackgroundColor3 = tb:get("muted"),
-        BorderSizePixel = 0,
-        Size = UDim2.new(0, 0, 1, 0),
-        Parent = rail,
-    })
-    instance.corner(fill, 3)
-
-    local handleMin = instance.create("Frame", {
-        Name = "HandleMin",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(thumbD, thumbD),
-        Position = UDim2.fromScale(0, 0.5),
-        BackgroundColor3 = tb:get("text"),
-        BorderSizePixel = 0,
-        ZIndex = 3,
-        Parent = rail,
-    })
-    instance.corner(handleMin, halfThumb)
-
-    local handleMax = instance.create("Frame", {
-        Name = "HandleMax",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(thumbD, thumbD),
-        Position = UDim2.fromScale(1, 0.5),
-        BackgroundColor3 = tb:get("text"),
-        BorderSizePixel = 0,
-        ZIndex = 3,
-        Parent = rail,
-    })
-    instance.corner(handleMax, halfThumb)
-
-    local dualHolder = instance.create("Frame", {
-        Name = "DualNums",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(dualBoxW, 24),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
-        Parent = trackRow,
-    })
-
-    local minInput = instance.create("TextBox", {
-        Name = "MinInput",
-        Text = "",
-        Font = Enum.Font.GothamMedium,
-        TextSize = style.Text.ComponentName,
-        TextColor3 = tb:get("text"),
-        BackgroundColor3 = tb:get("input"),
-        BorderSizePixel = 0,
-        ClearTextOnFocus = false,
-        Size = UDim2.fromOffset(40, 24),
-        Position = UDim2.fromOffset(0, 0),
-        Parent = dualHolder,
-    }) :: TextBox
-    instance.corner(minInput, style.Radii.Input)
-    tb:bind(minInput, "BackgroundColor3", "input")
-    tb:bind(minInput, "TextColor3", "text")
-
-    local dash = instance.create("TextLabel", {
-        Text = "-",
-        Font = Enum.Font.Gotham,
-        TextSize = style.Text.Description,
-        TextColor3 = tb:get("muted"),
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(40, 0),
-        Size = UDim2.fromOffset(10, 24),
-        Parent = dualHolder,
-    })
-    tb:bind(dash, "TextColor3", "muted")
-
-    local maxInput = instance.create("TextBox", {
-        Name = "MaxInput",
-        Text = "",
-        Font = Enum.Font.GothamMedium,
-        TextSize = style.Text.ComponentName,
-        TextColor3 = tb:get("text"),
-        BackgroundColor3 = tb:get("input"),
-        BorderSizePixel = 0,
-        ClearTextOnFocus = false,
-        Size = UDim2.fromOffset(40, 24),
-        Position = UDim2.fromOffset(50, 0),
-        Parent = dualHolder,
-    }) :: TextBox
-    instance.corner(maxInput, style.Radii.Input)
-    tb:bind(maxInput, "BackgroundColor3", "input")
-    tb:bind(maxInput, "TextColor3", "text")
-
-    local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
-        _row = rowMeta.row,
-        _rowMeta = rowMeta,
-        _head = rowMeta.topRow,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _min = min,
-        _max = max,
-        _step = step,
-        _unit = unit,
-        _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, dualSlider)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
-        end)
-    end
-
-    local function snap(v: number): number
-        local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
-        return math.clamp(stepped, min, max)
-    end
-
-    local uis = runtime.UserInputService
-    local activeIndex: number? = nil
-    local activeInput: InputObject? = nil
-    local pendingOverlap = false
-    local overlapStartX = 0
-    local grabOffset = 0
-    local dragConns: { RBXScriptConnection } = {}
-
-    local function paintPalette(animated: boolean)
-        local isLight = cs.isLightTheme(tb)
-        rail.BackgroundColor3 = tb:get("rail")
-        fill.BackgroundColor3 = cs.resolveColor(tb, nil, "muted", if isLight then -0.08 else -0.05)
-        local restThumb = cs.resolveColor(tb, nil, "text", if isLight then 0.08 else -0.06)
-        local brightThumb = if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255)
-        runtime.tween(handleMin, tweenInfo, { BackgroundColor3 = if activeIndex == 1 then brightThumb else restThumb }, animated and window._animations)
-        runtime.tween(handleMax, tweenInfo, { BackgroundColor3 = if activeIndex == 2 then brightThumb else restThumb }, animated and window._animations)
-        handleMin.ZIndex = if activeIndex == 1 then 4 else 3
-        handleMax.ZIndex = if activeIndex == 2 then 4 else 3
-    end
-
-    local function updateDisplay(val: { number }, animated: boolean?)
-        local a, b = val[1], val[2]
-        local span = math.max(1e-6, max - min)
-        local pA = math.clamp((a - min) / span, 0, 1)
-        local pB = math.clamp((b - min) / span, 0, 1)
-        if not activeIndex and animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Slider, {
-                Position = UDim2.fromScale(pA, 0),
-                Size = UDim2.new(pB - pA, 0, 1, 0),
-            }, true)
-            runtime.tween(handleMin, runtime.Presets.Slider, { Position = UDim2.fromScale(pA, 0.5) }, true)
-            runtime.tween(handleMax, runtime.Presets.Slider, { Position = UDim2.fromScale(pB, 0.5) }, true)
-        else
-            runtime.cancelTweens(fill, {Position = true, Size = true})
-            runtime.cancelTweens(handleMin, {Position = true})
-            runtime.cancelTweens(handleMax, {Position = true})
-            fill.Position = UDim2.fromScale(pA, 0)
-            fill.Size = UDim2.new(pB - pA, 0, 1, 0)
-            handleMin.Position = UDim2.fromScale(pA, 0.5)
-            handleMax.Position = UDim2.fromScale(pB, 0.5)
-        end
-        minInput.Text = tostring(a)
-        maxInput.Text = tostring(b)
-    end
-
-    local function stopDrag()
-        if not activeIndex and not pendingOverlap then return end
-        activeIndex = nil
-        activeInput = nil
-        pendingOverlap = false
-        grabOffset = 0
-        for _, c in ipairs(dragConns) do
-            pcall(function() c:Disconnect() end)
-        end
-        table.clear(dragConns)
-        paintPalette(true)
-    end
-
-    local function valueFromX(x: number): number
-        local absX = rail.AbsolutePosition.X
-        local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
-        return snap(min + pct * (max - min))
-    end
-
-    local applyDrag = runtime.frameThrottle(function(x: number)
-        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        if pendingOverlap then
-            if math.abs(x - overlapStartX) < 2 then return end
-            activeIndex = if x < overlapStartX then 1 else 2
-            pendingOverlap = false
-            paintPalette(true)
-        end
-        if not activeIndex then return end
-        local cur = registry:get(flag)
-        local nextVal = { cur[1], cur[2] }
-        local v = valueFromX(x)
-        if activeIndex == 1 then
-            nextVal[1] = math.min(v, nextVal[2])
-        else
-            nextVal[2] = math.max(v, nextVal[1])
-        end
-        registry:set(flag, nextVal)
-    end)
-
-    local function bindDragListeners(input: InputObject)
-        activeInput = input
-        if not uis then return end
-        table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
-            if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                stopDrag()
-            end
-        end))
-        table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
-            if not activeIndex and not pendingOverlap then return end
-            if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
-                applyDrag(chgInp.Position.X)
-            end
-        end))
-        if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
-            table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
-        end
-    end
-
-    track.InputBegan:Connect(function(input)
-        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            stopDrag()
-            local cur = registry:get(flag)
-            local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
-            local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
-            if cur[1] == cur[2] and math.abs(input.Position.X - c1) <= 10 then
-                pendingOverlap = true
-                overlapStartX = input.Position.X
-                grabOffset = input.Position.X - c1
-                activeIndex = 1
-                paintPalette(true)
-                bindDragListeners(input)
-                return
-            end
-            pendingOverlap = false
-            local v = valueFromX(input.Position.X)
-            activeIndex = if math.abs(v - cur[1]) <= math.abs(v - cur[2]) then 1 else 2
-            local chosenCenter = if activeIndex == 1 then c1 else c2
-            grabOffset = if math.abs(input.Position.X - chosenCenter) <= halfThumb then (input.Position.X - chosenCenter) else 0
-            paintPalette(true)
-            bindDragListeners(input)
-            applyDrag(input.Position.X)
-        end
-    end)
-
-    instance.own(rowMeta.row, stopDrag)
-
-    minInput.FocusLost:Connect(function()
-        local cur = registry:get(flag)
-        local n = tonumber((minInput.Text:gsub("%s+", "")))
-        if n then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) else updateDisplay(cur) end
-    end)
-    maxInput.FocusLost:Connect(function()
-        local cur = registry:get(flag)
-        local n = tonumber((maxInput.Text:gsub("%s+", "")))
-        if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
-    end)
-
-    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
-        updateDisplay(val, not (meta and meta.silentCallback))
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(rowMeta.row, tb:onChange(function()
-        paintPalette(false)
-    end))
-
-    paintPalette(false)
-    updateDisplay(registry:get(flag), false)
-    return self
-end
-
-function dualSlider:Set(val: { number }, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function dualSlider:Get(): { number } return self._window._registry:get(self._flag) end
-
-return dualSlider
-end
-
-__getNode("src/components/favoritesView")
-__modules["src/components/favoritesView"] = function(script, require)
--- src/components/favoritesView.lua
--- Extracted Favorites workspace renderer (empty state + synchronized live control clones)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-
-local favoritesView = {}
-
-function favoritesView.render(win: any)
-    local tb = win._themeBinder
-    for _, ch in ipairs(win._favPage:GetChildren()) do
-        if ch:IsA("GuiObject") then ch:Destroy() end
-    end
-
-    local pageHeader = instance.create("Frame", {
-        Name = "PageHeader",
-        Size = UDim2.new(1, 0, 0, 38),
-        BackgroundTransparency = 1,
-        LayoutOrder = 0,
-        Parent = win._favPage,
-    })
-    local crumb = instance.create("TextLabel", {
-        Text = "Workspace",
-        Font = Enum.Font.Gotham,
-        TextSize = style.Text.Description,
-        TextColor3 = tb:get("muted"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 14),
-        Parent = pageHeader,
-    })
-    tb:bind(crumb, "TextColor3", "muted")
-    local pgTitle = instance.create("TextLabel", {
-        Text = "Favorites",
-        Font = Enum.Font.GothamBold,
-        TextSize = style.Text.PopupTitle,
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 15),
-        Size = UDim2.new(1, 0, 0, 20),
-        Parent = pageHeader,
-    })
-    tb:bind(pgTitle, "TextColor3", "text")
-
-    local pinnedList = {}
-    for _, entry in ipairs(win:_orderedEntries()) do
-        if entry.flag and win._pins[entry.flag] then
-            table.insert(pinnedList, entry)
-        end
-    end
-
-    if #pinnedList == 0 then
-        local emptyCard = instance.create("Frame", {
-            Name = "EmptyState",
-            Size = UDim2.new(1, 0, 0, 154),
-            BackgroundColor3 = tb:get("panel"),
-            BackgroundTransparency = style.Alpha.Panel,
-            BorderSizePixel = 0,
-            LayoutOrder = 1,
-            Parent = win._favPage,
-        })
-        instance.corner(emptyCard, style.Radii.Panel)
-        tb:bind(emptyCard, "BackgroundColor3", "panel")
-
-        local iconBadge = instance.create("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0),
-            Position = UDim2.new(0.5, 0, 0, 28),
-            Size = UDim2.fromOffset(38, 38),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Parent = emptyCard,
-        })
-        instance.corner(iconBadge, style.Radii.Pill)
-        tb:bind(iconBadge, "BackgroundColor3", "input")
-
-        local starIcon = icons._render("Standard", "star", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(18, 18),
-            Parent = iconBadge,
-        })
-        if starIcon then tb:bind(starIcon, "ImageColor3", "muted") end
-
-        local esTitle = instance.create("TextLabel", {
-            Text = "No favorites yet",
-            Font = Enum.Font.GothamBold,
-            TextSize = style.Text.PopupTitle,
-            TextColor3 = tb:get("text"),
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 76),
-            Size = UDim2.new(1, 0, 0, 18),
-            Parent = emptyCard,
-        })
-        tb:bind(esTitle, "TextColor3", "text")
-
-        local esSub = instance.create("TextLabel", {
-            Text = "Hover over a control and select its star to add it here.",
-            Font = Enum.Font.Gotham,
-            TextSize = style.Text.Description,
-            TextColor3 = tb:get("muted"),
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 98),
-            Size = UDim2.new(1, 0, 0, 16),
-            Parent = emptyCard,
-        })
-        tb:bind(esSub, "TextColor3", "muted")
-        return
-    end
-
-    local card = instance.create("Frame", {
-        Name = "FavoritesPanel",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
-        BorderSizePixel = 0,
-        LayoutOrder = 1,
-        Parent = win._favPage,
-    })
-    instance.corner(card, style.Radii.Panel)
-    instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
-    instance.list(card, { Padding = UDim.new(0, style.Layout.ControlGap) })
-    tb:bind(card, "BackgroundColor3", "panel")
-
-    local hdr = instance.create("TextLabel", {
-        Text = "Favorites",
-        Font = Enum.Font.GothamBold,
-        TextSize = style.Text.PopupTitle,
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 26),
-        Parent = card,
-    })
-    tb:bind(hdr, "TextColor3", "text")
-
-    for favIdx, entry in ipairs(pinnedList) do
-        local renderedLive = false
-        if entry.props and entry.group and entry.group._buildLiveClone then
-            local cloneHolder = instance.create("Frame", {
-                Name = "FavLiveItem",
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                LayoutOrder = favIdx,
-                Parent = card,
-            })
-            local ok, cloned = pcall(function()
-                return entry.group:_buildLiveClone(cloneHolder, entry.kind, entry.props)
-            end)
-            if ok and cloned and cloned._row then
-                renderedLive = true
-                if cloned._rowMeta and cloned._rowMeta.favBtn then
-                    local rMeta = cloned._rowMeta
-                    if rMeta.setFavorited then
-                        rMeta.setFavorited(true)
-                    end
-                    rMeta.favBtn.MouseButton1Click:Connect(function()
-                        win._pins[entry.flag] = nil
-                        if entry._syncStar then entry._syncStar() end
-                        if win._configManager then win._configManager:MarkDirty() end
-                        win:_renderFavorites()
-                    end)
-                end
-            elseif cloneHolder and cloneHolder.Parent then
-                cloneHolder:Destroy()
-            end
-        end
-
-        if not renderedLive then
-            local jumpRow = instance.create("TextButton", {
-                Text = "",
-                BackgroundColor3 = tb:get("row"),
-                Size = UDim2.new(1, 0, 0, 38),
-                Parent = card,
-            })
-            instance.corner(jumpRow, 5)
-            instance.padding(jumpRow, 0, 10, 0, 10)
-            instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return win._animations end)
-
-            local lbl = instance.create("TextLabel", {
-                Text = entry.label,
-                Font = Enum.Font.GothamMedium,
-                TextSize = style.Text.ComponentName,
-                TextColor3 = tb:get("text"),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromScale(0.65, 1),
-                Parent = jumpRow,
-            })
-            tb:bind(lbl, "TextColor3", "text")
-
-            local tabLbl = instance.create("TextLabel", {
-                Text = entry.tab._name .. " >",
-                Font = Enum.Font.Gotham,
-                TextSize = style.Text.Description,
-                TextColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Right,
-                BackgroundTransparency = 1,
-                Position = UDim2.fromScale(0.65, 0),
-                Size = UDim2.fromScale(0.35, 1),
-                Parent = jumpRow,
-            })
-            tb:bind(tabLbl, "TextColor3", "muted")
-
-            jumpRow.MouseButton1Click:Connect(function()
-                local ancestor = entry.group
-                while ancestor do
-                    ancestor:SetFolded(false)
-                    ancestor = ancestor._parentGroup
-                end
-                entry.tab:Select()
-            end)
-        end
-    end
-end
-
-return favoritesView
-end
-
-__getNode("src/components/group")
-__modules["src/components/group"] = function(script, require)
--- src/components/group.lua
--- Scaled V18 collapsible card panel (11px padding, 30px header, Lucide & rbxassetid icon support)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-
-local button = require(script.Parent.button)
-local toggle = require(script.Parent.toggle)
-local checkbox = require(script.Parent.checkbox)
-local segmented = require(script.Parent.segmented)
-local inputCtrl = require(script.Parent.input)
-local display = require(script.Parent.display)
-local slider = require(script.Parent.slider)
-local dualSlider = require(script.Parent.dualSlider)
-local dropdown = require(script.Parent.dropdown)
-local colorpicker = require(script.Parent.colorpicker)
-local keybind = require(script.Parent.keybind)
-local paragraph = require(script.Parent.paragraph)
-local console = require(script.Parent.console)
-
-local componentDescriptor = require(utility.componentDescriptor)
-local lifecycle = require(utility.lifecycle)
-local stackContainer = require(script.Parent.container)
-local radioGroup = require(script.Parent.radioGroup)
-local checkboxGroup = require(script.Parent.checkboxGroup)
-local autocomplete = require(script.Parent.autocomplete)
-local imageViewer = require(script.Parent.imageViewer)
-local tagInput = require(script.Parent.tagInput)
-local review = require(script.Parent.reviewTools)
-local group = {}
-group.__index = group
-
-local function normalizeColumn(value: any): string?
-    if typeof(value) ~= "string" then return nil end
-    local key = string.lower(value)
-    if key == "left" then return "Left" end
-    if key == "right" then return "Right" end
-    if key == "auto" then return "Auto" end
-    if key == "full" then return "Full" end
-    return nil
-end
-
-function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any)
-    local props: { [string]: any } = if typeof(propsOrTitle) == "string"
-        then { Title = propsOrTitle, Icon = optionalIcon }
-        else (propsOrTitle or {})
-    local window = parentTab._window
-    local tb = window._themeBinder
-    local titleText = props.Title or props.title or props.Name or props.name or "Group"
-    local iconInput = props.Icon or props.icon
-    local isCustomIcon = icons.isCustomAsset(iconInput)
-
-    local targetColumn = parentTab:_nextStack(props.Column or props.column)
-
-    local panel = instance.create("Frame", {
-        Name = titleText .. "_Panel",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
-        BorderSizePixel = 0,
-        Parent = targetColumn,
-    })
-    instance.corner(panel, style.Radii.Panel)
-    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
-    instance.list(panel, { Padding = UDim.new(0, 6) })
-    tb:bind(panel, "BackgroundColor3", "panel")
-
-    local header = instance.create("TextButton", {
-        Name = "Header",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
-        LayoutOrder = 1,
-        Parent = panel,
-    })
-    instance.corner(header, style.Radii.Control)
-    instance.padding(header, 0, 6, 0, 6)
-
-    local groupIcon = icons.create(iconInput, {
-        Name = "GroupIcon",
-        Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 0, 0.5, -7),
-        Parent = header,
-    })
-    if groupIcon and not isCustomIcon then
-        tb:bind(groupIcon, "ImageColor3", "muted")
-    end
-
-    local headerLabel = instance.create("TextLabel", {
-        Name = "HeaderLabel",
-        Text = titleText,
-        Font = Enum.Font.GothamBold,
-        TextSize = style.Text.GroupTitle,
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if groupIcon then 23 else 0, 0),
-        Size = UDim2.new(1, if groupIcon then -44 else -20, 1, 0),
-        Parent = header,
-    })
-    tb:bind(headerLabel, "TextColor3", "text")
-
-    local chevron = icons.create("chevron-down", {
-        Name = "Chevron",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.new(1, -8, 0.5, 0),
-        Parent = header,
-    })
-    if chevron then
-        tb:bind(chevron, "ImageColor3", "muted")
-    end
-
-    local container = instance.create("Frame", {
-        Name = "ControlsContainer",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        LayoutOrder = 3,
-        Parent = panel,
-    })
-    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
-
-    local self = setmetatable({
-        _tab = parentTab,
-        _window = window,
-        _title = titleText,
-        _columnPref = normalizeColumn(props.Column or props.column) or "Legacy",
-        _panel = panel,
-        _header = header,
-        _panelId = props.PanelId or props.panelId or props.Id or props.id,
-        _container = container,
-        _chevron = chevron,
-        _folded = false,
-        _elements = {},
-    }, group)
-
-    window._panelManager:BindGroup(self, header)
-    if props.Folded or props.folded then self:SetFolded(true) end
-    header.MouseButton1Click:Connect(function()
-        if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
-        self:SetFolded(not self._folded)
-    end)
-
-    return self
-end
-
-function group:Detach(opts: any?)
-    return self._window:DetachGroup(self, opts)
-end
-
-function group:SetColumn(column: string): boolean
-    local normalized = normalizeColumn(column)
-    if not normalized then return false end
-    self._columnPref = normalized
-    self._columnExplicit = true
-    if self._tab and self._tab.Reflow then self._tab:Reflow() end
-    if self._window._configManager then self._window._configManager:MarkDirty() end
-    return true
-end
-
-function group:GetColumn(): string
-    return if self._columnPref == "Legacy" then "Auto" else self._columnPref
-end
-
-function group:CreateContainer(props: { [string]: any }?)
-    return stackContainer.newStack(self, props or {})
-end
-function group:CreateGrid(props: { [string]: any }?)
-    return stackContainer.newGrid(self, props or {})
-end
-
-function group:CreateNote(text: string)
-    return self:CreateParagraph({ Title = "Note", Text = text, Persist = false })
-end
-
-function group:SetFolded(folded: boolean)
-    self._folded = folded
-    self._container.Visible = not folded
-    if self._chevron then
-        runtime.tween(
-            self._chevron,
-            runtime.Presets.Toggle,
-            { Rotation = if folded then -90 else 0 },
-            self._window._animations
-        )
-    end
-end
-
-local function syncGroupOrder(grp: any)
-    for idx, item in ipairs(grp._elements) do
-        if item and item._row then
-            item._row.LayoutOrder = idx
-        end
-    end
-end
-
-function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
-    flag = flag or elem._flag
-    elem._kind = kind
-    table.insert(self._elements, elem)
-    if elem and elem._row then
-        elem._row.LayoutOrder = #self._elements
-        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
-    end
-    if typeof(elem) == "table" then
-        local grp = self
-        if elem.MoveTo == nil then
-            function elem:MoveTo(targetIndex: number)
-                local cur = table.find(grp._elements, elem)
-                if not cur then return end
-                local clamped = math.clamp(math.floor(targetIndex), 1, #grp._elements)
-                if cur == clamped then return end
-                table.remove(grp._elements, cur)
-                table.insert(grp._elements, clamped, elem)
-                syncGroupOrder(grp)
-            end
-        end
-        if elem.MoveToTop == nil then
-            function elem:MoveToTop() elem:MoveTo(1) end
-        end
-        if elem.MoveToBottom == nil then
-            function elem:MoveToBottom() elem:MoveTo(#grp._elements) end
-        end
-        if elem.MoveUp == nil then
-            function elem:MoveUp()
-                local cur = table.find(grp._elements, elem)
-                if cur and cur > 1 then elem:MoveTo(cur - 1) end
-            end
-        end
-        if elem.MoveDown == nil then
-            function elem:MoveDown()
-                local cur = table.find(grp._elements, elem)
-                if cur and cur < #grp._elements then elem:MoveTo(cur + 1) end
-            end
-        end
-        if elem._row and not elem.Destroy then
-            function elem:Destroy() elem._row:Destroy() end
-        end
-        if elem._row and not elem.Remove then
-            function elem:Remove() elem:Destroy() end
-        end
-        if elem.Locked == nil then
-            elem.Locked = false
-        end
-        if elem.Lock == nil then
-            function elem:Lock(reason: string?)
-                elem.Locked = true
-                if elem._cancelPriority then elem._cancelPriority() end
-                if typeof(reason) == "string" and elem._descLabel then
-                    if elem._savedDescText == nil then
-                        elem._savedDescText = elem._descLabel.Text
-                    end
-                    elem._descLabel.Text = reason
-                end
-                if flag and grp._window and grp._window.SetControlDisabled then
-                    grp._window:SetControlDisabled(flag, true)
-                elseif elem._row then
-                    instance.setDisabled(elem._row, true)
-                end
-            end
-        end
-        if elem.Unlock == nil then
-            function elem:Unlock()
-                elem.Locked = false
-                if elem._descLabel and elem._savedDescText ~= nil then
-                    elem._descLabel.Text = elem._savedDescText
-                    elem._savedDescText = nil
-                end
-                if flag and grp._window and grp._window.SetControlDisabled then
-                    grp._window:SetControlDisabled(flag, false)
-                elseif elem._row then
-                    instance.setDisabled(elem._row, false)
-                end
-            end
-        end
-    end
-    return elem
-end
-
-function group:_buildLiveClone(container: Frame, kind: string, props: { [string]: any })
-    local cloneProps = table.clone(props or {})
-    -- Callback and OnActivated are silenced on clone so registry:on / hotkeys don't fire twice
-    cloneProps.Callback = function() end
-    cloneProps.callback = nil
-    cloneProps.OnActivated = nil
-    cloneProps.onActivated = nil
-    cloneProps.Depends = nil
-    cloneProps.depends = nil
-    local liveEntry = if (cloneProps.Flag or cloneProps.flag) then self._window._entriesByFlag[cloneProps.Flag or cloneProps.flag] else nil
-    if liveEntry and liveEntry.elem and liveEntry.elem._options then
-        cloneProps.Options = liveEntry.elem._options
-    end
-    local proxy = {
-        _container = container,
-        _tab = self._tab,
-        _window = self._window,
-        _title = self._title,
-    }
-    if kind == "toggle" then
-        return toggle.new(proxy, cloneProps)
-    elseif kind == "checkbox" then
-        return checkbox.new(proxy, cloneProps)
-    elseif kind == "segmented" then
-        return segmented.new(proxy, cloneProps)
-    elseif kind == "slider" then
-        return slider.new(proxy, cloneProps)
-    elseif kind == "dual" then
-        return dualSlider.new(proxy, cloneProps)
-    elseif kind == "dropdown" or kind == "multi" then
-        return dropdown.new(proxy, cloneProps)
-    elseif kind == "input" or kind == "stepper" then
-        return inputCtrl.new(proxy, cloneProps)
-    elseif kind == "color" then
-        return colorpicker.new(proxy, cloneProps)
-    elseif kind == "keybind" then
-        return keybind.new(proxy, cloneProps)
-    end
-    return nil
-end
-
--- Retain the legacy first identifier, disambiguating only implicit collisions.
-local function controlProps(grp: any, props: any, kind: string)
-    local p = props or {}
-    if p.Flag or p.flag then return p end
-    p = table.clone(p)
-    local base = p.Name or p.name or kind
-    local candidate, n = base, 1
-    while grp._window._registry:getSpec(candidate) or grp._window._entriesByFlag[candidate] do
-        n += 1
-        candidate = base .. "_" .. n
-    end
-    p.Flag = candidate
-    return p
-end
-
-function group:CreateButton(props: { [string]: any }?)
-    local p = controlProps(self, props, "Button")
-    return self:_registerElement(button.new(self, p), p.Flag or p.flag or p.Name or p.name, p.Title or p.title or p.Name or p.name, "button", p)
-end
-function group:CreateToggle(props: { [string]: any }?)
-    local p = controlProps(self, props, "Toggle")
-    return self:_registerElement(toggle.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "toggle", p)
-end
-function group:CreateCheckbox(props: { [string]: any }?)
-    local p = controlProps(self, props, "Checkbox")
-    return self:_registerElement(checkbox.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "checkbox", p)
-end
-function group:CreateSegmented(props: { [string]: any }?)
-    local p = controlProps(self, props, "Segmented")
-    return self:_registerElement(segmented.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "segmented", p)
-end
-function group:CreateNested(props: { [string]: any }?)
-    return segmented.newNested(self, props or {})
-end
-function group:CreateInput(props: { [string]: any }?)
-    local p = controlProps(self, props, "Input")
-    local mode = p.Mode or p.mode or "text"
-    return self:_registerElement(inputCtrl.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, if mode == "stepper" then "stepper" else "input", p)
-end
-function group:CreateProgress(props: { [string]: any }?)
-    local p = controlProps(self, props, "Progress")
-    return self:_registerElement(display.newProgress(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "progress", p)
-end
-function group:CreateStatus(props: { [string]: any }?)
-    local p = controlProps(self, props, "Status")
-    return self:_registerElement(display.newStatus(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "status", p)
-end
-function group:CreateSlider(props: { [string]: any }?)
-    local p = controlProps(self, props, "Slider")
-    return self:_registerElement(slider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "slider", p)
-end
-function group:CreateDropdown(props: { [string]: any }?)
-    local p = controlProps(self, props, "Dropdown")
-    local kind = if p.Multi or p.multi or p.Priority or p.priority then "multi" else "dropdown"
-    return self:_registerElement(dropdown.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, kind, p)
-end
-function group:CreateColorPicker(props: { [string]: any }?)
-    local p = controlProps(self, props, "ColorPicker")
-    return self:_registerElement(colorpicker.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "color", p)
-end
-function group:CreateKeybind(props: { [string]: any }?)
-    local p = controlProps(self, props, "Keybind")
-    return self:_registerElement(keybind.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "keybind", p)
-end
-function group:CreateParagraph(props: { [string]: any }?)
-    local p = props or {}
-    return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "paragraph", p)
-end
-function group:CreateText(props: { [string]: any }?)
-    return self:CreateParagraph(props)
-end
-function group:CreateStat(props: { [string]: any }?)
-    local p = controlProps(self, props, "Stat")
-    return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
-end
-function group:CreateConsole(props: { [string]: any }?)
-    local p = controlProps(self, props, "Console")
-    return self:_registerElement(console.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "console", p)
-end
-function group:CreateDivider(props: { [string]: any }?)
-    local p = props or {}
-    return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
-end
-function group:CreateMulti(props: { [string]: any }?)
-    local p = table.clone(props or {})
-    p.Multi = true
-    return self:CreateDropdown(p)
-end
-function group:CreateDual(props: { [string]: any }?)
-    local p = controlProps(self, props, "DualSlider")
-    return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
-end
-
--- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon and extraProps!)
-function group:AddParagraph(flag: string, title: string, text: string, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = title; p.Text = text
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateParagraph(p)
-end
-function group:AddDropdown(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateDropdown(p)
-end
-function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateMulti(p)
-end
-function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateToggle(p)
-end
-function group:AddCheckbox(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateCheckbox(p)
-end
-function group:AddSegment(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateSegmented(p)
-end
-function group:AddInput(flag: string, label: string, default: string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "text"; p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddNumber(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "number"; p.Flag = flag; p.Title = label; p.Default = default
-    if min ~= nil then p.Min = min end
-    if max ~= nil then p.Max = max end
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddStepper(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default
-    if min ~= nil then p.Min = min end
-    if max ~= nil then p.Max = max end
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label
-    if default ~= nil then p.Default = default elseif p.Default == nil then p.Default = 0 end
-    if min ~= nil then p.Min = min elseif p.Min == nil then p.Min = 0 end
-    if max ~= nil then p.Max = max elseif p.Max == nil then p.Max = 100 end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateProgress(p)
-end
-function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label
-    if defaultText ~= nil then p.Default = defaultText elseif p.Default == nil then p.Default = "Idle" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateStatus(p)
-end
-function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateSlider(p)
-end
-function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateDual(p)
-end
-function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateColorPicker(p)
-end
-function group:AddKeybind(flag: string, label: string, default: any, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateKeybind(p)
-end
-function group:AddButton(flag: string, label: string, buttonText: string?, callback: (() -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Name = flag; p.Flag = flag; p.Title = label
-    if buttonText ~= nil then p.ButtonText = buttonText elseif p.ButtonText == nil then p.ButtonText = "Run" end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateButton(p)
-end
-
-local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
-    paragraph = true, text = true, stat = true, status = true,
-    progress = true, console = true, divider = true, ImageViewer = true, button = true,
-}
-
-function group:CreateCustom(kind: string, props: { [string]: any }?)
-    local desc = componentDescriptor.get(kind)
-    if not desc then
-        error("unknown_component_kind:" .. tostring(kind))
-    end
-    local win = self._window
-    local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
-    return componentDescriptor.mountWithBoundary(desc, function(vs)
-        return {
-            window = win,
-            group = self,
-            parent = self._container,
-            scope = vs,
-            theme = win._themeBinder,
-            registry = win._registry,
-            role = "primary",
-            inputModality = win._inputModality,
-            focusNavigator = win._focusNavigator,
-        }
-    end, props or {}, scope)
-end
-
-function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
-    local o = opts or {}
-    local flagsToReset: { string } = {}
-    local function collect(grp: any)
-        for _, item in ipairs(grp._elements or {}) do
-            local f = item.flag or item._flag
-            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
-                if self._window._registry:getSpec(f) then
-                    table.insert(flagsToReset, f)
-                end
-            end
-        end
-        if o.IncludeNested == true and grp._nestedGroups then
-            for _, childGrp in ipairs(grp._nestedGroups) do
-                collect(childGrp)
-            end
-        end
-    end
-    collect(self)
-    if #flagsToReset == 0 then
-        return 0
-    end
-    local function doReset()
-        self._window:Transaction(function(tx)
-            for _, f in ipairs(flagsToReset) do
-                tx:Reset(f)
-            end
-        end)
-    end
-    if o.Confirm == true and self._window and self._window._popover and typeof(self._window._popover.Confirm) == "function" then
-        self._window._popover:Confirm("Reset Controls", o.ConfirmText or "Reset all controls in this group to their defaults?", doReset)
-        return 0
-    end
-    doReset()
-    return #flagsToReset
-end
-
-function group:_widgetFlag(kind: string, props: any): string
-    local base = table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
-    return controlProps(self, {}, base).Flag
-end
-
-function group:CreateRadioGroup(props: { [string]: any }?)
-    return radioGroup.new(self, props or {})
-end
-function group:CreateCheckboxGroup(props: { [string]: any }?)
-    return checkboxGroup.new(self, props or {})
-end
-function group:CreateAutocomplete(props: { [string]: any }?)
-    return autocomplete.new(self, props or {})
-end
-function group:CreateImageViewer(props: { [string]: any }?)
-    return imageViewer.new(self, props or {})
-end
-
-function group:CreateTagInput(props: any?) return tagInput.new(self, props or {}) end
-function group:CreateInlineConfirm(props: any?)
-    local p = table.clone(props or {})
-    p.InlineConfirm = true
-    return self:CreateButton(p)
-end
-function group:CreateFilterChips(props: any?)
-    local p = table.clone(props or {})
-    p.Chips = true
-    return self:CreateCheckboxGroup(p)
-end
-function group:CreateSearchableDropdown(props: any?)
-    local p = table.clone(props or {})
-    p.Search = true
-    return self:CreateDropdown(p)
-end
-function group:CreateMultiSelectDropdown(props: any?)
-    local p = table.clone(props or {})
-    p.Multi = true
-    return self:CreateDropdown(p)
-end
-group.CreateTextbox = group.CreateInput
-group.CreateLabel = group.CreateText
-
-function group:CreateHotbar(props: any?) return review.hotbar(self, props or {}) end
-function group:CreateBreadcrumbs(props: any?) return review.breadcrumbs(self, props or {}) end
-function group:CreateBadge(props: any?) return review.badge(self, props or {}) end
-function group:CreateLivePreview(props: any?) return review.livePreview(self, props or {}) end
-function group:CreateDiffViewer(props: any?) return review.diffViewer(self, props or {}) end
-function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
-function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
-group.CreateProgressBar = group.CreateProgress
-
-function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    return self:CreateRadioGroup(p)
-end
-function group:AddCheckboxGroup(flag: string, label: string, default: { string }, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    return self:CreateCheckboxGroup(p)
-end
-
-return group
-end
-
-__getNode("src/components/imageViewer")
-__modules["src/components/imageViewer"] = function(script, require)
-local style = require(script.Parent.Parent.utility.style)
--- src/components/imageViewer.lua
+__getNode("src/components/display/imageViewer")
+__modules["src/components/display/imageViewer"] = function(script, require)
+local style = require(script.Parent.Parent.Parent.utility.style)
+-- src/components/display/imageViewer.lua
 -- Display-only Image Viewer (radius 3, hover token / dark brightness 38, gap 5, ZeroAsset/asset guard)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local componentRow = require(utility.componentRow)
@@ -5548,8 +2017,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         Parent = card,
     }) :: ImageLabel
 
-    if not okAsset then
-        local ph = instance.create("TextLabel", {
+    local ph = instance.create("TextLabel", {
             Name = "Placeholder",
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
@@ -5558,7 +2026,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
             Parent = card,
         }) :: TextLabel
         tb:bind(ph, "TextColor3", "muted")
-    end
+    ph.Visible=not okAsset
 
     local self = setmetatable({
         _row = rowMeta.row,
@@ -5566,6 +2034,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         _isPlaceholder = not okAsset,
     }, imageViewer)
     function self:SetZoom(z: number)
+        if zoom==math.clamp(z,minZoom,maxZoom) then return end
         zoom = math.clamp(z, minZoom, maxZoom)
         runtime.tween(img, runtime.Presets.Component, {Size = UDim2.fromScale(zoom, zoom)}, win._animations)
         if p.Callback then pcall(p.Callback, zoom) end
@@ -5574,8 +2043,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
     function self:IsPlaceholder(): boolean return not okAsset end
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
     function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
-    if okAsset then
-        local zoomButton = instance.create("TextButton", {
+    local zoomButton = instance.create("TextButton", {
             Name = "Zoom", Text = "+", TextSize = 16, BorderSizePixel = 0,
             Position = UDim2.new(1, -30, 0, 4), Size = UDim2.fromOffset(26, 26), Parent = card,
         })
@@ -5587,1325 +2055,477 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
             self:SetZoom(if zoom >= maxZoom then minZoom else zoom + 1)
             zoomButton.Text = if zoom >= maxZoom then "−" else "+"
         end)
+    zoomButton.Visible=okAsset
+    function self:SetImage(asset)
+        okAsset,resolvedAsset=sanitizeAsset(asset,runtime.isZeroAsset(win._zeroAsset))
+        img.Image=if okAsset then resolvedAsset else ""
+        self._isPlaceholder=not okAsset
+        img.Visible=okAsset
+        ph.Text="Image unavailable ("..tostring(resolvedAsset)..")"
+        ph.Visible=not okAsset
+        zoomButton.Visible=okAsset
     end
-    parentGroup:_registerElement(self, nil, title, "ImageViewer", p)
+    parentGroup:_registerElement(self, p.Flag, title, "ImageViewer", p)
     return self
 end
 
 return imageViewer
 end
 
-__getNode("src/components/input")
-__modules["src/components/input"] = function(script, require)
--- src/components/input.lua
--- SubUI V19 upgraded Textbox, Number Input, and Stepper (stacked compact field, italic placeholder, hover clear, password toggle, inline validation)
+__getNode("src/components/display/paragraph")
+__modules["src/components/display/paragraph"] = function(script, require)
+-- src/components/display/paragraph.lua
+-- SubUI V19 upgraded Labels & Paragraphs (15px medium title, 13px dim outline icon, inline pill badge, 11px 1.5lh RichText body, 2-line animated expand)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local units = require(utility.units)
-local componentSettings = require(script.Parent.componentSettings)
 
-local input = {}
-input.__index = input
+local paragraph = {}
+paragraph.__index = paragraph
 
-local function maskPassword(str: string): string
-    local len = utf8.len(str) or #str
-    if len <= 0 then
-        return ""
-    end
-    return string.rep("\u{2022}", len)
+local function stripRichTags(s: string): string
+    return (s:gsub("<[^>]->", ""))
 end
 
-local function applyItalicFont(lbl: TextLabel)
-    local ok = pcall(function()
-        if typeof(Font) == "table" and (Font :: any).new and typeof(Enum) ~= "nil" then
-            (lbl :: any).FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
-        end
-    end)
-    if not ok then
-        lbl.RichText = true
-    end
+local function hasRichMarkup(s: string): boolean
+    return s:find("<[%w/][^>]*>") ~= nil
 end
 
-function input.new(parentGroup: any, props: { [string]: any }?)
+function paragraph.new(parentGroup: any, props: { [string]: any }?)
     props = props or {}
     local window = parentGroup._tab._window
     local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "textbox", props)
+    local resolved = cs.resolve(window, "paragraph", props)
 
-    local mode = props.Mode or props.mode or "text" -- "text" | "number" | "stepper"
-    local flag = props.Flag or props.flag or (props.Name or props.name or "Input")
-    local titleText = props.Title or props.title or props.Name or props.name or "Input"
-    local min = tonumber(props.Min or props.min) or -1e9
-    local max = tonumber(props.Max or props.max) or 1e9
-    if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
-    if step <= 0 then step = 0 end
-    local isNumeric = (mode == "number" or mode == "stepper")
-    local isMultiline = (not isNumeric) and (props.Multiline == true or props.multiline == true or props.MultiLine == true)
-    local isSensitive = props.Sensitive == true or props.sensitive == true or props.Password == true or props.password == true
-    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default elseif isNumeric then math.clamp(0, min, max) else ""
-    local descText = props.Description or props.description
-    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
-    local validator = props.Validate or props.validate
-    local explicitPersist = if props.Persist ~= nil then props.Persist elseif props.persist ~= nil then props.persist else nil
-    local shouldPersist = if isSensitive then false elseif isNumeric then (explicitPersist ~= false) else (explicitPersist == true)
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    registry:register({
-        flag = flag,
-        type = if isNumeric then mode else "text",
-        default = defaultVal,
-        min = if isNumeric then min else nil,
-        max = if isNumeric then max else nil,
-        step = if isNumeric then step else nil,
-        persist = shouldPersist,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local fieldScaleW = if isMultiline
-        then 1.0
-        elseif typeof(resolved.width) == "number" then math.clamp(resolved.width, 0.25, 1.0)
-        elseif resolved.width == "full" then 1.0
-        elseif resolved.width == "wide" then 0.55
+    local titleText = props.Title or props.title or props.Name or props.name or "Information"
+    local bodyText = tostring(props.Text or props.text or props.Description or props.description or "")
+    local iconInput = props.Icon or props.icon
+    local showIcon = (not cs.isNone(resolved.icon)) and iconInput ~= nil
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+    local rawBadge = if props.Badge ~= nil then props.Badge else props.badge
+    local badgeStr: string? = if rawBadge == true
+        then (if typeof(resolved.badgeText) == "string" and resolved.badgeText ~= "" then (resolved.badgeText:sub(1, 1):upper() .. resolved.badgeText:sub(2)) else "New")
+        elseif typeof(rawBadge) == "string" and rawBadge ~= "" then rawBadge
         else nil
-    local fieldH = if isMultiline
-        then (if resolved.multilineHeight == "tall" then 96 else 64)
-        elseif resolved.height == "compact" then 26
-        else 30
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        stacked = isMultiline,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        controlHeight = if isMultiline then nil else fieldH,
-        controlWidthScale = fieldScaleW,
-    })
-
-    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
-        local infoBtn = rowMeta.addHeaderButton(if resolved.descIcon == "plus" then "plus" else "info", "DescTooltipBtn", function() end)
-        if window._tooltip then
-            window._tooltip:Attach(infoBtn, tostring(descText), { trigger = "click" })
-        end
-    end
-
-    local row = rowMeta.row
-    local head = rowMeta.topRow
-
-    local textBox: TextBox
-    local boxFrame: Frame
-    local placeholderLabel: TextLabel? = nil
-    local clearBtn: TextButton? = nil
-    local pwToggleBtn: TextButton? = nil
-    local pwToggleIcon: GuiObject? = nil
-    local errorRow: Frame? = nil
-    local errorTextLbl: TextLabel? = nil
-
-    local function snapNumber(v: number): number
-        local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
-        return math.clamp(stepped, min, max)
-    end
-
-    local showPasswordToggle = isSensitive and (resolved.passwordToggle ~= "none" and resolved.passwordToggle ~= false)
-    local showClear = (not isNumeric) and (not cs.isNone(resolved.clear))
-    local passwordHidden = isSensitive
-    local rawBuffer = tostring(registry:get(flag) or "")
-    local syncingText = false
-    local fieldHovered = false
-    local fieldFocused = false
-    local lastSubmitted = false
-
-    if mode == "stepper" then
-        boxFrame = instance.create("Frame", {
-            Name = "Stepper",
-            Size = UDim2.new(1, 0, 0, fieldH),
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.fromScale(0, 0.5),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Parent = rowMeta.controlSlot,
-        }) :: Frame
-        instance.corner(boxFrame, cs.resolveRadius(resolved.radius, style.Radii.Input))
-        tb:bind(boxFrame, "BackgroundColor3", "input")
-
-        local minusBtn = instance.create("TextButton", {
-            Name = "Minus",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(fieldH, fieldH),
-            Position = UDim2.fromOffset(0, 0),
-            Parent = boxFrame,
-        }) :: TextButton
-        instance.corner(minusBtn, 6)
-        local minusIc = icons._render("Inline", "minus", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(12, 12),
-            Parent = minusBtn,
-        })
-        if minusIc then tb:bind(minusIc, "ImageColor3", "text") end
-        instance.attachHover(minusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
-
-        textBox = instance.create("TextBox", {
-            Name = "ValueBox",
-            Text = tostring(registry:get(flag)),
-            Font = cs.resolveFont(resolved.fontWeight),
-            TextSize = cs.resolveTextSize(resolved.fontSize, 11),
-            TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Center,
-            ClearTextOnFocus = false,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(fieldH, 0),
-            Size = UDim2.new(1, -(fieldH * 2), 1, 0),
-            Parent = boxFrame,
-        }) :: TextBox
-        tb:bind(textBox, "TextColor3", "text")
-
-        local plusBtn = instance.create("TextButton", {
-            Name = "Plus",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            Size = UDim2.fromOffset(fieldH, fieldH),
-            Position = UDim2.new(1, -fieldH, 0, 0),
-            Parent = boxFrame,
-        }) :: TextButton
-        instance.corner(plusBtn, 6)
-        local plusIc = icons._render("Inline", "plus", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(12, 12),
-            Parent = plusBtn,
-        })
-        if plusIc then tb:bind(plusIc, "ImageColor3", "text") end
-        instance.attachHover(plusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
-
-        minusBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            local cur = tonumber(registry:get(flag)) or min
-            registry:set(flag, snapNumber(cur - step))
-        end)
-        plusBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            local cur = tonumber(registry:get(flag)) or min
-            registry:set(flag, snapNumber(cur + step))
-        end)
-    else
-        boxFrame = instance.create("Frame", {
-            Name = "FieldInput",
-            Size = UDim2.new(1, 0, 0, fieldH),
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.fromScale(0, 0.5),
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Parent = rowMeta.controlSlot,
-        }) :: Frame
-        instance.corner(boxFrame, cs.resolveRadius(resolved.radius, style.Radii.Input))
-        instance.padding(boxFrame, if isMultiline then 6 else 0, 8, if isMultiline then 6 else 0, 8)
-
-        local rightAccessoryW = (if showPasswordToggle then 20 else 0) + (if showClear then 18 else 0)
-        local phStr = props.Placeholder or props.placeholder or (if resolved.placeholder == "name" then titleText elseif isNumeric then "0" else "")
-
-        textBox = instance.create("TextBox", {
-            Name = "InputBox",
-            Text = if passwordHidden then maskPassword(rawBuffer) else rawBuffer,
-            PlaceholderText = "",
-            Font = cs.resolveFont(resolved.fontWeight),
-            TextSize = cs.resolveTextSize(resolved.fontSize, 11),
-            TextColor3 = tb:get("text"),
-            TextXAlignment = if resolved.alignment == "right" then Enum.TextXAlignment.Right elseif resolved.alignment == "center" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
-            TextYAlignment = if isMultiline then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center,
-            TextWrapped = isMultiline,
-            MultiLine = isMultiline,
-            ClearTextOnFocus = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -rightAccessoryW, 1, 0),
-            ZIndex = 2,
-            Parent = boxFrame,
-        }) :: TextBox
-        tb:bind(textBox, "TextColor3", "text")
-
-        if phStr ~= "" then
-            placeholderLabel = instance.create("TextLabel", {
-                Name = "Placeholder",
-                Text = phStr,
-                Font = Enum.Font.Gotham,
-                TextSize = cs.resolveTextSize(resolved.fontSize, 11),
-                TextColor3 = tb:get("muted"),
-                TextTransparency = 0.25,
-                TextXAlignment = textBox.TextXAlignment,
-                TextYAlignment = textBox.TextYAlignment,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                BackgroundTransparency = 1,
-                Size = UDim2.new(1, -rightAccessoryW, 1, 0),
-                Visible = (rawBuffer == ""),
-                ZIndex = 1,
-                Parent = boxFrame,
-            }) :: TextLabel
-            if resolved.placeholderStyle == "italic" then
-                applyItalicFont(placeholderLabel :: TextLabel)
-            end
-            tb:bind(placeholderLabel :: TextLabel, "TextColor3", "muted")
-        end
-
-        if showPasswordToggle then
-            pwToggleBtn = instance.create("TextButton", {
-                Name = "PasswordToggle",
-                Text = "",
-                AutoButtonColor = false,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(18, 18),
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, 0, 0.5, 0),
-                ZIndex = 3,
-                Parent = boxFrame,
-            }) :: TextButton
-            pwToggleIcon = icons._render("Inline", "eye", {
-                Name = "Icon",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(12, 12),
-                Parent = pwToggleBtn,
-            })
-            if pwToggleIcon then
-                tb:bind(pwToggleIcon, "ImageColor3", "muted")
-            end
-        end
-
-        if showClear then
-            clearBtn = instance.create("TextButton", {
-                Name = "ClearBtn",
-                Text = "",
-                AutoButtonColor = false,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(16, 16),
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, if showPasswordToggle then -20 else 0, 0.5, 0),
-                Visible = false,
-                ZIndex = 3,
-                Parent = boxFrame,
-            }) :: TextButton
-            local xIc = icons._render("Accessory", "x", {
-                Name = "Icon",
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(10, 10),
-                Parent = clearBtn,
-            })
-            if xIc then
-                tb:bind(xIc, "ImageColor3", "muted")
-            end
-        end
-    end
-
-    -- Inline validation error row (zero layout space when hidden/valid)
-    if resolved.validation ~= "none" and resolved.validation ~= false then
-        errorRow = instance.create("Frame", {
-            Name = "ValidationError",
-            Size = UDim2.new(1, 0, 0, 16),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            Visible = false,
-            LayoutOrder = 3,
-            Parent = row,
-        }) :: Frame
-        local errOffset = 0
-        if resolved.errorIndicator == "icon" then
-            local warnIc = icons._render("Inline", "alert-circle", {
-                Name = "ErrorIcon",
-                Size = UDim2.fromOffset(11, 11),
-                Position = UDim2.new(0, 0, 0.5, -5),
-                Parent = errorRow,
-            })
-            if warnIc then
-                tb:bind(warnIc, "ImageColor3", "text")
-            end
-            errOffset = 15
-        end
-        errorTextLbl = instance.create("TextLabel", {
-            Name = "ErrorText",
-            Text = "",
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(errOffset, 0),
-            Size = UDim2.new(1, -errOffset, 1, 0),
-            Parent = errorRow,
-        }) :: TextLabel
-        tb:bind(errorTextLbl :: TextLabel, "TextColor3", "muted")
-    end
-
-    local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
-        _row = row,
-        _rowMeta = rowMeta,
-        _head = head,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _boxFrame = boxFrame,
-        _textBox = textBox,
-        _placeholder = placeholderLabel,
-        _clearBtn = clearBtn,
-        _pwToggleBtn = pwToggleBtn,
-        _errorRow = errorRow,
-        _errorText = errorTextLbl,
-        _style = resolved,
-        _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, input)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
-        end)
-    end
-
-    local function setError(msg: string?)
-        if not errorRow or not errorTextLbl then return end
-        if typeof(msg) == "string" and msg ~= "" then
-            errorTextLbl.Text = msg
-            errorRow.Visible = true
-        else
-            errorTextLbl.Text = ""
-            errorRow.Visible = false
-        end
-    end
-    self._setError = setError
-
-    local function syncPlaceholderAndClear()
-        local currentText = if isSensitive then rawBuffer else textBox.Text
-        if placeholderLabel then
-            placeholderLabel.Visible = (currentText == "")
-        end
-        if clearBtn then
-            clearBtn.Visible = (currentText ~= "") and (resolved.clear == "always" or fieldHovered or fieldFocused)
-        end
-    end
-
-    local function paintField(animated: boolean)
-        if mode == "stepper" then return end
-        local isLight = cs.isLightTheme(tb)
-        local baseCol = cs.resolveColor(tb, resolved.fieldColor, "input", 0)
-        local targetCol = baseCol
-        if fieldFocused and resolved.focus == "surface" then
-            targetCol = cs.resolveColor(tb, resolved.focusColor, "selected", 0.04)
-        elseif fieldHovered and resolved.hover == "field" then
-            targetCol = cs.shiftColor(baseCol, 0.07, isLight)
-        end
-        runtime.tween(boxFrame, tweenInfo, { BackgroundColor3 = targetCol }, animated and window._animations)
-        syncPlaceholderAndClear()
-    end
-
-    local function setDisplayText(valStr: string)
-        syncingText = true
-        rawBuffer = valStr
-        textBox.Text = if passwordHidden then maskPassword(valStr) else valStr
-        syncingText = false
-        syncPlaceholderAndClear()
-    end
-
-    local unitDefs = props.Units or props.units
-    local defaultUnit = props.DefaultUnit or props.defaultUnit
-    local scrubbable = isNumeric and (props.Scrubbable == true or props.scrubbable == true)
-    local scrubSensitivity = tonumber(props.ScrubSensitivity or props.scrubSensitivity) or 1
-    local scrubPrecision = tonumber(props.ScrubPrecision or props.scrubPrecision) or (if typeof(step) == "number" and step > 0 then step else 1)
-
-    local function commitValue(candidate: string)
-        if isNumeric then
-            local num: number? = nil
-            if typeof(unitDefs) == "table" and #unitDefs > 0 then
-                local okU, parsed, errU = units.parse(candidate, unitDefs)
-                if okU and parsed ~= nil then
-                    num = parsed
-                else
-                    setError(tostring(errU or "Invalid unit"))
-                    local cur = registry:get(flag)
-                    setDisplayText(if typeof(cur) == "number" then units.format(cur, unitDefs, defaultUnit) else tostring(cur))
-                    return
-                end
-            else
-                num = tonumber((candidate:gsub("%s+", "")))
-            end
-            if num and num == num and num ~= math.huge and num ~= -math.huge then
-                local clamped = snapNumber(num)
-                if typeof(validator) == "function" then
-                    local called, okVal, errMsg = pcall(validator, clamped)
-                    if not called then setError("Validation failed") return end
-                    if okVal == false then
-                        setError(tostring(errMsg or "Invalid value"))
-                        return
-                    end
-                end
-                setError(nil)
-                local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
-                    then units.format(clamped, unitDefs, defaultUnit)
-                    else tostring(clamped)
-                if clamped == registry:get(flag) then
-                    setDisplayText(disp)
-                else
-                    registry:set(flag, clamped)
-                end
-            else
-                setError("Enter a valid number")
-                setDisplayText(tostring(registry:get(flag)))
-            end
-        else
-            if typeof(validator) == "function" then
-                local called, okVal, errMsg = pcall(validator, candidate)
-                if not called then setError("Validation failed") return end
-                if okVal == false then
-                    setError(tostring(errMsg or "Invalid input"))
-                    return
-                end
-            end
-            setError(nil)
-            registry:set(flag, candidate)
-        end
-    end
-
-    if isSensitive then
-        textBox:GetPropertyChangedSignal("Text"):Connect(function()
-            if syncingText then return end
-            if not passwordHidden then
-                rawBuffer = textBox.Text
-                syncPlaceholderAndClear()
-            else
-                -- Keep real buffer in sync while displaying bullets
-                local shown = textBox.Text
-                local shownLen = utf8.len(shown) or #shown
-                local oldLen = utf8.len(rawBuffer) or #rawBuffer
-                if shownLen < oldLen then
-                    rawBuffer = rawBuffer:sub(1, math.max(0, #rawBuffer - (oldLen - shownLen)))
-                elseif shownLen > oldLen then
-                    local added = shown:gsub("\u{2022}", "")
-                    rawBuffer = rawBuffer .. added
-                end
-                setDisplayText(rawBuffer)
-            end
-        end)
-    else
-        textBox:GetPropertyChangedSignal("Text"):Connect(function()
-            if syncingText then return end
-            rawBuffer = textBox.Text
-            syncPlaceholderAndClear()
-        end)
-    end
-
-    if pwToggleBtn then
-        pwToggleBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            passwordHidden = not passwordHidden
-            if pwToggleIcon then
-                icons.setIcon(pwToggleIcon, if passwordHidden then "eye" else "eye-off")
-            end
-            setDisplayText(rawBuffer)
-        end)
-    end
-
-    if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            setDisplayText("")
-            commitValue("")
-        end)
-    end
-
-    boxFrame.MouseEnter:Connect(function()
-        if not instance.isInteractive(row) then return end
-        fieldHovered = true
-        paintField(true)
-    end)
-    boxFrame.MouseLeave:Connect(function()
-        fieldHovered = false
-        paintField(true)
-    end)
-
-    if scrubbable and runtime.UserInputService then
-        local uis = runtime.UserInputService
-        local scrubbing = false
-        local pointer: InputObject? = nil
-        local scrubMoved = false
-        local scrubStartX = 0
-        local scrubStartVal = 0
-        local throttledScrub, scrubCtrl = runtime.frameThrottle(function(dx: number)
-            local nextVal = snapNumber(scrubStartVal + (dx * 0.25 * scrubSensitivity * scrubPrecision))
-            registry:set(flag, nextVal)
-        end, { flushOnCancel = false })
-        instance.own(row, scrubCtrl.cancel)
-
-        boxFrame.InputBegan:Connect(function(inp)
-            if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)
-                and not scrubbing and instance.isInteractive(row) and window._popover:CanInteract(row) then
-                pointer = inp
-                scrubbing = true
-                scrubMoved = false
-                scrubStartX = inp.Position.X
-                scrubStartVal = tonumber(registry:get(flag)) or 0
-            end
-        end)
-        instance.own(row, uis.InputChanged:Connect(function(inp)
-            if not scrubbing then return end
-            if inp == pointer or (pointer and pointer.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement) then
-                local dx = inp.Position.X - scrubStartX
-                if not scrubMoved and math.abs(dx) > 4 then
-                    scrubMoved = true
-                end
-                if scrubMoved then
-                    throttledScrub(dx)
-                end
-            end
-        end))
-        instance.own(row, uis.InputEnded:Connect(function(inp)
-            if not scrubbing then return end
-            if inp == pointer then
-                pointer = nil
-                scrubbing = false
-                if scrubMoved then
-                    scrubCtrl.flush()
-                end
-            end
-        end))
-        instance.own(row, uis.InputBegan:Connect(function(inp)
-            if scrubbing and inp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
-                scrubbing = false
-                scrubMoved = false
-                scrubCtrl.cancel()
-                registry:set(flag, scrubStartVal)
-            end
-        end))
-    end
-
-    textBox.Focused:Connect(function()
-        fieldFocused = true
-        lastSubmitted = false
-        paintField(true)
-    end)
-
-    -- Multiline Ctrl+Enter explicit submission shortcut
-    if isMultiline and runtime.UserInputService then
-        instance.own(row, runtime.UserInputService.InputBegan:Connect(function(inp)
-            if not fieldFocused or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            if inp.KeyCode == Enum.KeyCode.Return then
-                local uis = runtime.UserInputService
-                if uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl) then
-                    lastSubmitted = true
-                    commitValue(if isSensitive then rawBuffer else textBox.Text)
-                    pcall(function() textBox:ReleaseFocus() end)
-                end
-            end
-        end))
-    end
-
-    textBox.FocusLost:Connect(function(_enterPressed)
-        fieldFocused = false
-        paintField(true)
-        if lastSubmitted then
-            lastSubmitted = false
-            return
-        end
-        commitValue(if isSensitive then rawBuffer else textBox.Text)
-    end)
-
-    instance.own(row, registry:on(flag, function(val, old, meta)
-        setDisplayText(if typeof(val) == "number" and typeof(unitDefs) == "table" then units.format(val, unitDefs, defaultUnit) else tostring(val or ""))
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(row, tb:onChange(function()
-        paintField(false)
-    end))
-
-    paintField(false)
-    return self
-end
-
-function input:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function input:Get(): any return self._window._registry:get(self._flag) end
-function input:SetError(msg: string?)
-    if self._setError then
-        self._setError(msg)
-    end
-end
-
-return input
-end
-
-__getNode("src/components/keybind")
-__modules["src/components/keybind"] = function(script, require)
--- src/components/keybind.lua
--- SubUI V19 upgraded Keybind (inline 35% control, short key names, inline recording with dots+pulse, clear button, mode dropdown)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
-local dropdown = require(script.Parent.dropdown)
-
-local keybind = {}
-keybind.__index = keybind
-
-local SHORT_NAMES: { [string]: string } = {
-    LeftControl = "Ctrl",
-    RightControl = "Ctrl",
-    LeftShift = "Shift",
-    RightShift = "Shift",
-    LeftAlt = "Alt",
-    RightAlt = "Alt",
-    LeftMeta = "Meta",
-    RightMeta = "Meta",
-    MouseButton1 = "M1",
-    MouseButton2 = "M2",
-    MouseButton3 = "M3",
-    Return = "Enter",
-    Backspace = "Bksp",
-    Delete = "Del",
-    Escape = "Esc",
-    Space = "Space",
-    Tab = "Tab",
-    PageUp = "PgUp",
-    PageDown = "PgDn",
-    CapsLock = "Caps",
-    Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
-    Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
-}
-
-local MODIFIER_KEYS: { [string]: string } = {
-    LeftControl = "Ctrl",
-    RightControl = "Ctrl",
-    LeftShift = "Shift",
-    RightShift = "Shift",
-    LeftAlt = "Alt",
-    RightAlt = "Alt",
-    LeftMeta = "Meta",
-    RightMeta = "Meta",
-}
-
-local function formatShortKey(rawKey: string?, useShort: boolean): string
-    if typeof(rawKey) ~= "string" or rawKey == "" then
-        return "-"
-    end
-    if not useShort then
-        return rawKey
-    end
-    -- Preserve already formatted combos like "Ctrl + K"
-    if rawKey:find("+", 1, true) then
-        local parts = {}
-        for part in rawKey:gmatch("[^+]+") do
-            local trimmed = part:match("^%s*(.-)%s*$") or part
-            table.insert(parts, SHORT_NAMES[trimmed] or trimmed)
-        end
-        return table.concat(parts, " + ")
-    end
-    return SHORT_NAMES[rawKey] or rawKey
-end
-
-local function splitCombo(comboStr: string): ({ string }, string)
-    local mods: { string } = {}
-    local primary = ""
-    if comboStr == "" then
-        return mods, ""
-    end
-    local parts = {}
-    for part in comboStr:gmatch("[^+]+") do
-        local trimmed = part:match("^%s*(.-)%s*$") or part
-        if trimmed ~= "" then
-            table.insert(parts, trimmed)
-        end
-    end
-    for i = 1, #parts do
-        if i < #parts then
-            table.insert(mods, parts[i])
-        else
-            primary = parts[i]
-        end
-    end
-    return mods, primary
-end
-
-local function modifierHeld(uis: any, modName: string): boolean
-    if not uis or typeof(uis.IsKeyDown) ~= "function" then
-        return false
-    end
-    if modName == "Ctrl" then
-        return uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
-    elseif modName == "Shift" then
-        return uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)
-    elseif modName == "Alt" then
-        return uis:IsKeyDown(Enum.KeyCode.LeftAlt) or uis:IsKeyDown(Enum.KeyCode.RightAlt)
-    elseif modName == "Meta" then
-        return uis:IsKeyDown(Enum.KeyCode.LeftMeta) or uis:IsKeyDown(Enum.KeyCode.RightMeta)
-    end
-    return false
-end
-
-local function normalizeDefault(def: any, defaultMode: string): { key: string, mode: string }
-    if typeof(def) == "table" and def.key ~= nil then
-        return { key = tostring(def.key), mode = tostring(def.mode or defaultMode) }
-    elseif typeof(def) == "string" then
-        return { key = def, mode = defaultMode }
-    elseif typeof(def) == "EnumItem" then
-        return { key = (def :: any).Name, mode = defaultMode }
-    end
-    return { key = "", mode = defaultMode }
-end
-
-function keybind.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "keybind", props)
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "Keybind")
-    local titleText = props.Title or props.title or props.Name or props.name or "Keybind"
-    local defaultMode = if resolved.mode == "toggle" then "Toggle" elseif resolved.mode == "hold" then "Hold" else "Press"
-    local defaultKey = normalizeDefault(props.Default or props.default, defaultMode)
-    local descText = props.Description or props.description
-    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
-    local useShortNames = (resolved.keyNames ~= "full")
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local showBadge = (not cs.isNone(resolved.badge)) and badgeStr ~= nil
+    local richEnabled = (resolved.richText ~= "none" and resolved.richText ~= false)
+    local selectionEnabled = (resolved.selection ~= "none" and resolved.selection ~= false)
+    local expandOverflow = (resolved.paragraphOverflow == "expand")
+    local maxLines = if typeof(resolved.maxLines) == "number" then math.max(1, resolved.maxLines) elseif resolved.maxLines == "two" then 2 elseif resolved.maxLines == "three" then 3 else 2
     local tweenInfo = cs.makeTweenInfo(resolved)
 
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = "key",
-        default = defaultKey,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
+    local padBottom = if resolved.divider == "space" then 10 else 6
+    local row = instance.create("Frame", {
+        Name = (props.Flag or props.flag or titleText) .. "_Paragraph",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = parentGroup._container,
+    }) :: Frame
+    instance.corner(row, cs.resolveRadius(resolved.radius, style.Radii.Control))
+    instance.padding(row, 6, 8, padBottom, 8)
+    instance.list(row, { Padding = UDim.new(0, 4) })
+    if not cs.isNone(resolved.hover) then
+        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
     end
 
-    local ctrlH = if resolved.height == "compact" then 26 else 28
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        controlHeight = ctrlH,
-        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
-        controlMinWidth = 104,
-        controlMaxWidth = 148,
-    })
-    local row = rowMeta.row
-    local headHost = rowMeta.topRow
-
-    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
-    local cluster = instance.create("Frame", {
-        Name = "KeybindCluster",
+    -- Header row: optional 13px dim outline icon + 15px medium title + optional inline filled pill badge
+    local head = instance.create("Frame", {
+        Name = "Head",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, ctrlH),
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.fromScale(0, 0.5),
-        Parent = rowMeta.controlSlot,
+        LayoutOrder = 1,
+        Parent = row,
+    }) :: Frame
+    instance.list(head, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 6),
+    })
+
+    local leadIcon = if showIcon
+        then icons._render("Standard", iconInput, {
+            Name = "RowIcon",
+            Size = UDim2.fromOffset(13, 13),
+            LayoutOrder = 1,
+            Parent = head,
+        })
+        else nil
+    if leadIcon and not isCustomIcon then
+        tb:bind(leadIcon, "ImageColor3", if resolved.iconContrast == "bright" then "text" else "muted")
+    end
+
+    local titleSizePx = cs.resolveTextSize(resolved.labelSize, 15)
+    local titleLabel = instance.create("TextLabel", {
+        Name = "Title",
+        Text = titleText,
+        Font = cs.resolveFont(resolved.labelWeight),
+        TextSize = titleSizePx,
+        TextColor3 = tb:get(if resolved.labelContrast == "dim" then "muted" else "text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = (resolved.labelWrap ~= "nowrap"),
+        BackgroundTransparency = 1,
+        Size = if showBadge then UDim2.new(0, 0, 0, 0) else UDim2.new(1, if leadIcon then -19 else 0, 0, 0),
+        AutomaticSize = if showBadge then Enum.AutomaticSize.XY else Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        Parent = head,
+    }) :: TextLabel
+    tb:bind(titleLabel, "TextColor3", if resolved.labelContrast == "dim" then "muted" else "text")
+
+    local badgeLabel: TextLabel? = nil
+    if showBadge or props._api then
+        badgeLabel = instance.create("TextLabel", {
+            Name = "InlineBadge",
+            Text = badgeStr or "",
+            Visible = showBadge,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 9,
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("selectionChip"),
+            BorderSizePixel = 0,
+            AutomaticSize = Enum.AutomaticSize.X,
+            Size = UDim2.fromOffset(0, 16),
+            LayoutOrder = 3,
+            Parent = head,
+        }) :: TextLabel
+        instance.corner(badgeLabel :: TextLabel, 5)
+        instance.padding(badgeLabel :: TextLabel, 0, 6, 0, 6)
+        tb:bind(badgeLabel :: TextLabel, "BackgroundColor3", "selectionChip")
+        tb:bind(badgeLabel :: TextLabel, "TextColor3", "text")
+    end
+
+    -- Body clip container (supports animated 2-line clamp -> Show more / Show less)
+    -- Note: Roblox TextLabel/TextBox has no native TextXAlignment.Justify; Left alignment preserves RichText and clean wrapping.
+    local bodySizePx = cs.resolveTextSize(resolved.paragraphSize, 11)
+    local bodyLineH = 1.5
+    local twoLineH = math.ceil(bodySizePx * bodyLineH * maxLines) + 2
+
+    local bodyClip = instance.create("Frame", {
+        Name = "BodyClip",
+        Size = UDim2.new(1, 0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Visible = (bodyText ~= ""),
+        LayoutOrder = 2,
+        Parent = row,
     }) :: Frame
 
-    local showClear = not cs.isNone(resolved.clear)
-    local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
-    local modeW = if showModeMenu then 52 else 0
-    local clearW = if showClear then 22 else 0
-    local gap = 3
-    local rightAccessoriesW = (if showClear then (clearW + gap) else 0) + (if showModeMenu then (modeW + gap) else 0)
-
-    local initKey = registry:get(flag) or defaultKey
-    local keyDisplay = instance.create("TextButton", {
-        Name = "KeyButton",
-        Text = formatShortKey(initKey.key, useShortNames),
-        TextColor3 = tb:get("text"),
-        Font = cs.resolveFont(resolved.keyWeight),
-        TextSize = cs.resolveTextSize(resolved.keySize, 11),
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
-        BorderSizePixel = 0,
-        Size = UDim2.new(1, -rightAccessoriesW, 1, 0),
-        Position = UDim2.fromOffset(0, 0),
-        Parent = cluster,
-    }) :: TextButton
-    instance.corner(keyDisplay, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-    instance.padding(keyDisplay, 0, 6, 0, 6)
-    tb:bind(keyDisplay, "TextColor3", "text")
-
-    local keyScale = instance.create("UIScale", {
-        Name = "KeyScale",
-        Scale = 1,
-        Parent = keyDisplay,
-    }) :: UIScale
-
-    local recordDots = if resolved.recordIndicator == "dots"
-        then cs.createAnimatedDots(keyDisplay, tb, "text", 3)
-        else nil
-    if recordDots then
-        recordDots.frame.AnchorPoint = Vector2.new(1, 0.5)
-        recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
-    end
-
-    local clearBtn: TextButton? = nil
-    if showClear then
-        clearBtn = instance.create("TextButton", {
-            Name = "ClearBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(clearW, ctrlH),
-            Position = UDim2.new(1, -(clearW + (if showModeMenu then (modeW + gap) else 0)), 0, 0),
-            Parent = cluster,
-        }) :: TextButton
-        instance.corner(clearBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        local xIc = icons._render("Accessory", "x", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(10, 10),
-            Parent = clearBtn,
-        })
-        if xIc then
-            tb:bind(xIc, "ImageColor3", "muted")
-        end
-        instance.attachHover(clearBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
-            return window._animations
-        end)
-    end
-
-    local modeBtn: TextButton? = nil
-    if showModeMenu then
-        modeBtn = instance.create("TextButton", {
-            Name = "ModeBtn",
-            Text = tostring(initKey.mode or defaultMode),
-            TextColor3 = tb:get("muted"),
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(modeW, ctrlH),
-            Position = UDim2.new(1, -modeW, 0, 0),
-            Parent = cluster,
-        }) :: TextButton
-        instance.corner(modeBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        instance.padding(modeBtn :: TextButton, 0, 4, 0, 4)
-        tb:bind(modeBtn :: TextButton, "TextColor3", "muted")
-        instance.attachHover(modeBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
-            return window._animations
-        end)
-    end
-
-    -- Hover-revealed description (11px dim text)
-    local descClip: Frame? = nil
-    local descLabel: TextLabel? = nil
-    local descToken = 0
-    if hasDesc then
-        local descSizePx = cs.resolveTextSize(resolved.descSize, 11)
-        descClip = instance.create("Frame", {
-            Name = "DescriptionClip",
-            Size = UDim2.new(1, 0, 0, 0),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Visible = false,
-            LayoutOrder = 3,
-            Parent = row,
-        }) :: Frame
-        descLabel = instance.create("TextLabel", {
-            Name = "DescriptionText",
-            Text = tostring(descText),
-            Font = Enum.Font.Gotham,
-            TextSize = descSizePx,
-            LineHeight = 1.35,
-            TextColor3 = tb:get("muted"),
-            TextTransparency = 1,
+    local useSelectableBox = selectionEnabled and not (richEnabled and hasRichMarkup(bodyText))
+    local bodyControl: any
+    if useSelectableBox then
+        bodyControl = instance.create("TextBox", {
+            Name = "Body",
+            Text = bodyText,
+            Font = cs.resolveFont(resolved.paragraphWeight),
+            TextSize = bodySizePx,
+            LineHeight = bodyLineH,
+            TextColor3 = tb:get(if resolved.paragraphContrast == "bright" then "text" else "muted"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Top,
             TextWrapped = true,
+            MultiLine = true,
+            TextEditable = false,
+            ClearTextOnFocus = false,
+            RichText = false,
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = descClip,
-        }) :: TextLabel
-        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
+            Parent = bodyClip,
+        })
+    else
+        bodyControl = instance.create("TextLabel", {
+            Name = "Body",
+            Text = bodyText,
+            Font = cs.resolveFont(resolved.paragraphWeight),
+            TextSize = bodySizePx,
+            LineHeight = bodyLineH,
+            TextColor3 = tb:get(if resolved.paragraphContrast == "bright" then "text" else "muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            RichText = richEnabled,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = bodyClip,
+        })
+    end
+    tb:bind(bodyControl, "TextColor3", if resolved.paragraphContrast == "bright" then "text" else "muted")
+
+    local expandBtn = instance.create("TextButton", {
+        Name = "ExpandToggle",
+        Text = "Show more",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 10,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 16),
+        Visible = false,
+        LayoutOrder = 3,
+        Parent = row,
+    }) :: TextButton
+    tb:bind(expandBtn, "TextColor3", "text")
+
+    local focusStroke = instance.stroke(expandBtn, tb:get("accent"), 1, 1)
+    instance.corner(expandBtn, 4)
+    tb:bind(focusStroke, "Color", "accent")
+    cs.attachFocusFeedback(expandBtn, function(isFocused)
+        if resolved.focus == "outline" then
+            runtime.tween(focusStroke, tweenInfo, { Transparency = if isFocused then 0.25 else 1 }, window._animations)
+        end
+    end)
+
+    local expanded = false
+    local needsExpand = false
+
+    local function measureFullHeight(txt: string): number
+        if txt == "" then
+            return 0
+        end
+        local availW = math.max(160, row.AbsoluteSize.X - 16)
+        local plain = if richEnabled then stripRichTags(txt) else txt
+        local bounds = runtime.getTextSize(plain, bodySizePx, cs.resolveFont(resolved.paragraphWeight), Vector2.new(availW, 10000))
+        -- Account for LineHeight 1.5 scaling over single-line TextService measurement
+        local baseLine = math.max(12, bodySizePx + 2)
+        local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
+        return math.ceil(estLines * bodySizePx * bodyLineH) + 2
     end
 
-    local capturing = false
-    local pulseToken = 0
-    local toggleState = false
-    local fieldHovered = false
-    local fieldFocused = false
-    local captureConn: RBXScriptConnection? = nil
-    local onActivated = props.OnActivated or props.onActivated
+    local function syncBodyHeight(animated: boolean)
+        local txt = tostring(bodyControl.Text or "")
+        if txt == "" then
+            bodyClip.Visible = false
+            expandBtn.Visible = false
+            bodyClip.Size = UDim2.new(1, 0, 0, 0)
+            return
+        end
+        bodyClip.Visible = true
+        local fullH = measureFullHeight(txt)
+        needsExpand = expandOverflow and (fullH > twoLineH + 2)
+        if not needsExpand then
+            expanded = false
+        end
+        expandBtn.Visible = needsExpand
+        expandBtn.Text = if expanded then "Show less" else "Show more"
+        local targetH = if (not needsExpand or expanded) then fullH else twoLineH
+        runtime.tween(bodyClip, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, animated and window._animations)
+    end
+
+    expandBtn.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+        expanded = not expanded
+        syncBodyHeight(true)
+    end)
+
+    instance.own(row, row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        syncBodyHeight(false)
+    end))
+
+    syncBodyHeight(false)
 
     local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
         _row = row,
-        _rowMeta = rowMeta,
-        _head = headHost,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _keyDisplay = keyDisplay,
-        _clearBtn = clearBtn,
-        _modeBtn = modeBtn,
+        _head = head,
+        _titleLabel = titleLabel,
+        _bodyLabel = bodyControl,
+        _bodyClip = bodyClip,
+        _badgeLabel = badgeLabel,
+        _expandBtn = expandBtn,
         _style = resolved,
         _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, keybind)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
-        end)
-    end
-
-    local function paintKeyField(animated: boolean)
-        local isLight = cs.isLightTheme(tb)
-        local baseCol = cs.resolveColor(tb, resolved.keyColor, "input", 0)
-        local targetCol = baseCol
-        if capturing then
-            targetCol = cs.resolveColor(tb, resolved.recordColor, "selected", 0.08)
-        elseif fieldFocused and resolved.focus == "surface" then
-            targetCol = cs.resolveColor(tb, resolved.focusColor, "selected", 0.04)
-        elseif fieldHovered and resolved.hover == "field" then
-            targetCol = cs.shiftColor(baseCol, 0.08, isLight)
-        end
-        runtime.tween(keyDisplay, tweenInfo, {
-            BackgroundColor3 = targetCol,
-            BackgroundTransparency = 0,
-        }, animated and window._animations)
-    end
-
-    local function syncTextFromRegistry()
-        local cur = registry:get(flag) or defaultKey
-        if not capturing then
-            keyDisplay.Text = formatShortKey(cur.key, useShortNames)
-            keyDisplay.TextXAlignment = Enum.TextXAlignment.Center
-        end
-        if modeBtn then
-            modeBtn.Text = tostring(cur.mode or defaultMode)
-        end
-    end
-
-    local function stopCapture()
-        if not capturing and not captureConn then
-            return
-        end
-        capturing = false
-        pulseToken += 1
-        window._capturingKey = false
-        window._cancelKeyCapture = nil
-        if captureConn then
-            captureConn:Disconnect()
-            captureConn = nil
-        end
-        if recordDots then
-            recordDots.stop()
-        end
-        syncTextFromRegistry()
-        paintKeyField(true)
-    end
-
-    local function startCapture()
-        if capturing then
-            stopCapture()
-            return
-        end
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
-            return
-        end
-        if window._cancelKeyCapture then window._cancelKeyCapture() end
-        window._cancelKeyCapture = stopCapture
-        capturing = true
-        window._capturingKey = true
-        keyDisplay.Text = "Press a key..."
-        keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
-        if recordDots then
-            recordDots.start()
-        end
-        paintKeyField(true)
-
-        if resolved.recordMotion == "pulse" then
-            pulseToken += 1
-            local myPulse = pulseToken
-            local high = true
-            local function tickPulse()
-                if not window._animations or not capturing or pulseToken ~= myPulse or not keyDisplay.Parent then
-                    return
-                end
-                runtime.tween(keyDisplay, runtime.makeTweenInfo(0.45, "Sine", "InOut"), {
-                    BackgroundTransparency = if high then 0.2 else 0,
-                }, window._animations)
-                high = not high
-                task.delay(0.48, tickPulse)
-            end
-            tickPulse()
-        end
-
-        local uis = runtime.UserInputService
-        if uis then
-            captureConn = uis.InputBegan:Connect(function(inp, processed)
-                if not capturing then return end
-                if runtime.focusedBox() then stopCapture(); return end
-                local isMouse = (inp.UserInputType == Enum.UserInputType.MouseButton1
-                    or inp.UserInputType == Enum.UserInputType.MouseButton2
-                    or inp.UserInputType == Enum.UserInputType.MouseButton3)
-
-                if inp.UserInputType == Enum.UserInputType.Keyboard then
-                    if processed then return end
-                    if inp.KeyCode == Enum.KeyCode.Escape then
-                        stopCapture()
-                        return
-                    end
-                    local rawName = inp.KeyCode.Name
-                    -- If pure modifier pressed alone, wait for another key or accept if modifiers disabled
-                    local isOnlyMod = MODIFIER_KEYS[rawName] ~= nil
-                    if isOnlyMod and resolved.modifiers == "enabled" then
-                        return
-                    end
-                    local parts: { string } = {}
-                    if resolved.modifiers ~= "none" and resolved.modifiers ~= false then
-                        if modifierHeld(uis, "Ctrl") and not isOnlyMod then table.insert(parts, "Ctrl") end
-                        if modifierHeld(uis, "Shift") and not isOnlyMod then table.insert(parts, "Shift") end
-                        if modifierHeld(uis, "Alt") and not isOnlyMod then table.insert(parts, "Alt") end
-                        if modifierHeld(uis, "Meta") and not isOnlyMod then table.insert(parts, "Meta") end
-                    end
-                    table.insert(parts, rawName)
-                    local comboStr = table.concat(parts, " + ")
-                    local cur = registry:get(flag) or defaultKey
-                    stopCapture()
-                    registry:set(flag, { key = comboStr, mode = cur.mode or defaultMode })
-                elseif isMouse then
-                    -- Check if click is outside keyDisplay: outside MouseButton1 cancels capture
-                    local pos = inp.Position
-                    local absPos = keyDisplay.AbsolutePosition
-                    local absSize = keyDisplay.AbsoluteSize
-                    local inside = pos and absSize.X > 0 and pos.X >= absPos.X and pos.X <= absPos.X + absSize.X
-                        and pos.Y >= absPos.Y and pos.Y <= absPos.Y + absSize.Y
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 and not inside then
-                        stopCapture()
-                        return
-                    end
-                    -- The field click toggles capture exactly once, on release.
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or processed then return end
-                    if resolved.mouse ~= "none" and resolved.mouse ~= false then
-                        local cur = registry:get(flag) or defaultKey
-                        stopCapture()
-                        registry:set(flag, { key = inp.UserInputType.Name, mode = cur.mode or defaultMode })
-                    else
-                        stopCapture()
-                    end
-                end
-            end)
-        end
-    end
-
-    instance.own(row, stopCapture)
-
-    keyDisplay.MouseButton1Click:Connect(startCapture)
-    keyDisplay.MouseEnter:Connect(function()
-        if not instance.isInteractive(row) then return end
-        fieldHovered = true
-        paintKeyField(true)
-    end)
-    keyDisplay.MouseLeave:Connect(function()
-        fieldHovered = false
-        paintKeyField(true)
-    end)
-
-    if resolved.press == "scale" then
-        cs.attachPressScale(keyDisplay, keyScale, function() return window._animations end, 0.96)
-    end
-    cs.attachFocusFeedback(keyDisplay, function(isFocused)
-        fieldFocused = isFocused
-        paintKeyField(true)
-    end)
-
-    if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            stopCapture()
-            local cur = registry:get(flag) or defaultKey
-            registry:set(flag, { key = "", mode = cur.mode or defaultMode })
-        end)
-    end
-
-    if modeBtn then
-        modeBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            stopCapture()
-            dropdown.openSingleMenu(
-                window,
-                modeBtn :: TextButton,
-                "Activation mode",
-                "key_mode_" .. flag,
-                { "Press", "Toggle", "Hold" },
-                function()
-                    local cur = registry:get(flag) or defaultKey
-                    return tostring(cur.mode or defaultMode)
-                end,
-                function(opt)
-                    local cur = registry:get(flag) or defaultKey
-                    registry:set(flag, { key = cur.key or "", mode = opt })
-                end,
-                false
-            )
-        end)
-    end
-
-    if descClip and descLabel then
-        local clipRef = descClip
-        local lblRef = descLabel
-        local function setDescVisible(show: boolean)
-            descToken += 1
-            local myTok = descToken
-            local anim = window._animations
-            runtime.cancelTweens(clipRef, { Size = true })
-            runtime.cancelTweens(lblRef, { TextTransparency = true })
-            if show then
-                local availW = math.max(120, row.AbsoluteSize.X - 16)
-                local b = runtime.getTextSize(tostring(descText), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
-                local targetH = math.max(16, math.ceil(b.Y * 1.15) + 4)
-                clipRef.Visible = true
-                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
-                runtime.tween(lblRef, tweenInfo, { TextTransparency = 0 }, anim)
-            else
-                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, anim)
-                if anim then
-                    runtime._afterMotion(clipRef, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
-                        if descToken == myTok and clipRef.Parent then
-                            clipRef.Visible = false
-                        end
-                    end)
-                else
-                    clipRef.Visible = false
-                end
-            end
-        end
-        row.MouseEnter:Connect(function() setDescVisible(true) end)
-        row.MouseLeave:Connect(function() setDescVisible(false) end)
-    end
-
-    local function matchesBinding(keyName: string, boundKey: string): boolean
-        if boundKey == "" then
-            return false
-        end
-        local mods, primary = splitCombo(boundKey)
-        local matchedPrimary = (keyName == primary) or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary)
-        if not matchedPrimary then
-            return false
-        end
-        if #mods > 0 then
-            local uis = runtime.UserInputService
-            for _, mod in ipairs(mods) do
-                if not modifierHeld(uis, mod) then
-                    return false
-                end
-            end
-        end
-        return true
-    end
-
-    -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
-    local held = false
-    local function releaseHold()
-        if not held then return end
-        held = false
-        if onActivated then pcall(onActivated, false) end
-    end
-    instance.own(row, releaseHold)
-    local kbEntry = {
-        onInputBegan = function(keyName: string)
-            if held or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            local cur = registry:get(flag)
-            if cur and typeof(cur.key) == "string" and matchesBinding(keyName, cur.key) then
-                if cur.mode == "Toggle" then
-                    toggleState = not toggleState
-                    if onActivated then pcall(onActivated, toggleState) end
-                else
-                    held = cur.mode == "Hold"
-                    if onActivated then pcall(onActivated, true) end
-                end
-            end
+        _syncBodyHeight = syncBodyHeight,
+        _setExpanded = function(state: boolean)
+            expanded = state == true
+            syncBodyHeight(true)
         end,
-        onInputEnded = function(keyName: string)
-            if not held then return end
-            local cur = registry:get(flag)
-            if cur and cur.mode == "Hold" and typeof(cur.key) == "string" then
-                local _, primary = splitCombo(cur.key)
-                if keyName == primary or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary) then
-                    held = false
-                    if onActivated then pcall(onActivated, false) end
-                end
-            end
-        end,
-    }
-    if window._keybinds then
-        table.insert(window._keybinds, kbEntry)
-        instance.own(row, function()
-            local idx = table.find(window._keybinds, kbEntry)
-            if idx then table.remove(window._keybinds, idx) end
-        end)
-    end
+    }, paragraph)
 
-    instance.own(row, registry:on(flag, function(val, old, meta)
-        releaseHold()
-        syncTextFromRegistry()
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(row, tb:onChange(function()
-        paintKeyField(false)
-    end))
-
-    syncTextFromRegistry()
-    paintKeyField(false)
     return self
 end
 
-function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
-
-return keybind
+function paragraph:SetTitle(text: string)
+    self._titleLabel.Text = tostring(text or "")
 end
 
-__getNode("src/components/notification")
-__modules["src/components/notification"] = function(script, require)
+function paragraph:SetText(text: string)
+    self._bodyLabel.Text = tostring(text or "")
+    if self._syncBodyHeight then
+        self._syncBodyHeight(false)
+    end
+end
+
+function paragraph:SetBadge(text: string?)
+    if self._badgeLabel then
+        if typeof(text) == "string" and text ~= "" then
+            self._badgeLabel.Text = text
+            self._badgeLabel.Visible = true
+        else
+            self._badgeLabel.Visible = false
+        end
+    end
+end
+
+function paragraph:SetExpanded(state: boolean)
+    if self._setExpanded then
+        self._setExpanded(state)
+    end
+end
+
+return paragraph
+end
+
+__getNode("src/components/display/reviewTools")
+__modules["src/components/display/reviewTools"] = function(script, require)
+-- Read-only views over registry snapshots, using the standard text and button surfaces.
+local instance = require(script.Parent.Parent.Parent.utility.instance)
+local review = {}
+
+local function describe(value: any, depth: number?): string
+    if typeof(value) ~= "table" then return if value == nil then "∅" else tostring(value) end
+    if (depth or 0) >= 8 then return "…" end
+    local parts = {}
+    for key, item in pairs(value) do
+        table.insert(parts, tostring(key) .. "=" .. describe(item, (depth or 0) + 1))
+    end
+    table.sort(parts)
+    return "{" .. table.concat(parts, ", ") .. "}"
+end
+
+local function view(group, p, title)
+    local ui = group:CreateParagraph({ Title = p.Title or title, Text = " ", Persist = false })
+    function ui:Display(text)
+        self:SetText(text)
+        if p.Callback then pcall(p.Callback, self:Get()) end
+    end
+    return ui
+end
+
+function review.livePreview(group, p)
+    local ui = view(group, p, "Preview")
+    local win, flags = group._window, p.Flags or {}
+    local current
+    function ui:Get() return current end
+    local function update()
+        local values = {}
+        for _, flag in ipairs(flags) do values[flag] = win:Get(flag) end
+        current = if p.Format then tostring(p.Format(values)) else describe(values)
+        ui:Display(current)
+    end
+    instance.own(ui._row, win:Subscribe(flags, update))
+    update()
+    return ui
+end
+
+function review.historyPanel(group, p)
+    local ui = view(group, p, "History")
+    local items = {}
+    function ui:Get() return table.clone(items) end
+    function ui:Clear()
+        table.clear(items)
+        ui:Display("No changes yet")
+    end
+    ui:Clear()
+    instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
+        for _, flag in ipairs(changed) do
+            table.insert(items, 1, flag .. " → " .. describe(values[flag]))
+        end
+        while #items > math.max(1, p.Limit or 8) do table.remove(items) end
+        ui:Display(table.concat(items, "\n"))
+    end))
+    return ui
+end
+
+function review.diffViewer(group, p)
+    local ui = view(group, p, "Changes")
+    local changes = {}
+    function ui:Get() return table.clone(changes) end
+    function ui:Set(before, after)
+        local keys, lines = {}, {}
+        for key in pairs(before) do table.insert(keys, key) end
+        for key in pairs(after) do if before[key] == nil then table.insert(keys, key) end end
+        table.sort(keys)
+        table.clear(changes)
+        for _, key in ipairs(keys) do
+            local a, b = describe(before[key]), describe(after[key])
+            if a ~= b then
+                table.insert(changes, {Flag = key, Before = before[key], After = after[key]})
+                table.insert(lines, key .. "  " .. a .. " → " .. b)
+            end
+        end
+        ui:Display(if #lines > 0 then table.concat(lines, "\n") else "No differences")
+    end
+    ui:Set(p.Before or {}, p.After or {})
+    return ui
+end
+
+function review.snapshotCompare(group, p)
+    local baseline = p.Before or group._window:Snapshot()
+    local ui = review.diffViewer(group, p)
+    function ui:Capture(reset)
+        local now = group._window:Snapshot()
+        if reset then baseline = now end
+        self:Set(baseline, now)
+    end
+    ui:Capture()
+    local actions = group:CreateButton({
+        Title = "Current settings", ButtonText = "Compare", Callback = function() ui:Capture() end,
+        SecondaryActions = {{Title = "Set baseline", Callback = function() ui:Capture(true) end}},
+    })
+    instance.own(ui._row, function() if actions._row.Parent then actions:Destroy() end end)
+    return ui
+end
+
+function review.badge(group, p)
+    local value = p.Text or "New"
+    local ui = group:CreateParagraph({Title = p.Title or "Status", Badge = value, Text = p.Description or ""})
+    function ui:Get() return value end
+    function ui:Set(nextValue, silent)
+        value = tostring(nextValue)
+        self:SetBadge(value)
+        if not silent and p.Callback then pcall(p.Callback, value) end
+    end
+    return ui
+end
+
+local function actionRow(group, items, navigation)
+    local stack = group:CreateContainer({Direction = "Horizontal", Gap = 4})
+    local buttons = {}
+    for i, item in ipairs(items or {}) do
+        local button = stack:CreateButton({
+            Title = if navigation and i > 1 then "›" else tostring(i),
+            ButtonText = item.Title, HideAccessories = true,
+            Callback = function()
+                if item.Tab then group._window:Navigate(item.Tab) end
+                if item.Callback then item.Callback() end
+            end,
+        })
+        table.insert(buttons, button)
+    end
+    return { Buttons = buttons, Destroy = function() stack._container:Destroy() end }
+end
+
+function review.hotbar(group, p) return actionRow(group, p.Actions, false) end
+function review.breadcrumbs(group, p) return actionRow(group, p.Items, true) end
+
+return review
+end
+
+__getNode("src/components/feedback/notification")
+__modules["src/components/feedback/notification"] = function(script, require)
 -- Responsive, theme-bound notification stack.
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local security = require(utility.security)
@@ -7232,324 +2852,12 @@ end
 return notification
 end
 
-__getNode("src/components/paragraph")
-__modules["src/components/paragraph"] = function(script, require)
--- src/components/paragraph.lua
--- SubUI V19 upgraded Labels & Paragraphs (15px medium title, 13px dim outline icon, inline pill badge, 11px 1.5lh RichText body, 2-line animated expand)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-
-local paragraph = {}
-paragraph.__index = paragraph
-
-local function stripRichTags(s: string): string
-    return (s:gsub("<[^>]->", ""))
-end
-
-local function hasRichMarkup(s: string): boolean
-    return s:find("<[%w/][^>]*>") ~= nil
-end
-
-function paragraph.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local resolved = cs.resolve(window, "paragraph", props)
-
-    local titleText = props.Title or props.title or props.Name or props.name or "Information"
-    local bodyText = tostring(props.Text or props.text or props.Description or props.description or "")
-    local iconInput = props.Icon or props.icon
-    local showIcon = (not cs.isNone(resolved.icon)) and iconInput ~= nil
-    local isCustomIcon = icons.isCustomAsset(iconInput)
-    local rawBadge = if props.Badge ~= nil then props.Badge else props.badge
-    local badgeStr: string? = if rawBadge == true
-        then (if typeof(resolved.badgeText) == "string" and resolved.badgeText ~= "" then (resolved.badgeText:sub(1, 1):upper() .. resolved.badgeText:sub(2)) else "New")
-        elseif typeof(rawBadge) == "string" and rawBadge ~= "" then rawBadge
-        else nil
-    local showBadge = (not cs.isNone(resolved.badge)) and badgeStr ~= nil
-    local richEnabled = (resolved.richText ~= "none" and resolved.richText ~= false)
-    local selectionEnabled = (resolved.selection ~= "none" and resolved.selection ~= false)
-    local expandOverflow = (resolved.paragraphOverflow == "expand")
-    local maxLines = if typeof(resolved.maxLines) == "number" then math.max(1, resolved.maxLines) elseif resolved.maxLines == "two" then 2 elseif resolved.maxLines == "three" then 3 else 2
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    local padBottom = if resolved.divider == "space" then 10 else 6
-    local row = instance.create("Frame", {
-        Name = (props.Flag or props.flag or titleText) .. "_Paragraph",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = parentGroup._container,
-    }) :: Frame
-    instance.corner(row, cs.resolveRadius(resolved.radius, style.Radii.Control))
-    instance.padding(row, 6, 8, padBottom, 8)
-    instance.list(row, { Padding = UDim.new(0, 4) })
-    if not cs.isNone(resolved.hover) then
-        instance.attachRowHover(row, tb, runtime, function() return window._animations end)
-    end
-
-    -- Header row: optional 13px dim outline icon + 15px medium title + optional inline filled pill badge
-    local head = instance.create("Frame", {
-        Name = "Head",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        LayoutOrder = 1,
-        Parent = row,
-    }) :: Frame
-    instance.list(head, {
-        FillDirection = Enum.FillDirection.Horizontal,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 6),
-    })
-
-    local leadIcon = if showIcon
-        then icons._render("Standard", iconInput, {
-            Name = "RowIcon",
-            Size = UDim2.fromOffset(13, 13),
-            LayoutOrder = 1,
-            Parent = head,
-        })
-        else nil
-    if leadIcon and not isCustomIcon then
-        tb:bind(leadIcon, "ImageColor3", if resolved.iconContrast == "bright" then "text" else "muted")
-    end
-
-    local titleSizePx = cs.resolveTextSize(resolved.labelSize, 15)
-    local titleLabel = instance.create("TextLabel", {
-        Name = "Title",
-        Text = titleText,
-        Font = cs.resolveFont(resolved.labelWeight),
-        TextSize = titleSizePx,
-        TextColor3 = tb:get(if resolved.labelContrast == "dim" then "muted" else "text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextWrapped = (resolved.labelWrap ~= "nowrap"),
-        BackgroundTransparency = 1,
-        Size = if showBadge then UDim2.new(0, 0, 0, 0) else UDim2.new(1, if leadIcon then -19 else 0, 0, 0),
-        AutomaticSize = if showBadge then Enum.AutomaticSize.XY else Enum.AutomaticSize.Y,
-        LayoutOrder = 2,
-        Parent = head,
-    }) :: TextLabel
-    tb:bind(titleLabel, "TextColor3", if resolved.labelContrast == "dim" then "muted" else "text")
-
-    local badgeLabel: TextLabel? = nil
-    if showBadge then
-        badgeLabel = instance.create("TextLabel", {
-            Name = "InlineBadge",
-            Text = badgeStr :: string,
-            Font = Enum.Font.GothamMedium,
-            TextSize = 9,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("selectionChip"),
-            BorderSizePixel = 0,
-            AutomaticSize = Enum.AutomaticSize.X,
-            Size = UDim2.fromOffset(0, 16),
-            LayoutOrder = 3,
-            Parent = head,
-        }) :: TextLabel
-        instance.corner(badgeLabel :: TextLabel, 5)
-        instance.padding(badgeLabel :: TextLabel, 0, 6, 0, 6)
-        tb:bind(badgeLabel :: TextLabel, "BackgroundColor3", "selectionChip")
-        tb:bind(badgeLabel :: TextLabel, "TextColor3", "text")
-    end
-
-    -- Body clip container (supports animated 2-line clamp -> Show more / Show less)
-    -- Note: Roblox TextLabel/TextBox has no native TextXAlignment.Justify; Left alignment preserves RichText and clean wrapping.
-    local bodySizePx = cs.resolveTextSize(resolved.paragraphSize, 11)
-    local bodyLineH = 1.5
-    local twoLineH = math.ceil(bodySizePx * bodyLineH * maxLines) + 2
-
-    local bodyClip = instance.create("Frame", {
-        Name = "BodyClip",
-        Size = UDim2.new(1, 0, 0, 0),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        Visible = (bodyText ~= ""),
-        LayoutOrder = 2,
-        Parent = row,
-    }) :: Frame
-
-    local useSelectableBox = selectionEnabled and not (richEnabled and hasRichMarkup(bodyText))
-    local bodyControl: any
-    if useSelectableBox then
-        bodyControl = instance.create("TextBox", {
-            Name = "Body",
-            Text = bodyText,
-            Font = cs.resolveFont(resolved.paragraphWeight),
-            TextSize = bodySizePx,
-            LineHeight = bodyLineH,
-            TextColor3 = tb:get(if resolved.paragraphContrast == "bright" then "text" else "muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            MultiLine = true,
-            TextEditable = false,
-            ClearTextOnFocus = false,
-            RichText = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = bodyClip,
-        })
-    else
-        bodyControl = instance.create("TextLabel", {
-            Name = "Body",
-            Text = bodyText,
-            Font = cs.resolveFont(resolved.paragraphWeight),
-            TextSize = bodySizePx,
-            LineHeight = bodyLineH,
-            TextColor3 = tb:get(if resolved.paragraphContrast == "bright" then "text" else "muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            RichText = richEnabled,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = bodyClip,
-        })
-    end
-    tb:bind(bodyControl, "TextColor3", if resolved.paragraphContrast == "bright" then "text" else "muted")
-
-    local expandBtn = instance.create("TextButton", {
-        Name = "ExpandToggle",
-        Text = "Show more",
-        Font = Enum.Font.GothamMedium,
-        TextSize = 10,
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 16),
-        Visible = false,
-        LayoutOrder = 3,
-        Parent = row,
-    }) :: TextButton
-    tb:bind(expandBtn, "TextColor3", "text")
-
-    local focusStroke = instance.stroke(expandBtn, tb:get("accent"), 1, 1)
-    instance.corner(expandBtn, 4)
-    tb:bind(focusStroke, "Color", "accent")
-    cs.attachFocusFeedback(expandBtn, function(isFocused)
-        if resolved.focus == "outline" then
-            runtime.tween(focusStroke, tweenInfo, { Transparency = if isFocused then 0.25 else 1 }, window._animations)
-        end
-    end)
-
-    local expanded = false
-    local needsExpand = false
-
-    local function measureFullHeight(txt: string): number
-        if txt == "" then
-            return 0
-        end
-        local availW = math.max(160, row.AbsoluteSize.X - 16)
-        local plain = if richEnabled then stripRichTags(txt) else txt
-        local bounds = runtime.getTextSize(plain, bodySizePx, cs.resolveFont(resolved.paragraphWeight), Vector2.new(availW, 10000))
-        -- Account for LineHeight 1.5 scaling over single-line TextService measurement
-        local baseLine = math.max(12, bodySizePx + 2)
-        local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
-        return math.ceil(estLines * bodySizePx * bodyLineH) + 2
-    end
-
-    local function syncBodyHeight(animated: boolean)
-        local txt = tostring(bodyControl.Text or "")
-        if txt == "" then
-            bodyClip.Visible = false
-            expandBtn.Visible = false
-            bodyClip.Size = UDim2.new(1, 0, 0, 0)
-            return
-        end
-        bodyClip.Visible = true
-        local fullH = measureFullHeight(txt)
-        needsExpand = expandOverflow and (fullH > twoLineH + 2)
-        if not needsExpand then
-            expanded = false
-        end
-        expandBtn.Visible = needsExpand
-        expandBtn.Text = if expanded then "Show less" else "Show more"
-        local targetH = if (not needsExpand or expanded) then fullH else twoLineH
-        runtime.tween(bodyClip, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, animated and window._animations)
-    end
-
-    expandBtn.MouseButton1Click:Connect(function()
-        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-        expanded = not expanded
-        syncBodyHeight(true)
-    end)
-
-    instance.own(row, row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        syncBodyHeight(false)
-    end))
-
-    syncBodyHeight(false)
-
-    local self = setmetatable({
-        _row = row,
-        _head = head,
-        _titleLabel = titleLabel,
-        _bodyLabel = bodyControl,
-        _bodyClip = bodyClip,
-        _badgeLabel = badgeLabel,
-        _expandBtn = expandBtn,
-        _style = resolved,
-        _props = props,
-        _syncBodyHeight = syncBodyHeight,
-        _setExpanded = function(state: boolean)
-            expanded = state == true
-            syncBodyHeight(true)
-        end,
-    }, paragraph)
-
-    return self
-end
-
-function paragraph:SetTitle(text: string)
-    self._titleLabel.Text = tostring(text or "")
-end
-
-function paragraph:SetText(text: string)
-    self._bodyLabel.Text = tostring(text or "")
-    if self._syncBodyHeight then
-        self._syncBodyHeight(false)
-    end
-end
-
-function paragraph:SetBadge(text: string?)
-    if self._badgeLabel then
-        if typeof(text) == "string" and text ~= "" then
-            self._badgeLabel.Text = text
-            self._badgeLabel.Visible = true
-        else
-            self._badgeLabel.Visible = false
-        end
-    end
-end
-
-function paragraph:SetExpanded(state: boolean)
-    if self._setExpanded then
-        self._setExpanded(state)
-    end
-end
-
-return paragraph
-end
-
-__getNode("src/components/popover")
-__modules["src/components/popover"] = function(script, require)
--- src/components/popover.lua
+__getNode("src/components/feedback/popover")
+__modules["src/components/feedback/popover"] = function(script, require)
+-- src/components/feedback/popover.lua
 -- SubUI V19 Shared OverlayManager: stack-based borderless overlays, window-scoped dimmer, Component E (Updates), Component F (UI Settings)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
@@ -7557,8 +2865,8 @@ local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local motionEngine = require(utility.motionEngine)
-local updatesModal = require(script.Parent.updatesModal)
-local settingsModal = require(script.Parent.settingsModal)
+local updatesModal = require(script.Parent.Parent.settings.updatesModal)
+local settingsModal = require(script.Parent.Parent.settings.settingsModal)
 
 local popover = {}
 popover.__index = popover
@@ -8016,9 +3324,19 @@ function popover:_closeInvalidEntry(target: any)
     self:_refreshDimmer()
 end
 
+local function notifyClosed(entry)
+    local owner=entry.apiOwner
+    if owner then
+        entry.apiOwner=nil
+        owner.open=false
+        owner.emit("Closed",owner.source or "User")
+    end
+end
+
 function popover:_destroyEntry(entry: any)
     if entry.destroyed then return end
     entry.destroyed = true
+    notifyClosed(entry)
     entry.token = (entry.token or 0) + 1
     if entry.onClose then
         local fn = entry.onClose
@@ -8044,12 +3362,14 @@ function popover:CloseTop()
         self._menu.Visible = false
         clearChildren(self._menu)
         self._menuAnchor = nil
+        notifyClosed(self)
         if #self._closing == 0 then self._zCursor = 62 end
         self:_refreshDimmer()
         return
     end
 
     local top = table.remove(self._stack, count)
+    notifyClosed(top)
     if count > 1 then
         local parentEntry = self._stack[count - 1]
         self._pop = parentEntry.panel
@@ -8124,6 +3444,7 @@ function popover:CloseContextMenu(animated: boolean?)
     end
     local prevAnchor = self._menuAnchor
     self._menuAnchor = nil
+    notifyClosed(self)
     local opts = self._menuOpts
     self._menuOpts = nil
 
@@ -8541,6 +3862,12 @@ function popover:Open(
             entry.easingDirection
         )
     end
+    local owner=self._window:_apiOwner(anchor)
+    if owner then
+        entry.apiOwner=owner
+        owner.open=true
+        owner.emit("Opened",owner.source or "User")
+    end
 end
 
 function popover:OpenContextMenu(
@@ -8782,6 +4109,12 @@ function popover:OpenContextMenu(
         self._menu.Visible = true
     end
     self:_refreshDimmer()
+    local owner=self._window:_apiOwner(anchor)
+    if owner then
+        self.apiOwner=owner
+        owner.open=true
+        owner.emit("Opened",owner.source or "User")
+    end
 end
 
 function popover:CreateModal(options: { [string]: any })
@@ -9528,277 +4861,4036 @@ end
 return popover
 end
 
-__getNode("src/components/radioGroup")
-__modules["src/components/radioGroup"] = function(script, require)
-local style = require(script.Parent.Parent.utility.style)
--- src/components/radioGroup.lua
--- Single-select Radio Group (radius 6, hover token / dark brightness 40, gap 5)
+__getNode("src/components/feedback/tooltip")
+__modules["src/components/feedback/tooltip"] = function(script, require)
+-- src/components/feedback/tooltip.lua
+-- SubUI V19 centralized Tooltip manager (light-gray 85% surface, 10x5 triangle pointer, 500ms click/focus/longpress, instant switch, 440ms Expo Out scale+fade)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local security = require(utility.security)
+local lifecycle = require(utility.lifecycle)
+local positionEngine = require(utility.positionEngine)
+local motionEngine = require(utility.motionEngine)
+local cs = require(utility.componentStyle)
+
+local tooltip = {}
+tooltip.__index = tooltip
+
+local function resolveLightTooltipColors(tb: any): (Color3, Color3)
+    local isLight = cs.isLightTheme(tb)
+    if isLight then
+        return Color3.fromRGB(236, 236, 236), Color3.fromRGB(24, 24, 24)
+    end
+    local accent = tb:get("accent")
+    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
+    local ink = tb:get("ink")
+    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
+    return surface, darkText
+end
+
+function tooltip.new(window: any)
+    local tb = window._themeBinder
+    local root = window._overlayRoot or window._mainFrame
+    local resolved = cs.resolve(window, "tooltip", nil)
+    local bgCol, txtCol = resolveLightTooltipColors(tb)
+    local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
+
+    local secCtx = window._security or security.getContextFor(root, nil)
+    local frame = instance.create("Frame", {
+        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "SharedTooltip",
+        Size = UDim2.fromOffset(0, 24),
+        AutomaticSize = Enum.AutomaticSize.None,
+        ClipsDescendants = false,
+        BackgroundColor3 = bgCol,
+        BackgroundTransparency = bgTrans,
+        BorderSizePixel = 0,
+        Active = false,
+        Visible = false,
+        ZIndex = 95,
+        Parent = root,
+    }) :: Frame
+    pcall(function() (frame :: any).Interactable = false end)
+    instance.corner(frame, cs.resolveRadius(resolved.radius, 6))
+    instance.padding(frame, 4, 6, 4, 6)
+
+    -- Subtle shadow layer (borderless, asset-free)
+    local subtleShadow = instance.create("Frame", {
+        Name = "TooltipDropShadow",
+        Size = UDim2.new(1, 4, 1, 4),
+        Position = UDim2.fromOffset(-2, 2),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 0.82,
+        BorderSizePixel = 0,
+        Active = false,
+        ZIndex = 94,
+        Parent = frame,
+    }) :: Frame
+    pcall(function() (subtleShadow :: any).Interactable = false end)
+    instance.corner(subtleShadow, 7)
+
+    local tipScale = instance.create("UIScale", {
+        Name = "TooltipScale",
+        Scale = 1,
+        Parent = frame,
+    }) :: UIScale
+
+    -- 10x5 triangular pointer (asset-free rotated diamond clipped inside 10x5 frame)
+    local arrowWrap = instance.create("Frame", {
+        Name = "ArrowWrap",
+        Size = UDim2.fromOffset(10, 5),
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, -9),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Active = false,
+        ZIndex = 96,
+        Parent = frame,
+    }) :: Frame
+    local arrowDiamond = instance.create("Frame", {
+        Name = "ArrowDiamond",
+        Size = UDim2.fromOffset(7, 7),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 1, 0),
+        Rotation = 45,
+        BackgroundColor3 = bgCol,
+        BackgroundTransparency = bgTrans,
+        BorderSizePixel = 0,
+        Active = false,
+        ZIndex = 96,
+        Parent = arrowWrap,
+    }) :: Frame
+
+    local label = instance.create("TextLabel", {
+        Name = "TipText",
+        Text = "",
+        Font = cs.resolveFont(resolved.weight),
+        TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+        LineHeight = 1.5,
+        TextColor3 = txtCol,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = true,
+        AutomaticSize = Enum.AutomaticSize.None,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Active = false,
+        ZIndex = 96,
+        Parent = frame,
+    }) :: TextLabel
+
+    local self = setmetatable({
+        _window = window,
+        _frame = frame,
+        _shadow = subtleShadow,
+        _scale = tipScale,
+        _arrowWrap = arrowWrap,
+        _arrowDiamond = arrowDiamond,
+        _label = label,
+        _style = resolved,
+        _bgTrans = bgTrans,
+        _token = 0,
+        _destroyed = false,
+        _scope = lifecycle.new(secCtx),
+        _activeTarget = nil :: GuiObject?,
+        _globalConns = {} :: { RBXScriptConnection },
+    }, tooltip)
+
+    local function syncTheme()
+        local sCol, tCol = resolveLightTooltipColors(tb)
+        frame.BackgroundColor3 = sCol
+        arrowDiamond.BackgroundColor3 = sCol
+        label.TextColor3 = tCol
+    end
+    instance.own(frame, tb:onChange(syncTheme))
+
+    -- Dismiss on Escape or outside interaction (non-consuming, zero hide delay)
+    local uis = runtime.UserInputService
+    if uis then
+        table.insert(self._globalConns, uis.InputBegan:Connect(function(inp)
+            if not self._frame.Visible then return end
+            if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
+                self:Hide(true)
+            elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                local target = self._activeTarget
+                if target and target.Parent and inp.Position then
+                    local p, s = target.AbsolutePosition, target.AbsoluteSize
+                    local inside = s.X > 0 and inp.Position.X >= p.X and inp.Position.X <= p.X + s.X
+                        and inp.Position.Y >= p.Y and inp.Position.Y <= p.Y + s.Y
+                    if inside then
+                        return
+                    end
+                end
+                self:Hide(true)
+            end
+        end))
+    end
+
+    return self
+end
+
+local function isAncestryVisible(target: GuiObject): boolean
+    local cur: Instance? = target
+    while cur do
+        if cur:IsA("GuiObject") and not cur.Visible then
+            return false
+        end
+        cur = cur.Parent
+    end
+    return target.Parent ~= nil
+end
+
+function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?, showDisabled: boolean?, style: { [string]: any }? }?)
+    self:Hide(false)
+    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
+        return
+    end
+    local resolved = if opts and opts.style then opts.style else self._style
+    local allowDisabled = (opts and opts.showDisabled == true) or (resolved.showDisabled == "enabled")
+    if allowDisabled then
+        if not isAncestryVisible(target) or not self._window._popover:CanInteract(target) then
+            return
+        end
+    else
+        if not instance.isInteractive(target) or not self._window._popover:CanInteract(target) then
+            return
+        end
+    end
+
+    local root = self._window._overlayRoot or self._window._mainFrame
+    local displayText = text
+    if opts and typeof(opts.shortcut) == "string" and opts.shortcut ~= "" and resolved.shortcut ~= "none" then
+        displayText = text .. "  (" .. opts.shortcut .. ")"
+    end
+
+    self._activeTarget = target
+    self._label.Text = displayText
+    local textSizePx = self._label.TextSize
+    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(256, 10000))
+    local baseLine = math.max(12, textSizePx + 2)
+    local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
+    local boxW = math.max(48, math.min(268, math.ceil(bounds.X) + 14))
+    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 8)
+    local gap = if resolved.offset == "none" then 0 elseif resolved.offset == "wide" then 10 else 6
+    local showArrow = (resolved.arrow ~= "none" and resolved.arrow ~= false)
+
+    local function place()
+        local s = math.max(0.5, self._window._scale or 1)
+        local x, y, w, h, side, arrowRelX = positionEngine.computeAnchored(root, target, boxW, boxH, s, gap, "below")
+        self._frame.Position = UDim2.fromOffset(x, y)
+        self._frame.Size = UDim2.fromOffset(w, h)
+        self._arrowWrap.Visible = showArrow
+        if showArrow then
+            if side == "above" then
+                self._arrowWrap.AnchorPoint = Vector2.new(0.5, 0)
+                self._arrowWrap.Position = UDim2.new(0, arrowRelX, 1, 4)
+                self._arrowDiamond.Position = UDim2.new(0.5, 0, 0, 0)
+            else
+                self._arrowWrap.AnchorPoint = Vector2.new(0.5, 1)
+                self._arrowWrap.Position = UDim2.new(0, arrowRelX, 0, -4)
+                self._arrowDiamond.Position = UDim2.new(0.5, 0, 1, 0)
+            end
+        end
+    end
+
+    place()
+    self._cleanupAnchor = positionEngine.bindAnchorLifecycle(target, place, function() self:Hide(false) end, root, self._window._uiScale, self._window._mainFrame)
+
+    self._token += 1
+    local myToken = self._token
+    local dur = runtime.Presets.Tooltip.Time
+    local easeName, easeDir = cs.resolveEasing(resolved)
+    local rest = self._frame.Position
+    self._frame.Position = rest + UDim2.fromOffset(0, 4)
+    runtime.tween(self._frame, runtime.Presets.Tooltip, {Position = rest}, self._window._animations)
+    motionEngine.openScaleFade(
+        self._frame,
+        self._scale,
+        self._bgTrans,
+        self._window._animations ~= false,
+        myToken,
+        function() return self._token end,
+        dur,
+        (Enum.EasingStyle :: any)[easeName] or Enum.EasingStyle.Exponential,
+        (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
+    )
+end
+
+function tooltip:Hide(animated: boolean?)
+    self._token += 1
+    local myToken = self._token
+    self._activeTarget = nil
+    if self._cleanupAnchor then
+        self._cleanupAnchor()
+        self._cleanupAnchor = nil
+    end
+
+    if animated == true and self._frame.Visible and self._window._animations ~= false then
+        local dur = runtime.Presets.Tooltip.Time
+        local easeName, easeDir = cs.resolveEasing(self._style)
+        motionEngine.closeScaleFade(
+            self._frame,
+            self._scale,
+            true,
+            function()
+                if self._token == myToken then
+                    self._frame.Visible = false
+                    self._scale.Scale = 1
+                end
+            end,
+            myToken,
+            function() return self._token end,
+            dur,
+            (Enum.EasingStyle :: any)[easeName] or Enum.EasingStyle.Exponential,
+            (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
+        )
+    else
+        motionEngine.cancel(self._frame)
+        runtime.cancelTweens(self._frame)
+        runtime.cancelTweens(self._scale)
+        self._frame.Visible = false
+        self._scale.Scale = 1
+        self._frame.BackgroundTransparency = self._bgTrans
+    end
+end
+
+function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: string?, shortcut: string?, delay: number?, showDisabled: boolean? }?)
+    self._attached=self._attached or setmetatable({},{__mode="k"})
+    local existing=self._attached[target]
+    if existing then
+        existing.text=text
+        if self._activeTarget==target then self:Hide(false) end
+        return
+    end
+    if not text or text == "" then return end
+    local data={text=text}
+    self._attached[target]=data
+    local triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
+    local baseDelay = if opts and typeof(opts.delay) == "number" then opts.delay else 0.50
+
+    local function scheduleShow(overrideDelay: number?)
+        local isSwitching = self._frame.Visible and self._activeTarget ~= target
+        local waitSec = if isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
+        self._token += 1
+        local myToken = self._token
+        if waitSec <= 0 then
+            if target.Parent then
+                if data.text and data.text~="" then self:Show(target, data.text, opts) end
+            end
+        else
+            self._scope:delay(waitSec, function()
+                if not self._destroyed and self._token == myToken and target.Parent then
+                    if data.text and data.text~="" then self:Show(target, data.text, opts) end
+                end
+            end)
+        end
+    end
+
+    -- Click activation (default) + Touch long-press
+    local longPressToken = 0
+    instance.own(target, target.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            if triggerMode == "click" or triggerMode == "both" then
+                if self._frame.Visible and self._activeTarget == target then
+                    self:Hide(true)
+                else
+                    scheduleShow(baseDelay)
+                end
+            else
+                self:Hide(false)
+            end
+        elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
+            longPressToken += 1
+            local myLP = longPressToken
+            self._scope:delay(0.50, function()
+                if not self._destroyed and longPressToken == myLP and target.Parent then
+                    if data.text and data.text~="" then self:Show(target, data.text, opts) end
+                end
+            end)
+        end
+    end))
+
+    instance.own(target, target.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.Touch then
+            longPressToken += 1
+        end
+    end))
+
+    -- Hover trigger when configured
+    if triggerMode == "hover" or triggerMode == "both" then
+        instance.own(target, target.MouseEnter:Connect(function()
+            scheduleShow(baseDelay)
+        end))
+        instance.own(target, target.MouseLeave:Connect(function()
+            self:Hide(true)
+        end))
+    end
+
+    -- Keyboard focus trigger
+    if self._style.focus == "enabled" then
+        cs.attachFocusFeedback(target, function(isFocused)
+            if isFocused then
+                scheduleShow(baseDelay)
+            elseif self._activeTarget == target then
+                self:Hide(true)
+            end
+        end)
+    end
+end
+
+-- Automatic full-text tooltip for truncated labels
+function tooltip:AttachTruncated(labelObj: TextLabel)
+    if self._style.truncated == "none" or self._style.truncated == false then
+        return
+    end
+    instance.own(labelObj, labelObj.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            local fits = true
+            pcall(function() fits = (labelObj :: any).TextFits ~= false end)
+            if not fits and labelObj.Text ~= "" then
+                self:Show(labelObj, labelObj.Text, { showDisabled = true })
+            end
+        end
+    end))
+end
+
+function tooltip:Destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    self:Hide(false)
+    if self._scope then
+        self._scope:clean()
+    end
+    for _, c in ipairs(self._globalConns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(self._globalConns)
+    if self._frame then
+        runtime.cancelTweensRecursive(self._frame)
+        if self._frame.Parent then
+            pcall(function() self._frame:Destroy() end)
+        end
+    end
+end
+
+return tooltip
+end
+
+__getNode("src/components/inputs/autocomplete")
+__modules["src/components/inputs/autocomplete"] = function(script, require)
+-- src/components/inputs/autocomplete.lua
+-- Autocomplete Input with debounced local suggestions and generation-based stale cancellation
+
+local utility = script.Parent.Parent.Parent.utility
 local runtime = require(utility.runtime)
 local instance = require(utility.instance)
 local componentRow = require(utility.componentRow)
 
-local radioGroup = {}
-radioGroup.__index = radioGroup
+local autocomplete = {}
+autocomplete.__index = autocomplete
 
-local function normalizeOptions(raw: any): { { Id: string, Title: string } }
-    local out = {}
-    if typeof(raw) ~= "table" then return out end
-    for _, item in ipairs(raw) do
-        if typeof(item) == "string" then
-            table.insert(out, { Id = item, Title = item })
-        elseif typeof(item) == "table" and (item.Id or item.id) then
-            local id = tostring(item.Id or item.id)
-            table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
-        end
-    end
-    return out
-end
-
-function radioGroup.new(parentGroup: any, props: { [string]: any }?)
+function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     local p = props or {}
     local win = parentGroup._window
     local tb = win._themeBinder
     local reg = win._registry
-    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("radioGroup", p)
-    local title = tostring(p.Title or p.title or "Radio Group")
-    local options = normalizeOptions(p.Options or p.options)
-    local allowNone = p.AllowNone == true or p.allowNone == true
-    local defaultVal = p.Default or p.default or (if not allowNone and options[1] then options[1].Id else nil)
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("autocomplete", p)
+    local title = tostring(p.Title or p.title or "Autocomplete")
+    local suggestionsProp = p.Suggestions or p.suggestions or {}
+    local maxResults = if typeof(p.MaxResults) == "number" then math.max(1, math.floor(p.MaxResults)) else 8
     local cb = p.Callback or p.callback
 
-    local optIds = {}
-    for _, o in ipairs(options) do table.insert(optIds, o.Id) end
+    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), persist = p.Persist ~= false and p.persist ~= false })
 
-    reg:register({
-        flag = flag,
-        type = "radio",
-        normalize = function(v)
-            if allowNone and (v == nil or v == "") then return "" end
-            return if table.find(optIds, v) then v else optIds[1]
-        end,
-        default = defaultVal,
-        options = if #optIds > 0 then optIds else nil,
-        persist = p.Persist ~= false and p.persist ~= false,
-    })
-
-    local rowMeta = componentRow.create(win, parentGroup._container, p, {
-        flag = flag,
-        title = title,
-        stacked = true,
-        hideAccessories = p.HideAccessories == true,
-    })
-
-    local listFrame = instance.create("Frame", {
-        Name = "RadioOptions",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
+    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
+    instance.list(rowMeta.controlSlot, { Padding = UDim.new(0, 3) })
+    local box = instance.create("TextBox", {
+        Name = "AutocompleteBox",
+        Size = UDim2.new(1, 0, 0, 28),
+        Text = tostring(reg:get(flag) or ""),
+        PlaceholderText = tostring(p.Placeholder or "Type to search..."),
+        TextSize = 12,
+        ClearTextOnFocus = false, TextEditable = true, Active = true, Interactable = true,
+        BorderSizePixel = 0,
         Parent = rowMeta.controlSlot,
-    }) :: Frame
-    instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+    }) :: TextBox
+    instance.corner(box, 6)
+    tb:bind(box, "BackgroundColor3", "input")
+    tb:bind(box, "TextColor3", "text")
 
-    local buttons: { [string]: TextButton } = {}
-    local function paint(selectedId: any)
-        for id, btn in pairs(buttons) do
-            local isSel = (id == selectedId)
-            tb:bind(btn, "BackgroundColor3", if isSel then "selected" else "hover")
-            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if isSel then 0 else 0.32}, win._animations)
-            tb:bind(btn, "TextColor3", if isSel then "text" else "muted")
+    local gen = 0
+    local function querySuggestions(q: string): { string }
+        gen += 1
+        local myGen = gen
+        local raw = suggestionsProp
+        if typeof(raw) == "function" then
+            local ok, result = pcall(raw, q)
+            raw = if ok then result else {}
+        end
+        if myGen ~= gen or typeof(raw) ~= "table" then
+            return {}
+        end
+        local out = {}
+        local ql = string.lower(q)
+        for _, item in ipairs(raw) do
+            local s = tostring(item)
+            if ql == "" or string.find(string.lower(s), ql, 1, true) then
+                table.insert(out, s)
+                if #out >= maxResults then break end
+            end
+        end
+        return out
+    end
+
+    local results = instance.create("Frame", {
+        Name = "Suggestions", LayoutOrder = 2, Visible = false, BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0), Parent = rowMeta.controlSlot,
+    })
+    instance.list(results, { Padding = UDim.new(0, 2) })
+    local matches, rows = {}, {}
+    local selected, editing, pressing = 1, false, false
+    local function paint()
+        for i, btn in ipairs(rows) do
+            btn.Visible = matches[i] ~= nil
+            btn.Text = matches[i] or ""
+            runtime.tween(btn, runtime.Presets.Component, {
+                BackgroundTransparency = if i == selected then 0 else 0.65,
+            }, win._animations)
         end
     end
-
-    for _, opt in ipairs(options) do
-        local btn = instance.create("TextButton", {
-            Name = "Radio_" .. opt.Id,
-            Size = UDim2.new(1, 0, 0, 26),
-            Text = opt.Title,
-            TextSize = style.Text.ComponentName,
-            AutoButtonColor = false,
-            BorderSizePixel = 0,
-            Parent = listFrame,
-        }) :: TextButton
-        instance.corner(btn, 6)
-        buttons[opt.Id] = btn
-        btn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
-            local cur = reg:get(flag)
-            if cur == opt.Id and allowNone then
-                reg:set(flag, nil)
-            else
-                reg:set(flag, opt.Id)
-            end
-        end)
+    local function finish(value,cancelled)
+        editing, pressing = false, false
+        gen += 1
+        results.Visible = false
+        box.Text = value
+        reg:set(flag, value)
+        if p._api and not cancelled then p._api.emit("Submitted","User",value) end
+        if runtime.focusedBox() == box then box:ReleaseFocus(false) end
     end
+    local function refresh()
+        if not editing then return end
+        local ticket = gen + 1
+        local found = querySuggestions(box.Text)
+        if gen ~= ticket or not editing then return end
+        table.clear(matches)
+        for i, item in ipairs(found) do
+            matches[i] = item
+            if rows[i] then continue end
+            local btn = instance.create("TextButton", {
+                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), TextSize = 12,
+                AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i, Parent = results,
+            })
+            rows[i] = btn
+            instance.corner(btn, 5)
+            tb:bind(btn, "BackgroundColor3", "selected")
+            tb:bind(btn, "TextColor3", "text")
+            btn.MouseEnter:Connect(function() selected = i; paint() end)
+            btn.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    pressing = true
+                    if matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+                end
+            end)
+            btn.MouseButton1Click:Connect(function()
+                if editing and matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+            end)
+        end
+        selected = 1
+        results.Visible = #matches > 0
+        results.Size = UDim2.new(1, 0, 0, #matches * 26)
+        paint()
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(refresh)
+    box.Focused:Connect(function() editing = true; refresh() end)
+    box.FocusLost:Connect(function(enter)
+        if not editing then return end
+        if enter then finish(matches[selected] or box.Text); return end
+        local ticket = gen
+        task.defer(function()
+            if box.Parent and editing and not pressing and ticket == gen and runtime.focusedBox() ~= box then finish(box.Text) end
+        end)
+    end)
+    if runtime.UserInputService then
+        instance.own(rowMeta.row, runtime.UserInputService.InputBegan:Connect(function(inp)
+            if not editing or runtime.focusedBox() ~= box or not instance.isInteractive(box) then return end
+            local k = inp.KeyCode
+            if k == Enum.KeyCode.Escape then finish(reg:get(flag) or "",true)
+            elseif k == Enum.KeyCode.Return or k == Enum.KeyCode.KeypadEnter then finish(matches[selected] or box.Text)
+            elseif #matches > 0 and (k == Enum.KeyCode.Up or k == Enum.KeyCode.Down) then
+                selected = (selected - 1 + (if k == Enum.KeyCode.Up then -1 else 1)) % #matches + 1
+                paint()
+            end
+        end))
+    end
+    instance.own(rowMeta.row, function() gen += 1; editing = false end)
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
-        paint(val)
+        box.Text = tostring(val or "")
         if cb and not (meta and meta.silentCallback) then
             pcall(cb, val, old)
         end
     end))
-    paint(reg:get(flag))
 
     local self = setmetatable({
         _flag = flag,
         _row = rowMeta.row,
         _window = win,
-        _options = options,
-    }, radioGroup)
-    function self:Set(v: any, silent: boolean?) reg:set(flag, v, {silentCallback = silent}) end
-    function self:Get(): any return reg:get(flag) end
+        _query = querySuggestions, _textBox = box, _results = results, _matches = matches,
+    }, autocomplete)
+    function self:Set(v: any, silent: boolean?) reg:set(flag, tostring(v or ""), {silentCallback = silent}) end
+    function self:Get(): string return tostring(reg:get(flag) or "") end
+    self._rowMeta=rowMeta
+    function self:SetSuggestions(list)
+        assert(typeof(list)=="table" or typeof(list)=="function","Expected suggestions or provider")
+        suggestionsProp=if typeof(list)=="table" then table.clone(list) else list
+        gen+=1
+        refresh()
+    end
+    local errorLabel=instance.create("TextLabel",{Name="ValidationError",Visible=false,
+        Size=UDim2.new(1,0,0,16),BackgroundTransparency=1,TextSize=11,LayoutOrder=3,Parent=rowMeta.row})
+    tb:bind(errorLabel,"TextColor3","muted")
+    function self:SetError(message)
+        errorLabel.Text=message or ""
+        errorLabel.Visible=errorLabel.Text~=""
+    end
+    instance.watch(results,results:GetPropertyChangedSignal("Visible"),function()
+        if p._api then p._api.emit(if results.Visible then "Opened" else "Closed","User") end
+    end)
+    function self:GetSuggestions(q: string): { string } return querySuggestions(q) end
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
     function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
-    parentGroup:_registerElement(self, flag, title, "RadioGroup", p)
+    parentGroup:_registerElement(self, flag, title, "Autocomplete", p)
     return self
 end
 
-return radioGroup
+return autocomplete
 end
 
-__getNode("src/components/reviewTools")
-__modules["src/components/reviewTools"] = function(script, require)
--- Read-only views over registry snapshots, using the standard text and button surfaces.
-local instance = require(script.Parent.Parent.utility.instance)
-local review = {}
+__getNode("src/components/inputs/colorpicker")
+__modules["src/components/inputs/colorpicker"] = function(script, require)
+-- src/components/inputs/colorpicker.lua
+-- SubUI V19 upgraded ColorPicker (inline HEX + 34x20 checkerboard swatch, 240px floating panel, 145px SV, 9px Hue+Opacity, HEX/RGB/HSV, 8 recent)
 
-local function describe(value: any, depth: number?): string
-    if typeof(value) ~= "table" then return if value == nil then "∅" else tostring(value) end
-    if (depth or 0) >= 8 then return "…" end
-    local parts = {}
-    for key, item in pairs(value) do
-        table.insert(parts, tostring(key) .. "=" .. describe(item, (depth or 0) + 1))
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+local dropdown = require(script.Parent.Parent.selection.dropdown)
+
+local colorpicker = {}
+colorpicker.__index = colorpicker
+
+local function toColor3(val: any): Color3
+    if typeof(val) == "Color3" then
+        return val
+    elseif typeof(val) == "string" then
+        return instance.hex(val)
     end
-    table.sort(parts)
-    return "{" .. table.concat(parts, ", ") .. "}"
+    return Color3.fromRGB(187, 187, 187)
 end
 
-local function view(group, p, title)
-    local ui = group:CreateParagraph({ Title = p.Title or title, Text = " ", Persist = false })
-    function ui:Display(text)
-        self:SetText(text)
-        if p.Callback then pcall(p.Callback, self:Get()) end
+local function toHex(col: Color3, alpha: number?): string
+    local r = math.clamp(math.round(col.R * 255), 0, 255)
+    local g = math.clamp(math.round(col.G * 255), 0, 255)
+    local b = math.clamp(math.round(col.B * 255), 0, 255)
+    if alpha ~= nil then
+        local a = math.clamp(math.round(math.clamp(alpha, 0, 1) * 255), 0, 255)
+        return string.format("#%02X%02X%02X%02X", r, g, b, a)
     end
-    return ui
+    return string.format("#%02X%02X%02X", r, g, b)
 end
 
-function review.livePreview(group, p)
-    local ui = view(group, p, "Preview")
-    local win, flags = group._window, p.Flags or {}
-    local current
-    function ui:Get() return current end
-    local function update()
-        local values = {}
-        for _, flag in ipairs(flags) do values[flag] = win:Get(flag) end
-        current = if p.Format then tostring(p.Format(values)) else describe(values)
-        ui:Display(current)
+local function recordRecentColor(window: any, col: Color3, maxCount: number)
+    if not window._recentColors then
+        window._recentColors = {}
     end
-    instance.own(ui._row, win:Subscribe(flags, update))
-    update()
-    return ui
-end
-
-function review.historyPanel(group, p)
-    local ui = view(group, p, "History")
-    local items = {}
-    function ui:Get() return table.clone(items) end
-    function ui:Clear()
-        table.clear(items)
-        ui:Display("No changes yet")
-    end
-    ui:Clear()
-    instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
-        for _, flag in ipairs(changed) do
-            table.insert(items, 1, flag .. " → " .. describe(values[flag]))
+    local list: { Color3 } = window._recentColors
+    local targetHex = toHex(col)
+    for i = #list, 1, -1 do
+        if toHex(list[i]) == targetHex then
+            table.remove(list, i)
         end
-        while #items > math.max(1, p.Limit or 8) do table.remove(items) end
-        ui:Display(table.concat(items, "\n"))
-    end))
-    return ui
+    end
+    table.insert(list, 1, col)
+    while #list > maxCount do
+        table.remove(list)
+    end
 end
 
-function review.diffViewer(group, p)
-    local ui = view(group, p, "Changes")
-    local changes = {}
-    function ui:Get() return table.clone(changes) end
-    function ui:Set(before, after)
-        local keys, lines = {}, {}
-        for key in pairs(before) do table.insert(keys, key) end
-        for key in pairs(after) do if before[key] == nil then table.insert(keys, key) end end
-        table.sort(keys)
-        table.clear(changes)
-        for _, key in ipairs(keys) do
-            local a, b = describe(before[key]), describe(after[key])
-            if a ~= b then
-                table.insert(changes, {Flag = key, Before = before[key], After = after[key]})
-                table.insert(lines, key .. "  " .. a .. " → " .. b)
+function colorpicker.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "colorpicker", props)
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "ColorPicker")
+    local titleText = props.Title or props.title or props.Name or props.name or "Display color"
+    local defaultColor = toColor3(props.Default or props.default)
+    local defaultAlpha = math.clamp(tonumber(props.Alpha or props.alpha) or 1, 0, 1)
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
+    local opacityEnabled = (resolved.opacity ~= "none" and resolved.opacity ~= false)
+    local showHexValue = (resolved.swatchValue ~= "none" and resolved.swatchValue ~= false)
+    local showReset = not cs.isNone(resolved.reset)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = "color",
+        default = defaultColor,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local swatchW = if resolved.swatchSize == "small" then 28 elseif resolved.swatchSize == "large" then 42 else 34
+    local swatchH = if resolved.swatchSize == "small" then 18 elseif resolved.swatchSize == "large" then 24 else 20
+    local hexW = if showHexValue then 54 else 0
+    local totalCtrlW = swatchW + (if showHexValue then (hexW + 6) else 0)
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        adaptiveField = false,
+    })
+    rowMeta.controlSlot.Size = UDim2.fromOffset(totalCtrlW, 24)
+    local row = rowMeta.row
+    local headHost = rowMeta.topRow
+
+    local resetBtn: TextButton? = nil
+    local resetIcon: GuiObject? = nil
+    if showReset and rowMeta.addHeaderButton then
+        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
+        resetBtn.Visible = (resolved.reset == "always")
+        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
+    end
+
+    local hexValueLbl: TextLabel? = nil
+    if showHexValue then
+        hexValueLbl = instance.create("TextLabel", {
+            Name = "HexReadout",
+            Text = toHex(toColor3(registry:get(flag))),
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(hexW, swatchH),
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
+            Parent = rowMeta.controlSlot,
+        }) :: TextLabel
+        tb:bind(hexValueLbl :: TextLabel, "TextColor3", "muted")
+    end
+
+    local swatchHost = instance.create("Frame", {
+        Name = "SwatchHost",
+        Size = UDim2.fromOffset(swatchW, swatchH),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.corner(swatchHost, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+    if resolved.swatchAlpha == "checker" then
+        local chk = cs.createCheckerboard(swatchHost, 6, 4, 1)
+        instance.corner(chk, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+    end
+
+    local swatch = instance.create("TextButton", {
+        Name = "Swatch",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = toColor3(registry:get(flag)),
+        BackgroundTransparency = 1 - defaultAlpha,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 2,
+        Parent = swatchHost,
+    }) :: TextButton
+    instance.corner(swatch, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+
+    local swatchScale = instance.create("UIScale", {
+        Name = "SwatchScale",
+        Scale = 1,
+        Parent = swatchHost,
+    }) :: UIScale
+
+    if resolved.press == "scale" then
+        cs.attachPressScale(swatch, swatchScale, function() return window._animations end, 0.94)
+    end
+
+    -- Hover-revealed description (10px dim, no indicator)
+    local descClip: Frame? = nil
+    local descLabel: TextLabel? = nil
+    local descToken = 0
+    if hasDesc then
+        local descSizePx = cs.resolveTextSize(resolved.descSize, 10)
+        descClip = instance.create("Frame", {
+            Name = "DescriptionClip",
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = false,
+            LayoutOrder = 3,
+            Parent = row,
+        }) :: Frame
+        descLabel = instance.create("TextLabel", {
+            Name = "DescriptionText",
+            Text = tostring(descText),
+            Font = Enum.Font.Gotham,
+            TextSize = descSizePx,
+            LineHeight = 1.35,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = descClip,
+        }) :: TextLabel
+        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
+    end
+
+    local currentAlpha = defaultAlpha
+    local activeFormat = string.upper(tostring(resolved.format or "HEX"))
+    if activeFormat ~= "HEX" and activeFormat ~= "RGB" and activeFormat ~= "HSV" then
+        activeFormat = "HEX"
+    end
+    local onAlphaChanged = props.OnAlphaChanged or props.onAlphaChanged
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = row,
+        _rowMeta = rowMeta,
+        _head = headHost,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _swatch = swatch,
+        _swatchHost = swatchHost,
+        _hexReadout = hexValueLbl,
+        _alpha = currentAlpha,
+        _defaultAlpha = defaultAlpha,
+        _style = resolved,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, colorpicker)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
+
+    local function syncClosedVisuals(col: Color3)
+        swatch.BackgroundColor3 = col
+        swatch.BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0
+        if hexValueLbl then
+            hexValueLbl.Text = toHex(col)
+        end
+    end
+
+    local function setAlphaInternal(nextAlpha: number, notify: boolean)
+        local clamped = math.clamp(nextAlpha, 0, 1)
+        if clamped==currentAlpha then return end
+        currentAlpha = clamped
+        self._alpha = clamped
+        syncClosedVisuals(toColor3(registry:get(flag)))
+        local api=props._api
+        if api and not api.changingAlpha then
+            api.changingAlpha=true
+            api.view.Alpha=clamped
+            api.props.Alpha=clamped
+            if api.primary~=self and api.primary then api.primary._setAlphaInternal(clamped,false) end
+            for mirror in pairs(api.mirrors) do
+                if mirror~=self then mirror._setAlphaInternal(clamped,false) end
+            end
+            api.changingAlpha=false
+        end
+        if notify and typeof(onAlphaChanged) == "function" then
+            pcall(onAlphaChanged, clamped)
+        end
+    end
+    self._setAlphaInternal = setAlphaInternal
+
+    local hoverToken = 0
+    row.MouseEnter:Connect(function()
+        if not instance.isInteractive(row) then return end
+        hoverToken += 1
+        if resetBtn and resetIcon and resolved.reset == "hover" then
+            resetBtn.Visible = true
+            runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 0.15 }, window._animations)
+        end
+        if descClip and descLabel and resolved.desc == "hover" then
+            local clipRef = descClip
+            local lblRef = descLabel
+            descToken += 1
+            runtime.cancelTweens(clipRef, { Size = true })
+            runtime.cancelTweens(lblRef, { TextTransparency = true })
+            local availW = math.max(120, row.AbsoluteSize.X - 16)
+            local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
+            local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
+            clipRef.Visible = true
+            runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, window._animations)
+            runtime.tween(lblRef, tweenInfo, { TextTransparency = 0 }, window._animations)
+        end
+    end)
+
+    row.MouseLeave:Connect(function()
+        hoverToken += 1
+        local myTok = hoverToken
+        local dur = cs.resolveDuration(resolved)
+        if resetBtn and resetIcon and resolved.reset == "hover" then
+            runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 1 }, window._animations)
+            if window._animations then
+                runtime._afterMotion(resetBtn, runtime.adaptDuration(dur), function()
+                    if hoverToken == myTok and resetBtn and resetBtn.Parent then
+                        resetBtn.Visible = false
+                    end
+                end)
+            else
+                resetBtn.Visible = false
             end
         end
-        ui:Display(if #lines > 0 then table.concat(lines, "\n") else "No differences")
-    end
-    ui:Set(p.Before or {}, p.After or {})
-    return ui
-end
+        if descClip and descLabel and resolved.desc == "hover" then
+            local clipRef = descClip
+            local lblRef = descLabel
+            descToken += 1
+            local myDescTok = descToken
+            runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, window._animations)
+            runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, window._animations)
+            if window._animations then
+                runtime._afterMotion(clipRef, runtime.adaptDuration(dur), function()
+                    if descToken == myDescTok and clipRef.Parent then
+                        clipRef.Visible = false
+                    end
+                end)
+            else
+                clipRef.Visible = false
+            end
+        end
+    end)
 
-function review.snapshotCompare(group, p)
-    local baseline = p.Before or group._window:Snapshot()
-    local ui = review.diffViewer(group, p)
-    function ui:Capture(reset)
-        local now = group._window:Snapshot()
-        if reset then baseline = now end
-        self:Set(baseline, now)
+    if resetBtn then
+        resetBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            setAlphaInternal(defaultAlpha, true)
+            registry:reset(flag)
+        end)
     end
-    ui:Capture()
-    local actions = group:CreateButton({
-        Title = "Current settings", ButtonText = "Compare", Callback = function() ui:Capture() end,
-        SecondaryActions = {{Title = "Set baseline", Callback = function() ui:Capture(true) end}},
-    })
-    instance.own(ui._row, function() if actions._row.Parent then actions:Destroy() end end)
-    return ui
-end
 
-function review.badge(group, p)
-    local value = p.Text or "New"
-    local ui = group:CreateParagraph({Title = p.Title or "Status", Badge = value, Text = p.Description or ""})
-    function ui:Get() return value end
-    function ui:Set(nextValue, silent)
-        value = tostring(nextValue)
-        self:SetBadge(value)
-        if not silent and p.Callback then pcall(p.Callback, value) end
-    end
-    return ui
-end
+    swatch.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
 
-local function actionRow(group, items, navigation)
-    local stack = group:CreateContainer({Direction = "Horizontal", Gap = 4})
-    local buttons = {}
-    for i, item in ipairs(items or {}) do
-        local button = stack:CreateButton({
-            Title = if navigation and i > 1 then "›" else tostring(i),
-            ButtonText = item.Title, HideAccessories = true,
-            Callback = function()
-                if item.Tab then group._window:Navigate(item.Tab) end
-                if item.Callback then item.Callback() end
-            end,
+        local dragConns: { RBXScriptConnection } = {}
+        local function clearDrags()
+            for _, c in ipairs(dragConns) do c:Disconnect() end
+            table.clear(dragConns)
+            local finalCol = toColor3(registry:get(flag))
+            if resolved.recent ~= "none" and resolved.recent ~= false then
+                recordRecentColor(window, finalCol, 8)
+            end
+        end
+
+        local panelW = if resolved.panelWidth == "wide" then 280 else 240
+        local padVal = if resolved.panelPadding == "standard" then 14 else 10
+        local showRecent = (resolved.recent ~= "none" and resolved.recent ~= false)
+        local panelH = 145 + 9 + (if opacityEnabled then 15 else 0) + 26 + 44 + (if showRecent then 30 else 0) + padVal * 2 + 28
+        local dur = cs.resolveDuration(resolved)
+        local easeStyleName, easeDirName = cs.resolveEasing(resolved)
+        local originalColor = toColor3(registry:get(flag))
+        local originalAlpha = currentAlpha
+
+        window._popover:Open(titleText, swatchHost, "color_" .. flag, panelW, panelH, function(body)
+            local curCol = toColor3(registry:get(flag))
+            local h, s, v = curCol:ToHSV()
+            local updatingUI = false
+
+            -- 1. 145px SV Square with 13px circular ring cursor
+            local svBox = instance.create("TextButton", {
+                Name = "SVBox",
+                Text = "",
+                AutoButtonColor = false,
+                Size = UDim2.new(1, 0, 0, 145),
+                BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+                BorderSizePixel = 0,
+                ClipsDescendants = false,
+                LayoutOrder = 1,
+                ZIndex = 65,
+                Parent = body,
+            }) :: TextButton
+            instance.corner(svBox, cs.resolveRadius(resolved.pickerRadius, 6))
+
+            local satOverlay = instance.create("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                ZIndex = 66,
+                Parent = svBox,
+            })
+            instance.corner(satOverlay, cs.resolveRadius(resolved.pickerRadius, 6))
+            instance.create("UIGradient", {
+                Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+                Parent = satOverlay,
+            })
+
+            local valOverlay = instance.create("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+                BorderSizePixel = 0,
+                ZIndex = 67,
+                Parent = svBox,
+            })
+            instance.corner(valOverlay, cs.resolveRadius(resolved.pickerRadius, 6))
+            instance.create("UIGradient", {
+                Rotation = 90,
+                Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+                Parent = valOverlay,
+            })
+
+            local svKnob = instance.create("Frame", {
+                Name = "SVCursor",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(s, 1 - v),
+                Size = UDim2.fromOffset(13, 13),
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                ZIndex = 69,
+                Parent = svBox,
+            }) :: Frame
+            instance.corner(svKnob, 7)
+            instance.stroke(svKnob, Color3.fromRGB(255, 255, 255), 2, 0)
+
+            -- 2. 9px Horizontal Hue Slider with circular ring thumb
+            local hueBar = instance.create("TextButton", {
+                Name = "HueBar",
+                Text = "",
+                AutoButtonColor = false,
+                Size = UDim2.new(1, 0, 0, 9),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                LayoutOrder = 2,
+                ZIndex = 65,
+                Parent = body,
+            }) :: TextButton
+            instance.corner(hueBar, 5)
+            instance.create("UIGradient", {
+                Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0.00, Color3.fromHSV(0.00, 1, 1)),
+                    ColorSequenceKeypoint.new(0.17, Color3.fromHSV(0.17, 1, 1)),
+                    ColorSequenceKeypoint.new(0.33, Color3.fromHSV(0.33, 1, 1)),
+                    ColorSequenceKeypoint.new(0.50, Color3.fromHSV(0.50, 1, 1)),
+                    ColorSequenceKeypoint.new(0.67, Color3.fromHSV(0.67, 1, 1)),
+                    ColorSequenceKeypoint.new(0.83, Color3.fromHSV(0.83, 1, 1)),
+                    ColorSequenceKeypoint.new(1.00, Color3.fromHSV(1.00, 1, 1)),
+                }),
+                Parent = hueBar,
+            })
+
+            local hueKnob = instance.create("Frame", {
+                Name = "HueThumb",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(h, 0.5),
+                Size = UDim2.fromOffset(13, 13),
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                ZIndex = 68,
+                Parent = hueBar,
+            }) :: Frame
+            instance.corner(hueKnob, 7)
+            instance.stroke(hueKnob, Color3.fromRGB(255, 255, 255), 2, 0)
+
+            -- 3. 9px Opacity Slider below Hue with checkerboard
+            local alphaBar: TextButton? = nil
+            local alphaFill: Frame? = nil
+            local alphaKnob: Frame? = nil
+            if opacityEnabled then
+                alphaBar = instance.create("TextButton", {
+                    Name = "OpacityBar",
+                    Text = "",
+                    AutoButtonColor = false,
+                    Size = UDim2.new(1, 0, 0, 9),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    LayoutOrder = 3,
+                    ZIndex = 65,
+                    Parent = body,
+                }) :: TextButton
+                instance.corner(alphaBar :: TextButton, 5)
+                local chk = cs.createCheckerboard(alphaBar :: TextButton, 18, 2, 65)
+                instance.corner(chk, 5)
+
+                alphaFill = instance.create("Frame", {
+                    Name = "AlphaGradient",
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundColor3 = curCol,
+                    BorderSizePixel = 0,
+                    ZIndex = 66,
+                    Parent = alphaBar,
+                }) :: Frame
+                instance.corner(alphaFill :: Frame, 5)
+                instance.create("UIGradient", {
+                    Transparency = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0, 1),
+                        NumberSequenceKeypoint.new(1, 0),
+                    }),
+                    Parent = alphaFill,
+                })
+
+                alphaKnob = instance.create("Frame", {
+                    Name = "OpacityThumb",
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(currentAlpha, 0.5),
+                    Size = UDim2.fromOffset(13, 13),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    ZIndex = 68,
+                    Parent = alphaBar,
+                }) :: Frame
+                instance.corner(alphaKnob :: Frame, 7)
+                instance.stroke(alphaKnob :: Frame, Color3.fromRGB(255, 255, 255), 2, 0)
+            end
+
+            -- 4. Original vs Current Preview + Format Dropdown Row
+            local metaRow = instance.create("Frame", {
+                Name = "PreviewAndFormat",
+                Size = UDim2.new(1, 0, 0, 22),
+                BackgroundTransparency = 1,
+                LayoutOrder = 4,
+                ZIndex = 65,
+                Parent = body,
+            })
+
+            local curPreviewFill: Frame? = nil
+            if resolved.preview ~= "none" and resolved.preview ~= false then
+                local previewWrap = instance.create("Frame", {
+                    Name = "PreviewWrap",
+                    Size = UDim2.fromOffset(64, 20),
+                    Position = UDim2.new(0, 0, 0.5, -10),
+                    BackgroundTransparency = 1,
+                    ClipsDescendants = true,
+                    ZIndex = 65,
+                    Parent = metaRow,
+                })
+                instance.corner(previewWrap, 5)
+                local pChk = cs.createCheckerboard(previewWrap, 8, 3, 65)
+                instance.corner(pChk, 5)
+
+                instance.create("Frame", {
+                    Name = "OriginalPreview",
+                    Size = UDim2.fromScale(0.5, 1),
+                    Position = UDim2.fromScale(0, 0),
+                    BackgroundColor3 = originalColor,
+                    BackgroundTransparency = if opacityEnabled then (1 - originalAlpha) else 0,
+                    BorderSizePixel = 0,
+                    ZIndex = 66,
+                    Parent = previewWrap,
+                })
+
+                curPreviewFill = instance.create("Frame", {
+                    Name = "CurrentPreview",
+                    Size = UDim2.fromScale(0.5, 1),
+                    Position = UDim2.fromScale(0.5, 0),
+                    BackgroundColor3 = curCol,
+                    BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0,
+                    BorderSizePixel = 0,
+                    ZIndex = 66,
+                    Parent = previewWrap,
+                }) :: Frame
+            end
+
+            local formatBtn = instance.create("TextButton", {
+                Name = "FormatBtn",
+                Text = activeFormat,
+                Font = Enum.Font.GothamMedium,
+                TextSize = style.Text.ComponentName,
+                TextColor3 = tb:get("text"),
+                AutoButtonColor = false,
+                BackgroundColor3 = tb:get("input"),
+                Size = UDim2.fromOffset(54, 22),
+                Position = UDim2.new(1, -54, 0, 0),
+                ZIndex = 66,
+                Parent = metaRow,
+            }) :: TextButton
+            instance.corner(formatBtn, 5)
+            tb:bind(formatBtn, "BackgroundColor3", "input")
+            tb:bind(formatBtn, "TextColor3", "text")
+
+            -- 5. Channel Inputs Container (labels above inputs, subtle surface, soft corners)
+            local inputsWrap = instance.create("Frame", {
+                Name = "ChannelInputs",
+                Size = UDim2.new(1, 0, 0, 40),
+                BackgroundTransparency = 1,
+                LayoutOrder = 5,
+                ZIndex = 65,
+                Parent = body,
+            }) :: Frame
+
+            local activeChannelBoxes: { [string]: TextBox } = {}
+            local rebuildChannelInputs: () -> ()
+
+            local function syncInputs(col: Color3)
+                updatingUI = true
+                h, s, v = col:ToHSV()
+                svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                svKnob.Position = UDim2.fromScale(s, 1 - v)
+                hueKnob.Position = UDim2.fromScale(h, 0.5)
+                if alphaFill then
+                    alphaFill.BackgroundColor3 = col
+                end
+                if alphaKnob then
+                    alphaKnob.Position = UDim2.fromScale(currentAlpha, 0.5)
+                end
+                if curPreviewFill then
+                    curPreviewFill.BackgroundColor3 = col
+                    curPreviewFill.BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0
+                end
+                if activeChannelBoxes.HEX then
+                    activeChannelBoxes.HEX.Text = toHex(col)
+                end
+                if activeChannelBoxes.R then
+                    activeChannelBoxes.R.Text = tostring(math.round(col.R * 255))
+                    activeChannelBoxes.G.Text = tostring(math.round(col.G * 255))
+                    activeChannelBoxes.B.Text = tostring(math.round(col.B * 255))
+                end
+                if activeChannelBoxes.H then
+                    activeChannelBoxes.H.Text = tostring(math.round(h * 360))
+                    activeChannelBoxes.S.Text = tostring(math.round(s * 100))
+                    activeChannelBoxes.V.Text = tostring(math.round(v * 100))
+                end
+                if activeChannelBoxes.A then
+                    activeChannelBoxes.A.Text = tostring(math.round(currentAlpha * 100))
+                end
+                updatingUI = false
+            end
+
+            local function addChannelColumn(key: string, xScale: number, wScale: number, initVal: string, onCommit: (string) -> ())
+                local colFrame = instance.create("Frame", {
+                    Name = "Ch_" .. key,
+                    Size = UDim2.new(wScale, -4, 1, 0),
+                    Position = UDim2.new(xScale, 2, 0, 0),
+                    BackgroundTransparency = 1,
+                    ZIndex = 65,
+                    Parent = inputsWrap,
+                })
+                local chLbl = instance.create("TextLabel", {
+                    Text = key,
+                    Font = Enum.Font.Gotham,
+                    TextSize = style.Text.Description,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, 12),
+                    Position = UDim2.fromOffset(2, 0),
+                    ZIndex = 66,
+                    Parent = colFrame,
+                })
+                tb:bind(chLbl, "TextColor3", "muted")
+
+                local box = instance.create("TextBox", {
+                    Name = key .. "Input",
+                    Text = initVal,
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = style.Text.ComponentName,
+                    TextColor3 = tb:get("text"),
+                    BackgroundColor3 = tb:get("input"),
+                    TextXAlignment = Enum.TextXAlignment.Center,
+                    ClearTextOnFocus = false,
+                    Size = UDim2.new(1, 0, 0, 24),
+                    Position = UDim2.fromOffset(0, 14),
+                    ZIndex = 66,
+                    Parent = colFrame,
+                }) :: TextBox
+                instance.corner(box, cs.resolveRadius(resolved.inputRadius, 6))
+                tb:bind(box, "BackgroundColor3", "input")
+                tb:bind(box, "TextColor3", "text")
+                activeChannelBoxes[key] = box
+
+                box.FocusLost:Connect(function()
+                    if updatingUI then return end
+                    onCommit(box.Text)
+                end)
+            end
+
+            rebuildChannelInputs = function()
+                table.clear(activeChannelBoxes)
+                for _, ch in ipairs(inputsWrap:GetChildren()) do
+                    if ch:IsA("GuiObject") then ch:Destroy() end
+                end
+                local col = toColor3(registry:get(flag))
+                local chH, chS, chV = col:ToHSV()
+
+                if activeFormat == "HEX" then
+                    local hexWScale = if opacityEnabled then 0.7 else 1.0
+                    addChannelColumn("HEX", 0, hexWScale, toHex(col), function(txt)
+                        local cleaned = txt:gsub("%s+", "")
+                        if cleaned:match("^#?%x%x%x%x%x%x$") or cleaned:match("^#?%x%x%x$") then
+                            local parsed = instance.hex(cleaned)
+                            registry:set(flag, parsed)
+                            syncInputs(parsed)
+                        else
+                            syncInputs(toColor3(registry:get(flag)))
+                        end
+                    end)
+                    if opacityEnabled then
+                        addChannelColumn("A", 0.7, 0.3, tostring(math.round(currentAlpha * 100)), function(txt)
+                            local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
+                            if n then
+                                setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
+                            end
+                            syncInputs(toColor3(registry:get(flag)))
+                        end)
+                    end
+                elseif activeFormat == "RGB" then
+                    local cols = if opacityEnabled then 4 else 3
+                    local stepW = 1 / cols
+                    local function commitRGB()
+                        local r = math.clamp(math.round(tonumber(activeChannelBoxes.R.Text) or 0), 0, 255)
+                        local g = math.clamp(math.round(tonumber(activeChannelBoxes.G.Text) or 0), 0, 255)
+                        local b = math.clamp(math.round(tonumber(activeChannelBoxes.B.Text) or 0), 0, 255)
+                        local nextCol = Color3.fromRGB(r, g, b)
+                        registry:set(flag, nextCol)
+                        syncInputs(nextCol)
+                    end
+                    addChannelColumn("R", 0, stepW, tostring(math.round(col.R * 255)), commitRGB)
+                    addChannelColumn("G", stepW, stepW, tostring(math.round(col.G * 255)), commitRGB)
+                    addChannelColumn("B", stepW * 2, stepW, tostring(math.round(col.B * 255)), commitRGB)
+                    if opacityEnabled then
+                        addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
+                            local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
+                            if n then
+                                setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
+                            end
+                            syncInputs(toColor3(registry:get(flag)))
+                        end)
+                    end
+                else
+                    local cols = if opacityEnabled then 4 else 3
+                    local stepW = 1 / cols
+                    local function commitHSV()
+                        local nh = math.clamp(math.round(tonumber(activeChannelBoxes.H.Text) or 0), 0, 360) / 360
+                        local ns = math.clamp(math.round(tonumber(activeChannelBoxes.S.Text) or 0), 0, 100) / 100
+                        local nv = math.clamp(math.round(tonumber(activeChannelBoxes.V.Text) or 0), 0, 100) / 100
+                        local nextCol = Color3.fromHSV(math.min(0.9999, nh), ns, nv)
+                        registry:set(flag, nextCol)
+                        syncInputs(nextCol)
+                    end
+                    addChannelColumn("H", 0, stepW, tostring(math.round(chH * 360)), commitHSV)
+                    addChannelColumn("S", stepW, stepW, tostring(math.round(chS * 100)), commitHSV)
+                    addChannelColumn("V", stepW * 2, stepW, tostring(math.round(chV * 100)), commitHSV)
+                    if opacityEnabled then
+                        addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
+                            local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
+                            if n then
+                                setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
+                            end
+                            syncInputs(toColor3(registry:get(flag)))
+                        end)
+                    end
+                end
+            end
+
+            rebuildChannelInputs()
+
+            formatBtn.MouseButton1Click:Connect(function()
+                dropdown.openSingleMenu(
+                    window,
+                    formatBtn,
+                    "Format",
+                    "color_fmt_" .. flag,
+                    { "HEX", "RGB", "HSV" },
+                    function() return activeFormat end,
+                    function(opt)
+                        activeFormat = opt
+                        formatBtn.Text = opt
+                        rebuildChannelInputs()
+                    end,
+                    true
+                )
+            end)
+
+            -- 6. Recent Colors (up to 8 compact rounded square swatches)
+            if showRecent then
+                local recentList: { Color3 } = window._recentColors or {}
+                if #recentList == 0 then
+                    recordRecentColor(window, curCol, 8)
+                    recentList = window._recentColors
+                end
+                local recentRow = instance.create("Frame", {
+                    Name = "RecentColors",
+                    Size = UDim2.new(1, 0, 0, 22),
+                    BackgroundTransparency = 1,
+                    LayoutOrder = 6,
+                    ZIndex = 65,
+                    Parent = body,
+                })
+                instance.list(recentRow, {
+                    FillDirection = Enum.FillDirection.Horizontal,
+                    Padding = UDim.new(0, 4),
+                    VerticalAlignment = Enum.VerticalAlignment.Center,
+                })
+                for idx = 1, math.min(8, #recentList) do
+                    local rCol = recentList[idx]
+                    local rBtn = instance.create("TextButton", {
+                        Name = "Recent_" .. tostring(idx),
+                        Text = "",
+                        AutoButtonColor = false,
+                        Size = UDim2.fromOffset(22, 22),
+                        BackgroundColor3 = rCol,
+                        BorderSizePixel = 0,
+                        LayoutOrder = idx,
+                        ZIndex = 66,
+                        Parent = recentRow,
+                    }) :: TextButton
+                    instance.corner(rBtn, 4)
+                    rBtn.MouseButton1Click:Connect(function()
+                        registry:set(flag, rCol)
+                        syncInputs(rCol)
+                    end)
+                end
+            end
+
+            local dragMode: string? = nil
+            local updateSV = runtime.frameThrottle(function(x: number, y: number)
+                s = math.clamp((x - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
+                v = 1 - math.clamp((y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
+                local col = Color3.fromHSV(h, s, v)
+                registry:set(flag, col)
+                syncInputs(col)
+            end)
+            local updateHue = runtime.frameThrottle(function(x: number)
+                h = math.clamp((x - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 0.9999)
+                local col = Color3.fromHSV(h, s, v)
+                registry:set(flag, col)
+                syncInputs(col)
+            end)
+            local updateAlpha = runtime.frameThrottle(function(x: number)
+                if not alphaBar then return end
+                local a = math.clamp((x - alphaBar.AbsolutePosition.X) / math.max(1, alphaBar.AbsoluteSize.X), 0, 1)
+                setAlphaInternal(a, true)
+                syncInputs(toColor3(registry:get(flag)))
+            end)
+
+            svBox.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    dragMode = "sv"; updateSV(inp.Position.X, inp.Position.Y)
+                end
+            end)
+            hueBar.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    dragMode = "hue"; updateHue(inp.Position.X)
+                end
+            end)
+            if alphaBar then
+                alphaBar.InputBegan:Connect(function(inp)
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                        dragMode = "alpha"; updateAlpha(inp.Position.X)
+                    end
+                end)
+            end
+
+            if runtime.UserInputService then
+                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(inp)
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                        dragMode = nil
+                    end
+                end))
+                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(inp)
+                    if dragMode and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                        if dragMode == "sv" then
+                            updateSV(inp.Position.X, inp.Position.Y)
+                        elseif dragMode == "hue" then
+                            updateHue(inp.Position.X)
+                        elseif dragMode == "alpha" then
+                            updateAlpha(inp.Position.X)
+                        end
+                    end
+                end))
+            end
+        end, clearDrags, {
+            hideHeader = true,
+            hideScrollbar = true,
+            dimTransparency = 0.82,
+            duration = dur,
+            animType = "scale",
+            scaleFade = true,
+            easingStyle = (Enum.EasingStyle :: any)[easeStyleName],
+            easingDirection = (Enum.EasingDirection :: any)[easeDirName],
+            surfaceToken = if resolved.panelSurface == "match" then "panel" else "pop",
+            padding = padVal,
+            gap = 6,
+            placement = "adaptive_below",
+            cornerRadius = if resolved.panelRadius == "none" then 0 else 8,
         })
-        table.insert(buttons, button)
+    end)
+
+    instance.own(row, registry:on(flag, function(val, old, meta)
+        local col = toColor3(val)
+        syncClosedVisuals(col)
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, col, old)
+        end
+    end))
+
+    syncClosedVisuals(toColor3(registry:get(flag)))
+    return self
+end
+
+function colorpicker:Set(col: Color3 | string, alpha: number?)
+    if alpha ~= nil and self._setAlphaInternal then
+        self._setAlphaInternal(alpha, false)
     end
-    return { Buttons = buttons, Destroy = function() stack._container:Destroy() end }
+    self._window._registry:set(self._flag, toColor3(col))
 end
 
-function review.hotbar(group, p) return actionRow(group, p.Actions, false) end
-function review.breadcrumbs(group, p) return actionRow(group, p.Items, true) end
-
-return review
+function colorpicker:Get(): Color3
+    return self._window._registry:get(self._flag)
 end
 
-__getNode("src/components/searchPortal")
-__modules["src/components/searchPortal"] = function(script, require)
--- src/components/searchPortal.lua
+function colorpicker:GetAlpha(): number
+    return self._alpha or 1
+end
+
+function colorpicker:SetAlpha(alpha: number)
+    if self._setAlphaInternal then
+        self._setAlphaInternal(alpha, true)
+    end
+end
+
+function colorpicker:GetHex(includeAlpha: boolean?): string
+    return toHex(self._window._registry:get(self._flag), if includeAlpha then self._alpha else nil)
+end
+
+return colorpicker
+end
+
+__getNode("src/components/inputs/input")
+__modules["src/components/inputs/input"] = function(script, require)
+-- src/components/inputs/input.lua
+-- SubUI V19 upgraded Textbox, Number Input, and Stepper (stacked compact field, italic placeholder, hover clear, password toggle, inline validation)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local units = require(utility.units)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+
+local input = {}
+input.__index = input
+
+local function maskPassword(str: string): string
+    local len = utf8.len(str) or #str
+    if len <= 0 then
+        return ""
+    end
+    return string.rep("\u{2022}", len)
+end
+
+local function applyItalicFont(lbl: TextLabel)
+    local ok = pcall(function()
+        if typeof(Font) == "table" and (Font :: any).new and typeof(Enum) ~= "nil" then
+            (lbl :: any).FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
+        end
+    end)
+    if not ok then
+        lbl.RichText = true
+    end
+end
+
+function input.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "textbox", props)
+
+    local mode = props.Mode or props.mode or "text" -- "text" | "number" | "stepper"
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Input")
+    local titleText = props.Title or props.title or props.Name or props.name or "Input"
+    local min = tonumber(props.Min or props.min) or -1e9
+    local max = tonumber(props.Max or props.max) or 1e9
+    if min > max then min, max = max, min end
+    local step = tonumber(props.Step or props.step) or 1
+    if step <= 0 then step = 0 end
+    local isNumeric = (mode == "number" or mode == "stepper")
+    local isMultiline = (not isNumeric) and (props.Multiline == true or props.multiline == true or props.MultiLine == true)
+    local isSensitive = props.Sensitive == true or props.sensitive == true or props.Password == true or props.password == true
+    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default elseif isNumeric then math.clamp(0, min, max) else ""
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
+    local validator = props.Validate or props.validate
+    local explicitPersist = if props.Persist ~= nil then props.Persist elseif props.persist ~= nil then props.persist else nil
+    local shouldPersist = if isSensitive then false elseif isNumeric then (explicitPersist ~= false) else (explicitPersist == true)
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    registry:register({
+        flag = flag,
+        type = if isNumeric then mode else "text",
+        default = defaultVal,
+        min = if isNumeric then min else nil,
+        max = if isNumeric then max else nil,
+        step = if isNumeric then step else nil,
+        persist = shouldPersist,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local fieldScaleW = if isMultiline
+        then 1.0
+        elseif typeof(resolved.width) == "number" then math.clamp(resolved.width, 0.25, 1.0)
+        elseif resolved.width == "full" then 1.0
+        elseif resolved.width == "wide" then 0.55
+        else nil
+    local fieldH = if isMultiline
+        then (if resolved.multilineHeight == "tall" then 96 else 64)
+        elseif resolved.height == "compact" then 26
+        else 30
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = isMultiline,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = if isMultiline then nil else fieldH,
+        controlWidthScale = fieldScaleW,
+    })
+
+    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
+        local infoBtn = rowMeta.addHeaderButton(if resolved.descIcon == "plus" then "plus" else "info", "DescTooltipBtn", function() end)
+        if window._tooltip then
+            window._tooltip:Attach(infoBtn, tostring(descText), { trigger = "click" })
+        end
+    end
+
+    local row = rowMeta.row
+    local head = rowMeta.topRow
+
+    local textBox: TextBox
+    local boxFrame: Frame
+    local placeholderLabel: TextLabel? = nil
+    local clearBtn: TextButton? = nil
+    local pwToggleBtn: TextButton? = nil
+    local pwToggleIcon: GuiObject? = nil
+    local errorRow: Frame? = nil
+    local errorTextLbl: TextLabel? = nil
+
+    local function snapNumber(v: number): number
+        local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
+        return math.clamp(stepped, min, max)
+    end
+
+    local showPasswordToggle = isSensitive and (resolved.passwordToggle ~= "none" and resolved.passwordToggle ~= false)
+    local showClear = (not isNumeric) and (not cs.isNone(resolved.clear))
+    local passwordHidden = isSensitive
+    local rawBuffer = tostring(registry:get(flag) or "")
+    local syncingText = false
+    local fieldHovered = false
+    local fieldFocused = false
+    local lastSubmitted = false
+
+    if mode == "stepper" then
+        boxFrame = instance.create("Frame", {
+            Name = "Stepper",
+            Size = UDim2.new(1, 0, 0, fieldH),
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Parent = rowMeta.controlSlot,
+        }) :: Frame
+        instance.corner(boxFrame, cs.resolveRadius(resolved.radius, style.Radii.Input))
+        tb:bind(boxFrame, "BackgroundColor3", "input")
+
+        local minusBtn = instance.create("TextButton", {
+            Name = "Minus",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.fromOffset(fieldH, fieldH),
+            Position = UDim2.fromOffset(0, 0),
+            Parent = boxFrame,
+        }) :: TextButton
+        instance.corner(minusBtn, 6)
+        local minusIc = icons._render("Inline", "minus", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(12, 12),
+            Parent = minusBtn,
+        })
+        if minusIc then tb:bind(minusIc, "ImageColor3", "text") end
+        instance.attachHover(minusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+        textBox = instance.create("TextBox", {
+            Name = "ValueBox",
+            Text = tostring(registry:get(flag)),
+            Font = cs.resolveFont(resolved.fontWeight),
+            TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            ClearTextOnFocus = false,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(fieldH, 0),
+            Size = UDim2.new(1, -(fieldH * 2), 1, 0),
+            Parent = boxFrame,
+        }) :: TextBox
+        tb:bind(textBox, "TextColor3", "text")
+
+        local plusBtn = instance.create("TextButton", {
+            Name = "Plus",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("input"),
+            Size = UDim2.fromOffset(fieldH, fieldH),
+            Position = UDim2.new(1, -fieldH, 0, 0),
+            Parent = boxFrame,
+        }) :: TextButton
+        instance.corner(plusBtn, 6)
+        local plusIc = icons._render("Inline", "plus", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(12, 12),
+            Parent = plusBtn,
+        })
+        if plusIc then tb:bind(plusIc, "ImageColor3", "text") end
+        instance.attachHover(plusBtn, tb, "input", "hover", nil, runtime, function() return window._animations end)
+
+        minusBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            local cur = tonumber(registry:get(flag)) or min
+            registry:set(flag, snapNumber(cur - step))
+        end)
+        plusBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            local cur = tonumber(registry:get(flag)) or min
+            registry:set(flag, snapNumber(cur + step))
+        end)
+    else
+        boxFrame = instance.create("Frame", {
+            Name = "FieldInput",
+            Size = UDim2.new(1, 0, 0, fieldH),
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.fromScale(0, 0.5),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Parent = rowMeta.controlSlot,
+        }) :: Frame
+        instance.corner(boxFrame, cs.resolveRadius(resolved.radius, style.Radii.Input))
+        instance.padding(boxFrame, if isMultiline then 6 else 0, 8, if isMultiline then 6 else 0, 8)
+
+        local rightAccessoryW = (if showPasswordToggle then 20 else 0) + (if showClear then 18 else 0)
+        local phStr = props.Placeholder or props.placeholder or (if resolved.placeholder == "name" then titleText elseif isNumeric then "0" else "")
+
+        textBox = instance.create("TextBox", {
+            Name = "InputBox",
+            Text = if passwordHidden then maskPassword(rawBuffer) else rawBuffer,
+            PlaceholderText = "",
+            Font = cs.resolveFont(resolved.fontWeight),
+            TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+            TextColor3 = tb:get("text"),
+            TextXAlignment = if resolved.alignment == "right" then Enum.TextXAlignment.Right elseif resolved.alignment == "center" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
+            TextYAlignment = if isMultiline then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center,
+            TextWrapped = isMultiline,
+            MultiLine = isMultiline,
+            ClearTextOnFocus = false,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -rightAccessoryW, 1, 0),
+            ZIndex = 2,
+            Parent = boxFrame,
+        }) :: TextBox
+        tb:bind(textBox, "TextColor3", "text")
+
+        if phStr ~= "" then
+            placeholderLabel = instance.create("TextLabel", {
+                Name = "Placeholder",
+                Text = phStr,
+                Font = Enum.Font.Gotham,
+                TextSize = cs.resolveTextSize(resolved.fontSize, 11),
+                TextColor3 = tb:get("muted"),
+                TextTransparency = 0.25,
+                TextXAlignment = textBox.TextXAlignment,
+                TextYAlignment = textBox.TextYAlignment,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, -rightAccessoryW, 1, 0),
+                Visible = (rawBuffer == ""),
+                ZIndex = 1,
+                Parent = boxFrame,
+            }) :: TextLabel
+            if resolved.placeholderStyle == "italic" then
+                applyItalicFont(placeholderLabel :: TextLabel)
+            end
+            tb:bind(placeholderLabel :: TextLabel, "TextColor3", "muted")
+        end
+
+        if showPasswordToggle then
+            pwToggleBtn = instance.create("TextButton", {
+                Name = "PasswordToggle",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(18, 18),
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, 0, 0.5, 0),
+                ZIndex = 3,
+                Parent = boxFrame,
+            }) :: TextButton
+            pwToggleIcon = icons._render("Inline", "eye", {
+                Name = "Icon",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(12, 12),
+                Parent = pwToggleBtn,
+            })
+            if pwToggleIcon then
+                tb:bind(pwToggleIcon, "ImageColor3", "muted")
+            end
+        end
+
+        if showClear then
+            clearBtn = instance.create("TextButton", {
+                Name = "ClearBtn",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(16, 16),
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, if showPasswordToggle then -20 else 0, 0.5, 0),
+                Visible = false,
+                ZIndex = 3,
+                Parent = boxFrame,
+            }) :: TextButton
+            local xIc = icons._render("Accessory", "x", {
+                Name = "Icon",
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(10, 10),
+                Parent = clearBtn,
+            })
+            if xIc then
+                tb:bind(xIc, "ImageColor3", "muted")
+            end
+        end
+    end
+
+    -- Inline validation error row (zero layout space when hidden/valid)
+    if props._api or (resolved.validation ~= "none" and resolved.validation ~= false) then
+        errorRow = instance.create("Frame", {
+            Name = "ValidationError",
+            Size = UDim2.new(1, 0, 0, 16),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Visible = false,
+            LayoutOrder = 3,
+            Parent = row,
+        }) :: Frame
+        local errOffset = 0
+        if resolved.errorIndicator == "icon" then
+            local warnIc = icons._render("Inline", "alert-circle", {
+                Name = "ErrorIcon",
+                Size = UDim2.fromOffset(11, 11),
+                Position = UDim2.new(0, 0, 0.5, -5),
+                Parent = errorRow,
+            })
+            if warnIc then
+                tb:bind(warnIc, "ImageColor3", "text")
+            end
+            errOffset = 15
+        end
+        errorTextLbl = instance.create("TextLabel", {
+            Name = "ErrorText",
+            Text = "",
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(errOffset, 0),
+            Size = UDim2.new(1, -errOffset, 1, 0),
+            Parent = errorRow,
+        }) :: TextLabel
+        tb:bind(errorTextLbl :: TextLabel, "TextColor3", "muted")
+    end
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = row,
+        _rowMeta = rowMeta,
+        _head = head,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _boxFrame = boxFrame,
+        _textBox = textBox,
+        _placeholder = placeholderLabel,
+        _clearBtn = clearBtn,
+        _pwToggleBtn = pwToggleBtn,
+        _errorRow = errorRow,
+        _errorText = errorTextLbl,
+        _style = resolved,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, input)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
+
+    local function setError(msg: string?)
+        if not errorRow or not errorTextLbl then return end
+        if typeof(msg) == "string" and msg ~= "" then
+            errorTextLbl.Text = msg
+            errorRow.Visible = true
+        else
+            errorTextLbl.Text = ""
+            errorRow.Visible = false
+        end
+    end
+    self._setError = setError
+
+    local function syncPlaceholderAndClear()
+        local currentText = if isSensitive then rawBuffer else textBox.Text
+        if placeholderLabel then
+            placeholderLabel.Visible = (currentText == "")
+        end
+        if clearBtn then
+            clearBtn.Visible = (currentText ~= "") and (resolved.clear == "always" or fieldHovered or fieldFocused)
+        end
+    end
+
+    local function paintField(animated: boolean)
+        if mode == "stepper" then return end
+        local isLight = cs.isLightTheme(tb)
+        local baseCol = cs.resolveColor(tb, resolved.fieldColor, "input", 0)
+        local targetCol = baseCol
+        if fieldFocused and resolved.focus == "surface" then
+            targetCol = cs.resolveColor(tb, resolved.focusColor, "selected", 0.04)
+        elseif fieldHovered and resolved.hover == "field" then
+            targetCol = cs.shiftColor(baseCol, 0.07, isLight)
+        end
+        runtime.tween(boxFrame, tweenInfo, { BackgroundColor3 = targetCol }, animated and window._animations)
+        syncPlaceholderAndClear()
+    end
+
+    local function setDisplayText(valStr: string)
+        syncingText = true
+        rawBuffer = valStr
+        textBox.Text = if passwordHidden then maskPassword(valStr) else valStr
+        syncingText = false
+        syncPlaceholderAndClear()
+    end
+
+    local unitDefs = props.Units or props.units
+    local defaultUnit = props.DefaultUnit or props.defaultUnit
+    local scrubbable = isNumeric and (props.Scrubbable == true or props.scrubbable == true)
+    local scrubSensitivity = tonumber(props.ScrubSensitivity or props.scrubSensitivity) or 1
+    local scrubPrecision = tonumber(props.ScrubPrecision or props.scrubPrecision) or (if typeof(step) == "number" and step > 0 then step else 1)
+
+    local function commitValue(candidate: string)
+        if isNumeric then
+            local num: number? = nil
+            if typeof(unitDefs) == "table" and #unitDefs > 0 then
+                local okU, parsed, errU = units.parse(candidate, unitDefs)
+                if okU and parsed ~= nil then
+                    num = parsed
+                else
+                    setError(tostring(errU or "Invalid unit"))
+                    local cur = registry:get(flag)
+                    setDisplayText(if typeof(cur) == "number" then units.format(cur, unitDefs, defaultUnit) else tostring(cur))
+                    return
+                end
+            else
+                num = tonumber((candidate:gsub("%s+", "")))
+            end
+            if num and num == num and num ~= math.huge and num ~= -math.huge then
+                local clamped = snapNumber(num)
+                if typeof(validator) == "function" then
+                    local called, okVal, errMsg = pcall(validator, clamped)
+                    if not called then setError("Validation failed") return end
+                    if okVal == false then
+                        setError(tostring(errMsg or "Invalid value"))
+                        return
+                    end
+                end
+                setError(nil)
+                local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
+                    then units.format(clamped, unitDefs, defaultUnit)
+                    else tostring(clamped)
+                if clamped == registry:get(flag) then
+                    setDisplayText(disp)
+                else
+                    registry:set(flag, clamped)
+                end
+                if props._api then props._api.emit("Submitted","User",clamped) end
+            else
+                setError("Enter a valid number")
+                setDisplayText(tostring(registry:get(flag)))
+            end
+        else
+            if typeof(validator) == "function" then
+                local called, okVal, errMsg = pcall(validator, candidate)
+                if not called then setError("Validation failed") return end
+                if okVal == false then
+                    setError(tostring(errMsg or "Invalid input"))
+                    return
+                end
+            end
+            setError(nil)
+            registry:set(flag, candidate)
+            if props._api then props._api.emit("Submitted","User",candidate) end
+        end
+    end
+
+    if isSensitive then
+        textBox:GetPropertyChangedSignal("Text"):Connect(function()
+            if syncingText then return end
+            if not passwordHidden then
+                rawBuffer = textBox.Text
+                syncPlaceholderAndClear()
+            else
+                -- Keep real buffer in sync while displaying bullets
+                local shown = textBox.Text
+                local shownLen = utf8.len(shown) or #shown
+                local oldLen = utf8.len(rawBuffer) or #rawBuffer
+                if shownLen < oldLen then
+                    rawBuffer = rawBuffer:sub(1, math.max(0, #rawBuffer - (oldLen - shownLen)))
+                elseif shownLen > oldLen then
+                    local added = shown:gsub("\u{2022}", "")
+                    rawBuffer = rawBuffer .. added
+                end
+                setDisplayText(rawBuffer)
+            end
+        end)
+    else
+        textBox:GetPropertyChangedSignal("Text"):Connect(function()
+            if syncingText then return end
+            rawBuffer = textBox.Text
+            syncPlaceholderAndClear()
+        end)
+    end
+
+    if pwToggleBtn then
+        pwToggleBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            passwordHidden = not passwordHidden
+            if pwToggleIcon then
+                icons.setIcon(pwToggleIcon, if passwordHidden then "eye" else "eye-off")
+            end
+            setDisplayText(rawBuffer)
+        end)
+    end
+
+    if clearBtn then
+        clearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            setDisplayText("")
+            commitValue("")
+        end)
+    end
+
+    boxFrame.MouseEnter:Connect(function()
+        if not instance.isInteractive(row) then return end
+        fieldHovered = true
+        paintField(true)
+    end)
+    boxFrame.MouseLeave:Connect(function()
+        fieldHovered = false
+        paintField(true)
+    end)
+
+    if scrubbable and runtime.UserInputService then
+        local uis = runtime.UserInputService
+        local scrubbing = false
+        local pointer: InputObject? = nil
+        local scrubMoved = false
+        local scrubStartX = 0
+        local scrubStartVal = 0
+        local throttledScrub, scrubCtrl = runtime.frameThrottle(function(dx: number)
+            local nextVal = snapNumber(scrubStartVal + (dx * 0.25 * scrubSensitivity * scrubPrecision))
+            registry:set(flag, nextVal)
+        end, { flushOnCancel = false })
+        instance.own(row, scrubCtrl.cancel)
+
+        boxFrame.InputBegan:Connect(function(inp)
+            if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)
+                and not scrubbing and instance.isInteractive(row) and window._popover:CanInteract(row) then
+                pointer = inp
+                scrubbing = true
+                scrubMoved = false
+                scrubStartX = inp.Position.X
+                scrubStartVal = tonumber(registry:get(flag)) or 0
+            end
+        end)
+        instance.own(row, uis.InputChanged:Connect(function(inp)
+            if not scrubbing then return end
+            if inp == pointer or (pointer and pointer.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement) then
+                local dx = inp.Position.X - scrubStartX
+                if not scrubMoved and math.abs(dx) > 4 then
+                    scrubMoved = true
+                end
+                if scrubMoved then
+                    throttledScrub(dx)
+                end
+            end
+        end))
+        instance.own(row, uis.InputEnded:Connect(function(inp)
+            if not scrubbing then return end
+            if inp == pointer then
+                pointer = nil
+                scrubbing = false
+                if scrubMoved then
+                    scrubCtrl.flush()
+                end
+            end
+        end))
+        instance.own(row, uis.InputBegan:Connect(function(inp)
+            if scrubbing and inp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
+                scrubbing = false
+                scrubMoved = false
+                scrubCtrl.cancel()
+                registry:set(flag, scrubStartVal)
+            end
+        end))
+    end
+
+    textBox.Focused:Connect(function()
+        fieldFocused = true
+        lastSubmitted = false
+        paintField(true)
+    end)
+
+    -- Multiline Ctrl+Enter explicit submission shortcut
+    if isMultiline and runtime.UserInputService then
+        instance.own(row, runtime.UserInputService.InputBegan:Connect(function(inp)
+            if not fieldFocused or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if inp.KeyCode == Enum.KeyCode.Return then
+                local uis = runtime.UserInputService
+                if uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl) then
+                    lastSubmitted = true
+                    commitValue(if isSensitive then rawBuffer else textBox.Text)
+                    pcall(function() textBox:ReleaseFocus() end)
+                end
+            end
+        end))
+    end
+
+    textBox.FocusLost:Connect(function(_enterPressed)
+        fieldFocused = false
+        paintField(true)
+        if lastSubmitted then
+            lastSubmitted = false
+            return
+        end
+        commitValue(if isSensitive then rawBuffer else textBox.Text)
+    end)
+
+    instance.own(row, registry:on(flag, function(val, old, meta)
+        setDisplayText(if typeof(val) == "number" and typeof(unitDefs) == "table" then units.format(val, unitDefs, defaultUnit) else tostring(val or ""))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(row, tb:onChange(function()
+        paintField(false)
+    end))
+
+    paintField(false)
+    return self
+end
+
+function input:Set(val: any, silent: boolean?) self._window:Set(self._flag, val, silent) end
+function input:Get(): any return self._window._registry:get(self._flag) end
+function input:SetError(msg: string?)
+    if self._setError then
+        self._setError(msg)
+    end
+end
+
+return input
+end
+
+__getNode("src/components/inputs/keybind")
+__modules["src/components/inputs/keybind"] = function(script, require)
+-- src/components/inputs/keybind.lua
+-- SubUI V19 upgraded Keybind (inline 35% control, short key names, inline recording with dots+pulse, clear button, mode dropdown)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+local dropdown = require(script.Parent.Parent.selection.dropdown)
+
+local keybind = {}
+keybind.__index = keybind
+
+local SHORT_NAMES: { [string]: string } = {
+    LeftControl = "Ctrl",
+    RightControl = "Ctrl",
+    LeftShift = "Shift",
+    RightShift = "Shift",
+    LeftAlt = "Alt",
+    RightAlt = "Alt",
+    LeftMeta = "Meta",
+    RightMeta = "Meta",
+    MouseButton1 = "M1",
+    MouseButton2 = "M2",
+    MouseButton3 = "M3",
+    Return = "Enter",
+    Backspace = "Bksp",
+    Delete = "Del",
+    Escape = "Esc",
+    Space = "Space",
+    Tab = "Tab",
+    PageUp = "PgUp",
+    PageDown = "PgDn",
+    CapsLock = "Caps",
+    Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
+    Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
+}
+
+local MODIFIER_KEYS: { [string]: string } = {
+    LeftControl = "Ctrl",
+    RightControl = "Ctrl",
+    LeftShift = "Shift",
+    RightShift = "Shift",
+    LeftAlt = "Alt",
+    RightAlt = "Alt",
+    LeftMeta = "Meta",
+    RightMeta = "Meta",
+}
+
+local function formatShortKey(rawKey: string?, useShort: boolean): string
+    if typeof(rawKey) ~= "string" or rawKey == "" then
+        return "-"
+    end
+    if not useShort then
+        return rawKey
+    end
+    -- Preserve already formatted combos like "Ctrl + K"
+    if rawKey:find("+", 1, true) then
+        local parts = {}
+        for part in rawKey:gmatch("[^+]+") do
+            local trimmed = part:match("^%s*(.-)%s*$") or part
+            table.insert(parts, SHORT_NAMES[trimmed] or trimmed)
+        end
+        return table.concat(parts, " + ")
+    end
+    return SHORT_NAMES[rawKey] or rawKey
+end
+
+local function splitCombo(comboStr: string): ({ string }, string)
+    local mods: { string } = {}
+    local primary = ""
+    if comboStr == "" then
+        return mods, ""
+    end
+    local parts = {}
+    for part in comboStr:gmatch("[^+]+") do
+        local trimmed = part:match("^%s*(.-)%s*$") or part
+        if trimmed ~= "" then
+            table.insert(parts, trimmed)
+        end
+    end
+    for i = 1, #parts do
+        if i < #parts then
+            table.insert(mods, parts[i])
+        else
+            primary = parts[i]
+        end
+    end
+    return mods, primary
+end
+
+local function modifierHeld(uis: any, modName: string): boolean
+    if not uis or typeof(uis.IsKeyDown) ~= "function" then
+        return false
+    end
+    if modName == "Ctrl" then
+        return uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+    elseif modName == "Shift" then
+        return uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)
+    elseif modName == "Alt" then
+        return uis:IsKeyDown(Enum.KeyCode.LeftAlt) or uis:IsKeyDown(Enum.KeyCode.RightAlt)
+    elseif modName == "Meta" then
+        return uis:IsKeyDown(Enum.KeyCode.LeftMeta) or uis:IsKeyDown(Enum.KeyCode.RightMeta)
+    end
+    return false
+end
+
+local function normalizeDefault(def: any, defaultMode: string): { key: string, mode: string }
+    if typeof(def) == "table" and def.key ~= nil then
+        return { key = tostring(def.key), mode = tostring(def.mode or defaultMode) }
+    elseif typeof(def) == "string" then
+        return { key = def, mode = defaultMode }
+    elseif typeof(def) == "EnumItem" then
+        return { key = (def :: any).Name, mode = defaultMode }
+    end
+    return { key = "", mode = defaultMode }
+end
+
+function keybind.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "keybind", props)
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Keybind")
+    local titleText = props.Title or props.title or props.Name or props.name or "Keybind"
+    local defaultMode = if resolved.mode == "toggle" then "Toggle" elseif resolved.mode == "hold" then "Hold" else "Press"
+    local defaultKey = normalizeDefault(props.Default or props.default, defaultMode)
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
+    local useShortNames = (resolved.keyNames ~= "full")
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = "key",
+        default = defaultKey,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local ctrlH = if resolved.height == "compact" then 26 else 28
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = ctrlH,
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+        controlMinWidth = 104,
+        controlMaxWidth = 148,
+    })
+    local row = rowMeta.row
+    local headHost = rowMeta.topRow
+
+    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
+    local cluster = instance.create("Frame", {
+        Name = "KeybindCluster",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, ctrlH),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+
+    local showClear = not cs.isNone(resolved.clear)
+    local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
+    local modeW = if showModeMenu then 52 else 0
+    local clearW = if showClear then 22 else 0
+    local gap = 3
+    local rightAccessoriesW = (if showClear then (clearW + gap) else 0) + (if showModeMenu then (modeW + gap) else 0)
+
+    local initKey = registry:get(flag) or defaultKey
+    local keyDisplay = instance.create("TextButton", {
+        Name = "KeyButton",
+        Text = formatShortKey(initKey.key, useShortNames),
+        TextColor3 = tb:get("text"),
+        Font = cs.resolveFont(resolved.keyWeight),
+        TextSize = cs.resolveTextSize(resolved.keySize, 11),
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, -rightAccessoriesW, 1, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Parent = cluster,
+    }) :: TextButton
+    instance.corner(keyDisplay, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
+    instance.padding(keyDisplay, 0, 6, 0, 6)
+    tb:bind(keyDisplay, "TextColor3", "text")
+
+    local keyScale = instance.create("UIScale", {
+        Name = "KeyScale",
+        Scale = 1,
+        Parent = keyDisplay,
+    }) :: UIScale
+
+    local recordDots = if resolved.recordIndicator == "dots"
+        then cs.createAnimatedDots(keyDisplay, tb, "text", 3)
+        else nil
+    if recordDots then
+        recordDots.frame.AnchorPoint = Vector2.new(1, 0.5)
+        recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
+    end
+
+    local clearBtn: TextButton? = nil
+    if showClear then
+        clearBtn = instance.create("TextButton", {
+            Name = "ClearBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(clearW, ctrlH),
+            Position = UDim2.new(1, -(clearW + (if showModeMenu then (modeW + gap) else 0)), 0, 0),
+            Parent = cluster,
+        }) :: TextButton
+        instance.corner(clearBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
+        local xIc = icons._render("Accessory", "x", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(10, 10),
+            Parent = clearBtn,
+        })
+        if xIc then
+            tb:bind(xIc, "ImageColor3", "muted")
+        end
+        instance.attachHover(clearBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
+            return window._animations
+        end)
+    end
+
+    local modeBtn: TextButton? = nil
+    if showModeMenu then
+        modeBtn = instance.create("TextButton", {
+            Name = "ModeBtn",
+            Text = tostring(initKey.mode or defaultMode),
+            TextColor3 = tb:get("muted"),
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            AutoButtonColor = false,
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(modeW, ctrlH),
+            Position = UDim2.new(1, -modeW, 0, 0),
+            Parent = cluster,
+        }) :: TextButton
+        instance.corner(modeBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
+        instance.padding(modeBtn :: TextButton, 0, 4, 0, 4)
+        tb:bind(modeBtn :: TextButton, "TextColor3", "muted")
+        instance.attachHover(modeBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
+            return window._animations
+        end)
+    end
+
+    -- Hover-revealed description (11px dim text)
+    local descClip: Frame? = nil
+    local descLabel: TextLabel? = nil
+    local descToken = 0
+    if hasDesc then
+        local descSizePx = cs.resolveTextSize(resolved.descSize, 11)
+        descClip = instance.create("Frame", {
+            Name = "DescriptionClip",
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = false,
+            LayoutOrder = 3,
+            Parent = row,
+        }) :: Frame
+        descLabel = instance.create("TextLabel", {
+            Name = "DescriptionText",
+            Text = tostring(descText),
+            Font = Enum.Font.Gotham,
+            TextSize = descSizePx,
+            LineHeight = 1.35,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = descClip,
+        }) :: TextLabel
+        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
+    end
+
+    local capturing = false
+    local pulseToken = 0
+    local toggleState = false
+    local fieldHovered = false
+    local fieldFocused = false
+    local captureConn: RBXScriptConnection? = nil
+    local onActivated = props.OnActivated or props.onActivated
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = row,
+        _rowMeta = rowMeta,
+        _head = headHost,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _keyDisplay = keyDisplay,
+        _clearBtn = clearBtn,
+        _modeBtn = modeBtn,
+        _style = resolved,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, keybind)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
+
+    local function paintKeyField(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        local baseCol = cs.resolveColor(tb, resolved.keyColor, "input", 0)
+        local targetCol = baseCol
+        if capturing then
+            targetCol = cs.resolveColor(tb, resolved.recordColor, "selected", 0.08)
+        elseif fieldFocused and resolved.focus == "surface" then
+            targetCol = cs.resolveColor(tb, resolved.focusColor, "selected", 0.04)
+        elseif fieldHovered and resolved.hover == "field" then
+            targetCol = cs.shiftColor(baseCol, 0.08, isLight)
+        end
+        runtime.tween(keyDisplay, tweenInfo, {
+            BackgroundColor3 = targetCol,
+            BackgroundTransparency = 0,
+        }, animated and window._animations)
+    end
+
+    local function syncTextFromRegistry()
+        local cur = registry:get(flag) or defaultKey
+        if not capturing then
+            keyDisplay.Text = formatShortKey(cur.key, useShortNames)
+            keyDisplay.TextXAlignment = Enum.TextXAlignment.Center
+        end
+        if modeBtn then
+            modeBtn.Text = tostring(cur.mode or defaultMode)
+        end
+    end
+
+    local function stopCapture()
+        if not capturing and not captureConn then
+            return
+        end
+        capturing = false
+        pulseToken += 1
+        window._capturingKey = false
+        window._cancelKeyCapture = nil
+        if captureConn then
+            captureConn:Disconnect()
+            captureConn = nil
+        end
+        if recordDots then
+            recordDots.stop()
+        end
+        syncTextFromRegistry()
+        paintKeyField(true)
+    end
+
+    local function startCapture()
+        if capturing then
+            stopCapture()
+            return
+        end
+        if not instance.isInteractive(row) or not window._popover:CanInteract(row) then
+            return
+        end
+        if window._cancelKeyCapture then window._cancelKeyCapture() end
+        window._cancelKeyCapture = stopCapture
+        capturing = true
+        window._capturingKey = true
+        keyDisplay.Text = "Press a key..."
+        keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
+        if recordDots then
+            recordDots.start()
+        end
+        paintKeyField(true)
+
+        if resolved.recordMotion == "pulse" then
+            pulseToken += 1
+            local myPulse = pulseToken
+            local high = true
+            local function tickPulse()
+                if not window._animations or not capturing or pulseToken ~= myPulse or not keyDisplay.Parent then
+                    return
+                end
+                runtime.tween(keyDisplay, runtime.makeTweenInfo(0.45, "Sine", "InOut"), {
+                    BackgroundTransparency = if high then 0.2 else 0,
+                }, window._animations)
+                high = not high
+                task.delay(0.48, tickPulse)
+            end
+            tickPulse()
+        end
+
+        local uis = runtime.UserInputService
+        if uis then
+            captureConn = uis.InputBegan:Connect(function(inp, processed)
+                if not capturing then return end
+                if runtime.focusedBox() then stopCapture(); return end
+                local isMouse = (inp.UserInputType == Enum.UserInputType.MouseButton1
+                    or inp.UserInputType == Enum.UserInputType.MouseButton2
+                    or inp.UserInputType == Enum.UserInputType.MouseButton3)
+
+                if inp.UserInputType == Enum.UserInputType.Keyboard then
+                    if processed then return end
+                    if inp.KeyCode == Enum.KeyCode.Escape then
+                        stopCapture()
+                        return
+                    end
+                    local rawName = inp.KeyCode.Name
+                    -- If pure modifier pressed alone, wait for another key or accept if modifiers disabled
+                    local isOnlyMod = MODIFIER_KEYS[rawName] ~= nil
+                    if isOnlyMod and resolved.modifiers == "enabled" then
+                        return
+                    end
+                    local parts: { string } = {}
+                    if resolved.modifiers ~= "none" and resolved.modifiers ~= false then
+                        if modifierHeld(uis, "Ctrl") and not isOnlyMod then table.insert(parts, "Ctrl") end
+                        if modifierHeld(uis, "Shift") and not isOnlyMod then table.insert(parts, "Shift") end
+                        if modifierHeld(uis, "Alt") and not isOnlyMod then table.insert(parts, "Alt") end
+                        if modifierHeld(uis, "Meta") and not isOnlyMod then table.insert(parts, "Meta") end
+                    end
+                    table.insert(parts, rawName)
+                    local comboStr = table.concat(parts, " + ")
+                    local cur = registry:get(flag) or defaultKey
+                    stopCapture()
+                    registry:set(flag, { key = comboStr, mode = cur.mode or defaultMode })
+                elseif isMouse then
+                    -- Check if click is outside keyDisplay: outside MouseButton1 cancels capture
+                    local pos = inp.Position
+                    local absPos = keyDisplay.AbsolutePosition
+                    local absSize = keyDisplay.AbsoluteSize
+                    local inside = pos and absSize.X > 0 and pos.X >= absPos.X and pos.X <= absPos.X + absSize.X
+                        and pos.Y >= absPos.Y and pos.Y <= absPos.Y + absSize.Y
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 and not inside then
+                        stopCapture()
+                        return
+                    end
+                    -- The field click toggles capture exactly once, on release.
+                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or processed then return end
+                    if resolved.mouse ~= "none" and resolved.mouse ~= false then
+                        local cur = registry:get(flag) or defaultKey
+                        stopCapture()
+                        registry:set(flag, { key = inp.UserInputType.Name, mode = cur.mode or defaultMode })
+                    else
+                        stopCapture()
+                    end
+                end
+            end)
+        end
+    end
+
+    instance.own(row, stopCapture)
+
+    keyDisplay.MouseButton1Click:Connect(startCapture)
+    keyDisplay.MouseEnter:Connect(function()
+        if not instance.isInteractive(row) then return end
+        fieldHovered = true
+        paintKeyField(true)
+    end)
+    keyDisplay.MouseLeave:Connect(function()
+        fieldHovered = false
+        paintKeyField(true)
+    end)
+
+    if resolved.press == "scale" then
+        cs.attachPressScale(keyDisplay, keyScale, function() return window._animations end, 0.96)
+    end
+    cs.attachFocusFeedback(keyDisplay, function(isFocused)
+        fieldFocused = isFocused
+        paintKeyField(true)
+    end)
+
+    if clearBtn then
+        clearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            stopCapture()
+            local cur = registry:get(flag) or defaultKey
+            registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+        end)
+    end
+
+    if modeBtn then
+        modeBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            stopCapture()
+            dropdown.openSingleMenu(
+                window,
+                modeBtn :: TextButton,
+                "Activation mode",
+                "key_mode_" .. flag,
+                { "Press", "Toggle", "Hold" },
+                function()
+                    local cur = registry:get(flag) or defaultKey
+                    return tostring(cur.mode or defaultMode)
+                end,
+                function(opt)
+                    local cur = registry:get(flag) or defaultKey
+                    registry:set(flag, { key = cur.key or "", mode = opt })
+                end,
+                false
+            )
+        end)
+    end
+
+    if descClip and descLabel then
+        local clipRef = descClip
+        local lblRef = descLabel
+        local function setDescVisible(show: boolean)
+            descToken += 1
+            local myTok = descToken
+            local anim = window._animations
+            runtime.cancelTweens(clipRef, { Size = true })
+            runtime.cancelTweens(lblRef, { TextTransparency = true })
+            if show then
+                local availW = math.max(120, row.AbsoluteSize.X - 16)
+                local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
+                local targetH = math.max(16, math.ceil(b.Y * 1.15) + 4)
+                clipRef.Visible = true
+                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+                runtime.tween(lblRef, tweenInfo, { TextTransparency = 0 }, anim)
+            else
+                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, anim)
+                if anim then
+                    runtime._afterMotion(clipRef, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
+                        if descToken == myTok and clipRef.Parent then
+                            clipRef.Visible = false
+                        end
+                    end)
+                else
+                    clipRef.Visible = false
+                end
+            end
+        end
+        row.MouseEnter:Connect(function() setDescVisible(true) end)
+        row.MouseLeave:Connect(function() setDescVisible(false) end)
+    end
+
+    local function matchesBinding(keyName: string, boundKey: string): boolean
+        if boundKey == "" then
+            return false
+        end
+        local mods, primary = splitCombo(boundKey)
+        local matchedPrimary = (keyName == primary) or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary)
+        if not matchedPrimary then
+            return false
+        end
+        if #mods > 0 then
+            local uis = runtime.UserInputService
+            for _, mod in ipairs(mods) do
+                if not modifierHeld(uis, mod) then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+
+    -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
+    local held = false
+    local function releaseHold()
+        if not held then return end
+        held = false
+        if onActivated then pcall(onActivated, false) end
+    end
+    instance.own(row, releaseHold)
+    local kbEntry = {
+        onInputBegan = function(keyName: string)
+            if held or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            local cur = registry:get(flag)
+            if cur and typeof(cur.key) == "string" and matchesBinding(keyName, cur.key) then
+                if cur.mode == "Toggle" then
+                    toggleState = not toggleState
+                    if onActivated then pcall(onActivated, toggleState) end
+                else
+                    held = cur.mode == "Hold"
+                    if onActivated then pcall(onActivated, true) end
+                end
+            end
+        end,
+        onInputEnded = function(keyName: string)
+            if not held then return end
+            local cur = registry:get(flag)
+            if cur and cur.mode == "Hold" and typeof(cur.key) == "string" then
+                local _, primary = splitCombo(cur.key)
+                if keyName == primary or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary) then
+                    held = false
+                    if onActivated then pcall(onActivated, false) end
+                end
+            end
+        end,
+    }
+    if window._keybinds then
+        table.insert(window._keybinds, kbEntry)
+        instance.own(row, function()
+            local idx = table.find(window._keybinds, kbEntry)
+            if idx then table.remove(window._keybinds, idx) end
+        end)
+    end
+
+    instance.own(row, registry:on(flag, function(val, old, meta)
+        releaseHold()
+        syncTextFromRegistry()
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(row, tb:onChange(function()
+        paintKeyField(false)
+    end))
+
+    syncTextFromRegistry()
+    paintKeyField(false)
+    return self
+end
+
+function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?) self._window:Set(self._flag, if typeof(val)=="EnumItem" then val.Name else val, silent) end
+function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
+
+return keybind
+end
+
+__getNode("src/components/inputs/tagInput")
+__modules["src/components/inputs/tagInput"] = function(script, require)
+-- Enter adds a unique tag. Each row removes its own value.
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local componentRow = require(utility.componentRow)
+local tagInput = {}
+
+function tagInput.new(group: any, p: any)
+    local win = group._window
+    local reg, tb = win._registry, win._themeBinder
+    local flag = p.Flag or p.flag or group:_widgetFlag("tags", p)
+    local title = p.Title or p.Name or "Tags"
+    local function normalize(values)
+        local list = {}
+        if typeof(values) == "table" then
+            for _, value in ipairs(values) do
+                if typeof(value) ~= "string" then continue end
+                local tag = value:match("^%s*(.-)%s*$")
+                if tag ~= "" and not table.find(list, tag) then table.insert(list, tag) end
+                if #list >= (p.MaxTags or 24) then break end
+            end
+        end
+        return list
+    end
+    reg:register({ flag = flag, type = "tags", normalize = normalize, default = p.Default or {},
+        persist = p.Persist ~= false and p.persist ~= false })
+    local row = componentRow.create(win, group._container, p, { flag = flag, title = title, stacked = true })
+    instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
+    local box = instance.create("TextBox", {
+        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", TextSize = 12,
+        Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
+        PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
+    })
+    instance.corner(box, 6)
+    tb:bind(box, "BackgroundColor3", "input")
+    tb:bind(box, "TextColor3", "text")
+    local self = { _row = row.row, _flag = flag, _textBox = box, _window = win }
+    function self:Get() return table.clone(reg:get(flag)) end
+    function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
+    function self:RemoveTag(tag)
+        local values = self:Get()
+        local index = table.find(values, tag)
+        if index then table.remove(values, index); self:Set(values) end
+    end
+    local rows = {}
+    local function paint(values)
+        for i, value in ipairs(values) do
+            if not rows[i] then
+                local item = instance.create("TextButton", {
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, TextSize = 12,
+                    TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
+                })
+                rows[i] = item
+                instance.corner(item, 5)
+                tb:bind(item, "BackgroundColor3", "hover")
+                tb:bind(item, "TextColor3", "text")
+                item.MouseButton1Click:Connect(function()
+                    if instance.isInteractive(item) then self:RemoveTag(self:Get()[i]) end
+                end)
+            end
+            rows[i].Visible = true
+            rows[i].Text = "×  " .. value
+            runtime.tween(rows[i], runtime.Presets.Component, {BackgroundTransparency = 0.3}, win._animations)
+        end
+        for i = #values + 1, #rows do rows[i].Visible = false end
+    end
+    box.FocusLost:Connect(function(enter)
+        if enter and instance.isInteractive(box) then
+            local values = self:Get()
+            table.insert(values, box.Text)
+            box.Text = ""
+            reg:set(flag,values)
+        end
+    end)
+    instance.own(row.row, reg:on(flag, function(value, old, meta)
+        paint(value)
+        local cb = p.Callback or p.callback
+        if cb and not (meta and meta.silentCallback) then pcall(cb, table.clone(value), old) end
+    end))
+    paint(self:Get())
+    group:_registerElement(self, flag, title, "TagInput", p)
+    return self
+end
+return tagInput
+end
+
+__getNode("src/components/layout/container")
+__modules["src/components/layout/container"] = function(script, require)
+-- src/components/layout/container.lua
+-- HStack / VStack (CreateContainer) and Grid Container (CreateGrid) using native Roblox layouts
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local layoutEngine = require(utility.layoutEngine)
+
+local container = {}
+
+local function createProxyGroup(parentGroup: any, frame: Frame)
+    local proxy = setmetatable({
+        _window = parentGroup._window,
+        _tab = parentGroup._tab,
+        _container = frame,
+        _title = parentGroup._title,
+        _elements = {},
+        _nestedGroups = {},
+    }, getmetatable(parentGroup))
+    parentGroup._nestedGroups = parentGroup._nestedGroups or {}
+    table.insert(parentGroup._nestedGroups, proxy)
+    function proxy:Destroy() frame:Destroy() end
+    proxy.Remove = proxy.Destroy
+    instance.own(frame, function()
+        local idx = table.find(parentGroup._nestedGroups, proxy)
+        if idx then table.remove(parentGroup._nestedGroups, idx) end
+    end)
+    return proxy
+end
+
+function container.newStack(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
+    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
+    local align = p.Align or "Start"
+    local overflow = p.Overflow or "Clip"
+
+    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
+    local frame = instance.create(hostClass, {
+        Name = p.Name or "SubUIStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    if overflow == "Scroll" then
+        pcall(function()
+            local sf: any = frame
+            sf.ScrollBarThickness = 2
+            sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            sf.CanvasSize = UDim2.fromOffset(0, 0)
+        end)
+    end
+
+    local hAlign = Enum.HorizontalAlignment.Left
+    local vAlign = Enum.VerticalAlignment.Top
+    if dir == Enum.FillDirection.Horizontal then
+        if align == "Center" then vAlign = Enum.VerticalAlignment.Center
+        elseif align == "End" then vAlign = Enum.VerticalAlignment.Bottom end
+    else
+        if align == "Center" then hAlign = Enum.HorizontalAlignment.Center
+        elseif align == "End" then hAlign = Enum.HorizontalAlignment.Right end
+    end
+
+    local listLayout = instance.list(frame, {
+        FillDirection = dir,
+        Padding = UDim.new(0, gap),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = hAlign,
+        VerticalAlignment = vAlign,
+    })
+    if dir == Enum.FillDirection.Horizontal then
+        local function distribute()
+            local rows = {}
+            for _, child in ipairs(frame:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then table.insert(rows, child) end
+            end
+            local count = #rows
+            for _, row in ipairs(rows) do
+                row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
+            end
+        end
+        local watchers = {}
+        local function forget(child)
+            if watchers[child] then watchers[child]:Disconnect() end
+            watchers[child] = nil
+        end
+        instance.own(frame, frame.ChildAdded:Connect(function(child)
+            if not child:IsA("GuiObject") then return end
+            forget(child)
+            watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
+            distribute()
+        end))
+        instance.own(frame, frame.ChildRemoved:Connect(function(child)
+            forget(child)
+            distribute()
+        end))
+        instance.own(frame, function()
+            for child in pairs(watchers) do forget(child) end
+        end)
+    end
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
+    if p.Wrap == true then
+        pcall(function()
+            (listLayout :: any).Wraps = true
+        end)
+    end
+    syncFrameHeight()
+
+    layoutEngine.applyConstraints(frame, {
+        MinSize = p.MinSize,
+        MaxSize = p.MaxSize,
+        AspectRatio = p.AspectRatio,
+    })
+
+    return createProxyGroup(parentGroup, frame)
+end
+
+function container.newGrid(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local minCellW = if typeof(p.MinCellWidth) == "number" then math.max(40, p.MinCellWidth) else 160
+    local maxCols = if typeof(p.MaxColumns) == "number" then math.max(1, math.floor(p.MaxColumns)) else 3
+    local cellH = if typeof(p.CellHeight) == "number" then math.max(20, p.CellHeight) else 36
+    local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
+    local overflow = p.Overflow or "Clip"
+
+    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
+    local frame = instance.create(hostClass, {
+        Name = p.Name or "SubUIGrid",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
+        Parent = parentGroup._container,
+    }) :: Frame
+
+    local gridLayout = instance.create("UIGridLayout", {
+        CellSize = UDim2.fromOffset(minCellW, cellH),
+        CellPadding = UDim2.fromOffset(gap, gap),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Parent = frame,
+    }) :: UIGridLayout
+    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
+
+    local function reflowGrid()
+        local w = frame.AbsoluteSize.X
+        if w <= 0 then return end
+        local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
+        local cellW = math.floor((w - gap * (cols - 1)) / cols)
+        local nextCellSize = UDim2.fromOffset(math.max(1, cellW), cellH)
+        if gridLayout.CellSize ~= nextCellSize then
+            gridLayout.CellSize = nextCellSize
+        end
+    end
+
+    if typeof((frame :: any).GetPropertyChangedSignal) == "function" then
+        instance.own(frame, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid))
+    end
+    reflowGrid()
+    syncFrameHeight()
+
+    return createProxyGroup(parentGroup, frame)
+end
+
+return container
+end
+
+__getNode("src/components/layout/group")
+__modules["src/components/layout/group"] = function(script, require)
+-- src/components/layout/group.lua
+-- Scaled V18 collapsible card panel (11px padding, 30px header, Lucide & rbxassetid icon support)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+
+local button = require(script.Parent.Parent.actions.button)
+local toggle = require(script.Parent.Parent.selection.toggle)
+local checkbox = require(script.Parent.Parent.selection.checkbox)
+local segmented = require(script.Parent.Parent.selection.segmented)
+local inputCtrl = require(script.Parent.Parent.inputs.input)
+local display = require(script.Parent.Parent.display.display)
+local slider = require(script.Parent.Parent.numeric.slider)
+local dualSlider = require(script.Parent.Parent.numeric.dualSlider)
+local dropdown = require(script.Parent.Parent.selection.dropdown)
+local colorpicker = require(script.Parent.Parent.inputs.colorpicker)
+local keybind = require(script.Parent.Parent.inputs.keybind)
+local paragraph = require(script.Parent.Parent.display.paragraph)
+local console = require(script.Parent.Parent.display.console)
+
+local componentDescriptor = require(utility.componentDescriptor)
+local lifecycle = require(utility.lifecycle)
+local stackContainer = require(script.Parent.Parent.layout.container)
+local radioGroup = require(script.Parent.Parent.selection.radioGroup)
+local checkboxGroup = require(script.Parent.Parent.selection.checkboxGroup)
+local autocomplete = require(script.Parent.Parent.inputs.autocomplete)
+local imageViewer = require(script.Parent.Parent.display.imageViewer)
+local tagInput = require(script.Parent.Parent.inputs.tagInput)
+local review = require(script.Parent.Parent.display.reviewTools)
+local factory = require(script.Parent.Parent.Parent.api.factory)
+local group = {}
+group.__index = group
+
+local function normalizeColumn(value: any): string?
+    if typeof(value) ~= "string" then return nil end
+    local key = string.lower(value)
+    if key == "left" then return "Left" end
+    if key == "right" then return "Right" end
+    if key == "auto" then return "Auto" end
+    if key == "full" then return "Full" end
+    return nil
+end
+
+function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: any?)
+    local props: { [string]: any } = if typeof(propsOrTitle) == "string"
+        then { Title = propsOrTitle, Icon = optionalIcon }
+        else (propsOrTitle or {})
+    props = factory.sectionProps(props)
+    local window = parentTab._window
+    local tb = window._themeBinder
+    local titleText = props.Title or props.title or props.Name or props.name or "Group"
+    local iconInput = props.Icon or props.icon
+    local isCustomIcon = icons.isCustomAsset(iconInput)
+
+    local targetColumn = if owner then owner._container else parentTab:_nextStack(props.Column or props.column)
+
+    local panel = instance.create("Frame", {
+        Name = titleText .. "_Panel",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
+        BorderSizePixel = 0,
+        Parent = targetColumn,
+    })
+    instance.corner(panel, style.Radii.Panel)
+    instance.padding(panel, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+    instance.list(panel, { Padding = UDim.new(0, 6) })
+    tb:bind(panel, "BackgroundColor3", "panel")
+
+    local header = instance.create("TextButton", {
+        Name = "Header",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, style.Layout.GroupHeaderHeight),
+        LayoutOrder = 1,
+        Parent = panel,
+    })
+    instance.corner(header, style.Radii.Control)
+    instance.padding(header, 0, 6, 0, 6)
+
+    local groupIcon = icons.create(iconInput, {
+        Name = "GroupIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 0, 0.5, -7),
+        Parent = header,
+    })
+    if groupIcon and not isCustomIcon then
+        tb:bind(groupIcon, "ImageColor3", "muted")
+    end
+
+    local headerLabel = instance.create("TextLabel", {
+        Name = "HeaderLabel",
+        Text = titleText,
+        Font = Enum.Font.GothamBold,
+        TextSize = style.Text.GroupTitle,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(if groupIcon then 23 else 0, 0),
+        Size = UDim2.new(1, if groupIcon then -44 else -20, 1, 0),
+        Parent = header,
+    })
+    tb:bind(headerLabel, "TextColor3", "text")
+
+    local chevron = icons.create("chevron-down", {
+        Name = "Chevron",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.new(1, -8, 0.5, 0),
+        Parent = header,
+    })
+    if chevron then
+        tb:bind(chevron, "ImageColor3", "muted")
+    end
+
+    local container = instance.create("Frame", {
+        Name = "ControlsContainer",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        LayoutOrder = 3,
+        Parent = panel,
+    })
+    instance.list(container, { Padding = UDim.new(0, style.Layout.ControlGap) })
+
+    local self = setmetatable({
+        _tab = parentTab,
+        _window = window,
+        _title = titleText,
+        _columnPref = normalizeColumn(props.Column or props.column) or "Legacy",
+        _panel = panel,
+        _header = header,
+        _panelId = props.PanelId or props.panelId or props.Id or props.id,
+        _container = container,
+        _chevron = chevron,
+        _folded = false,
+        _elements = {},
+    }, group)
+
+    if not owner then window._panelManager:BindGroup(self, header) end
+    if props.Folded or props.folded then self:SetFolded(true) end
+    header.MouseButton1Click:Connect(function()
+        if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
+        self:SetFolded(not self._folded)
+    end)
+
+    return factory.section(self,owner or parentTab,props)
+end
+
+function group:Detach(opts: any?)
+    return self._window:DetachGroup(self, opts)
+end
+
+function group:SetColumn(column: string): boolean
+    local normalized = normalizeColumn(column)
+    if not normalized then return false end
+    self._columnPref = normalized
+    self._columnExplicit = true
+    if self._tab and self._tab.Reflow then self._tab:Reflow() end
+    if self._window._configManager then self._window._configManager:MarkDirty() end
+    return true
+end
+
+function group:GetColumn(): string
+    return if self._columnPref == "Legacy" then "Auto" else self._columnPref
+end
+
+function group:CreateContainer(props: { [string]: any }?)
+    return stackContainer.newStack(self, props or {})
+end
+function group:CreateGrid(props: { [string]: any }?)
+    return stackContainer.newGrid(self, props or {})
+end
+
+function group:CreateNote(text: string)
+    return self:CreateParagraph({ Title = "Note", Text = text, Persist = false })
+end
+
+function group:SetFolded(folded: boolean)
+    self._folded = folded
+    self._container.Visible = not folded
+    if self._chevron then
+        runtime.tween(
+            self._chevron,
+            runtime.Presets.Toggle,
+            { Rotation = if folded then -90 else 0 },
+            self._window._animations
+        )
+    end
+end
+
+local function syncGroupOrder(grp: any)
+    for idx, item in ipairs(grp._elements) do
+        if item and item._row then
+            item._row.LayoutOrder = idx
+        end
+    end
+end
+
+function group:_registerElement(elem: any, flag: string?, label: string?, kind: string?, props: { [string]: any }?)
+    flag = flag or elem._flag
+    elem._kind = kind
+    table.insert(self._elements, elem)
+    if elem and elem._row then
+        elem._row.LayoutOrder = #self._elements
+        self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
+    end
+    if typeof(elem) == "table" then
+        local grp = self
+        if elem.MoveTo == nil then
+            function elem:MoveTo(targetIndex: number)
+                local cur = table.find(grp._elements, elem)
+                if not cur then return end
+                local clamped = math.clamp(math.floor(targetIndex), 1, #grp._elements)
+                if cur == clamped then return end
+                table.remove(grp._elements, cur)
+                table.insert(grp._elements, clamped, elem)
+                syncGroupOrder(grp)
+            end
+        end
+        if elem.MoveToTop == nil then
+            function elem:MoveToTop() elem:MoveTo(1) end
+        end
+        if elem.MoveToBottom == nil then
+            function elem:MoveToBottom() elem:MoveTo(#grp._elements) end
+        end
+        if elem.MoveUp == nil then
+            function elem:MoveUp()
+                local cur = table.find(grp._elements, elem)
+                if cur and cur > 1 then elem:MoveTo(cur - 1) end
+            end
+        end
+        if elem.MoveDown == nil then
+            function elem:MoveDown()
+                local cur = table.find(grp._elements, elem)
+                if cur and cur < #grp._elements then elem:MoveTo(cur + 1) end
+            end
+        end
+        if elem._row and not elem.Destroy then
+            function elem:Destroy() elem._row:Destroy() end
+        end
+        if elem._row and not elem.Remove then
+            function elem:Remove() elem:Destroy() end
+        end
+        if elem.Locked == nil then
+            elem.Locked = false
+        end
+        if elem.Lock == nil then
+            function elem:Lock(reason: string?)
+                elem.Locked = true
+                if elem._cancelPriority then elem._cancelPriority() end
+                if typeof(reason) == "string" and elem._descLabel then
+                    if elem._savedDescText == nil then
+                        elem._savedDescText = elem._descLabel.Text
+                    end
+                    elem._descLabel.Text = reason
+                end
+                if flag and grp._window and grp._window.SetControlDisabled then
+                    grp._window:SetControlDisabled(flag, true)
+                elseif elem._row then
+                    instance.setDisabled(elem._row, true)
+                end
+            end
+        end
+        if elem.Unlock == nil then
+            function elem:Unlock()
+                elem.Locked = false
+                if elem._descLabel and elem._savedDescText ~= nil then
+                    elem._descLabel.Text = elem._savedDescText
+                    elem._savedDescText = nil
+                end
+                if flag and grp._window and grp._window.SetControlDisabled then
+                    grp._window:SetControlDisabled(flag, false)
+                elseif elem._row then
+                    instance.setDisabled(elem._row, false)
+                end
+            end
+        end
+    end
+    return elem
+end
+
+local function renderClone(self, container: Frame, kind: string, props: { [string]: any })
+    local cloneProps = table.clone(props or {})
+    -- Callback and OnActivated are silenced on clone so registry:on / hotkeys don't fire twice
+    cloneProps.Callback = function() end
+    cloneProps.callback = nil
+    cloneProps.OnActivated = nil
+    cloneProps.onActivated = nil
+    cloneProps.Depends = nil
+    cloneProps.depends = nil
+    local liveEntry = if (cloneProps.Flag or cloneProps.flag) then self._window._entriesByFlag[cloneProps.Flag or cloneProps.flag] else nil
+    if liveEntry and liveEntry.elem and liveEntry.elem._options then
+        cloneProps.Options = liveEntry.elem._options
+    end
+    cloneProps._mirror = true
+    local proxy = {
+        _container = container,
+        _tab = self._tab,
+        _window = self._window,
+        _title = self._title,
+        _registerElement = function() end,
+    }
+    if kind == "toggle" then
+        return toggle.new(proxy, cloneProps)
+    elseif kind == "checkbox" then
+        return checkbox.new(proxy, cloneProps)
+    elseif kind == "segmented" then
+        return segmented.new(proxy, cloneProps)
+    elseif kind == "slider" then
+        return slider.new(proxy, cloneProps)
+    elseif kind == "dual" then
+        return dualSlider.new(proxy, cloneProps)
+    elseif kind == "dropdown" or kind == "multi" then
+        return dropdown.new(proxy, cloneProps)
+    elseif kind == "input" or kind == "stepper" then
+        return inputCtrl.new(proxy, cloneProps)
+    elseif kind == "color" then
+        return colorpicker.new(proxy, cloneProps)
+    elseif kind == "keybind" then
+        return keybind.new(proxy, cloneProps)
+    elseif kind == "RadioGroup" then
+        return radioGroup.new(proxy,cloneProps)
+    elseif kind == "CheckboxGroup" then
+        return checkboxGroup.new(proxy,cloneProps)
+    elseif kind == "Autocomplete" then
+        return autocomplete.new(proxy,cloneProps)
+    end
+    return nil
+end
+
+function group:_buildLiveClone(container,kind,props)
+    local clone=renderClone(self,container,kind,props)
+    local api=props._api
+    if clone and api then
+        api.mirrors[clone]=true
+        clone._row.Visible=api.props.Visible
+        instance.setDisabled(clone._row,api.props.Disabled)
+        self._window._apiRows[clone._row]=api
+        instance.own(clone._row,function()
+            api.mirrors[clone]=nil
+            self._window._apiRows[clone._row]=nil
+        end)
+    end
+    return clone
+end
+
+-- Retain the legacy first identifier, disambiguating only implicit collisions.
+local function controlProps(grp: any, props: any, kind: string)
+    local p = props or {}
+    if p.Flag or p.flag then return p end
+    p = table.clone(p)
+    local base = p.Name or p.name or kind
+    local candidate, n = base, 1
+    while grp._window._registry:getSpec(candidate) or grp._window._entriesByFlag[candidate] do
+        n += 1
+        candidate = base .. "_" .. n
+    end
+    p.Flag = candidate
+    return p
+end
+
+function group:CreateButton(props: { [string]: any }?)
+    local p = controlProps(self, props, "Button")
+    return self:_registerElement(button.new(self, p), p.Flag or p.flag or p.Name or p.name, p.Title or p.title or p.Name or p.name, "button", p)
+end
+function group:CreateToggle(props: { [string]: any }?)
+    local p = controlProps(self, props, "Toggle")
+    return self:_registerElement(toggle.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "toggle", p)
+end
+function group:CreateCheckbox(props: { [string]: any }?)
+    local p = controlProps(self, props, "Checkbox")
+    return self:_registerElement(checkbox.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "checkbox", p)
+end
+function group:CreateSegmented(props: { [string]: any }?)
+    local p = controlProps(self, props, "Segmented")
+    return self:_registerElement(segmented.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "segmented", p)
+end
+function group:CreateNested(props: { [string]: any }?)
+    return segmented.newNested(self, props or {})
+end
+function group:CreateInput(props: { [string]: any }?)
+    local p = controlProps(self, props, "Input")
+    local mode = p.Mode or p.mode or "text"
+    return self:_registerElement(inputCtrl.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, if mode == "stepper" then "stepper" else "input", p)
+end
+function group:CreateProgress(props: { [string]: any }?)
+    local p = controlProps(self, props, "Progress")
+    return self:_registerElement(display.newProgress(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "progress", p)
+end
+function group:CreateStatus(props: { [string]: any }?)
+    local p = controlProps(self, props, "Status")
+    return self:_registerElement(display.newStatus(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "status", p)
+end
+function group:CreateSlider(props: { [string]: any }?)
+    local p = controlProps(self, props, "Slider")
+    return self:_registerElement(slider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "slider", p)
+end
+function group:CreateDropdown(props: { [string]: any }?)
+    local p = controlProps(self, props, "Dropdown")
+    local kind = if p.Multi or p.multi or p.Priority or p.priority then "multi" else "dropdown"
+    return self:_registerElement(dropdown.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, kind, p)
+end
+function group:CreateColorPicker(props: { [string]: any }?)
+    local p = controlProps(self, props, "ColorPicker")
+    return self:_registerElement(colorpicker.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "color", p)
+end
+function group:CreateKeybind(props: { [string]: any }?)
+    local p = controlProps(self, props, "Keybind")
+    return self:_registerElement(keybind.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "keybind", p)
+end
+function group:CreateParagraph(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "paragraph", p)
+end
+function group:CreateText(props: { [string]: any }?)
+    return self:CreateParagraph(props)
+end
+function group:CreateStat(props: { [string]: any }?)
+    local p = controlProps(self, props, "Stat")
+    return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
+end
+function group:CreateConsole(props: { [string]: any }?)
+    local p = controlProps(self, props, "Console")
+    return self:_registerElement(console.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "console", p)
+end
+function group:CreateDivider(props: { [string]: any }?)
+    local p = props or {}
+    return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
+end
+function group:CreateMulti(props: { [string]: any }?)
+    local p = table.clone(props or {})
+    p.Multi = true
+    return self:CreateDropdown(p)
+end
+function group:CreateDual(props: { [string]: any }?)
+    local p = controlProps(self, props, "DualSlider")
+    return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
+end
+
+-- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon and extraProps!)
+function group:AddParagraph(flag: string, title: string, text: string, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = title; p.Text = text
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateParagraph(p)
+end
+function group:AddDropdown(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateDropdown(p)
+end
+function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateMulti(p)
+end
+function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateToggle(p)
+end
+function group:AddCheckbox(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateCheckbox(p)
+end
+function group:AddSegment(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateSegmented(p)
+end
+function group:AddInput(flag: string, label: string, default: string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "text"; p.Flag = flag; p.Title = label; p.Default = default
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateInput(p)
+end
+function group:AddNumber(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "number"; p.Flag = flag; p.Title = label; p.Default = default
+    if min ~= nil then p.Min = min end
+    if max ~= nil then p.Max = max end
+    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateInput(p)
+end
+function group:AddStepper(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default
+    if min ~= nil then p.Min = min end
+    if max ~= nil then p.Max = max end
+    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateInput(p)
+end
+function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label
+    if default ~= nil then p.Default = default elseif p.Default == nil then p.Default = 0 end
+    if min ~= nil then p.Min = min elseif p.Min == nil then p.Min = 0 end
+    if max ~= nil then p.Max = max elseif p.Max == nil then p.Max = 100 end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateProgress(p)
+end
+function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label
+    if defaultText ~= nil then p.Default = defaultText elseif p.Default == nil then p.Default = "Idle" end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateStatus(p)
+end
+function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
+    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
+    if callback ~= nil then p.Callback = callback end
+    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateSlider(p)
+end
+function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
+    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
+    if callback ~= nil then p.Callback = callback end
+    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateDual(p)
+end
+function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateColorPicker(p)
+end
+function group:AddKeybind(flag: string, label: string, default: any, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateKeybind(p)
+end
+function group:AddButton(flag: string, label: string, buttonText: string?, callback: (() -> ())?, icon: any?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Name = flag; p.Flag = flag; p.Title = label
+    if buttonText ~= nil then p.ButtonText = buttonText elseif p.ButtonText == nil then p.ButtonText = "Run" end
+    if callback ~= nil then p.Callback = callback end
+    if icon ~= nil then p.Icon = icon end
+    return self:CreateButton(p)
+end
+
+local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
+    paragraph = true, text = true, stat = true, status = true,
+    progress = true, console = true, divider = true, ImageViewer = true, button = true,
+}
+
+function group:CreateCustom(kind: string, props: { [string]: any }?)
+    local desc = componentDescriptor.get(kind)
+    if not desc then
+        error("unknown_component_kind:" .. tostring(kind))
+    end
+    local win = self._window
+    local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
+    return componentDescriptor.mountWithBoundary(desc, function(vs)
+        return {
+            window = win,
+            group = self,
+            parent = self._container,
+            scope = vs,
+            theme = win._themeBinder,
+            registry = win._registry,
+            role = "primary",
+            inputModality = win._inputModality,
+            focusNavigator = win._focusNavigator,
+        }
+    end, props or {}, scope)
+end
+
+function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
+    local o = opts or {}
+    local flagsToReset: { string } = {}
+    local function collect(grp: any)
+        for _, item in ipairs(grp._elements or {}) do
+            local f = item.flag or item._flag
+            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
+                if self._window._registry:getSpec(f) then
+                    table.insert(flagsToReset, f)
+                end
+            end
+        end
+        if o.IncludeNested == true and grp._nestedGroups then
+            for _, childGrp in ipairs(grp._nestedGroups) do
+                collect(childGrp)
+            end
+        end
+    end
+    collect(self)
+    if #flagsToReset == 0 then
+        return 0
+    end
+    local function doReset()
+        self._window:Transaction(function(tx)
+            for _, f in ipairs(flagsToReset) do
+                tx:Reset(f)
+            end
+        end)
+    end
+    if o.Confirm == true and self._window and self._window._popover and typeof(self._window._popover.Confirm) == "function" then
+        self._window._popover:Confirm("Reset Controls", o.ConfirmText or "Reset all controls in this group to their defaults?", doReset)
+        return 0
+    end
+    doReset()
+    return #flagsToReset
+end
+
+function group:_widgetFlag(kind: string, props: any): string
+    local base = table.concat({ self._tab._id, self._title, kind, props.Title or props.Name or tostring(#self._elements + 1) }, "/")
+    return controlProps(self, {}, base).Flag
+end
+
+function group:CreateRadioGroup(props: { [string]: any }?)
+    return radioGroup.new(self, props or {})
+end
+function group:CreateCheckboxGroup(props: { [string]: any }?)
+    return checkboxGroup.new(self, props or {})
+end
+function group:CreateAutocomplete(props: { [string]: any }?)
+    return autocomplete.new(self, props or {})
+end
+function group:CreateImageViewer(props: { [string]: any }?)
+    return imageViewer.new(self, props or {})
+end
+
+function group:CreateTagInput(props: any?) return tagInput.new(self, props or {}) end
+function group:CreateInlineConfirm(props: any?)
+    local p = table.clone(props or {})
+    p.InlineConfirm = true
+    return self:CreateButton(p)
+end
+function group:CreateFilterChips(props: any?)
+    local p = table.clone(props or {})
+    p.Chips = true
+    return self:CreateCheckboxGroup(p)
+end
+function group:CreateSearchableDropdown(props: any?)
+    local p = table.clone(props or {})
+    p.Search = true
+    return self:CreateDropdown(p)
+end
+function group:CreateMultiSelectDropdown(props: any?)
+    local p = table.clone(props or {})
+    p.Multi = true
+    return self:CreateDropdown(p)
+end
+group.CreateTextbox = group.CreateInput
+group.CreateLabel = group.CreateText
+
+function group:CreateHotbar(props: any?) return review.hotbar(self, props or {}) end
+function group:CreateBreadcrumbs(props: any?) return review.breadcrumbs(self, props or {}) end
+function group:CreateBadge(props: any?) return review.badge(self, props or {}) end
+function group:CreateLivePreview(props: any?) return review.livePreview(self, props or {}) end
+function group:CreateDiffViewer(props: any?) return review.diffViewer(self, props or {}) end
+function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
+function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
+group.CreateProgressBar = group.CreateProgress
+
+function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    return self:CreateRadioGroup(p)
+end
+function group:AddCheckboxGroup(flag: string, label: string, default: { string }, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
+    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
+    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
+    if callback ~= nil then p.Callback = callback end
+    return self:CreateCheckboxGroup(p)
+end
+
+factory.install(group)
+return group
+end
+
+__getNode("src/components/navigation/favoritesView")
+__modules["src/components/navigation/favoritesView"] = function(script, require)
+-- src/components/navigation/favoritesView.lua
+-- Extracted Favorites workspace renderer (empty state + synchronized live control clones)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+
+local favoritesView = {}
+
+function favoritesView.render(win: any)
+    local tb = win._themeBinder
+    for _, ch in ipairs(win._favPage:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+
+    local pageHeader = instance.create("Frame", {
+        Name = "PageHeader",
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        LayoutOrder = 0,
+        Parent = win._favPage,
+    })
+    local crumb = instance.create("TextLabel", {
+        Text = "Workspace",
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Description,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 14),
+        Parent = pageHeader,
+    })
+    tb:bind(crumb, "TextColor3", "muted")
+    local pgTitle = instance.create("TextLabel", {
+        Text = "Favorites",
+        Font = Enum.Font.GothamBold,
+        TextSize = style.Text.PopupTitle,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 15),
+        Size = UDim2.new(1, 0, 0, 20),
+        Parent = pageHeader,
+    })
+    tb:bind(pgTitle, "TextColor3", "text")
+
+    local pinnedList = {}
+    for _, entry in ipairs(win:_orderedEntries()) do
+        if entry.flag and win._pins[entry.flag] then
+            table.insert(pinnedList, entry)
+        end
+    end
+
+    if #pinnedList == 0 then
+        local emptyCard = instance.create("Frame", {
+            Name = "EmptyState",
+            Size = UDim2.new(1, 0, 0, 154),
+            BackgroundColor3 = tb:get("panel"),
+            BackgroundTransparency = style.Alpha.Panel,
+            BorderSizePixel = 0,
+            LayoutOrder = 1,
+            Parent = win._favPage,
+        })
+        instance.corner(emptyCard, style.Radii.Panel)
+        tb:bind(emptyCard, "BackgroundColor3", "panel")
+
+        local iconBadge = instance.create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.new(0.5, 0, 0, 28),
+            Size = UDim2.fromOffset(38, 38),
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Parent = emptyCard,
+        })
+        instance.corner(iconBadge, style.Radii.Pill)
+        tb:bind(iconBadge, "BackgroundColor3", "input")
+
+        local starIcon = icons._render("Standard", "star", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(18, 18),
+            Parent = iconBadge,
+        })
+        if starIcon then tb:bind(starIcon, "ImageColor3", "muted") end
+
+        local esTitle = instance.create("TextLabel", {
+            Text = "No favorites yet",
+            Font = Enum.Font.GothamBold,
+            TextSize = style.Text.PopupTitle,
+            TextColor3 = tb:get("text"),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 76),
+            Size = UDim2.new(1, 0, 0, 18),
+            Parent = emptyCard,
+        })
+        tb:bind(esTitle, "TextColor3", "text")
+
+        local esSub = instance.create("TextLabel", {
+            Text = "Hover over a control and select its star to add it here.",
+            Font = Enum.Font.Gotham,
+            TextSize = style.Text.Description,
+            TextColor3 = tb:get("muted"),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 98),
+            Size = UDim2.new(1, 0, 0, 16),
+            Parent = emptyCard,
+        })
+        tb:bind(esSub, "TextColor3", "muted")
+        return
+    end
+
+    local card = instance.create("Frame", {
+        Name = "FavoritesPanel",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
+        Parent = win._favPage,
+    })
+    instance.corner(card, style.Radii.Panel)
+    instance.padding(card, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding, style.Layout.GroupPadding)
+    instance.list(card, { Padding = UDim.new(0, style.Layout.ControlGap) })
+    tb:bind(card, "BackgroundColor3", "panel")
+
+    local hdr = instance.create("TextLabel", {
+        Text = "Favorites",
+        Font = Enum.Font.GothamBold,
+        TextSize = style.Text.PopupTitle,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 26),
+        Parent = card,
+    })
+    tb:bind(hdr, "TextColor3", "text")
+
+    for favIdx, entry in ipairs(pinnedList) do
+        local renderedLive = false
+        if entry.props and entry.group and entry.group._buildLiveClone then
+            local cloneHolder = instance.create("Frame", {
+                Name = "FavLiveItem",
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                LayoutOrder = favIdx,
+                Parent = card,
+            })
+            local ok, cloned = pcall(function()
+                return entry.group:_buildLiveClone(cloneHolder, entry.kind, entry.props)
+            end)
+            if ok and cloned and cloned._row then
+                renderedLive = true
+                if cloned._rowMeta and cloned._rowMeta.favBtn then
+                    local rMeta = cloned._rowMeta
+                    if rMeta.setFavorited then
+                        rMeta.setFavorited(true)
+                    end
+                    rMeta.favBtn.MouseButton1Click:Connect(function()
+                        win._pins[entry.flag] = nil
+                        if entry._syncStar then entry._syncStar() end
+                        if win._configManager then win._configManager:MarkDirty() end
+                        win:_renderFavorites()
+                    end)
+                end
+            elseif cloneHolder and cloneHolder.Parent then
+                cloneHolder:Destroy()
+            end
+        end
+
+        if not renderedLive then
+            local jumpRow = instance.create("TextButton", {
+                Text = "",
+                BackgroundColor3 = tb:get("row"),
+                Size = UDim2.new(1, 0, 0, 38),
+                Parent = card,
+            })
+            instance.corner(jumpRow, 5)
+            instance.padding(jumpRow, 0, 10, 0, 10)
+            instance.attachHover(jumpRow, tb, "row", "hover", nil, runtime, function() return win._animations end)
+
+            local lbl = instance.create("TextLabel", {
+                Text = entry.label,
+                Font = Enum.Font.GothamMedium,
+                TextSize = style.Text.ComponentName,
+                TextColor3 = tb:get("text"),
+                TextXAlignment = Enum.TextXAlignment.Left,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0.65, 1),
+                Parent = jumpRow,
+            })
+            tb:bind(lbl, "TextColor3", "text")
+
+            local tabLbl = instance.create("TextLabel", {
+                Text = entry.tab._name .. " >",
+                Font = Enum.Font.Gotham,
+                TextSize = style.Text.Description,
+                TextColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Right,
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(0.65, 0),
+                Size = UDim2.fromScale(0.35, 1),
+                Parent = jumpRow,
+            })
+            tb:bind(tabLbl, "TextColor3", "muted")
+
+            jumpRow.MouseButton1Click:Connect(function()
+                local ancestor = entry.group
+                while ancestor do
+                    ancestor:SetFolded(false)
+                    ancestor = ancestor._parentGroup
+                end
+                entry.tab:Select()
+            end)
+        end
+    end
+end
+
+return favoritesView
+end
+
+__getNode("src/components/navigation/searchPortal")
+__modules["src/components/navigation/searchPortal"] = function(script, require)
+-- src/components/navigation/searchPortal.lua
 -- SubUI V19 Component H — Object-pooled Ctrl+K global search portal
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
@@ -10297,18 +9389,5739 @@ end
 return searchPortal
 end
 
-__getNode("src/components/segmented")
-__modules["src/components/segmented"] = function(script, require)
--- src/components/segmented.lua
--- V18 inline Segmented pill switcher (sliding active pill) & Nested inline sub-tabs
+__getNode("src/components/navigation/tab")
+__modules["src/components/navigation/tab"] = function(script, require)
+-- src/components/navigation/tab.lua
+-- V19 Obsidian Glass sidebar tab (minimalist active indicator bar, clear page heading, empty state, 2-col responsive grid)
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+local group = require(script.Parent.Parent.layout.group)
+
+local layoutEngine = require(utility.layoutEngine)
+local tab = {}
+tab.__index = tab
+
+function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryParent: any?)
+    local props: { [string]: any } = if typeof(propsOrTitle) == "string"
+        then { Title = propsOrTitle, Icon = optionalIcon }
+        else (propsOrTitle or {})
+    local tb = window._themeBinder
+
+    local tabName = props.Title or props.title or props.Name or props.name or "Tab"
+    local tabIconInput = props.Icon or props.icon
+    local isSubTab = categoryParent ~= nil
+    local layoutInput = string.lower(tostring(props.Layout or props.layout or "Legacy"))
+    local isNestedLayout = layoutInput == "nested"
+    local navHost = if isSubTab then categoryParent._subList else window._sidebarNav
+
+    local navBtn = instance.create("TextButton", {
+        Name = tabName .. "_NavButton",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("selected"),
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, if isSubTab then 32 else 36),
+        Parent = navHost,
+    }) :: TextButton
+    instance.corner(navBtn, style.Radii.SidebarItem)
+    local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 12 else 11)
+
+    -- Minimalist active-page indicator bar on left edge
+    local activeBar = instance.create("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, if isSubTab then -10 else -9, 0.5, 0),
+        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
+        BackgroundColor3 = tb:get("accent"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = navBtn,
+    }) :: Frame
+    instance.corner(activeBar, 2)
+
+    local iconToRender = if isSubTab then tabIconInput else (tabIconInput or "layers")
+    local isCustomIcon = icons.isCustomAsset(iconToRender)
+    local iconPx = if isSubTab then 14 else 16
+    local navIcon: ImageLabel? = nil
+    if iconToRender ~= nil then
+        navIcon = icons.create(iconToRender, {
+            Name = "TabIcon",
+            Role = "standard",
+            Size = UDim2.fromOffset(iconPx, iconPx),
+            Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
+            ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
+            Parent = navBtn,
+        })
+    end
+
+    local textOffset = if navIcon then (iconPx + 11) else 2
+    local navLabel = instance.create("TextLabel", {
+        Name = "TabLabel",
+        Text = tabName,
+        TextColor3 = tb:get("muted"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = math.max(style.Text.TabTitle, window:_fontSize(if isSubTab then -1 else 0)),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(textOffset, 0),
+        Size = UDim2.new(1, -textOffset, 1, 0),
+        Parent = navBtn,
+    }) :: TextLabel
+
+    local page = instance.create("ScrollingFrame", {
+        Name = tabName .. "_Page",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false,
+        Parent = window._contentArea,
+    }) :: ScrollingFrame
+    tb:bind(page, "ScrollBarImageColor3", "muted")
+    instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
+    instance.list(page, { Padding = UDim.new(0, 12) })
+
+    -- Clear Page Heading & Navigation Hierarchy
+    local catPrefix = if categoryParent then categoryParent._name else "Workspace"
+    local pageHeader = instance.create("Frame", {
+        Name = "PageHeader",
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundTransparency = 1,
+        LayoutOrder = 0,
+        Parent = page,
+    })
+
+    local crumbLabel = instance.create("TextLabel", {
+        Name = "Breadcrumb",
+        Text = catPrefix,
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.Meta,
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 14),
+        Parent = pageHeader,
+    })
+    tb:bind(crumbLabel, "TextColor3", "muted")
+
+    local titleLabel = instance.create("TextLabel", {
+        Name = "PageTitle",
+        Text = tabName,
+        Font = Enum.Font.GothamBold,
+        TextSize = style.Text.PageTitle,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 15),
+        Size = UDim2.new(1, 0, 0, 22),
+        Parent = pageHeader,
+    })
+    style.applySemiBold(titleLabel :: TextLabel)
+    tb:bind(titleLabel, "TextColor3", "text")
+
+    -- Meaningful Empty State when a tab has no groups yet
+    local emptyState = instance.create("Frame", {
+        Name = "EmptyState",
+        Size = UDim2.new(1, 0, 0, 148),
+        BackgroundColor3 = tb:get("panel"),
+        BackgroundTransparency = style.Alpha.Panel,
+        BorderSizePixel = 0,
+        Visible = true,
+        LayoutOrder = 1,
+        Parent = page,
+    }) :: Frame
+    instance.corner(emptyState, style.Radii.Panel)
+    tb:bind(emptyState, "BackgroundColor3", "panel")
+
+    local esIconWrap = instance.create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 26),
+        Size = UDim2.fromOffset(38, 38),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        Parent = emptyState,
+    })
+    instance.corner(esIconWrap, style.Radii.Pill)
+    tb:bind(esIconWrap, "BackgroundColor3", "input")
+
+    local esIcon = icons.create("layers", {
+        Role = "prominent",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(18, 18),
+        Parent = esIconWrap,
+    })
+    if esIcon then tb:bind(esIcon, "ImageColor3", "muted") end
+
+    local esTitle = instance.create("TextLabel", {
+        Text = tabName .. " is empty",
+        Font = Enum.Font.GothamBold,
+        TextSize = window:_fontSize(0),
+        TextColor3 = tb:get("text"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 74),
+        Size = UDim2.new(1, 0, 0, 18),
+        Parent = emptyState,
+    })
+    tb:bind(esTitle, "TextColor3", "text")
+
+    local esSub = instance.create("TextLabel", {
+        Text = "Add a group via CreateGroup() to populate controls on this page.",
+        Font = Enum.Font.Gotham,
+        TextSize = window:_fontSize(-2),
+        TextColor3 = tb:get("muted"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 96),
+        Size = UDim2.new(1, 0, 0, 16),
+        Parent = emptyState,
+    })
+    tb:bind(esSub, "TextColor3", "muted")
+
+    local columns = instance.create("Frame", {
+        Name = "Columns",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = page,
+    })
+
+    local nestedRoot = instance.create("Frame", {
+        Name = "NestedLayoutRoot",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
+        Parent = page,
+    })
+    instance.list(nestedRoot, { Padding = UDim.new(0, 6) })
+
+    local leftStack = instance.create("Frame", {
+        Name = "LeftStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        Position = UDim2.fromOffset(0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = columns,
+    })
+    instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
+    local rightStack = instance.create("Frame", {
+        Name = "RightStack",
+        Size = UDim2.new(0.5, -6, 0, 0),
+        Position = UDim2.new(0.5, 6, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        Parent = columns,
+    })
+    instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
+    local fullStack = instance.create("Frame", {
+        Name = "FullStack",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 3,
+        Parent = page,
+    })
+    instance.list(fullStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
+
+    local self = setmetatable({
+        _window = window,
+        _category = categoryParent,
+        _isSubTab = isSubTab,
+        _nestedHost = isNestedLayout,
+        _isCustomIcon = isCustomIcon,
+        _name = tabName,
+        _layoutMode = if isNestedLayout then "Nested" else "Legacy",
+        _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
+        _navBtn = navBtn,
+        _navPad = navPad,
+        _activeBar = activeBar,
+        _navIcon = navIcon,
+        _iconPx = iconPx,
+        _navLabel = navLabel,
+        _page = page,
+        _emptyState = emptyState,
+        _columns = columns,
+        _nestedRoot = nestedRoot,
+        _leftStack = leftStack,
+        _rightStack = rightStack,
+        _fullStack = fullStack,
+        _stack = leftStack,
+        _groups = {},
+        _evaluate = layoutEngine.createBreakpointEvaluator(),
+        _selected = false,
+        _hovered = false,
+    }, tab)
+
+    local function applyNavVisual(animated: boolean)
+        local isSel = self._selected
+        local bgTarget = if isSel then tb:get("selected") elseif self._hovered then tb:get("hover") else tb:get("panel")
+        local bgTrans = if isSel then 0.2 elseif self._hovered then 0.45 else 1
+        local fgTarget = if isSel then tb:get("text") else tb:get("muted")
+
+        navLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
+        activeBar.BackgroundColor3 = tb:get("accent")
+
+        local anim = animated and window._animations
+        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
+        runtime.tween(navLabel, info, { TextColor3 = fgTarget }, anim)
+        if navIcon and not isCustomIcon then
+            runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, anim)
+        end
+        runtime.tween(activeBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = if isSel then 0 else 1,
+            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
+        }, anim)
+    end
+
+    self._applyNavVisual = applyNavVisual
+
+    navBtn.MouseEnter:Connect(function() self._hovered = true; applyNavVisual(true) end)
+    navBtn.MouseLeave:Connect(function() self._hovered = false; applyNavVisual(true) end)
+    navBtn.MouseButton1Click:Connect(function() self:Select() end)
+    tb:onChange(function() applyNavVisual(false) end)
+    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Reflow() end)
+
+    applyNavVisual(false)
+    return self
+end
+
+function tab:_setCollapsed(collapsed: boolean)
+    if self._isSubTab then return end
+    self._navLabel.Visible = not collapsed
+    self._activeBar.Visible = not collapsed
+    if collapsed then
+        self._navPad.PaddingLeft = UDim.new(0, 0)
+        self._navPad.PaddingRight = UDim.new(0, 0)
+        if self._navIcon then
+            self._navIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+            self._navIcon.Position = UDim2.fromScale(0.5, 0.5)
+        end
+    else
+        self._navPad.PaddingLeft = UDim.new(0, 11)
+        self._navPad.PaddingRight = UDim.new(0, 10)
+        if self._navIcon then
+            self._navIcon.AnchorPoint = Vector2.new(0, 0)
+            self._navIcon.Position = UDim2.new(0, 2, 0.5, -math.floor(self._iconPx / 2))
+        end
+    end
+end
+
+function tab:_nextStack(preferredColumn: string?): Frame
+    if self._layoutMode == "Nested" then
+        return self._nestedRoot
+    end
+    if preferredColumn == "Full" or preferredColumn == "full" then
+        return self._fullStack
+    end
+    if preferredColumn == "Left" or preferredColumn == "left" then
+        return self._leftStack
+    elseif preferredColumn == "Right" or preferredColumn == "right" then
+        return self._rightStack
+    end
+    return if (#self._groups % 2) == 0 then self._leftStack else self._rightStack
+end
+
+function tab:GetBreakpoint(): string
+    return self._evaluate(self._page.AbsoluteSize.X / math.max(self._window._scale or 1, 0.5))
+end
+
+function tab:IsDetached(): boolean
+    return self._floatingHost ~= nil and self._window._panelManager:IsDetached(self._floatingHost)
+end
+
+function tab:Detach(opts: any?)
+    if not self._floatingHost then
+        self._floatingHost = {
+            _panel = self._page, _title = self._name, _panelId = "page_" .. self._id,
+            _onReattach = function()
+                self._page.Visible = self._selected == true
+                self:Reflow()
+            end,
+        }
+    end
+    local panel = self._window:DetachGroup(self._floatingHost, opts)
+    if panel then
+        self._page.Visible = true
+        for _, other in ipairs(self._window._tabs) do
+            if self._selected and other ~= self and not other:IsDetached() then other:Select(true); break end
+        end
+    end
+    return panel
+end
+
+function tab:Reflow()
+    local hasGroups = #self._groups > 0
+    self._emptyState.Visible = not hasGroups
+    self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
+    self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
+    self._fullStack.Visible = false
+    if not hasGroups then return end
+
+    if self._layoutMode == "Nested" then
+        self._nestedRoot.Size = UDim2.new(1, 0, 0, 0)
+        return
+    end
+
+    local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
+    local nonFullCount = 0
+    local fullCount = 0
+    for _, grp in ipairs(self._groups) do
+        if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
+    end
+    local hasRight = nonFullCount >= 2
+    -- Modular workspace pages use one full-width card stack. Keep the existing
+    -- column metadata for compatibility and detached-panel bookkeeping, but do
+    -- not split cards into side-by-side columns in the main workspace.
+    local useTwoCols = false
+    self._fullStack.Visible = fullCount > 0
+    self._fullStack.Size = UDim2.new(1, 0, 0, 0)
+    if useTwoCols then
+        self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
+        self._leftStack.Position = UDim2.fromOffset(0, 0)
+        self._rightStack.Visible = true
+        self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
+        self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
+        local leftHeight = 0
+        local rightHeight = 0
+        for i, grp in ipairs(self._groups) do
+            if grp._panel and not self._window._panelManager:IsDetached(grp) then
+                if grp._columnPref == "Full" then
+                    grp._panel.Parent = self._fullStack
+                else
+                    local wantRight = if grp._columnPref == "Right" then true
+                    elseif grp._columnPref == "Left" then false
+                    elseif grp._columnPref == "Auto" then rightHeight < leftHeight
+                    else (i % 2) == 0
+                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local panelH = grp._panel.AbsoluteSize.Y
+                    if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
+                end
+            end
+        end
+    else
+        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
+        self._leftStack.Position = UDim2.fromOffset(0, 0)
+        self._rightStack.Visible = false
+        self._fullStack.Visible = false
+        for _, grp in ipairs(self._groups) do
+            if grp._panel and not self._window._panelManager:IsDetached(grp) then
+                grp._panel.Parent = self._leftStack
+            end
+        end
+    end
+end
+
+function tab:Select(noAnimation: boolean?)
+    local win = self._window
+    if win._popover then win._popover:Close() end
+    win:_setFavoritesActive(false)
+    if self._category then win:_expandCategory(self._category) end
+
+    for _, t in ipairs(win._tabs) do
+        t._selected = (t == self)
+        t._page.Visible = (t == self) or t:IsDetached()
+        t._applyNavVisual(not noAnimation)
+    end
+    self._page.CanvasPosition = Vector2.zero
+    self:Reflow()
+    if win._onTabSelected then win:_onTabSelected(self) end
+
+    if win._animations and not noAnimation then
+        self._columns.Position = UDim2.fromOffset(0, 6)
+        runtime.tween(self._columns, runtime.Presets.Spring, {
+            Position = UDim2.fromOffset(0, 0),
+        }, true)
+    else
+        self._columns.Position = UDim2.fromOffset(0, 0)
+    end
+end
+
+function tab:Deselect(noAnimation: boolean?)
+    self._selected = false
+    self._page.Visible = self:IsDetached()
+    if self._applyNavVisual then
+        self._applyNavVisual(not noAnimation)
+    end
+end
+
+function tab:Remove()
+    local win = self._window
+    if win._studio and win._studio.Tab == self then
+        win._studio:Cancel()
+        return
+    end
+    for _,grp in ipairs(table.clone(self._groups)) do grp:Destroy() end
+    if self._floatingHost then win._panelManager:UnbindGroup(self._floatingHost) end
+    if self._category then
+        local idx = table.find(self._category._tabs, self)
+        if idx then table.remove(self._category._tabs, idx) end
+        self._category._updateVisual(false)
+    end
+    if self._navBtn then
+        pcall(function() self._navBtn:Destroy() end)
+    end
+    if self._page then
+        pcall(function() self._page:Destroy() end)
+    end
+    local idx = table.find(win._tabs, self)
+    if idx then
+        table.remove(win._tabs, idx)
+    end
+    if self._selected and win._tabs[1] then
+        win._tabs[1]:Select(true)
+    end
+end
+
+function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
+    local grp = group.new(self, propsOrTitle, optionalIcon)
+    table.insert(self._groups, grp)
+    grp._panel.LayoutOrder = if typeof(propsOrTitle)=="table" then propsOrTitle.LayoutOrder or propsOrTitle.layoutOrder or #self._groups else #self._groups
+    if grp._panelId and self._window._docks[grp._panelId] then grp:Detach() end
+    self._activeSection = grp
+    self:Reflow()
+    return grp
+end
+
+function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateGroup(propsOrTitle, optionalIcon)
+end
+
+function tab:_ensureTargetGroup()
+    if self._activeSection then
+        return self._activeSection
+    end
+    if self._groups[1] then
+        return self._groups[1]
+    end
+    return self:CreateGroup({ Title = self._name })
+end
+
+function tab:CreateButton(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateButton(props)
+end
+function tab:CreateToggle(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateToggle(props)
+end
+function tab:CreateSlider(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateSlider(props)
+end
+function tab:CreateDropdown(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateDropdown(props)
+end
+function tab:CreateColorPicker(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateColorPicker(props)
+end
+function tab:CreateKeybind(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateKeybind(props)
+end
+function tab:CreateCheckbox(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateCheckbox(props)
+end
+function tab:CreateSegmented(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateSegmented(props)
+end
+function tab:CreateNested(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateNested(props)
+end
+function tab:CreateInput(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateInput(props)
+end
+function tab:CreateProgress(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateProgress(props)
+end
+function tab:CreateStatus(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateStatus(props)
+end
+function tab:CreateStat(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateStat(props)
+end
+function tab:CreateConsole(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateConsole(props)
+end
+function tab:CreateParagraph(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateParagraph(props)
+end
+function tab:CreateText(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateText(props)
+end
+function tab:CreateDivider(props: { [string]: any }?)
+    return self:_ensureTargetGroup():CreateDivider(props)
+end
+function tab:CreateMulti(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateMulti(props)
+end
+function tab:CreateDual(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateDual(props)
+end
+function tab:CreateContainer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateContainer(props)
+end
+function tab:CreateGrid(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateGrid(props)
+end
+
+function tab:CreateRadioGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateRadioGroup(props)
+end
+function tab:CreateCheckboxGroup(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
+end
+function tab:CreateAutocomplete(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateAutocomplete(props)
+end
+function tab:CreateImageViewer(props: { [string]: any })
+    return self:_ensureTargetGroup():CreateImageViewer(props)
+end
+
+function tab:CreateTagInput(props: any?) return self:_ensureTargetGroup():CreateTagInput(props) end
+function tab:CreateInlineConfirm(props: any?) return self:_ensureTargetGroup():CreateInlineConfirm(props) end
+function tab:CreateFilterChips(props: any?) return self:_ensureTargetGroup():CreateFilterChips(props) end
+function tab:CreateSearchableDropdown(props: any?) return self:_ensureTargetGroup():CreateSearchableDropdown(props) end
+function tab:CreateTextbox(props: any?) return self:_ensureTargetGroup():CreateTextbox(props) end
+function tab:CreateLabel(props: any?) return self:_ensureTargetGroup():CreateLabel(props) end
+function tab:CreateMultiSelectDropdown(props: any?) return self:_ensureTargetGroup():CreateMultiSelectDropdown(props) end
+
+function tab:CreateCustom(kind: string, props: any?)
+    return self:_ensureTargetGroup():CreateCustom(kind, props)
+end
+
+function tab:CreateHotbar(props: any?) return self:_ensureTargetGroup():CreateHotbar(props) end
+function tab:CreateBreadcrumbs(props: any?) return self:_ensureTargetGroup():CreateBreadcrumbs(props) end
+function tab:CreateBadge(props: any?) return self:_ensureTargetGroup():CreateBadge(props) end
+function tab:CreateLivePreview(props: any?) return self:_ensureTargetGroup():CreateLivePreview(props) end
+function tab:CreateDiffViewer(props: any?) return self:_ensureTargetGroup():CreateDiffViewer(props) end
+function tab:CreateHistoryPanel(props: any?) return self:_ensureTargetGroup():CreateHistoryPanel(props) end
+function tab:CreateSnapshotCompare(props: any?) return self:_ensureTargetGroup():CreateSnapshotCompare(props) end
+tab.CreateProgressBar = tab.CreateProgress
+
+local compatibility = require(script.Parent.Parent.Parent.api.compatibility)
+compatibility.forward(tab,group)
+return tab
+end
+
+__getNode("src/components/navigation/window")
+__modules["src/components/navigation/window"] = function(script, require)
+-- src/components/navigation/window.lua
+-- Scaled responsive UI Framework V19 Window (PC/Mobile auto-scale, Logo/Keybind/TextSize, 1,835 Lucide + rbxassetid icons)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local security = require(utility.security)
+local themeBinder = require(utility.themeBinder)
+local registry = require(utility.registry)
+local drag = require(utility.drag)
+local inputModality = require(utility.inputModality)
+local panelManager = require(utility.panelManager)
+local icons = require(utility.icons)
+local Signal = require(utility.signal)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local positionEngine = require(utility.positionEngine)
+local lifecycle = require(utility.lifecycle)
+local configManager = require(utility.configManager)
+
+local focusNavigator = require(utility.focusNavigator)
+local uiDiagnostics = require(utility.uiDiagnostics)
+local themeStudio = require(script.Parent.Parent.settings.themeStudio)
+local color = require(script.Parent.Parent.Parent.themes.color)
+local themes = require(script.Parent.Parent.Parent.themes)
+local notification = require(script.Parent.Parent.feedback.notification)
+local popover = require(script.Parent.Parent.feedback.popover)
+local tooltip = require(script.Parent.Parent.feedback.tooltip)
+local tab = require(script.Parent.Parent.navigation.tab)
+local favoritesView = require(script.Parent.Parent.navigation.favoritesView)
+local searchPortal = require(script.Parent.Parent.navigation.searchPortal)
+
+local window = {}
+window.__index = window
+
+local SIDEBAR_EXPANDED = style.Layout.SidebarExpanded
+local SIDEBAR_COLLAPSED = style.Layout.SidebarCollapsed
+local TOPBAR_HEIGHT = style.Layout.TopbarHeight
+local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
+
+local function getViewportSize(): Vector2
+    return runtime.getViewportSize()
+end
+
+local function computeAutoScale(baseW: number, baseH: number): number
+    local vp = getViewportSize()
+    if vp.X < baseW + 48 or vp.Y < baseH + 72 then
+        local fitX = (vp.X - 28) / math.max(1, baseW)
+        local fitY = (vp.Y - 56) / math.max(1, baseH)
+        return math.clamp(math.min(fitX, fitY), 0.52, 0.96)
+    elseif vp.X >= 2200 and vp.Y >= 1200 then
+        return 1.12
+    end
+    return 1.0
+end
+
+function window.new(framework: any, props: { [string]: any }?)
+    props = props or {}
+    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "SubUI")
+    local initialTheme = props.Theme or props.theme or "Original"
+    local initialPalette = themes.resolve(initialTheme)
+    local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
+    local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
+    local logoInput = props.Logo or props.logo or props.Icon or props.icon or "layout-grid"
+    local isCustomLogo = icons.isCustomAsset(logoInput)
+    local explicitScale = props.Scale or props.scale
+    local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
+    local preferredParent = props.Parent or props.parent
+    local securityCtx = security.resolveContext(props, framework)
+    local secureMode = securityCtx.enabled
+    local zeroAssetMode = securityCtx.zeroAsset
+
+    -- Preflight BEFORE touching any existing window or creating instances
+    local preOk, preErr = security.preflight(securityCtx, preferredParent)
+    if not preOk then
+        error("[SubUI Security] " .. tostring(preErr), 2)
+    end
+
+    local slotTx = security.prepareSlot(securityCtx)
+    local initScope = lifecycle.new(securityCtx)
+    runtime.trackWindow(initScope)
+    local screenGui: ScreenGui? = nil
+    local buildOk, builtOrErr = xpcall(function()
+    return security.withContext(securityCtx, function()
+    local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
+    local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
+    local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
+    local autoScale = typeof(explicitScale) ~= "number"
+    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
+
+    local vp = getViewportSize()
+    local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
+    local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
+
+    local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
+    screenGui = instance.create("ScreenGui", {
+        Name = if securityCtx.randomizeNames then security.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
+        ResetOnSpawn = false,
+        DisplayOrder = displayOrder,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }) :: ScreenGui
+    security.registerContext(screenGui :: ScreenGui, securityCtx)
+    security.mountGui(screenGui :: ScreenGui, securityCtx, preferredParent)
+
+    local tb = initScope:add(themeBinder.new())
+    local reg = initScope:add(registry.new())
+    local layoutSignal = initScope:add(Signal.new())
+
+    local main = instance.create("Frame", {
+        Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
+        Size = UDim2.fromOffset(baseW, baseH),
+        Position = UDim2.fromOffset(startX, startY),
+        BackgroundColor3 = initialPalette.main,
+        BackgroundTransparency = style.Alpha.Window,
+        BorderSizePixel = 0,
+        ClipsDescendants = false,
+        ZIndex = 2,
+        Parent = screenGui,
+    })
+    instance.corner(main, style.Radii.MainWindow)
+    tb:bind(main, "BackgroundColor3", "main")
+
+    local uiScale = instance.create("UIScale", {
+        Name = "WindowScale",
+        Scale = startScale,
+        Parent = main,
+    }) :: UIScale
+
+    local top = instance.create("Frame", {
+        Name = "TopBar",
+        Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
+        BorderSizePixel = 0,
+        ZIndex = 10,
+        Parent = main,
+    })
+
+    local topFill = instance.create("Frame", {
+        Name = "TopBarFill",
+        Size = UDim2.new(1, 0, 1, 10),
+        BackgroundColor3 = initialPalette.sidebar,
+        BackgroundTransparency = style.Alpha.Topbar,
+        BorderSizePixel = 0,
+        ZIndex = 10,
+        Parent = top,
+    })
+    instance.corner(topFill, style.Radii.MainWindow)
+    tb:bind(topFill, "BackgroundColor3", "sidebar")
+
+
+    local brand = instance.create("Frame", {
+        Name = "Brand",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(SIDEBAR_EXPANDED, TOPBAR_HEIGHT),
+        ZIndex = 11,
+        Parent = top,
+    })
+
+
+    local brandInner = instance.create("Frame", {
+        Name = "Inner",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 12,
+        Parent = brand,
+    })
+    local brandPad = instance.padding(brandInner, 0, 12, 0, 14)
+
+    local logoPx = if isCustomLogo then 20 else 18
+    local brandIcon = icons.create(logoInput, {
+        Name = "BrandIcon",
+        Size = UDim2.fromOffset(logoPx, logoPx),
+        Position = UDim2.new(0, 0, 0.5, -math.floor(logoPx / 2)),
+        ZIndex = 12,
+        Parent = brandInner,
+    })
+    if brandIcon and not isCustomLogo then
+        tb:bind(brandIcon, "ImageColor3", "accent")
+    end
+
+    local brandLabel = instance.create("TextLabel", {
+        Name = "BrandTitle",
+        Text = winTitle,
+        Font = Enum.Font.GothamBold,
+        TextSize = math.max(14, textSize),
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(if brandIcon then (logoPx + 10) else 0, 0),
+        Size = UDim2.new(1, if brandIcon then -(logoPx + 10) else 0, 1, 0),
+        ZIndex = 12,
+        Parent = brandInner,
+    })
+    tb:bind(brandLabel, "TextColor3", "text")
+
+    local function makeTopIconBtn(name: string, iconName: string, pos: UDim2): (TextButton, ImageLabel?)
+        local btn = instance.create("TextButton", {
+            Name = name,
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = Color3.fromRGB(42, 42, 42),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(30, 30),
+            Position = pos,
+            ZIndex = 12,
+            Parent = top,
+        }) :: TextButton
+        instance.corner(btn, style.Radii.Control)
+
+        local ic = icons.create(iconName, {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(16, 16),
+            ZIndex = 13,
+            Parent = btn,
+        })
+        if ic then
+            tb:bind(ic, "ImageColor3", "muted")
+        end
+        return btn, ic
+    end
+
+    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 8, 0.5, -15))
+
+    local searchWrap = instance.create("Frame", {
+        Name = "SearchWrap",
+        Position = UDim2.new(0, SIDEBAR_EXPANDED + 44, 0, 8),
+        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 44 + RIGHT_CONTROLS_W), 0, 30),
+        BackgroundColor3 = initialPalette.main,
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        ZIndex = 12,
+        Parent = top,
+    })
+    instance.corner(searchWrap, style.Radii.Input)
+    tb:bind(searchWrap, "BackgroundColor3", "main")
+
+    local searchIcon = icons.create("search", {
+        Name = "SearchIcon",
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.new(0, 10, 0.5, -7),
+        ZIndex = 13,
+        Parent = searchWrap,
+    })
+    if searchIcon then
+        tb:bind(searchIcon, "ImageColor3", "muted")
+    end
+
+    local searchClearBtn = instance.create("TextButton", {
+        Name = "ClearSearch",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.new(1, -26, 0.5, -11),
+        Visible = false,
+        ZIndex = 14,
+        Parent = searchWrap,
+    }) :: TextButton
+    instance.corner(searchClearBtn, 4)
+    local clearIcon = icons.create("x", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(13, 13),
+        ZIndex = 15,
+        Parent = searchClearBtn,
+    })
+    if clearIcon then
+        tb:bind(clearIcon, "ImageColor3", "muted")
+    end
+
+    local searchBox = instance.create("TextBox", {
+        Name = "SearchInput",
+        Text = "",
+        PlaceholderText = "Search features...",
+        Font = Enum.Font.Gotham,
+        TextSize = textSize - 1,
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(31, 0),
+        Size = UDim2.new(1, -58, 1, 0),
+        ZIndex = 13,
+        Parent = searchWrap,
+    }) :: TextBox
+    tb:bind(searchBox, "TextColor3", "text")
+    tb:bind(searchBox, "PlaceholderColor3", "muted")
+
+    local searchPop = instance.create("ScrollingFrame", {
+        Name = "SearchPopup",
+        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 44, TOPBAR_HEIGHT + 4),
+        Size = UDim2.fromOffset(380, 0),
+        BackgroundColor3 = initialPalette.pop,
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 2,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false,
+        ZIndex = 70,
+        Parent = main,
+    })
+    instance.corner(searchPop, 15)
+    instance.padding(searchPop, 8, 8, 8, 8)
+    instance.list(searchPop, { Padding = UDim.new(0, 2) })
+    tb:bind(searchPop, "BackgroundColor3", "pop")
+    tb:bind(searchPop, "ScrollBarImageColor3", "muted")
+
+    local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -142, 0.5, -15))
+    local updateDot = instance.create("Frame", {
+        Name = "Dot",
+        Size = UDim2.fromOffset(5, 5),
+        Position = UDim2.new(1, -8, 0, 4),
+        BackgroundColor3 = Color3.fromRGB(208, 208, 208),
+        BorderSizePixel = 0,
+        ZIndex = 14,
+        Parent = updateBtn,
+    })
+    instance.corner(updateDot, 3)
+    tb:bind(updateDot, "BackgroundColor3", "accent")
+
+    local settingsBtn = makeTopIconBtn("SettingsBtn", "settings", UDim2.new(1, -106, 0.5, -15))
+    local minBtn = makeTopIconBtn("MinimizeBtn", "minus", UDim2.new(1, -70, 0.5, -15))
+    local hideBtn = makeTopIconBtn("HideButton", "x", UDim2.new(1, -34, 0.5, -15))
+
+    local body = instance.create("Frame", {
+        Name = "Body",
+        Size = UDim2.new(1, 0, 1, -TOPBAR_HEIGHT),
+        Position = UDim2.fromOffset(0, TOPBAR_HEIGHT),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = main,
+    })
+
+    local sidebar = instance.create("Frame", {
+        Name = "Sidebar",
+        Size = UDim2.new(0, SIDEBAR_EXPANDED, 1, 0),
+        BackgroundColor3 = initialPalette.sidebar,
+        BackgroundTransparency = style.Alpha.Sidebar,
+        BorderSizePixel = 0,
+        Parent = body,
+    })
+    instance.padding(sidebar, 10, 8, 8, 8)
+    tb:bind(sidebar, "BackgroundColor3", "sidebar")
+
+
+    local nav = instance.create("ScrollingFrame", {
+        Name = "Navigation",
+        Size = UDim2.new(1, 0, 1, -50),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 2,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Parent = sidebar,
+    })
+    tb:bind(nav, "ScrollBarImageColor3", "muted")
+    instance.list(nav, { Padding = UDim.new(0, 3) })
+
+    local favBtn = instance.create("TextButton", {
+        Name = "Favorites_NavButton",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 36),
+        LayoutOrder = 0,
+        Parent = nav,
+    })
+    instance.corner(favBtn, style.Radii.SidebarItem)
+    local favPad = instance.padding(favBtn, 0, 10, 0, 11)
+
+    local favActiveBar = instance.create("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, -9, 0.5, 0),
+        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
+        BackgroundColor3 = tb:get("accent"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        Parent = favBtn,
+    })
+    instance.corner(favActiveBar, 2)
+
+    local favIcon = icons.create("star", {
+        Name = "FavIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 2, 0.5, -8),
+        ImageColor3 = Color3.fromRGB(160, 160, 160),
+        Parent = favBtn,
+    })
+
+    local favLabel = instance.create("TextLabel", {
+        Name = "FavLabel",
+        Text = "Favorites",
+        Font = Enum.Font.GothamMedium,
+        TextSize = textSize,
+        TextColor3 = Color3.fromRGB(160, 160, 160),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(29, 0),
+        Size = UDim2.new(1, -29, 1, 0),
+        Parent = favBtn,
+    })
+
+    local localPlayer = runtime.getLocalPlayer()
+    local profileName = if localPlayer then (localPlayer.DisplayName or localPlayer.Name) else "[Guest]"
+    local profileUserId = if localPlayer then localPlayer.UserId else 0
+
+    local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
+        developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
+        premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
+        tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
+        free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
+    }
+    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local roleMap = props.RolesByUserId or props.UserRoles or {}
+    rawRole = tostring(roleMap[profileUserId] or roleMap[tostring(profileUserId)] or rawRole)
+    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
+
+    local profile = instance.create("Frame", {
+        Name = "ProfileFooter",
+        Size = UDim2.new(1, 0, 0, style.Layout.ProfileHeight),
+        Position = UDim2.new(0, 0, 1, -style.Layout.ProfileHeight),
+        BackgroundTransparency = 1,
+        Parent = sidebar,
+    })
+    instance.padding(profile, 6, 4, 2, 4)
+
+    local avatar = instance.create("Frame", {
+        Name = "Avatar",
+        Size = UDim2.fromOffset(36, 36),
+        Position = UDim2.new(0, 0, 0.5, -18),
+        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = profile,
+    })
+    instance.corner(avatar, 18)
+    tb:bind(avatar, "BackgroundColor3", "input")
+
+    local avatarIcon = icons.create("user", {
+        Name = "AvatarIcon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(18, 18),
+        Parent = avatar,
+    })
+    if avatarIcon then
+        tb:bind(avatarIcon, "ImageColor3", "text")
+    end
+
+    local avatarImage = instance.create("ImageLabel", {
+        Name = "AvatarImage",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScaleType = Enum.ScaleType.Crop,
+        Image = "",
+        Visible = false,
+        ZIndex = 2,
+        Parent = avatar,
+    }) :: ImageLabel
+    instance.corner(avatarImage, 18)
+
+    local privacyOn = props.PrivacyMode == true or props.privacy == true
+    local hasAvatarThumb = false
+    if profileUserId and profileUserId > 0 then
+        local playersSvc = runtime.Players
+        if playersSvc and typeof((playersSvc :: any).GetUserThumbnailAsync) == "function" then
+            task.spawn(function()
+                local okThumb, thumbUrl, isReady = pcall(function()
+                    return (playersSvc :: any):GetUserThumbnailAsync(
+                        profileUserId,
+                        Enum.ThumbnailType.HeadShot,
+                        Enum.ThumbnailSize.Size100x100
+                    )
+                end)
+                if okThumb and isReady and typeof(thumbUrl) == "string" and thumbUrl ~= "" and avatarImage.Parent then
+                    avatarImage.Image = thumbUrl
+                    hasAvatarThumb = true
+                    if not privacyOn then
+                        avatarImage.Visible = true
+                        if avatarIcon then avatarIcon.Visible = false end
+                    end
+                end
+            end)
+        end
+    end
+
+    local identityHolder = instance.create("Frame", {
+        Name = "Identity",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(46, 0),
+        Size = UDim2.new(1, -46, 1, 0),
+        ClipsDescendants = true,
+        Parent = profile,
+    })
+
+    local identityStack = instance.create("Frame", {
+        Name = "IdentityStack",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        Parent = identityHolder,
+    })
+    instance.list(identityStack, {
+        FillDirection = Enum.FillDirection.Vertical,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 1.5),
+    })
+
+    local nameRow = instance.create("Frame", {
+        Name = "NameRow",
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        LayoutOrder = 1,
+        Parent = identityStack,
+    })
+    instance.list(nameRow, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 5),
+    })
+
+    local nameLine = instance.create("TextLabel", {
+        Name = "Username",
+        Text = profileName,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 14,
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 18),
+        LayoutOrder = 1,
+        Parent = nameRow,
+    }) :: TextLabel
+    local nameCap = Instance.new("UISizeConstraint")
+    nameCap.MaxSize = Vector2.new(112, 18)
+    nameCap.Parent = nameLine
+    tb:bind(nameLine, "TextColor3", "text")
+
+    local privacyBtn = instance.create("TextButton", {
+        Name = "PrivacyToggle",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(14, 14),
+        LayoutOrder = 2,
+        Parent = nameRow,
+    }) :: TextButton
+    local privacyIcon = icons.create("eye", {
+        Name = "Icon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        Parent = privacyBtn,
+    })
+    if privacyIcon then
+        tb:bind(privacyIcon, "ImageColor3", "muted")
+    end
+
+    local roleRow = instance.create("Frame", {
+        Name = "RoleRow",
+        Size = UDim2.new(1, 0, 0, 14),
+        BackgroundTransparency = 1,
+        LayoutOrder = 2,
+        Parent = identityStack,
+    })
+    instance.list(roleRow, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 4),
+    })
+
+    local roleIcon = icons.create(roleSpec.icon, {
+        Name = "RoleIcon",
+        Size = UDim2.fromOffset(11, 11),
+        ImageColor3 = roleSpec.color,
+        LayoutOrder = 1,
+        Parent = roleRow,
+    })
+    if roleIcon and roleIcon:IsA("TextLabel") then
+        roleIcon.TextColor3 = roleSpec.color
+    end
+
+    instance.create("TextLabel", {
+        Name = "RoleLabel",
+        Text = roleSpec.label,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = roleSpec.color,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, -15, 0, 14),
+        LayoutOrder = 2,
+        Parent = roleRow,
+    })
+
+    local function applyPrivacyState(masked: boolean)
+        privacyOn = masked
+        if masked then
+            nameLine.Text = string.rep("•", math.clamp(#profileName, 4, 8))
+            if privacyIcon then icons.setIcon(privacyIcon, "eye-off") end
+            avatarImage.Visible = false
+            if avatarIcon then avatarIcon.Visible = true end
+        else
+            nameLine.Text = profileName
+            if privacyIcon then icons.setIcon(privacyIcon, "eye") end
+            if hasAvatarThumb then
+                avatarImage.Visible = true
+                if avatarIcon then avatarIcon.Visible = false end
+            else
+                avatarImage.Visible = false
+                if avatarIcon then avatarIcon.Visible = true end
+            end
+        end
+    end
+    applyPrivacyState(privacyOn)
+
+    privacyBtn.MouseButton1Click:Connect(function()
+        applyPrivacyState(not privacyOn)
+    end)
+
+    local contentArea = instance.create("Frame", {
+        Name = "ContentArea",
+        Size = UDim2.new(1, -SIDEBAR_EXPANDED, 1, 0),
+        Position = UDim2.fromOffset(SIDEBAR_EXPANDED, 0),
+        BackgroundColor3 = initialPalette.sidebar,
+        BackgroundTransparency = 0,
+        ClipsDescendants = true,
+        Parent = body,
+    })
+    tb:bind(contentArea, "BackgroundColor3", "sidebar")
+
+    local workspaceSurface = instance.create("Frame", {
+        Name = "WorkspaceSurface",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = initialPalette.main,
+        BorderSizePixel = 0,
+        ZIndex = 1,
+        Parent = contentArea,
+    })
+    instance.corner(workspaceSurface, style.Radii.Workspace)
+    tb:bind(workspaceSurface, "BackgroundColor3", "main")
+
+    for _, corner in ipairs({
+        { Name = "TopRight", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0) },
+        { Name = "BottomLeft", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0) },
+        { Name = "BottomRight", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0) },
+    }) do
+        local squareCorner = instance.create("Frame", {
+            Name = "WorkspaceSquare" .. corner.Name,
+            AnchorPoint = corner.AnchorPoint,
+            Position = corner.Position,
+            Size = UDim2.fromOffset(style.Radii.Workspace, style.Radii.Workspace),
+            BackgroundColor3 = initialPalette.main,
+            BorderSizePixel = 0,
+            ZIndex = 1,
+            Parent = contentArea,
+        })
+        tb:bind(squareCorner, "BackgroundColor3", "main")
+    end
+
+    local favPage = instance.create("ScrollingFrame", {
+        Name = "Favorites_Page",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false,
+        Parent = contentArea,
+    })
+    tb:bind(favPage, "ScrollBarImageColor3", "muted")
+    instance.padding(favPage, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
+    instance.list(favPage, { Padding = UDim.new(0, 12) })
+
+    local resizeGrip = instance.create("TextButton", {
+        Name = "ResizeGrip",
+        Text = "",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.new(1, 5, 1, 5),
+        ZIndex = 20,
+        Parent = main,
+    })
+    instance.corner(resizeGrip, 14)
+    local resizeStroke = instance.create("UIStroke", {
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Thickness = 2,
+        Color = tb:get("muted"),
+        Parent = resizeGrip,
+    }) :: UIStroke
+    tb:bind(resizeStroke, "Color", "muted")
+
+    local reopen = instance.create("TextButton", {
+        Name = if secureMode then runtime.randomName(12) else "ReopenPill",
+        Text = "",
+        AutoButtonColor = false,
+        AnchorPoint = Vector2.new(0.5, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundTransparency = style.Alpha.Overlay,
+        Size = UDim2.fromOffset(124, 34),
+        Position = UDim2.new(0.5, 0, 0, 18),
+        Visible = false,
+        ZIndex = 90,
+        Parent = screenGui,
+    }) :: TextButton
+    instance.corner(reopen, 9)
+    instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
+    tb:bind(reopen, "BackgroundColor3", "pop")
+
+    local reopenScale = instance.create("UIScale", {
+        Name = "ReopenScale",
+        Scale = 1,
+        Parent = reopen,
+    }) :: UIScale
+
+    local reopenLead = icons.create(logoInput, {
+        Name = "LeadIcon",
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.new(0, 13, 0.5, -7),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
+
+    local reopenLabel = instance.create("TextLabel", {
+        Name = "Title",
+        Text = winTitle,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(34, 0),
+        Size = UDim2.new(1, -64, 1, 0),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    tb:bind(reopenLabel, "TextColor3", "text")
+
+    local reopenMax = icons.create("maximize-2", {
+        Name = "RestoreIcon",
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(1, -24, 0.5, -6),
+        ZIndex = 91,
+        Parent = reopen,
+    })
+    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
+
+    local overlayRoot = instance.create("Frame", {
+        Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 60,
+        Parent = screenGui,
+    })
+    local overlayScale = instance.create("UIScale", {
+        Name = "OverlayScale",
+        Scale = startScale,
+        Parent = overlayRoot,
+    }) :: UIScale
+    initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
+        overlayScale.Scale = uiScale.Scale
+        overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
+    end))
+    overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
+    searchPop.Parent = overlayRoot
+    -- Keep the editor in the overlay layer for its whole life. Reparenting a
+    -- focused TextBox or disabling its ancestor can terminate the edit.
+    local searchAnchor = instance.create("Frame", {
+        Name = "SearchAnchor", BackgroundTransparency = 1,
+        Position = searchWrap.Position, Size = searchWrap.Size, Parent = top,
+    })
+    searchWrap.Parent = overlayRoot
+    local function alignSearch()
+        local scale = math.max(0.01, uiScale.Scale)
+        local p = searchAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
+        searchWrap.Position = UDim2.fromOffset(p.X / scale, p.Y / scale)
+        searchWrap.Size = UDim2.fromOffset(math.max(0, searchAnchor.AbsoluteSize.X / scale), 30)
+        searchWrap.Visible = main.Visible
+    end
+    for _, property in ipairs({"AbsolutePosition", "AbsoluteSize"}) do
+        initScope:connect(searchAnchor:GetPropertyChangedSignal(property), alignSearch)
+    end
+    initScope:connect(main:GetPropertyChangedSignal("Visible"), alignSearch)
+    initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignSearch)
+    initScope:connect(searchWrap.InputBegan, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if main.Visible and searchWrap.Interactable ~= false and not searchBox:IsFocused() then searchBox:CaptureFocus() end
+    end)
+    alignSearch()
+    instance.shadow(searchPop, 24, 0.48, overlayRoot)
+
+    local self = setmetatable({
+        _framework = framework,
+        _scope = initScope,
+        _destroyed = false,
+        _capturingKey = false,
+        _gui = screenGui,
+        _mainFrame = main,
+        _docks = {},
+        _uiScale = uiScale,
+        _defaultW = baseW,
+        _defaultH = baseH,
+        _baseW = baseW,
+        _baseH = baseH,
+        _autoScale = autoScale,
+        _scale = startScale,
+        _textSize = textSize,
+        _reopenBtn = reopen,
+        _reopenScale = reopenScale,
+        _overlayRoot = overlayRoot,
+        _brand = brand,
+        _brandPad = brandPad,
+        _brandIcon = brandIcon,
+        _logoPx = logoPx,
+        _brandLabel = brandLabel,
+        _collapseBtn = collapseBtn,
+        _collapseIcon = collapseIcon,
+        _searchWrap = searchWrap,
+        _searchLayoutAnchor = searchAnchor,
+        _searchIcon = searchIcon,
+        _searchBox = searchBox,
+        _settingsButton = settingsBtn,
+        _updateButton = updateBtn,
+        _updatesData = props.Updates or props.updates,
+        _commands = {},
+        _searchClearBtn = searchClearBtn,
+        _searchPop = searchPop,
+        _sidebar = sidebar,
+        _sidebarNav = nav,
+        _favBtn = favBtn,
+        _favActiveBar = favActiveBar,
+        _favPad = favPad,
+        _favIcon = favIcon,
+        _favLabel = favLabel,
+        _favPage = favPage,
+        _favActive = false,
+        _identityHolder = identityHolder,
+        _contentArea = contentArea,
+        _themeBinder = tb,
+        _registry = reg,
+        _apiFlags = {},
+        _apiRows = setmetatable({}, {__mode="k"}),
+        _strictComponents = props.ComponentAPI == 2,
+        _layoutSignal = layoutSignal,
+        _tabs = {},
+        _categories = {},
+        _connections = {} :: { RBXScriptConnection },
+        _controlEntries = {} :: { any },
+        _entriesByFlag = {} :: { [string]: any },
+        _recentSearches = {} :: { any },
+        _pins = {} :: { [string]: boolean },
+        _profiles = {} :: { [string]: any },
+        _profile = "Default",
+        _keybinds = {} :: { any },
+        _pendingSelectedTab = nil :: string?,
+        _pendingCategories = {} :: { [string]: boolean },
+        _themeName = initialTheme,
+        _density = "Standard",
+        _collapsed = false,
+        _touch = false,
+        _animations = props.Animations ~= false and props.animations ~= false,
+        Unloaded = false,
+        Flags = setmetatable({}, {
+            __index = function(_, key: string)
+                return reg:get(key)
+            end,
+            __newindex = function(_, key: string, val: any)
+                reg:set(key, val)
+            end,
+        }),
+        _state = "initializing",
+        _detached = false,
+        _security = securityCtx,
+        _slotTx = slotTx,
+        _secureMode = secureMode,
+        _zeroAsset = zeroAssetMode,
+        _navOrderCounter = 1,
+    }, window)
+
+    for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
+        instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
+            return self._animations
+        end)
+    end
+    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function()
+        return self._animations
+    end)
+
+    local popMgr = initScope:add(popover.new(self))
+    local tipMgr = initScope:add(tooltip.new(self))
+    local notifStack = initScope:add(notification.new(screenGui, tb, function()
+        return self._animations
+    end))
+    self._panelManager = initScope:add(panelManager.new(self))
+    self._popover = popMgr
+    self._tooltip = tipMgr
+    self._notification = notifStack
+
+    local function clampRestore()
+        local vp = runtime.getViewportSize()
+        local pos, size = reopen.Position, reopen.Size
+        local half = size.X.Offset * 0.5
+        local x = math.clamp(vp.X * pos.X.Scale + pos.X.Offset, math.min(half, vp.X/2), math.max(vp.X/2, vp.X-half))
+        local y = math.clamp(vp.Y * pos.Y.Scale + pos.Y.Offset, 0, math.max(0, vp.Y-size.Y.Offset))
+        reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    end
+    self._clampRestore = clampRestore
+    clampRestore()
+    local ws = runtime.Workspace
+    self._vpConn = nil
+    self._camConn = nil
+    initScope:add(function()
+        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+        if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
+    end)
+    local function onViewportChanged()
+        clampRestore()
+        if self._destroyed then return end
+        if self._autoScale then
+            self._scale = computeAutoScale(self._baseW, self._baseH)
+            self._uiScale.Scale = self._scale
+        end
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        if self._windowDock then self:Dock(self._windowDock) end
+        self._panelManager:Reflow()
+        self._popover:Reflow()
+    end
+    local function bindCamera(cam: Camera?)
+        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
+        if cam then
+            self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportChanged)
+        end
+    end
+    if ws then
+        bindCamera(ws.CurrentCamera)
+        self._camConn = ws:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+            bindCamera(ws.CurrentCamera)
+            onViewportChanged()
+        end)
+    end
+
+    if vp.X < 740 then
+        self:SetCollapsed(true)
+    end
+
+    local dragOpts = {
+        scaleFn = function() return self._scale end,
+        canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        onEnd = function()
+            self._windowDock = nil
+            self._freePosition = nil
+            local viewport = runtime.getViewportSize()
+            local function snap(x, limit)
+                for _, stop in ipairs({0, limit, limit / 2}) do
+                    if math.abs(stop - x) <= 10 then return math.round(stop) end
+                end
+                return x
+            end
+            main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
+                snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
+            if self._configManager then self._configManager:MarkDirty() end
+        end,
+    }
+    local cleanupBrandDrag = initScope:add(drag.makeDraggable(brand, main, dragOpts))
+    local cleanupTopDrag = initScope:add(drag.makeDraggable(topFill, main, dragOpts))
+    self._cleanupDrag = function()
+        pcall(cleanupBrandDrag)
+        pcall(cleanupTopDrag)
+    end
+    local function bindCorner(grip, left, top)
+        return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
+        left = left, top = top,
+        scaleFn = function() return self._scale end,
+        canStart = function() return instance.isInteractive(grip) and popMgr:CanInteract(grip) end,
+        onResize = function()
+            for _, t in ipairs(self._tabs) do
+                if t._selected then t:Reflow() end
+            end
+            self._panelManager:Reflow()
+        self._popover:Reflow()
+        end,
+        onEnd = function()
+            self._baseW = math.max(380, main.Size.X.Offset)
+            self._baseH = math.max(280, main.Size.Y.Offset)
+            if self._configManager then self._configManager:MarkDirty() end
+        end,
+        }))
+    end
+    self._cleanupResize = bindCorner(resizeGrip, false, false)
+    for _, corner in ipairs({"NW", "NE", "SW"}) do
+        local left, top = corner ~= "NE", corner ~= "SW"
+        local grip = instance.create("TextButton", {
+            Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(12, 12), ZIndex = 20, Parent = main,
+            Position = UDim2.new(if left then 0 else 1, if left then 0 else -12, if top then 0 else 1, if top then 0 else -12),
+        })
+        bindCorner(grip, left, top)
+    end
+
+    collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
+    settingsBtn.MouseButton1Click:Connect(function()
+        searchPop.Visible = false
+        searchWrap.ZIndex = 12
+        searchIcon.ZIndex = 13
+        searchBox.ZIndex = 13
+        searchClearBtn.ZIndex = 14
+        popMgr:SetExternalDimming(nil)
+        popMgr:OpenSettings(settingsBtn)
+    end)
+    updateBtn.MouseButton1Click:Connect(function()
+        searchPop.Visible = false
+        searchWrap.ZIndex = 12
+        searchIcon.ZIndex = 13
+        searchBox.ZIndex = 13
+        searchClearBtn.ZIndex = 14
+        popMgr:SetExternalDimming(nil)
+        popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
+            updateDot.Visible = false
+        end, self._updatesData)
+    end)
+
+    minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
+    hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
+
+    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
+    local pillMoved = false
+    do
+        local pillDragStart = Vector2.zero
+        local pillStartPos = reopen.Position
+        local pillDragging = false
+        local pillUis = runtime.UserInputService
+        local pillActiveConns: { RBXScriptConnection } = {}
+        local function stopPillDrag()
+            if not pillDragging then return end
+            pillDragging = false
+            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
+            table.clear(pillActiveConns)
+        end
+        reopen.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                stopPillDrag()
+                pillDragging = true
+                pillMoved = false
+                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
+                pillStartPos = reopen.Position
+                if pillUis then
+                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
+                        if not pillDragging then return end
+                        if cInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and cInp.UserInputType == Enum.UserInputType.MouseMovement) then
+                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
+                            if delta.Magnitude >= 6 then
+                                pillMoved = true
+                                reopen.Position = UDim2.new(
+                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
+                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
+                                )
+                                clampRestore()
+                            end
+                        end
+                    end))
+                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
+                        if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
+                            stopPillDrag()
+                        end
+                    end))
+                end
+            end
+        end)
+        initScope:add(stopPillDrag)
+    end
+    reopen.MouseButton1Click:Connect(function()
+        if not pillMoved then
+            self:SetVisible(true)
+        end
+        pillMoved = false
+    end)
+
+    local favHovered = false
+    local function paintFav(animated: boolean)
+        local isSel = self._favActive
+        local bg = if isSel then tb:get("selected") elseif favHovered then tb:get("hover") else tb:get("panel")
+        local tr = if isSel then 0.2 elseif favHovered then 0.45 else 1
+        local fg = if isSel then tb:get("text") else tb:get("muted")
+        favLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
+
+        local anim = animated and self._animations
+        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        runtime.tween(favBtn, info, { BackgroundColor3 = bg, BackgroundTransparency = tr }, anim)
+        runtime.tween(favLabel, info, { TextColor3 = fg }, anim)
+        if favIcon then runtime.tween(favIcon, info, { ImageColor3 = fg }, anim) end
+    end
+    self._paintFav = paintFav
+
+    favBtn.MouseEnter:Connect(function() favHovered = true; paintFav(true) end)
+    favBtn.MouseLeave:Connect(function() favHovered = false; paintFav(true) end)
+    initScope:add(tb:onChange(function() paintFav(false) end))
+    favBtn.MouseButton1Click:Connect(function() self:_showFavorites() end)
+
+    self._searchPortal = searchPortal.attach(self, initScope)
+    if runtime.UserInputService then
+        local function resolveInputToken(input: InputObject): string?
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                return input.KeyCode.Name
+            elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+                return "MouseButton1"
+            elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+                return "MouseButton2"
+            elseif input.UserInputType == Enum.UserInputType.MouseButton3 then
+                return "MouseButton3"
+            end
+            return nil
+        end
+
+        self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
+            local uis = runtime.UserInputService
+            local focused = runtime.focusedBox()
+            if focused == searchBox and self._searchPortal then
+                self._searchPortal:HandleKey(input.KeyCode)
+                return
+            end
+            if gp or focused or self._capturingKey then return end
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+                if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
+                    searchBox:CaptureFocus()
+                    return
+                end
+            end
+            if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
+            local keyName = resolveInputToken(input)
+            if keyName and not gp and not self._capturingKey and self._keybinds then
+                for _, kb in ipairs(self._keybinds) do
+                    if kb.onInputBegan then
+                        kb.onInputBegan(keyName, input)
+                    end
+                end
+            end
+        end))
+        self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
+            local keyName = resolveInputToken(input)
+            if keyName and self._keybinds then
+                for _, kb in ipairs(self._keybinds) do
+                    if kb.onInputEnded then
+                        kb.onInputEnded(keyName, input)
+                    end
+                end
+            end
+        end))
+    end
+
+    initScope:add(function()
+        for _, conn in ipairs(self._connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(self._connections)
+    end)
+
+    self._toggleKeyConn = nil
+    if toggleKey and runtime.UserInputService then
+        self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed or runtime.focusedBox() or self._capturingKey then return end
+            if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
+                self:SetVisible(not self._mainFrame.Visible)
+            end
+        end))
+    end
+
+    if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
+        self:_trackConnection(screenGui.Destroying:Connect(function()
+            self:Destroy()
+        end))
+    end
+
+    local cfgMgr = configManager.new(self, props)
+    self._configManager = cfgMgr
+    local loadedProfile = cfgMgr:LoadInitial()
+    cfgMgr:_syncWindowProfileCache()
+    if loadedProfile then
+        self:_applyLoadedProfile(loadedProfile)
+    else
+        self:SetTheme(initialTheme)
+    end
+
+    -- Mark any persisted control change dirty (debounced auto-save)
+    self:_trackConnection(reg:on("*", function(flag, _val, _old, meta)
+        if meta and meta.source == "restore" then return end
+        if reg:isPersistent(flag) then
+            cfgMgr:MarkDirty()
+        end
+    end))
+
+    -- Flush pending config when local player leaves
+    if runtime.Players and localPlayer then
+        self:_trackConnection(runtime.Players.PlayerRemoving:Connect(function(plr)
+            if plr == localPlayer then
+                cfgMgr:Flush()
+            end
+        end))
+    end
+
+    -- Attach dynamic ZeroAsset guard (Layers 2 & 3) and lifecycle-only respawn persistence
+    security.attachAssetGuard(screenGui :: ScreenGui, securityCtx, initScope)
+    security.attachRespawnPersistence(screenGui :: ScreenGui, securityCtx, initScope, {
+        isDestroyed = function()
+            return self._destroyed == true or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed"
+        end,
+        isDetached = function()
+            return self._detached == true
+        end,
+        onRecovered = function()
+            if not self._destroyed then
+                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+                if self._popover then self._popover:Reflow() end
+            end
+        end,
+        onDestroyedExternally = function()
+            self:Destroy()
+        end,
+    })
+
+    -- Ensure external ScreenGui:Destroy() deterministically disposes window, slot, and connections
+    local okDestSig, destSig = pcall(function() return (screenGui :: any).Destroying end)
+    if okDestSig and destSig and typeof((destSig :: any).Connect) == "function" then
+        initScope:connect(destSig, function()
+            if self._state == "active" and not self._destroyed then
+                self:Destroy()
+            end
+        end)
+    end
+
+    -- Final ZeroAsset audit before commit
+    if zeroAssetMode then
+        local auditRes = security.auditAssets(screenGui :: ScreenGui, securityCtx, true)
+        if not auditRes.clean and securityCtx.failClosed then
+            error("[SubUI Security] Strict ZeroAsset audit failed with " .. tostring(auditRes.count) .. " external asset(s)", 2)
+        end
+    end
+
+    initScope:delay(0, function()
+        if not self._destroyed then
+            self:_finalizeTabSelection()
+            cfgMgr:FinishInit()
+        end
+    end)
+
+    -- Transactional commit: only now replace & dispose any prior window in this slot
+    self._state = "active"
+    security.commitSlot(slotTx, {
+        destroy = function()
+            self:Destroy()
+        end,
+        gui = screenGui,
+    })
+
+    if typeof(self._updatesData) == "table" and self._framework.UpdateManager and self._framework.UpdateManager.setStructuredUpdates then
+        self._framework.UpdateManager.setStructuredUpdates(self._updatesData)
+    end
+    return self
+    end)
+    end, debug.traceback)
+
+    if not buildOk then
+        -- Atomic idempotent rollback: leave any prior window untouched and flush nothing to disk
+        security.recordFailure("init", securityCtx.profile, tostring(builtOrErr), securityCtx)
+        security.abortSlot(slotTx)
+        if screenGui then
+            runtime.cancelTweensRecursive(screenGui)
+        end
+        pcall(function() initScope:clean() end)
+        security.unregisterContext(screenGui)
+        if screenGui then
+            pcall(function() (screenGui :: any):Destroy() end)
+        end
+        error(builtOrErr, 2)
+    end
+
+    return builtOrErr
+end
+
+function window:_fontSize(delta: number?): number
+    return math.max(10, self._textSize + (delta or 0))
+end
+
+function window:_trackConnection(conn: RBXScriptConnection, owner: Instance?): RBXScriptConnection
+    table.insert(self._connections, conn)
+    if owner then
+        instance.own(owner, function()
+            conn:Disconnect()
+            local index = table.find(self._connections, conn)
+            if index then table.remove(self._connections, index) end
+        end)
+    end
+    return conn
+end
+
+function window:_rowHeight(base: number?): number
+    local b = base or style.Layout.RowHeight
+    if self._touch then
+        return math.max(46, b + 8)
+    elseif self._density == "Compact" then
+        return math.max(style.Layout.CompactRowHeight, b - 2)
+    end
+    return math.max(style.Layout.CompactRowHeight, b)
+end
+
+local function formatCopyValue(val: any): string?
+    if val == nil then
+        return nil
+    end
+    if typeof(val) == "Color3" then
+        return string.format("#%02X%02X%02X", math.round(val.R * 255), math.round(val.G * 255), math.round(val.B * 255))
+    elseif typeof(val) == "table" then
+        if val.key ~= nil then
+            return tostring(val.key)
+        end
+        local parts = {}
+        for _, item in ipairs(val) do
+            table.insert(parts, tostring(item))
+        end
+        return table.concat(parts, ", ")
+    end
+    return tostring(val)
+end
+
+function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
+    local entry: any = {
+        row = row,
+        flag = flag,
+        label = label,
+        group = grp,
+        tab = grp._tab,
+        elem = elem,
+        kind = kind or "control",
+        props = props,
+        _visibleOverride = nil :: boolean?,
+        _disabledOverlay = nil :: TextButton?,
+    }
+    table.insert(self._controlEntries, entry)
+    instance.own(row, function()
+        local recent = table.find(self._recentSearches, entry)
+        if recent then table.remove(self._recentSearches, recent) end
+        local idx = table.find(self._controlEntries, entry)
+        if idx then table.remove(self._controlEntries, idx) end
+        if flag and self._entriesByFlag[flag] == entry then
+            self._entriesByFlag[flag] = nil
+            self._registry:unregister(flag)
+            self._pins[flag] = nil
+        end
+        if grp and grp._elements then
+            local i = table.find(grp._elements, elem)
+            if i then table.remove(grp._elements, i) end
+        end
+    end)
+    if flag and flag ~= "" then
+        self._entriesByFlag[flag] = entry
+    end
+
+    local p = props or (if elem and elem._props then elem._props else nil)
+    if p then
+        local tipText = p.Tooltip or p.tooltip
+        if typeof(tipText) == "string" and tipText ~= "" and self._tooltip then
+            self._tooltip:Attach(row, tipText, {
+                shortcut = p.Shortcut or p.shortcut,
+                showDisabled = true,
+            })
+        end
+        if self._tooltip then
+            local rowLbl = row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
+            if rowLbl and rowLbl:IsA("TextLabel") then
+                self._tooltip:AttachTruncated(rowLbl)
+            end
+        end
+
+        local dep = p.Depends or p.depends
+        if typeof(dep) == "table" and dep.flag then
+            local isAutoY = (row.AutomaticSize == Enum.AutomaticSize.Y)
+            local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
+            local function evalDepends(animated: boolean?)
+                entry._visibilityToken = (entry._visibilityToken or 0) + 1
+                local token = entry._visibilityToken
+                runtime.cancelTweens(row, { Size = true })
+                if entry._visibleOverride ~= nil then
+                    row.Visible = entry._visibleOverride
+                    return
+                end
+                local curVal = self._registry:get(dep.flag)
+                local match = true
+                if dep.equals ~= nil then
+                    match = (curVal == dep.equals)
+                elseif dep.notEquals ~= nil then
+                    match = (curVal ~= dep.notEquals)
+                else
+                    match = curVal ~= nil and curVal ~= false
+                end
+
+                local anim = (animated == true) and self._animations
+                if match then
+                    row.Visible = true
+                    if isAutoY then
+                        row.ClipsDescendants = false
+                        row.AutomaticSize = Enum.AutomaticSize.Y
+                        row.Size = UDim2.new(1, 0, 0, targetH)
+                    elseif anim then
+                        row.ClipsDescendants = true
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
+                        self._scope:delay(style.Timing.Toggle + 0.02, function()
+                            if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
+                        end)
+                    else
+                        row.Size = UDim2.new(1, 0, 0, targetH)
+                    end
+                else
+                    if isAutoY then
+                        row.AutomaticSize = Enum.AutomaticSize.None
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Visible = false
+                    elseif anim then
+                        row.ClipsDescendants = true
+                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
+                        self._scope:delay(style.Timing.Toggle + 0.02, function()
+                            if row.Parent and entry._visibilityToken == token then
+                                row.Visible = false
+                            end
+                        end)
+                    else
+                        row.Size = UDim2.new(1, 0, 0, 0)
+                        row.Visible = false
+                    end
+                end
+            end
+            evalDepends(false)
+            self:_trackConnection(self._registry:on(dep.flag, function()
+                evalDepends(true)
+            end), row)
+        end
+
+        if p.Disabled == true or p.disabled == true then
+            self:SetControlDisabled(flag or "", true, entry)
+        end
+    end
+
+    if flag and flag ~= "" and kind ~= "paragraph" then
+        -- Wire shared always-visible Favorite accessory if present on the component
+        if elem and elem._rowMeta and elem._rowMeta.favBtn then
+            local rMeta = elem._rowMeta
+            local function syncFav(state: boolean?)
+                local pinned = if state ~= nil then state else (self._pins[flag] == true)
+                if rMeta.setFavorited then
+                    rMeta.setFavorited(pinned)
+                end
+            end
+            syncFav(self._pins[flag] == true)
+            entry._syncStar = function()
+                syncFav(self._pins[flag] == true)
+            end
+            rMeta.favBtn.MouseButton1Click:Connect(function()
+                if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
+                if self._pins[flag] then
+                    self._pins[flag] = nil
+                else
+                    self._pins[flag] = true
+                end
+                syncFav(self._pins[flag] == true)
+                if self._configManager then self._configManager:MarkDirty() end
+                if self._favActive then self:_renderFavorites() end
+            end)
+        end
+
+        -- Preserve explicitly configured context menu functionality (default ellipsis removed)
+        local customActions = p and (p.ContextActions or p.contextActions)
+        local hasExplicitMenu = (typeof(customActions) == "table" and #customActions > 0) or (p and p.ContextMenu == true)
+        if hasExplicitMenu then
+            local menuStyle = cs.resolve(self, "contextmenu", p)
+            row.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                    if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
+                    local items: { any } = {}
+                    if typeof(customActions) == "table" then
+                        for _, act in ipairs(customActions) do
+                            if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
+                                table.insert(items, {
+                                    label = act.label or act.Label,
+                                    icon = act.icon or act.Icon,
+                                    disabled = act.disabled or act.Disabled,
+                                    destructive = act.destructive or act.Destructive,
+                                    confirm = act.confirm or act.Confirm,
+                                    onClick = act.onClick or act.OnClick or act.Callback,
+                                })
+                            end
+                        end
+                    end
+                    if #items > 0 then
+                        self._popover:OpenContextMenu(row, items, {
+                            width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
+                            elementMenu = true,
+                            noBackdrop = true,
+                            gap = 0,
+                            placement = "right_aligned",
+                        })
+                    end
+                end
+            end)
+        end
+    end
+end
+
+function window:SetControlVisible(flag: string, visible: boolean)
+    local entry = self._entriesByFlag[flag]
+    if not entry or not entry.row then return end
+    entry._visibleOverride = visible
+    entry._visibilityToken = (entry._visibilityToken or 0) + 1
+    runtime.cancelTweens(entry.row, { Size = true })
+    entry.row.ClipsDescendants = false
+    if visible and entry.row.Size.Y.Offset == 0 then
+        entry.row.Size = UDim2.new(1, 0, 0, self:_rowHeight(style.Layout.RowHeight))
+    end
+    entry.row.Visible = visible
+end
+
+function window:SetControlDisabled(flag: string, disabled: boolean, entryOverride: any?)
+    local entry = entryOverride or self._entriesByFlag[flag]
+    if not entry or not entry.row then return end
+    local tb = self._themeBinder
+    if entry.elem then entry.elem.Locked = disabled end
+    if entry.elem and entry.elem._setDisabled then
+        entry.elem._setDisabled(disabled)
+    else
+        instance.setDisabled(entry.row, disabled)
+    end
+    if disabled then
+        if not entry._disabledOverlay then
+            local blocker = instance.create("TextButton", {
+                Name = "DisabledOverlay",
+                Text = "",
+                AutoButtonColor = false,
+                BackgroundColor3 = tb:get("panel"),
+                BackgroundTransparency = style.Alpha.Disabled,
+                Size = UDim2.fromScale(1, 1),
+                ZIndex = 20,
+                Parent = entry.row,
+            }) :: TextButton
+            instance.corner(blocker, style.Radii.Control)
+            pcall(function() blocker.InputSink = Enum.InputSink.All end)
+            tb:bind(blocker, "BackgroundColor3", "panel")
+            if self._tooltip and entry.props then
+                local tipText = entry.props.Tooltip or entry.props.tooltip
+                if typeof(tipText) == "string" and tipText ~= "" then
+                    self._tooltip:Attach(blocker, tipText, {
+                        shortcut = entry.props.Shortcut or entry.props.shortcut,
+                        showDisabled = true,
+                    })
+                end
+            end
+            entry._disabledOverlay = blocker
+        end
+        entry._disabledOverlay.Visible = true
+    elseif entry._disabledOverlay then
+        entry._disabledOverlay.Visible = false
+    end
+end
+
+function window:_setFavoritesActive(active: boolean)
+    self._favActive = active
+    self._favPage.Visible = active
+    if self._paintFav then self._paintFav(true) end
+end
+
+function window:_orderedEntries()
+    return table.clone(self._controlEntries)
+end
+
+function window:_apiOwner(anchor)
+    while anchor do
+        if self._apiRows[anchor] then return self._apiRows[anchor] end
+        anchor=anchor.Parent
+    end
+end
+
+function window:_renderFavorites()
+    favoritesView.render(self)
+end
+
+function window:_showFavorites()
+    self._popover:Close()
+    for _, t in ipairs(self._tabs) do
+        t._selected = false
+        t._page.Visible = t:IsDetached()
+        t._applyNavVisual(true)
+    end
+    self:_setFavoritesActive(true)
+    self:_renderFavorites()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_onTabSelected(_t: any)
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { silentCallback: boolean? }?)
+    if typeof(profileData) ~= "table" then return end
+    local cm = self._configManager
+    local prevInit = if cm then cm._initializing else true
+    if cm then cm._initializing = true end
+    local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
+
+    local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
+    if self._framework.UpdateManager and self._framework.UpdateManager.setReadState then
+        self._framework.UpdateManager.setReadState(ws.updatesRead)
+    end
+    self._docks = table.clone(ws.docks or {})
+    if typeof(ws.theme) == "string" then
+        self:SetTheme(ws.theme)
+    elseif self._themeBinder:palette() == nil then
+        self:SetTheme(self._themeName or "Original")
+    end
+    if ws.customTheme then
+        local palette = table.clone(themes.get(ws.customTheme.base))
+        for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
+        self._savedTheme, self._customTheme = ws.customTheme, palette
+        self._themeBinder:apply(palette, false)
+    end
+    if ws.autoScale == true then
+        self:SetScale(nil)
+    elseif typeof(ws.scale) == "number" then
+        self:SetScale(ws.scale)
+    end
+    if typeof(ws.density) == "string" then
+        self:SetDensity(ws.density)
+    end
+    if typeof(ws.animations) == "boolean" then
+        self._animations = ws.animations
+    end
+    if typeof(ws.touch) == "boolean" then
+        self:SetTouch(ws.touch)
+    end
+    if typeof(ws.collapsed) == "boolean" then
+        self:SetCollapsed(ws.collapsed)
+    end
+    if typeof(ws.size) == "table" and typeof(ws.size[1]) == "number" and typeof(ws.size[2]) == "number" then
+        self._baseW = math.max(380, ws.size[1])
+        self._baseH = math.max(280, ws.size[2])
+        self._mainFrame.Size = UDim2.fromOffset(self._baseW, self._baseH)
+    end
+    if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
+        self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
+    end
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+
+    if typeof(ws.favorites) == "table" then
+        local newPins: { [string]: boolean } = {}
+        for _, flag in ipairs(ws.favorites) do
+            if typeof(flag) == "string" and flag ~= "" then
+                newPins[flag] = true
+            end
+        end
+        self._pins = newPins
+        for _, entry in ipairs(self._controlEntries) do
+            if entry._syncStar then entry._syncStar() end
+        end
+    end
+
+    if typeof(ws.categories) == "table" then
+        self._pendingCategories = table.clone(ws.categories)
+        for _, cat in ipairs(self._categories) do
+            if typeof(self._pendingCategories[cat._name]) == "boolean" then
+                cat._open = self._pendingCategories[cat._name]
+                cat._updateVisual(false)
+            end
+        end
+    end
+
+    if typeof(ws.selectedTab) == "string" and ws.selectedTab ~= "" then
+        self._pendingSelectedTab = ws.selectedTab
+        if ws.selectedTab == "__favorites" then
+            self:_showFavorites()
+        else
+            for _, t in ipairs(self._tabs) do
+                if (t._id or t._name) == ws.selectedTab or t._name == ws.selectedTab then
+                    t:Select()
+                    break
+                end
+            end
+        end
+    elseif self._favActive then
+        self:_renderFavorites()
+    end
+
+    if typeof(profileData.controls) == "table" then
+        self._registry:clearPendingValues()
+        for flag, spec in pairs(self._registry._controls) do
+            if spec.persist ~= false and profileData.controls[flag] == nil then
+                self._registry:reset(flag, { silentCallback = silentCb, source = "restore" })
+            end
+        end
+        self._registry:restore(profileData.controls, {
+            silentCallback = silentCb,
+            source = "restore",
+            stageUnregistered = true,
+        })
+    end
+
+    if cm then cm._initializing = prevInit end
+end
+
+function window:CreateModal(options: { [string]: any })
+    if self._popover then
+        return self._popover:CreateModal(options)
+    end
+    return nil
+end
+
+function window:_finalizeTabSelection()
+    if self._pendingSelectedTab ~= nil and not self._favActive and #self._tabs > 0 then
+        local anySelected = false
+        for _, t in ipairs(self._tabs) do
+            if t._selected then
+                anySelected = true
+                break
+            end
+        end
+        self._pendingSelectedTab = nil
+        if not anySelected then
+            if self._tabs[1]._category then
+                self:_expandCategory(self._tabs[1]._category)
+            end
+            self._tabs[1]:Select()
+        end
+    end
+end
+
+function window:GetConfigManager()
+    return self._configManager
+end
+
+function window:OpenSettings(page: string?)
+    return self._popover:OpenSettings(self._settingsButton, page)
+end
+
+function window:OpenUpdates()
+    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version), nil, self._updatesData)
+end
+
+function window:SetUpdates(data: any)
+    self._updatesData = data
+    if typeof(data) == "table" then
+        local manager = self._framework and self._framework.UpdateManager
+        if manager and manager.setStructuredUpdates then manager.setStructuredUpdates(data) end
+    end
+    return self
+end
+
+function window:ShowUpdates()
+    return self:OpenUpdates()
+end
+
+function window:HideUpdates()
+    if self._popover then return self._popover:Close() end
+end
+
+function window:LoadConfiguration()
+    self:_finalizeTabSelection()
+    if self._configManager then
+        self._configManager:FinishInit()
+    end
+end
+
+function window:CreateCategory(name: any, iconInput: (string | number)?)
+    if typeof(name) == "table" then
+        iconInput = name.Icon or name.icon or iconInput
+        name = name.Title or name.title or name.Name or name.name
+    end
+    name = tostring(name or "Category")
+    local tb = self._themeBinder
+    local order = self._navOrderCounter
+    self._navOrderCounter += 1
+    local resolvedInput = iconInput or "folder"
+    local isCustomIcon = icons.isCustomAsset(resolvedInput)
+
+    local catFrame = instance.create("Frame", {
+        Name = name .. "_Category",
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        LayoutOrder = order,
+        Parent = self._sidebarNav,
+    })
+    instance.corner(catFrame, style.Radii.SidebarItem)
+
+    local catBtn = instance.create("TextButton", {
+        Name = "CategoryButton",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 34),
+        Parent = catFrame,
+    })
+    instance.corner(catBtn, style.Radii.SidebarItem)
+    local catPad = instance.padding(catBtn, 0, 10, 0, 11)
+
+    local catIcon = icons.create(resolvedInput, {
+        Name = "CatIcon",
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.new(0, 2, 0.5, -8),
+        ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
+        Parent = catBtn,
+    })
+
+    local catLabel = instance.create("TextLabel", {
+        Name = "CatLabel",
+        Text = name,
+        Font = Enum.Font.GothamMedium,
+        TextSize = self:_fontSize(0),
+        TextColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(29, 0),
+        Size = UDim2.new(1, -46, 1, 0),
+        Parent = catBtn,
+    })
+
+    local catChev = icons.create("chevron-right", {
+        Name = "Chevron",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.new(1, -6, 0.5, 0),
+        ImageColor3 = tb:get("muted"),
+        Parent = catBtn,
+    })
+
+    local catActiveDot = instance.create("Frame", {
+        Name = "ActiveStatusDot",
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.new(1, -22, 0.5, -3),
+        BackgroundColor3 = tb:get("statusActive"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = catBtn,
+    })
+    instance.corner(catActiveDot, 3)
+
+    local subList = instance.create("Frame", {
+        Name = "SubList",
+        Position = UDim2.fromOffset(0, 34),
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = catFrame,
+    })
+    instance.padding(subList, 4, 2, 4, 16)
+    instance.list(subList, { Padding = UDim.new(0, 2) })
+
+
+    local catObj: any = {
+        _window = self,
+        _name = name,
+        _frame = catFrame,
+        _btn = catBtn,
+        _pad = catPad,
+        _icon = catIcon,
+        _label = catLabel,
+        _chev = catChev,
+        _activeDot = catActiveDot,
+        _subList = subList,
+        _tabs = {},
+        _open = false,
+        _hovered = false,
+    }
+
+    catObj._syncActiveDot = function()
+        local anyActive = false
+        for _, t in ipairs(catObj._tabs) do
+            for _, grp in ipairs(t._groups or {}) do
+                for _, el in ipairs(grp._elements or {}) do
+                    if el._statusDot and el._flag and self._registry:get(el._flag) == true then
+                        anyActive = true
+                        break
+                    end
+                end
+                if anyActive then break end
+            end
+            if anyActive then break end
+        end
+        catActiveDot.BackgroundColor3 = tb:get("statusActive")
+        runtime.tween(catActiveDot, runtime.Presets.Toggle, {
+            BackgroundTransparency = if anyActive then 0 else 1,
+        }, self._animations)
+    end
+
+    local function updateCatVisual(animated: boolean)
+        local open = catObj._open and not self._collapsed
+        local subCount = #catObj._tabs
+        local targetH = if open then (34 + 8 + (subCount * 34)) else 34
+        local info = runtime.Presets.Spring
+
+        catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
+        local headerBg = tb:get("hover")
+        local headerTr = if catObj._hovered then 0.35 elseif open then 0.7 else 1
+        local fg = if open then tb:get("text") else tb:get("muted")
+
+        local anim = animated and self._animations
+        runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+        runtime.tween(catBtn, TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = headerBg,
+            BackgroundTransparency = headerTr,
+        }, anim)
+        runtime.tween(catLabel, info, { TextColor3 = fg }, anim)
+        if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, anim) end
+        if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, anim) end
+    end
+
+    catObj._updateVisual = updateCatVisual
+
+    catObj._setCollapsed = function(collapsed: boolean)
+        catLabel.Visible = not collapsed
+        if catChev then catChev.Visible = not collapsed end
+        subList.Visible = not collapsed
+        if collapsed then
+            catPad.PaddingLeft = UDim.new(0, 0)
+            catPad.PaddingRight = UDim.new(0, 0)
+            if catIcon then
+                catIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+                catIcon.Position = UDim2.fromScale(0.5, 0.5)
+            end
+        else
+            catPad.PaddingLeft = UDim.new(0, 11)
+            catPad.PaddingRight = UDim.new(0, 10)
+            if catIcon then
+                catIcon.AnchorPoint = Vector2.new(0, 0)
+                catIcon.Position = UDim2.new(0, 0, 0.5, -8)
+            end
+        end
+        updateCatVisual(false)
+    end
+
+    catObj.CreateTab = function(_, propsOrTitle: any, optionalIcon: any?)
+        local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
+        table.insert(catObj._tabs, t)
+        table.insert(self._tabs, t)
+        self:_registerNavigationTab(t)
+        local pendingTab = self._pendingSelectedTab
+        if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+            self._pendingSelectedTab = nil
+            local savedCats = self._pendingCategories
+            if savedCats and next(savedCats) ~= nil then
+                catObj._open = true
+                catObj._updateVisual(false)
+            else
+                self:_expandCategory(catObj)
+            end
+            t:Select()
+            if savedCats then
+                for _, c in ipairs(self._categories) do
+                    if typeof(savedCats[c._name]) == "boolean" then
+                        c._open = savedCats[c._name] or (c == catObj)
+                        c._updateVisual(false)
+                    end
+                end
+            end
+        elseif #self._tabs == 1 and not pendingTab then
+            self:_expandCategory(catObj)
+            t:Select()
+        else
+            updateCatVisual(false)
+        end
+        return t
+    end
+
+    catBtn.MouseEnter:Connect(function() catObj._hovered = true; updateCatVisual(true) end)
+    catBtn.MouseLeave:Connect(function() catObj._hovered = false; updateCatVisual(true) end)
+    catBtn.MouseButton1Click:Connect(function()
+        if self._collapsed then
+            self:SetCollapsed(false)
+            self:_expandCategory(catObj)
+        elseif catObj._open then
+            catObj._open = false
+            updateCatVisual(true)
+            if self._configManager then self._configManager:MarkDirty() end
+        else
+            self:_expandCategory(catObj)
+        end
+    end)
+
+    tb:onChange(function() updateCatVisual(false) end)
+
+    table.insert(self._categories, catObj)
+    if self._pendingCategories and typeof(self._pendingCategories[name]) == "boolean" then
+        catObj._open = self._pendingCategories[name]
+    end
+    if self._collapsed then
+        catObj._setCollapsed(true)
+    else
+        updateCatVisual(false)
+    end
+    return catObj
+end
+
+function window:_expandCategory(targetCat: any)
+    for _, c in ipairs(self._categories) do
+        c._open = (c == targetCat)
+        c._updateVisual(true)
+    end
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:SetCollapsed(collapsed: boolean)
+    self._collapsed = collapsed
+    local sideW = if collapsed then SIDEBAR_COLLAPSED else SIDEBAR_EXPANDED
+    local info = runtime.Presets.Spring
+
+    self._brandLabel.Visible = not collapsed
+    self._identityHolder.Visible = not collapsed
+    self._favLabel.Visible = not collapsed
+    self._favActiveBar.Visible = false
+
+    if collapsed then
+        self._brandPad.PaddingLeft = UDim.new(0, 0)
+        self._brandPad.PaddingRight = UDim.new(0, 0)
+        if self._brandIcon then
+            self._brandIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+            self._brandIcon.Position = UDim2.fromScale(0.5, 0.5)
+        end
+        self._favPad.PaddingLeft = UDim.new(0, 0)
+        self._favPad.PaddingRight = UDim.new(0, 0)
+        if self._favIcon then
+            self._favIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+            self._favIcon.Position = UDim2.fromScale(0.5, 0.5)
+        end
+    else
+        self._brandPad.PaddingLeft = UDim.new(0, 14)
+        self._brandPad.PaddingRight = UDim.new(0, 12)
+        if self._brandIcon then
+            self._brandIcon.AnchorPoint = Vector2.new(0, 0)
+            self._brandIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._logoPx / 2))
+        end
+        self._favPad.PaddingLeft = UDim.new(0, 11)
+        self._favPad.PaddingRight = UDim.new(0, 10)
+        if self._favIcon then
+            self._favIcon.AnchorPoint = Vector2.new(0, 0)
+            self._favIcon.Position = UDim2.new(0, 2, 0.5, -8)
+        end
+    end
+
+    if self._collapseIcon then
+        icons.setIcon(self._collapseIcon, if collapsed then "chevrons-right" else "chevrons-left")
+    end
+
+    for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
+    for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
+
+    runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
+    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
+    runtime.tween(self._searchLayoutAnchor, info, {
+        Position = UDim2.new(0, sideW + 44, 0, 8),
+        Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
+    }, self._animations)
+    runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
+    runtime.tween(self._contentArea, info, {
+        Position = UDim2.fromOffset(sideW, 0),
+        Size = UDim2.new(1, -sideW, 1, 0),
+    }, self._animations)
+    self._popover:Reflow()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:SetDensity(density: string)
+    self._density = if density == "Compact" then "Compact" else "Standard"
+    self._layoutSignal:Fire()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:SetTouch(enabled: boolean)
+    self._touch = enabled == true
+    self._layoutSignal:Fire()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:SetScale(scale: number?)
+    if scale == nil then
+        self._autoScale = true
+        self._scale = computeAutoScale(self._baseW, self._baseH)
+    else
+        self._autoScale = false
+        self._scale = math.clamp(scale, 0.5, 1.5)
+    end
+    self._uiScale.Scale = self._scale
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+    self._popover:Reflow()
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:_ensurePanelManager()
+    return self._panelManager
+end
+
+function window:DetachGroup(group: any, opts: any?)
+    return self._panelManager:DetachGroup(group, opts)
+end
+
+function window:Dock(edge: string): boolean
+    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Center" then return false end
+    local frame = self._mainFrame
+    self._freePosition = self._freePosition or frame.Position
+    self._windowDock = edge
+    local viewport = runtime.getViewportSize()
+    local scale = math.max(0.5, self._scale or 1)
+    local dx = math.max(0, viewport.X / scale - frame.Size.X.Offset)
+    local dy = math.max(0, viewport.Y / scale - frame.Size.Y.Offset)
+    local x = if edge == "Left" then 0 elseif edge == "Right" then dx else dx / 2
+    local y = if edge == "Top" then 0 elseif edge == "Bottom" then dy else dy / 2
+    frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
+    if self._configManager then self._configManager:MarkDirty() end
+    return true
+end
+
+function window:Undock(): boolean
+    if not self._freePosition then return false end
+    self._mainFrame.Position = self._freePosition
+    self._freePosition = nil
+    self._windowDock = nil
+    drag.clampWindow(self._mainFrame, function() return self._scale end)
+    if self._configManager then self._configManager:MarkDirty() end
+    return true
+end
+
+function window:DockPanel(panel: any, edge: string, size: number?)
+    return self._panelManager:DockPanel(panel, edge, size)
+end
+
+function window:SetVisible(visible: boolean)
+    if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
+    self._panelManager:SetVisible(visible)
+    if self._tooltip then self._tooltip:Hide() end
+    self._popover:Close()
+    local focused = runtime.focusedBox()
+    if focused and focused:IsDescendantOf(self._gui) then focused:ReleaseFocus() end
+    self._searchPop.Visible = false
+    self._searchWrap.ZIndex = 12
+    self._searchIcon.ZIndex = 13
+    self._searchBox.ZIndex = 13
+    self._searchClearBtn.ZIndex = 14
+    if visible then
+        self._reopenBtn.Visible = false
+        self._mainFrame.Visible = true
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        if self._animations then
+            self._uiScale.Scale = self._scale * 0.95
+            runtime.tween(self._uiScale, runtime.Presets.Spring, { Scale = self._scale }, true)
+        else
+            self._uiScale.Scale = self._scale
+        end
+    else
+        if self._configManager then self._configManager:Flush() end
+        self._mainFrame.Visible = false
+        self._clampRestore()
+        self._reopenBtn.Visible = true
+        self._reopenScale.Scale = if self._animations then 0.92 else 1
+        runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, self._animations)
+    end
+end
+
+function window:SetTheme(themeNameOrTable: any)
+    self._customTheme, self._savedTheme = nil, nil
+    if typeof(themeNameOrTable) == "string" then
+        self._themeName = themeNameOrTable
+    else
+        self._themeName = "Custom"
+    end
+    local palette = themes.resolve(themeNameOrTable)
+    local shouldAnimate = self._themeInitialized == true and self._animations == true
+    self._themeInitialized = true
+    self._themeBinder:apply(palette, shouldAnimate)
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
+function window:CreateTab(propsOrTitle: any, optionalIcon: any)
+    local t = tab.new(self, propsOrTitle, optionalIcon, nil)
+    t._navBtn.LayoutOrder = self._navOrderCounter
+    self._navOrderCounter += 1
+    table.insert(self._tabs, t)
+    self:_registerNavigationTab(t)
+    if self._collapsed then
+        t:_setCollapsed(true)
+    end
+    local pendingTab = self._pendingSelectedTab
+    if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
+        self._pendingSelectedTab = nil
+        t:Select()
+    elseif #self._tabs == 1 and not pendingTab then
+        t:Select()
+    end
+    return t
+end
+
+function window:Navigate(tabOrName: any): boolean
+    for _, t in ipairs(self._tabs) do
+        if t == tabOrName or t._name == tabOrName or t._id == tabOrName then
+            t:Select()
+            return true
+        end
+    end
+    return false
+end
+
+function window:ChangeTheme(themeNameOrTable: any)
+    self:SetTheme(themeNameOrTable)
+end
+
+function window:ToggleHide()
+    self:SetVisible(not self._mainFrame.Visible)
+end
+
+function window:Unload()
+    self:Destroy()
+end
+
+function window:CreateSection(propsOrTitle: any, optionalIcon: any)
+    return self:CreateCategory(propsOrTitle, optionalIcon)
+end
+
+function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)
+    local index = 1
+    local options = opts or {}
+    local tour: any = {}
+    local finished = false
+    local function finish(reason)
+        if finished then return end
+        finished = true
+        if options.OnFinish then pcall(options.OnFinish, reason) end
+    end
+    local function emitStep()
+        local step = steps[index]
+        if not step then return end
+        self:Notify({ Title = step.Title or "Guide", Content = step.Text, Text = step.Text })
+        if options.OnStep then pcall(options.OnStep, index, step) end
+    end
+    function tour:GetStep() return index end
+    function tour:Next()
+        if finished then return end
+        if index < #steps then index += 1; emitStep() else finish("completed") end
+    end
+    function tour:Previous() if finished then return end; index = math.max(1, index - 1); emitStep() end
+    function tour:Cancel() finish("cancelled") end
+    if #steps == 0 then finish("completed") else emitStep() end
+    return tour
+end
+
+function window:Notify(props: any) return self._notification:Notify(props) end
+window.Toast = window.Notify
+
+function window:RegisterCommand(props: any)
+    assert(typeof(props.Title) == "string" and typeof(props.Callback) == "function", "Command needs Title and Callback")
+    local command = { kind = "command", label = props.Title, callback = props.Callback }
+    local commands = self._commands
+    table.insert(commands, command)
+    return function()
+        command.callback = nil
+        local idx = table.find(commands, command)
+        if idx then table.remove(commands, idx) end
+    end
+end
+
+function window:OpenCommandPalette(query: string?)
+    if not self._mainFrame.Visible or not self._popover:CanInteract(self._searchBox) then return false end
+    self._searchBox:CaptureFocus()
+    self._searchBox.Text = ">" .. (query or "")
+    return true
+end
+function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
+function window:Get(flag: string): any return self._registry:get(flag) end
+function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true, source="Programmatic"}) end
+function window:GetFlag(flag: string): any return self._registry:get(flag) end
+function window:SetFlag(flag: string, value: any, silent: boolean?): any return self:Set(flag, value, silent) end
+function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
+function window:Reset(flag: string): any return self._registry:reset(flag) end
+function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
+function window:Restore(data: { [string]: any }) self._registry:restore(data) end
+
+function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
+    return self._registry:transaction(fn)
+end
+
+function window:Subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
+    return self._registry:subscribe(flags, fn)
+end
+
+function window:Computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
+    return self._registry:computed(deps, computeFn)
+end
+
+function window:GetResourceCounts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
+    if self._scope and typeof(self._scope.counts) == "function" then
+        return self._scope:counts()
+    end
+    return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
+end
+
+function window:OpenThemeStudio()
+    return themeStudio.open(self)
+end
+
+function window:CollectUIDiagnostics(opts: any?)
+    return uiDiagnostics.collect(self, opts)
+end
+
+function window:ExportIssueBundle(opts: any?)
+    return uiDiagnostics.exportIssueBundle(self, opts)
+end
+
+function window:_ensureFocusNavigator()
+    if not self._focusNavigator then
+        self._focusNavigator = focusNavigator.new(self, self._scope, self:_ensureInputModality(), self._themeBinder)
+    end
+    return self._focusNavigator
+end
+
+function window:_registerNavigationTab(t)
+    if not self._keyboardNavigation then return end
+    local scope = self._scope:child("navigation-tab")
+    self:_ensureFocusNavigator():RegisterGroup(scope, {t._navBtn}, "tabs")
+    instance.own(t._navBtn, function() scope:clean() end)
+end
+
+function window:EnableKeyboardNavigation()
+    local nav = self:_ensureFocusNavigator()
+    if not self._keyboardNavigation then
+        self._keyboardNavigation = true
+        for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
+    end
+    return nav
+end
+
+function window:_ensureInputModality()
+    if not self._inputModality then
+        self._inputModality = inputModality.new(self, self._scope)
+    end
+    return self._inputModality
+end
+
+function window:GetInputModality(): string
+    return self:_ensureInputModality():Get()
+end
+
+function window:OnInputModalityChanged(fn: (mode: string) -> ()): () -> ()
+    return self:_ensureInputModality():OnChanged(fn)
+end
+
+function window:GetSecurityDiagnostics(): { [string]: any }
+    return security.getDiagnostics(self._security)
+end
+
+function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
+    if not self._gui then
+        return { clean = true, count = 0, violations = {} }
+    end
+    return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
+end
+
+function window:Detach()
+    if self._destroyed or self._state == "disposing" or self._state == "disposed" then
+        return
+    end
+    self._detached = true
+    if self._gui then
+        pcall(function() self._gui.Parent = nil end)
+    end
+end
+
+function window:Destroy()
+    if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
+        return
+    end
+    self._state = "disposing"
+    self._destroyed = true
+    self.Unloaded = true
+    self._detached = true
+
+    if self._configManager then
+        pcall(function() self._configManager:Destroy() end)
+        self._configManager = nil
+    end
+    for _,t in ipairs(self._tabs) do
+        for _,grp in ipairs(table.clone(t._groups or {})) do
+            if grp.Destroy then grp:Destroy() end
+        end
+    end
+    if self._gui then
+        runtime.cancelTweensRecursive(self._gui)
+    end
+    if self._scope then
+        pcall(function() self._scope:clean() end)
+    end
+    if self._cleanupDrag then
+        pcall(self._cleanupDrag)
+        self._cleanupDrag = nil
+    end
+    if self._cleanupResize then
+        pcall(self._cleanupResize)
+        self._cleanupResize = nil
+    end
+    if self._toggleKeyConn then
+        pcall(function() self._toggleKeyConn:Disconnect() end)
+        self._toggleKeyConn = nil
+    end
+    if self._vpConn then
+        pcall(function() self._vpConn:Disconnect() end)
+        self._vpConn = nil
+    end
+    if self._camConn then
+        pcall(function() self._camConn:Disconnect() end)
+        self._camConn = nil
+    end
+    for _, conn in ipairs(self._connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self._connections)
+
+    if self._popover then pcall(function() self._popover:Destroy() end) end
+    if self._tooltip then pcall(function() self._tooltip:Destroy() end) end
+    if self._layoutSignal then pcall(function() self._layoutSignal:Destroy() end) end
+    if self._themeBinder then pcall(function() self._themeBinder:destroy() end) end
+    if self._registry then pcall(function() self._registry:destroy() end) end
+    if self._notification then pcall(function() self._notification:Destroy() end) end
+    if self._framework and self._framework._unregisterWindow then
+        pcall(function() self._framework:_unregisterWindow(self) end)
+    end
+
+    security.releaseSlot(self._slotTx)
+    security.unregisterContext(self._gui)
+
+    if self._gui then
+        pcall(function() self._gui:Destroy() end)
+    end
+
+    -- Release internal reference tables to prevent retained cycles
+    if self._tabs then table.clear(self._tabs) end
+    if self._categories then table.clear(self._categories) end
+    if self._controlEntries then table.clear(self._controlEntries) end
+    if self._entriesByFlag then table.clear(self._entriesByFlag) end
+    if self._recentSearches then table.clear(self._recentSearches) end
+    if self._pins then table.clear(self._pins) end
+    if self._profiles then table.clear(self._profiles) end
+    if self._keybinds then table.clear(self._keybinds) end
+
+    self._state = "disposed"
+end
+
+return window
+end
+
+__getNode("src/components/numeric/dualSlider")
+__modules["src/components/numeric/dualSlider"] = function(script, require)
+-- src/components/numeric/dualSlider.lua
+-- SubUI V19 stacked dual range slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Rail + Twin Inputs)
+
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+
+local dualSlider = {}
+dualSlider.__index = dualSlider
+
+function dualSlider.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "slider", props)
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
+    local titleText = props.Title or props.title or props.Name or props.name or "Range"
+    local min = tonumber(props.Min or props.min) or 0
+    local max = tonumber(props.Max or props.max) or 100
+    if min > max then min, max = max, min end
+    local step = tonumber(props.Step or props.step) or 1
+    if step <= 0 then step = 0 end
+    local unit = props.Unit or props.unit or ""
+    local defaultVal = props.Default or props.default or { min, max }
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = "dual",
+        default = defaultVal,
+        min = min,
+        max = max,
+        step = step,
+        unit = unit,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = true,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
+
+    local dualBoxW = 40 + 10 + 40
+    local thumbD = 16
+    local halfThumb = 8
+
+    local trackRow = instance.create("Frame", {
+        Name = "TrackRow",
+        Size = UDim2.new(1, 0, 0, 24),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+
+    local track = instance.create("TextButton", {
+        Name = "Track",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, -(dualBoxW + 8), 1, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Parent = trackRow,
+    })
+
+    local rail = instance.create("Frame", {
+        Name = "Rail",
+        Position = UDim2.new(0, halfThumb, 0.5, -2),
+        Size = UDim2.new(1, -(halfThumb * 2), 0, 5),
+        BackgroundColor3 = tb:get("rail"),
+        BorderSizePixel = 0,
+        Parent = track,
+    })
+    instance.corner(rail, 3)
+
+    local fill = instance.create("Frame", {
+        Name = "Fill",
+        BackgroundColor3 = tb:get("muted"),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 0, 1, 0),
+        Parent = rail,
+    })
+    instance.corner(fill, 3)
+
+    local handleMin = instance.create("Frame", {
+        Name = "HandleMin",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(thumbD, thumbD),
+        Position = UDim2.fromScale(0, 0.5),
+        BackgroundColor3 = tb:get("text"),
+        BorderSizePixel = 0,
+        ZIndex = 3,
+        Parent = rail,
+    })
+    instance.corner(handleMin, halfThumb)
+
+    local handleMax = instance.create("Frame", {
+        Name = "HandleMax",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(thumbD, thumbD),
+        Position = UDim2.fromScale(1, 0.5),
+        BackgroundColor3 = tb:get("text"),
+        BorderSizePixel = 0,
+        ZIndex = 3,
+        Parent = rail,
+    })
+    instance.corner(handleMax, halfThumb)
+
+    local dualHolder = instance.create("Frame", {
+        Name = "DualNums",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(dualBoxW, 24),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Parent = trackRow,
+    })
+
+    local minInput = instance.create("TextBox", {
+        Name = "MinInput",
+        Text = "",
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        ClearTextOnFocus = false,
+        Size = UDim2.fromOffset(40, 24),
+        Position = UDim2.fromOffset(0, 0),
+        Parent = dualHolder,
+    }) :: TextBox
+    instance.corner(minInput, style.Radii.Input)
+    tb:bind(minInput, "BackgroundColor3", "input")
+    tb:bind(minInput, "TextColor3", "text")
+
+    local dash = instance.create("TextLabel", {
+        Text = "-",
+        Font = Enum.Font.Gotham,
+        TextSize = style.Text.Description,
+        TextColor3 = tb:get("muted"),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(40, 0),
+        Size = UDim2.fromOffset(10, 24),
+        Parent = dualHolder,
+    })
+    tb:bind(dash, "TextColor3", "muted")
+
+    local maxInput = instance.create("TextBox", {
+        Name = "MaxInput",
+        Text = "",
+        Font = Enum.Font.GothamMedium,
+        TextSize = style.Text.ComponentName,
+        TextColor3 = tb:get("text"),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        ClearTextOnFocus = false,
+        Size = UDim2.fromOffset(40, 24),
+        Position = UDim2.fromOffset(50, 0),
+        Parent = dualHolder,
+    }) :: TextBox
+    instance.corner(maxInput, style.Radii.Input)
+    tb:bind(maxInput, "BackgroundColor3", "input")
+    tb:bind(maxInput, "TextColor3", "text")
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _head = rowMeta.topRow,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _min = min,
+        _max = max,
+        _step = step,
+        _unit = unit,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, dualSlider)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
+
+    local function snap(v: number): number
+        local stepped = if step > 0 then (min + math.round((v - min) / step) * step) else v
+        return math.clamp(stepped, min, max)
+    end
+
+    local uis = runtime.UserInputService
+    local activeIndex: number? = nil
+    local activeInput: InputObject? = nil
+    local pendingOverlap = false
+    local overlapStartX = 0
+    local grabOffset = 0
+    local dragConns: { RBXScriptConnection } = {}
+
+    local function paintPalette(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        rail.BackgroundColor3 = tb:get("rail")
+        fill.BackgroundColor3 = cs.resolveColor(tb, nil, "muted", if isLight then -0.08 else -0.05)
+        local restThumb = cs.resolveColor(tb, nil, "text", if isLight then 0.08 else -0.06)
+        local brightThumb = if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255)
+        runtime.tween(handleMin, tweenInfo, { BackgroundColor3 = if activeIndex == 1 then brightThumb else restThumb }, animated and window._animations)
+        runtime.tween(handleMax, tweenInfo, { BackgroundColor3 = if activeIndex == 2 then brightThumb else restThumb }, animated and window._animations)
+        handleMin.ZIndex = if activeIndex == 1 then 4 else 3
+        handleMax.ZIndex = if activeIndex == 2 then 4 else 3
+    end
+
+    local function updateDisplay(val: { number }, animated: boolean?)
+        local a, b = val[1], val[2]
+        local span = math.max(1e-6, max - min)
+        local pA = math.clamp((a - min) / span, 0, 1)
+        local pB = math.clamp((b - min) / span, 0, 1)
+        if not activeIndex and animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Slider, {
+                Position = UDim2.fromScale(pA, 0),
+                Size = UDim2.new(pB - pA, 0, 1, 0),
+            }, true)
+            runtime.tween(handleMin, runtime.Presets.Slider, { Position = UDim2.fromScale(pA, 0.5) }, true)
+            runtime.tween(handleMax, runtime.Presets.Slider, { Position = UDim2.fromScale(pB, 0.5) }, true)
+        else
+            runtime.cancelTweens(fill, {Position = true, Size = true})
+            runtime.cancelTweens(handleMin, {Position = true})
+            runtime.cancelTweens(handleMax, {Position = true})
+            fill.Position = UDim2.fromScale(pA, 0)
+            fill.Size = UDim2.new(pB - pA, 0, 1, 0)
+            handleMin.Position = UDim2.fromScale(pA, 0.5)
+            handleMax.Position = UDim2.fromScale(pB, 0.5)
+        end
+        minInput.Text = tostring(a)
+        maxInput.Text = tostring(b)
+    end
+
+    local function stopDrag()
+        if not activeIndex and not pendingOverlap then return end
+        activeIndex = nil
+        activeInput = nil
+        pendingOverlap = false
+        grabOffset = 0
+        for _, c in ipairs(dragConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(dragConns)
+        paintPalette(true)
+    end
+
+    local function valueFromX(x: number): number
+        local absX = rail.AbsolutePosition.X
+        local absW = math.max(1, rail.AbsoluteSize.X)
+        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
+        return snap(min + pct * (max - min))
+    end
+
+    local applyDrag = runtime.frameThrottle(function(x: number)
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+        if pendingOverlap then
+            if math.abs(x - overlapStartX) < 2 then return end
+            activeIndex = if x < overlapStartX then 1 else 2
+            pendingOverlap = false
+            paintPalette(true)
+        end
+        if not activeIndex then return end
+        local cur = registry:get(flag)
+        local nextVal = { cur[1], cur[2] }
+        local v = valueFromX(x)
+        if activeIndex == 1 then
+            nextVal[1] = math.min(v, nextVal[2])
+        else
+            nextVal[2] = math.max(v, nextVal[1])
+        end
+        registry:set(flag, nextVal)
+    end)
+
+    local function bindDragListeners(input: InputObject)
+        activeInput = input
+        if not uis then return end
+        table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
+            if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                stopDrag()
+            end
+        end))
+        table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
+            if not activeIndex and not pendingOverlap then return end
+            if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                applyDrag(chgInp.Position.X)
+            end
+        end))
+        if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+            table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
+        end
+    end
+
+    track.InputBegan:Connect(function(input)
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
+            local cur = registry:get(flag)
+            local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
+            local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
+            if cur[1] == cur[2] and math.abs(input.Position.X - c1) <= 10 then
+                pendingOverlap = true
+                overlapStartX = input.Position.X
+                grabOffset = input.Position.X - c1
+                activeIndex = 1
+                paintPalette(true)
+                bindDragListeners(input)
+                return
+            end
+            pendingOverlap = false
+            local v = valueFromX(input.Position.X)
+            activeIndex = if math.abs(v - cur[1]) <= math.abs(v - cur[2]) then 1 else 2
+            local chosenCenter = if activeIndex == 1 then c1 else c2
+            grabOffset = if math.abs(input.Position.X - chosenCenter) <= halfThumb then (input.Position.X - chosenCenter) else 0
+            paintPalette(true)
+            bindDragListeners(input)
+            applyDrag(input.Position.X)
+        end
+    end)
+
+    instance.own(rowMeta.row, stopDrag)
+
+    minInput.FocusLost:Connect(function()
+        local cur = registry:get(flag)
+        local n = tonumber((minInput.Text:gsub("%s+", "")))
+        if n then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) else updateDisplay(cur) end
+    end)
+    maxInput.FocusLost:Connect(function()
+        local cur = registry:get(flag)
+        local n = tonumber((maxInput.Text:gsub("%s+", "")))
+        if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
+    end)
+
+    function self:_bounds(spec)
+        min,max,step=spec.min,spec.max,spec.step
+        self._min,self._max,self._step=min,max,step
+        updateDisplay(registry:get(flag),false)
+    end
+
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
+        updateDisplay(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(rowMeta.row, tb:onChange(function()
+        paintPalette(false)
+    end))
+
+    paintPalette(false)
+    updateDisplay(registry:get(flag), false)
+    return self
+end
+
+function dualSlider:Set(val: { number }, silent: boolean?) self._window:Set(self._flag, val, silent) end
+function dualSlider:Get(): { number } return self._window._registry:get(self._flag) end
+
+return dualSlider
+end
+
+__getNode("src/components/numeric/slider")
+__modules["src/components/numeric/slider"] = function(script, require)
+-- src/components/numeric/slider.lua
+-- SubUI V19 stacked Slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Track + 8px + Numeric Input)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local units = require(utility.units)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+
+local slider = {}
+slider.__index = slider
+
+local function formatNumber(v: number, decimals: number): string
+    if decimals <= 0 then
+        return tostring(math.round(v))
+    end
+    local formatted = string.format("%." .. tostring(decimals) .. "f", v)
+    formatted = formatted:gsub("(%..-)0+$", "%1"):gsub("%.$", "")
+    return formatted
+end
+
+local function inferDecimals(step: number, precisionProp: any): number
+    if typeof(precisionProp) == "number" then
+        return math.max(0, math.floor(precisionProp))
+    end
+    if precisionProp == "integer" then
+        return 0
+    end
+    if step > 0 and step < 1 then
+        local s = tostring(step)
+        local dot = s:find(".", 1, true)
+        if dot then
+            return math.min(4, #s - dot)
+        end
+    end
+    return 0
+end
+
+function slider.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "slider", props)
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Slider")
+    local titleText = props.Title or props.title or props.Name or props.name or "Slider"
+    local min = tonumber(props.Min or props.min) or 0
+    local max = tonumber(props.Max or props.max) or 100
+    if min > max then min, max = max, min end
+    local step = tonumber(props.Step or props.step) or 1
+    if step <= 0 then step = 0 end
+    local unit = props.Unit or props.unit or ""
+    local showSuffix = (not cs.isNone(resolved.suffix)) and unit ~= ""
+    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
+    local explicitPrec = if props.Precision ~= nil then props.Precision elseif props.precision ~= nil then props.precision else resolved.precision
+    local decimals = if step > 0 and step < 1 and props.Precision == nil and props.precision == nil
+        then inferDecimals(step, "auto")
+        else inferDecimals(step, explicitPrec)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = "range",
+        default = defaultVal,
+        min = min,
+        max = max,
+        step = step,
+        unit = unit,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        stacked = true,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
+
+    local showValueInput = not cs.isNone(resolved.value)
+    local unitW = if showSuffix then math.max(14, #unit * 7) else 0
+    local baseNumW = if showSuffix then 56 else 42
+    local trackHeight = if resolved.track == "thin" then 3 elseif resolved.track == "thick" then 7 else 5
+    local thumbD = if resolved.thumb == "small" then 12 elseif resolved.thumb == "standard" then 14 else 16
+    local halfThumb = math.ceil(thumbD / 2)
+
+    local trackRow = instance.create("Frame", {
+        Name = "TrackRow",
+        Size = UDim2.new(1, 0, 0, 24),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+
+    local numBox: Frame? = nil
+    local valueInput: TextBox? = nil
+    local currentNumW = if showValueInput then baseNumW else 0
+
+    local track = instance.create("TextButton", {
+        Name = "Track",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 1, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Parent = trackRow,
+    }) :: TextButton
+
+    local rail = instance.create("Frame", {
+        Name = "Rail",
+        Position = UDim2.new(0, halfThumb, 0.5, -math.floor(trackHeight / 2)),
+        Size = UDim2.new(1, -(halfThumb * 2), 0, trackHeight),
+        BackgroundColor3 = tb:get("rail"),
+        BorderSizePixel = 0,
+        Parent = track,
+    }) :: Frame
+    instance.corner(rail, if resolved.trackRadius == "none" then 0 else math.ceil(trackHeight / 2))
+
+    local fill = instance.create("Frame", {
+        Name = "Fill",
+        BackgroundColor3 = tb:get("muted"),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 0, 1, 0),
+        Parent = rail,
+    }) :: Frame
+    instance.corner(fill, if resolved.trackRadius == "none" then 0 else math.ceil(trackHeight / 2))
+
+    local handle = instance.create("Frame", {
+        Name = "Handle",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.fromOffset(thumbD, thumbD),
+        BackgroundColor3 = tb:get("text"),
+        BorderSizePixel = 0,
+        ZIndex = 3,
+        Parent = rail,
+    }) :: Frame
+    instance.corner(handle, halfThumb)
+
+    if showValueInput then
+        numBox = instance.create("Frame", {
+            Name = "NumBox",
+            BackgroundColor3 = tb:get("input"),
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(currentNumW, 24),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            Parent = trackRow,
+        }) :: Frame
+        instance.corner(numBox :: Frame, cs.resolveRadius(resolved.radius, style.Radii.Input))
+        instance.padding(numBox :: Frame, 0, 6, 0, 6)
+        tb:bind(numBox :: Frame, "BackgroundColor3", "input")
+
+        valueInput = instance.create("TextBox", {
+            Name = "ValueInput",
+            Text = formatNumber(tonumber(registry:get(flag)) or min, decimals),
+            TextColor3 = tb:get("text"),
+            Font = Enum.Font.Gotham,
+            TextSize = 11,
+            TextXAlignment = if showSuffix then Enum.TextXAlignment.Right else Enum.TextXAlignment.Center,
+            ClearTextOnFocus = false,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -unitW, 1, 0),
+            Parent = numBox,
+        }) :: TextBox
+        tb:bind(valueInput :: TextBox, "TextColor3", "text")
+
+        if showSuffix then
+            local unitLbl = instance.create("TextLabel", {
+                Name = "Unit",
+                Text = unit,
+                Font = Enum.Font.Gotham,
+                TextSize = style.Text.Description,
+                TextColor3 = tb:get("muted"),
+                TextXAlignment = Enum.TextXAlignment.Right,
+                BackgroundTransparency = 1,
+                Position = UDim2.new(1, -unitW, 0, 0),
+                Size = UDim2.new(0, unitW, 1, 0),
+                Parent = numBox,
+            })
+            tb:bind(unitLbl, "TextColor3", "muted")
+        end
+    end
+
+    -- Hover-revealed Reset button in header
+    local resetBtn: TextButton? = nil
+    local resetIcon: GuiObject? = nil
+    if not cs.isNone(resolved.reset) and rowMeta.addHeaderButton then
+        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            registry:reset(flag)
+        end)
+        resetBtn.Visible = (resolved.reset == "always")
+        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
+    end
+
+    -- Hover-revealed Min/Max Limits
+    local showLimits = not cs.isNone(resolved.limits)
+    local limitsRow: Frame? = nil
+    local minLbl: TextLabel? = nil
+    local maxLbl: TextLabel? = nil
+    if showLimits then
+        local alwaysLimits = (resolved.limits == "always")
+        limitsRow = instance.create("Frame", {
+            Name = "LimitsRow",
+            Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 0, if alwaysLimits then 13 else 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = alwaysLimits,
+            LayoutOrder = 3,
+            Parent = rowMeta.row,
+        }) :: Frame
+
+        minLbl = instance.create("TextLabel", {
+            Name = "MinLimit",
+            Text = formatNumber(min, decimals),
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = if alwaysLimits then 0.15 else 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(halfThumb, 0),
+            Size = UDim2.new(0.5, -halfThumb, 1, 0),
+            Parent = limitsRow,
+        }) :: TextLabel
+        tb:bind(minLbl :: TextLabel, "TextColor3", "muted")
+
+        maxLbl = instance.create("TextLabel", {
+            Name = "MaxLimit",
+            Text = formatNumber(max, decimals),
+            Font = Enum.Font.Gotham,
+            TextSize = 10,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = if alwaysLimits then 0.15 else 1,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0.5, 0),
+            Size = UDim2.new(0.5, -halfThumb, 1, 0),
+            Parent = limitsRow,
+        }) :: TextLabel
+        tb:bind(maxLbl :: TextLabel, "TextColor3", "muted")
+    end
+
+    -- Hover-revealed Description
+    local descClip: Frame? = nil
+    local descLabel: TextLabel? = nil
+    if hasDesc then
+        local alwaysDesc = (resolved.desc == "always")
+        local descSizePx = cs.resolveTextSize(resolved.descSize, 10)
+        descClip = instance.create("Frame", {
+            Name = "DescriptionClip",
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = alwaysDesc,
+            LayoutOrder = 4,
+            Parent = rowMeta.row,
+        }) :: Frame
+        descLabel = instance.create("TextLabel", {
+            Name = "DescriptionText",
+            Text = tostring(descText),
+            Font = Enum.Font.Gotham,
+            TextSize = descSizePx,
+            LineHeight = 1.35,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = if alwaysDesc then 0 else 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = descClip,
+        }) :: TextLabel
+        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
+        if alwaysDesc and descClip then
+            local b = runtime.getTextSize(tostring(props.Description or props.description or ""), descSizePx, Enum.Font.Gotham, Vector2.new(220, 1000))
+            descClip.Size = UDim2.new(1, 0, 0, math.max(14, math.ceil(b.Y * 1.15) + 4))
+        end
+    end
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _head = rowMeta.topRow,
+        _rail = rail,
+        _fill = fill,
+        _handle = handle,
+        _valueInput = valueInput,
+        _resetBtn = resetBtn,
+        _limitsRow = limitsRow,
+        _descLabel = descLabel,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _min = min,
+        _max = max,
+        _step = step,
+        _unit = unit,
+        _decimals = decimals,
+        _style = resolved,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, slider)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(
+                window,
+                rowMeta.gearBtn :: TextButton,
+                flag,
+                titleText,
+                settingsSpec,
+                rowMeta.setSettingsActive
+            )
+        end)
+    end
+
+    local uis = runtime.UserInputService
+    local dragging = false
+    local rowHovered = false
+    local inputFocused = false
+    local syncingInput = false
+    local hoverToken = 0
+    local activeInput: InputObject? = nil
+    local grabOffset = 0
+    local dragConns: { RBXScriptConnection } = {}
+
+    local function paintPalette(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        local railCol = cs.resolveColor(tb, resolved.railColor, "rail", 0)
+        local fillCol = cs.resolveColor(tb, resolved.fillColor, "muted", if isLight then -0.08 else -0.05)
+        local restThumb = cs.resolveColor(tb, resolved.thumbColorOverride, "text", if isLight then 0.08 else -0.06)
+        local brightThumb = if dragging and resolved.press == "bright"
+            then (if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255))
+            else restThumb
+
+        rail.BackgroundColor3 = railCol
+        fill.BackgroundColor3 = fillCol
+        runtime.tween(handle, tweenInfo, { BackgroundColor3 = brightThumb }, animated and window._animations)
+    end
+
+    local function updateHoverAccessories(animated: boolean)
+        local reveal = rowHovered or inputFocused or dragging
+        hoverToken += 1
+        local myToken = hoverToken
+        local anim = animated and window._animations
+        local dur = cs.resolveDuration(resolved)
+
+        if resetBtn and resetIcon and resolved.reset == "hover" then
+            if reveal then
+                resetBtn.Visible = true
+                runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 0.15 }, anim)
+            else
+                runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 1 }, anim)
+                if anim then
+                    runtime._afterMotion(resetBtn, runtime.adaptDuration(dur), function()
+                        if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and resetBtn and resetBtn.Parent then
+                            resetBtn.Visible = false
+                        end
+                    end)
+                else
+                    resetBtn.Visible = false
+                end
+            end
+        end
+
+        if limitsRow and minLbl and maxLbl and resolved.limits == "hover" then
+            runtime.cancelTweens(limitsRow, { Size = true })
+            local wOff = if showValueInput then -(currentNumW + 8) else 0
+            if reveal then
+                limitsRow.Visible = true
+                runtime.tween(limitsRow, tweenInfo, { Size = UDim2.new(1, wOff, 0, 13) }, anim)
+                runtime.tween(minLbl, tweenInfo, { TextTransparency = 0.15 }, anim)
+                runtime.tween(maxLbl, tweenInfo, { TextTransparency = 0.15 }, anim)
+            else
+                runtime.tween(limitsRow, tweenInfo, { Size = UDim2.new(1, wOff, 0, 0) }, anim)
+                runtime.tween(minLbl, tweenInfo, { TextTransparency = 1 }, anim)
+                runtime.tween(maxLbl, tweenInfo, { TextTransparency = 1 }, anim)
+                if anim then
+                    runtime._afterMotion(limitsRow, runtime.adaptDuration(dur), function()
+                        if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and limitsRow and limitsRow.Parent then
+                            limitsRow.Visible = false
+                        end
+                    end)
+                else
+                    limitsRow.Visible = false
+                end
+            end
+        end
+
+        if descClip and descLabel and resolved.desc == "hover" then
+            runtime.cancelTweens(descClip, { Size = true })
+            runtime.cancelTweens(descLabel, { TextTransparency = true })
+            if reveal then
+                local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+                local b = runtime.getTextSize(tostring(props.Description or props.description or ""), descLabel.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
+                local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
+                descClip.Visible = true
+                runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+                runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
+            else
+                runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
+                if anim then
+                    runtime._afterMotion(descClip, runtime.adaptDuration(dur), function()
+                        if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and descClip and descClip.Parent then
+                            descClip.Visible = false
+                        end
+                    end)
+                else
+                    descClip.Visible = false
+                end
+            end
+        end
+    end
+
+    local function updateDisplay(v: number, animated: boolean?)
+        local span = math.max(1e-6, max - min)
+        local pct = math.clamp((v - min) / span, 0, 1)
+        if not dragging and animated and window._animations then
+            runtime.tween(fill, runtime.Presets.Slider, { Size = UDim2.new(pct, 0, 1, 0) }, true)
+            runtime.tween(handle, runtime.Presets.Slider, { Position = UDim2.fromScale(pct, 0.5) }, true)
+        else
+            runtime.cancelTweens(fill, { Size = true })
+            runtime.cancelTweens(handle, { Position = true })
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+            handle.Position = UDim2.fromScale(pct, 0.5)
+        end
+        if valueInput and numBox then
+            local formatted = formatNumber(v, decimals)
+            syncingInput = true
+            valueInput.Text = formatted
+            syncingInput = false
+            local neededW = math.max(baseNumW, (#formatted * 7) + unitW + 14)
+            if neededW ~= currentNumW then
+                currentNumW = math.min(96, neededW)
+                numBox.Size = UDim2.fromOffset(currentNumW, 24)
+                track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
+            end
+        end
+    end
+
+    local function snapVal(raw: number): number
+        local snapped: number
+        if step > 0 then
+            snapped = min + math.round((raw - min) / step) * step
+        elseif decimals == 0 then
+            snapped = math.round(raw)
+        else
+            local mult = 10 ^ decimals
+            snapped = math.round(raw * mult) / mult
+        end
+        return math.clamp(snapped, min, max)
+    end
+
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        activeInput = nil
+        grabOffset = 0
+        for _, c in ipairs(dragConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(dragConns)
+        paintPalette(true)
+        updateHoverAccessories(true)
+    end
+
+    local setFromX = runtime.frameThrottle(function(x: number)
+        if not dragging or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+        local absX = rail.AbsolutePosition.X
+        local absW = math.max(1, rail.AbsoluteSize.X)
+        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
+        registry:set(flag, snapVal(min + pct * (max - min)))
+    end)
+
+    track.InputBegan:Connect(function(input)
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stopDrag()
+            local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
+            grabOffset = if math.abs(input.Position.X - handleCenterX) <= halfThumb then (input.Position.X - handleCenterX) else 0
+            dragging = true
+            activeInput = input
+            paintPalette(true)
+            updateHoverAccessories(true)
+            setFromX(input.Position.X)
+            if uis then
+                table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
+                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        stopDrag()
+                    end
+                end))
+                table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
+                    if not dragging then return end
+                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                        setFromX(chgInp.Position.X)
+                    end
+                end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
+                end
+            end
+        end
+    end)
+
+    instance.own(rowMeta.row, stopDrag)
+
+    rowMeta.row.MouseEnter:Connect(function()
+        rowHovered = true
+        updateHoverAccessories(true)
+    end)
+    rowMeta.row.MouseLeave:Connect(function()
+        rowHovered = false
+        updateHoverAccessories(true)
+    end)
+
+    if valueInput then
+        valueInput.Focused:Connect(function()
+            inputFocused = true
+            if numBox then
+                runtime.tween(numBox, tweenInfo, { BackgroundColor3 = tb:get("selected") }, window._animations)
+            end
+            updateHoverAccessories(true)
+        end)
+        valueInput.FocusLost:Connect(function()
+            inputFocused = false
+            if numBox then
+                runtime.tween(numBox, tweenInfo, { BackgroundColor3 = tb:get("input") }, window._animations)
+            end
+            updateHoverAccessories(true)
+            if syncingInput then return end
+            local unitDefs = props.Units or props.units
+            local num: number? = nil
+            if typeof(unitDefs) == "table" and #unitDefs > 0 then
+                local okU, parsed = units.parse(valueInput.Text, unitDefs)
+                if okU and parsed ~= nil then
+                    num = parsed
+                end
+            else
+                local cleaned = (valueInput.Text:gsub("%s+", ""))
+                if unit ~= "" then
+                    cleaned = cleaned:gsub(unit:gsub("([^%w])", "%%%1") .. "$", "")
+                end
+                num = tonumber(cleaned)
+            end
+            if num and num == num and num ~= math.huge and num ~= -math.huge then
+                local nextVal = snapVal(num)
+                if nextVal == registry:get(flag) then
+                    updateDisplay(nextVal, false)
+                else
+                    registry:set(flag, nextVal)
+                end
+            else
+                updateDisplay(registry:get(flag), false)
+            end
+        end)
+    end
+
+    if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
+        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input, processed)
+            if processed or runtime.focusedBox() then return end
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if not (rowHovered or inputFocused) or window._capturingKey then return end
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            if uis.GetFocusedTextBox and uis:GetFocusedTextBox() ~= nil and uis:GetFocusedTextBox() ~= valueInput then
+                return
+            end
+            if inputFocused and (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right) then
+                return
+            end
+            local deltaStep = if step > 0 then step else math.max(1, (max - min) / 100)
+            local mult = if (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)) then 10 else 1
+            local cur = tonumber(registry:get(flag)) or min
+            if input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.Up then
+                registry:set(flag, snapVal(cur + deltaStep * mult))
+            elseif input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Down then
+                registry:set(flag, snapVal(cur - deltaStep * mult))
+            elseif input.KeyCode == Enum.KeyCode.Home then
+                registry:set(flag, min)
+            elseif input.KeyCode == Enum.KeyCode.End then
+                registry:set(flag, max)
+            end
+        end))
+    end
+
+    function self:_bounds(spec)
+        min,max,step=spec.min,spec.max,spec.step
+        self._min,self._max,self._step=min,max,step
+        decimals=inferDecimals(step,if props.Precision==nil and step<1 then "auto" else explicitPrec)
+        if minLbl then minLbl.Text=formatNumber(min,decimals) end
+        if maxLbl then maxLbl.Text=formatNumber(max,decimals) end
+        updateDisplay(registry:get(flag),false)
+    end
+
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
+        updateDisplay(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(rowMeta.row, tb:onChange(function()
+        paintPalette(false)
+    end))
+
+    paintPalette(false)
+    updateDisplay(registry:get(flag), false)
+    return self
+end
+
+function slider:Set(val: number, silent: boolean?) self._window:Set(self._flag, val, silent) end
+function slider:Get(): number return self._window._registry:get(self._flag) end
+
+return slider
+end
+
+__getNode("src/components/selection/checkbox")
+__modules["src/components/selection/checkbox"] = function(script, require)
+-- src/components/selection/checkbox.lua
+-- SubUI V19 Checkbox using shared componentRow (Name -> Favorite -> Settings -> 18x18 flat monochrome box)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+
+local checkbox = {}
+checkbox.__index = checkbox
+
+function checkbox.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "toggle", props)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Checkbox")
+    local titleText = props.Title or props.title or props.Name or props.name or "Checkbox"
+    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = "check",
+        default = defaultVal,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
+    rowMeta.controlSlot.Size = UDim2.fromOffset(22, 24)
+
+    local box = instance.create("TextButton", {
+        Name = "CheckBox",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("hover"),
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(18, 18),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Parent = rowMeta.controlSlot,
+    }) :: TextButton
+    instance.corner(box, 5)
+
+    local checkIcon = icons._render("Accessory", "check", {
+        Name = "CheckMark",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        ImageColor3 = tb:get("text"),
+        ImageTransparency = 1,
+        Parent = box,
+    })
+
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _box = box,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, checkbox)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
+
+    local function updateVisual(val: boolean, animate: boolean?)
+        local anim = if animate ~= nil then (animate and window._animations) else false
+        local isLight = cs.isLightTheme(tb)
+        local offBg = cs.resolveColor(tb, nil, "hover", 0.06)
+        local onBg = cs.resolveColor(tb, nil, "selectionChip", if isLight then 0.14 else 0.18)
+        local markCol = cs.resolveColor(tb, nil, if isLight then "main" else "text", 0)
+
+        runtime.tween(box, tweenInfo, { BackgroundColor3 = if val then onBg else offBg }, anim)
+        if checkIcon then
+            icons.setColor(checkIcon, markCol)
+            runtime.tween(checkIcon, tweenInfo, { ImageTransparency = if val then 0 else 1 }, anim)
+        end
+    end
+
+    box.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+        registry:set(flag, not registry:get(flag))
+    end)
+
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(rowMeta.row, tb:onChange(function()
+        updateVisual(registry:get(flag), false)
+    end))
+
+    updateVisual(registry:get(flag), false)
+    return self
+end
+
+function checkbox:Set(val: boolean, silent: boolean?) self._window:Set(self._flag, val, silent) end
+function checkbox:Get(): boolean return self._window._registry:get(self._flag) end
+
+return checkbox
+end
+
+__getNode("src/components/selection/checkboxGroup")
+__modules["src/components/selection/checkboxGroup"] = function(script, require)
+local style = require(script.Parent.Parent.Parent.utility.style)
+-- src/components/selection/checkboxGroup.lua
+-- Multi-select ordered unique Checkbox Group
+
+local utility = script.Parent.Parent.Parent.utility
+local runtime = require(utility.runtime)
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+
+local checkboxGroup = {}
+checkboxGroup.__index = checkboxGroup
+
+local function normalizeList(val: any, validSet: { [string]: boolean }): { string }
+    local out = {}
+    local seen = {}
+    if typeof(val) ~= "table" then return out end
+    for _, v in ipairs(val) do
+        local s = tostring(v)
+        if validSet[s] and not seen[s] then
+            seen[s] = true
+            table.insert(out, s)
+        end
+    end
+    return out
+end
+
+function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("checkboxGroup", p)
+    local title = tostring(p.Title or p.title or "Checkbox Group")
+    local rawOpts = p.Options or p.options or {}
+    local cb = p.Callback or p.callback
+
+    local options = {}
+    local validSet: { [string]: boolean } = {}
+    local function populate(list)
+    for _, item in ipairs(list) do
+        if typeof(item) == "string" then
+            table.insert(options, { Id = item, Title = item })
+            validSet[item] = true
+        elseif typeof(item) == "table" and (item.Id or item.id) then
+            local id = tostring(item.Id or item.id)
+            table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
+            validSet[id] = true
+        end
+    end
+
+    end
+    populate(rawOpts)
+    local def = normalizeList(p.Default or p.default or {}, validSet)
+    reg:register({ flag = flag, type = "checks", normalize = function(v) return normalizeList(v, validSet) end, default = def, persist = p.Persist ~= false and p.persist ~= false })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
+    local listFrame = instance.create("Frame", {
+        Name = "CheckboxOptions",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.list(listFrame, { FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+
+    local buttons: { [string]: TextButton } = {}
+    local function paint(arr: any)
+        local set = {}
+        if typeof(arr) == "table" then
+            for _, id in ipairs(arr) do set[id] = true end
+        end
+        for id, btn in pairs(buttons) do
+            tb:bind(btn, "BackgroundColor3", if set[id] then "selected" else "row")
+            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if set[id] then 0 else 0.32}, win._animations)
+            tb:bind(btn, "TextColor3", if set[id] then "text" else "muted")
+        end
+    end
+
+    local function buildOptions()
+        for _, opt in ipairs(options) do
+            local btn = instance.create("TextButton", {
+                Name = "Check_" .. opt.Id,
+                Size = if p.Chips then UDim2.new(1 / #options, -5, 0, 26) else UDim2.new(1, 0, 0, 26),
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                Text = opt.Title,
+                TextSize = style.Text.ComponentName,
+                AutoButtonColor = false,
+                BorderSizePixel = 0,
+                Parent = listFrame,
+            }) :: TextButton
+            instance.corner(btn, 6)
+            buttons[opt.Id] = btn
+            btn.MouseButton1Click:Connect(function()
+                if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
+                local cur = normalizeList(reg:get(flag), validSet)
+                local idx = table.find(cur, opt.Id)
+                if idx then
+                    table.remove(cur, idx)
+                else
+                    table.insert(cur, opt.Id)
+                end
+                reg:set(flag, cur)
+            end)
+        end
+    end
+    buildOptions()
+
+    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
+        paint(val)
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, table.clone(val or {}), old)
+        end
+    end))
+    paint(reg:get(flag))
+
+    local self = setmetatable({ _flag = flag, _row = rowMeta.row, _window = win }, checkboxGroup)
+    self._rowMeta=rowMeta
+    function self:_replaceOptions(list)
+        for _,btn in pairs(buttons) do btn:Destroy() end
+        table.clear(buttons)
+        table.clear(options)
+        table.clear(validSet)
+        populate(list)
+        buildOptions()
+        paint(reg:get(flag))
+    end
+    function self:Set(v: any, silent: boolean?) reg:set(flag, normalizeList(v, validSet), {silentCallback = silent}) end
+    function self:Get(): { string } return table.clone(reg:get(flag) or {}) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    parentGroup:_registerElement(self, flag, title, "CheckboxGroup", p)
+    return self
+end
+
+return checkboxGroup
+end
+
+__getNode("src/components/selection/dropdown")
+__modules["src/components/selection/dropdown"] = function(script, require)
+-- src/components/selection/dropdown.lua
+-- SubUI V19 upgraded inline Dropdown (Single & Multi-Select, 35% field, 135% wide menu, radio indicators, 240ms Sine InOut scale+fade)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+
+local dropdown = {}
+dropdown.__index = dropdown
+
+local function normalizePriority(value: any, options: { string }): { string }
+    local valid, out, seen = {}, {}, {}
+    for _, option in ipairs(options) do valid[option] = true end
+    if typeof(value) == "table" then
+        for _, item in ipairs(value) do
+            local option = tostring(item)
+            if valid[option] and not seen[option] then seen[option] = true; table.insert(out, option) end
+        end
+    end
+    return out
+end
+
+-- Preserved legacy overlay defaults for opt-in Style = "legacy" compatibility
+dropdown.LegacyMenuDefaults = {
+    single = {
+        gap = 16,
+        cornerRadius = 14,
+        duration = 0.27,
+        animType = "slide",
+    },
+    multi = {
+        gap = 0,
+        cornerRadius = 14,
+        duration = 0.27,
+        animType = "slide",
+    },
+}
+
+local function buildRadioIndicator(parent: GuiObject, tb: any, selected: boolean, zIndex: number): (Frame, UIStroke, Frame)
+    local ring = instance.create("Frame", {
+        Name = "RadioIndicator",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.fromOffset(12, 12),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = zIndex,
+        Parent = parent,
+    }) :: Frame
+    instance.corner(ring, 6)
+    local ringStroke = instance.stroke(ring, if selected then tb:get("text") else tb:get("muted"), 1.2, if selected then 0.1 else 0.45)
+
+    local dot = instance.create("Frame", {
+        Name = "RadioDot",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(6, 6),
+        BackgroundColor3 = tb:get("text"),
+        BackgroundTransparency = if selected then 0 else 1,
+        BorderSizePixel = 0,
+        Visible = selected,
+        ZIndex = zIndex + 1,
+        Parent = ring,
+    }) :: Frame
+    instance.corner(dot, 3)
+
+    return ring, ringStroke, dot
+end
+
+local function computeMenuWidth(window: any, anchor: GuiObject, resolved: { [string]: any }): number
+    local scale = math.max(0.5, window._scale or 1)
+    local fieldW = if anchor.AbsoluteSize.X > 0 then (anchor.AbsoluteSize.X / scale) else 146
+    local mult = if resolved.menuWidth == "match" then 1.0 elseif resolved.menuWidth == "wide" then 1.48 else 1.32
+    return math.max(192, math.round(fieldW * mult))
+end
+
+local function buildSearchField(body: ScrollingFrame, tb: any, showIcon: boolean): TextBox
+    local wrap = instance.create("Frame", {
+        Name = "SearchWrap",
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        LayoutOrder = 1,
+        ZIndex = 65,
+        Parent = body,
+    }) :: Frame
+    instance.corner(wrap, 6)
+    instance.padding(wrap, 0, 8, 0, if showIcon then 26 else 8)
+    tb:bind(wrap, "BackgroundColor3", "input")
+
+    if showIcon then
+        local ic = icons.create("search", {
+            Name = "SearchIcon",
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, -18, 0.5, 0),
+            Size = UDim2.fromOffset(12, 12),
+            ZIndex = 66,
+            Parent = wrap,
+        })
+        if ic then
+            tb:bind(ic, "ImageColor3", "muted")
+        end
+    end
+
+    local filterBox = instance.create("TextBox", {
+        Name = "Filter",
+        Text = "",
+        PlaceholderText = "Search...",
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextColor3 = tb:get("text"),
+        PlaceholderColor3 = tb:get("muted"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 66,
+        Parent = wrap,
+    }) :: TextBox
+    tb:bind(filterBox, "TextColor3", "text")
+    tb:bind(filterBox, "PlaceholderColor3", "muted")
+    wrap.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if not filterBox:IsFocused() then filterBox:CaptureFocus() end
+        end
+    end)
+    return filterBox
+end
+
+-- Reusable Single-Select menu primitive (also invoked as nested overlay from Toggle sub-settings)
+function dropdown.openSingleMenu(
+    window: any,
+    anchor: GuiObject,
+    titleText: string,
+    kindKey: string,
+    options: { string },
+    getValue: () -> string,
+    onSelect: (opt: string) -> (),
+    nested: boolean?,
+    styleOverride: { [string]: any }?
+)
+    local tb = window._themeBinder
+    local resolved = styleOverride or cs.resolve(window, "dropdown", nil)
+    local isLegacy = (resolved.menuStyle == "legacy")
+    local showSearch = if resolved.search == "always"
+        then true
+        elseif resolved.search == "none" or resolved.search == false then false
+        else (#options >= 4)
+
+    local rowH = if resolved.rowHeight == "standard" then 34 else 30
+    local maxVisible = if typeof(resolved.menuHeight) == "number" then resolved.menuHeight elseif resolved.menuHeight == "five" then 5 else 5
+    local visibleRows = math.min(maxVisible, math.max(1, #options))
+    local menuW = computeMenuWidth(window, anchor, resolved)
+    local padVal = 6
+    local extraH = if showSearch then 34 else 0
+    local popH = padVal * 2 + extraH + (visibleRows * rowH) + math.max(0, visibleRows - 1) * 2
+    local menuRadius = if isLegacy then dropdown.LegacyMenuDefaults.single.cornerRadius else (if resolved.menuRadius == "none" then 0 else 8)
+    local menuGap = if isLegacy then dropdown.LegacyMenuDefaults.single.gap else 4
+    local dur = if isLegacy then dropdown.LegacyMenuDefaults.single.duration else cs.resolveDuration(resolved)
+    local easeStyleName, easeDirName = cs.resolveEasing(resolved)
+    local easeStyle = (Enum.EasingStyle :: any)[easeStyleName] or Enum.EasingStyle.Sine
+    local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
+
+    local keyConn: RBXScriptConnection? = nil
+    local function cleanup()
+        if keyConn then
+            keyConn:Disconnect()
+            keyConn = nil
+        end
+    end
+
+    window._popover:Open(titleText, anchor, kindKey, menuW, popH, function(body: ScrollingFrame)
+        local filterBox: TextBox? = nil
+        if showSearch then
+            filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
+        end
+
+        local optsHolder = instance.create("Frame", {
+            Name = "OptionsList",
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder = 2,
+            ZIndex = 65,
+            Parent = body,
+        })
+        instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+
+        local visibleBtns: { { btn: TextButton, opt: string, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
+        local focusIdx = 0
+
+        local function paintRows()
+            local cur = getValue()
+            for idx, item in ipairs(visibleBtns) do
+                local isFocused = (idx == focusIdx)
+                local isSel = (cur == item.opt)
+                if isSel then
+                    item.btn.BackgroundColor3 = tb:get("selected")
+                    item.btn.BackgroundTransparency = 0
+                elseif isFocused then
+                    item.btn.BackgroundColor3 = tb:get("hover")
+                    item.btn.BackgroundTransparency = 0.45
+                else
+                    item.btn.BackgroundColor3 = tb:get("hover")
+                    item.btn.BackgroundTransparency = 1
+                end
+                item.label.TextColor3 = if isSel or isFocused then tb:get("text") else tb:get("muted")
+                if item.ringStroke then
+                    item.ringStroke.Color = if isSel then tb:get("text") else tb:get("muted")
+                    item.ringStroke.Transparency = if isSel then 0.1 else 0.45
+                end
+                if item.dot then
+                    item.dot.Visible = isSel
+                    item.dot.BackgroundColor3 = tb:get("text")
+                    item.dot.BackgroundTransparency = if isSel then 0 else 1
+                end
+            end
+        end
+
+        local function renderOpts()
+            table.clear(visibleBtns)
+            focusIdx = 0
+            for _, ch in ipairs(optsHolder:GetChildren()) do
+                if ch:IsA("GuiObject") then ch:Destroy() end
+            end
+
+            local q = if filterBox then filterBox.Text:lower() else ""
+            local current = getValue()
+
+            for idx, opt in ipairs(options) do
+                if q == "" or opt:lower():find(q, 1, true) then
+                    local selected = (current == opt)
+                    local optBtn = instance.create("TextButton", {
+                        Name = "Opt_" .. tostring(idx),
+                        Text = "",
+                        AutoButtonColor = false,
+                        BackgroundColor3 = if selected then tb:get("selected") else tb:get("hover"),
+                        BackgroundTransparency = if selected then 0 else 1,
+                        Size = UDim2.new(1, 0, 0, rowH),
+                        LayoutOrder = idx,
+                        ZIndex = 66,
+                        Parent = optsHolder,
+                    }) :: TextButton
+                    instance.corner(optBtn, 6)
+                    instance.padding(optBtn, 0, 8, 0, 8)
+
+                    local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
+                    local ringStroke: UIStroke? = nil
+                    local dot: Frame? = nil
+                    if showRadio then
+                        local _, st, d = buildRadioIndicator(optBtn, tb, selected, 67)
+                        ringStroke = st
+                        dot = d
+                    end
+
+                    local oLbl = instance.create("TextLabel", {
+                        Name = "OptLabel",
+                        Text = opt,
+                        Font = Enum.Font.Gotham,
+                        TextSize = 11,
+                        TextColor3 = if selected then tb:get("text") else tb:get("muted"),
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        TextTruncate = Enum.TextTruncate.AtEnd,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.fromOffset(0, 0),
+                        Size = UDim2.new(1, if showRadio then -18 else 0, 1, 0),
+                        ZIndex = 67,
+                        Parent = optBtn,
+                    }) :: TextLabel
+
+                    table.insert(visibleBtns, { btn = optBtn, opt = opt, label = oLbl, ringStroke = ringStroke, dot = dot })
+                    local myVIdx = #visibleBtns
+
+                    optBtn.MouseEnter:Connect(function()
+                        focusIdx = myVIdx
+                        paintRows()
+                    end)
+                    optBtn.MouseLeave:Connect(function()
+                        if focusIdx == myVIdx then
+                            focusIdx = 0
+                            paintRows()
+                        end
+                    end)
+                    optBtn.MouseButton1Click:Connect(function()
+                        onSelect(opt)
+                        if resolved.close ~= "manual" then
+                            if nested then
+                                window._popover:CloseTop()
+                            else
+                                window._popover:Close()
+                            end
+                        else
+                            paintRows()
+                        end
+                    end)
+                end
+            end
+
+            if #visibleBtns == 0 then
+                local empty = instance.create("TextLabel", {
+                    Name = "EmptyState",
+                    Text = "No matching options",
+                    Font = Enum.Font.Gotham,
+                    TextSize = 11,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, rowH),
+                    ZIndex = 66,
+                    Parent = optsHolder,
+                })
+                instance.padding(empty, 0, 8, 0, 8)
+            end
+        end
+
+        if filterBox then
+            filterBox:GetPropertyChangedSignal("Text"):Connect(renderOpts)
+        end
+        renderOpts()
+
+        if resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
+            keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
+                if not window._popover:CanInteract(body) then return end
+                local owner = runtime.focusedBox()
+                if owner and owner ~= filterBox then return end
+                if owner and input.KeyCode == Enum.KeyCode.Escape then
+                    owner:ReleaseFocus()
+                    window._popover:CloseTop()
+                    return
+                end
+                if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
+                if input.UserInputType ~= Enum.UserInputType.Keyboard or #visibleBtns == 0 then return end
+                if input.KeyCode == Enum.KeyCode.Down then
+                    focusIdx = if focusIdx >= #visibleBtns then 1 else focusIdx + 1
+                    paintRows()
+                elseif input.KeyCode == Enum.KeyCode.Up then
+                    focusIdx = if focusIdx <= 1 then #visibleBtns else focusIdx - 1
+                    paintRows()
+                elseif input.KeyCode == Enum.KeyCode.Return and focusIdx >= 1 and visibleBtns[focusIdx] then
+                    onSelect(visibleBtns[focusIdx].opt)
+                    if resolved.close ~= "manual" then
+                        if nested then
+                            window._popover:CloseTop()
+                        else
+                            window._popover:Close()
+                        end
+                    else
+                        paintRows()
+                    end
+                end
+            end)
+        end
+    end, cleanup, {
+        hideHeader = true,
+        hideScrollbar = (resolved.scrollbar == "none" or resolved.scrollbar == false),
+        nested = nested == true,
+        dimTransparency = 0.82,
+        duration = dur,
+        animType = if isLegacy then "slide" else "scale",
+        scaleFade = not isLegacy,
+        easingStyle = easeStyle,
+        easingDirection = easeDir,
+        surfaceToken = if resolved.menuSurface == "match" then "panel" else "pop",
+        padding = padVal,
+        gap = menuGap,
+        placement = "adaptive_below",
+        cornerRadius = menuRadius,
+    })
+end
+
+function dropdown.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = table.clone(cs.resolve(window, "dropdown", props))
+    local search = if props.Search ~= nil then props.Search else props.search
+    if search == nil then search = if props.Searchable ~= nil then props.Searchable else props.searchable end
+    if search ~= nil then resolved.search = if search == true then "always" else search end
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Dropdown")
+    local titleText = props.Title or props.title or props.Name or props.name or "Dropdown"
+    local options: { string } = props.Options or props.options or {}
+    local isPriority = props.Priority == true or props.priority == true
+    local isMulti = isPriority or props.Multi == true or props.multi == true
+    local defaultVal: any
+    if props.Default ~= nil then
+        defaultVal = props.Default
+    elseif props.default ~= nil then
+        defaultVal = props.default
+    elseif isMulti then
+        defaultVal = {}
+    else
+        defaultVal = options[1] or ""
+    end
+
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
+    local placeholderText = props.Placeholder or props.placeholder or "Select option"
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = if isMulti then "multi" else "select",
+        default = defaultVal,
+        options = options,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        hoverSurface = false,
+        stacked = if props.InlinePriority then true else nil,
+        adaptiveField = not props.InlinePriority,
+        controlHeight = 26,
+        controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
+    })
+
+    if hasDesc and resolved.desc == "tooltip" and rowMeta.addHeaderButton then
+        local dIconName = if resolved.descIcon == "info" then "info" else "plus"
+        local descBtn = rowMeta.addHeaderButton(dIconName, "DescTooltipBtn", function() end)
+        if window._tooltip and descBtn then
+            window._tooltip:Attach(descBtn, tostring(descText), { trigger = "click" })
+        end
+    end
+
+    local trigger = instance.create("TextButton", {
+        Name = "Trigger",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("input"),
+        Size = UDim2.new(1, 0, 0, 26),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromScale(0, 0.5),
+        Parent = rowMeta.controlSlot,
+    }) :: TextButton
+    instance.corner(trigger, cs.resolveRadius(resolved.fieldRadius, style.Radii.Input))
+    instance.padding(trigger, 0, 22, 0, 8)
+
+    local valueLabel = instance.create("TextLabel", {
+        Name = "ValueText",
+        Text = placeholderText,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = if resolved.alignment == "right" then Enum.TextXAlignment.Right elseif resolved.alignment == "center" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Parent = trigger,
+    }) :: TextLabel
+
+    local chev = if resolved.arrow ~= "none" and resolved.arrow ~= false
+        then icons.create("chevron-down", {
+            Name = "Chevron",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.new(1, 11, 0.5, 0),
+            Parent = trigger,
+        })
+        else nil
+    if chev then
+        tb:bind(chev, "ImageColor3", "muted")
+    end
+
+    local showClear = not cs.isNone(resolved.clear)
+    local clearBtn: TextButton? = nil
+    if showClear then
+        clearBtn = instance.create("TextButton", {
+            Name = "ClearBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(16, 16),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            Visible = false,
+            ZIndex = 3,
+            Parent = trigger,
+        }) :: TextButton
+        local xIc = icons.create("x", {
+            Name = "Icon",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(10, 10),
+            Parent = clearBtn,
+        })
+        if xIc then
+            tb:bind(xIc, "ImageColor3", "muted")
+        end
+    end
+
+    local row = rowMeta.row
+    local self = setmetatable({
+        _window = window,
+        _flag = flag,
+        _title = titleText,
+        _row = row,
+        _rowMeta = rowMeta,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _isMulti = isMulti,
+        _isPriority = isPriority,
+        _trigger = trigger,
+        _valueLabel = valueLabel,
+        _clearBtn = clearBtn,
+        _options = options,
+        _style = resolved,
+        _props = props,
+        _callback = props.Callback or props.callback or function() end,
+    }, dropdown)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            componentSettings.open(window, rowMeta.gearBtn :: TextButton, flag, titleText, settingsSpec, rowMeta.setSettingsActive)
+        end)
+    end
+
+    local fieldHovered = false
+    local fieldPressed = false
+
+    local function hasSelection(): boolean
+        local val = registry:get(flag)
+        if isMulti then
+            return typeof(val) == "table" and #val > 0
+        end
+        return typeof(val) == "string" and val ~= ""
+    end
+
+    local function paintFieldState(animated: boolean)
+        local isLight = cs.isLightTheme(tb)
+        local baseCol = cs.resolveColor(tb, resolved.fieldColor, "input", 0)
+        local targetCol = baseCol
+        if fieldPressed and resolved.press == "dim" then
+            targetCol = cs.shiftColor(baseCol, -0.08, isLight)
+        elseif fieldHovered and resolved.hover == "field" then
+            targetCol = cs.shiftColor(baseCol, 0.08, isLight)
+        end
+        runtime.tween(trigger, tweenInfo, { BackgroundColor3 = targetCol }, animated and window._animations)
+        if clearBtn then
+            local canClear = hasSelection() and (resolved.clear == "always" or fieldHovered)
+            clearBtn.Visible = canClear
+            valueLabel.Size = UDim2.new(1, if canClear then -16 else 0, 1, 0)
+        end
+    end
+
+    local function paintTrigger()
+        local val = registry:get(flag)
+        if isMulti then
+            local list: { string } = if typeof(val) == "table" then val else {}
+            if #list == 0 then
+                valueLabel.Text = placeholderText
+                valueLabel.TextColor3 = tb:get("muted")
+            elseif isPriority then
+                valueLabel.Text = tostring(#list) .. " selected"
+                valueLabel.TextColor3 = tb:get("text")
+            else
+                valueLabel.Text = table.concat(list, ", ")
+                valueLabel.TextColor3 = tb:get("text")
+            end
+        else
+            local str = if val ~= nil then tostring(val) else ""
+            if str == "" then
+                valueLabel.Text = placeholderText
+                valueLabel.TextColor3 = tb:get("muted")
+            else
+                valueLabel.Text = str
+                valueLabel.TextColor3 = tb:get("text")
+            end
+        end
+        paintFieldState(false)
+    end
+
+    trigger.MouseEnter:Connect(function()
+        if not instance.isInteractive(row) then return end
+        fieldHovered = true
+        paintFieldState(true)
+    end)
+    trigger.MouseLeave:Connect(function()
+        fieldHovered = false
+        fieldPressed = false
+        paintFieldState(true)
+    end)
+    trigger.InputBegan:Connect(function(inp)
+        if not instance.isInteractive(row) then return end
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            fieldPressed = true
+            paintFieldState(true)
+        end
+    end)
+    trigger.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            fieldPressed = false
+            paintFieldState(true)
+        end
+    end)
+
+    if clearBtn then
+        clearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
+            if isMulti then
+                registry:set(flag, {})
+            else
+                registry:set(flag, "")
+            end
+        end)
+    end
+
+    local function openPopover()
+        if not props.InlinePriority and (not instance.isInteractive(row) or not window._popover:CanInteract(row)) then
+            return
+        end
+        local isNestedInPopup = (parentGroup._isSettingsPopup == true)
+        local menuResolved = resolved
+        if isNestedInPopup and menuResolved.menuWidth ~= "match" then
+            menuResolved = table.clone(resolved)
+            menuResolved.menuWidth = "match"
+        end
+        if not isMulti then
+            dropdown.openSingleMenu(
+                window,
+                trigger,
+                props.Title or titleText,
+                "drop_" .. flag,
+                self._options,
+                function() return tostring(registry:get(flag) or "") end,
+                function(opt) registry:set(flag, opt) end,
+                isNestedInPopup,
+                menuResolved
+            )
+            return
+        end
+
+        local isLegacy = (resolved.menuStyle == "legacy")
+        local showSearch = if resolved.search == "always"
+            then true
+            elseif resolved.search == "none" or resolved.search == false then false
+            else (#self._options >= 4)
+        local showBulk = (resolved.bulk ~= "none" and resolved.bulk ~= false)
+        local rowH = if resolved.rowHeight == "standard" then 34 else 30
+        local maxVisible = if typeof(resolved.menuHeight) == "number" then resolved.menuHeight else 5
+        local visibleRows = math.min(maxVisible, math.max(1, #self._options))
+        local menuW = computeMenuWidth(window, trigger, resolved)
+        local padVal = 6
+        local extraH = (if showSearch then 34 else 0) + (if showBulk then 26 else 0)
+        local popH = padVal * 2 + extraH + (visibleRows * rowH) + math.max(0, visibleRows - 1) * 2
+        local menuRadius = if isLegacy then dropdown.LegacyMenuDefaults.multi.cornerRadius else (if resolved.menuRadius == "none" then 0 else 8)
+        local menuGap = if isLegacy then dropdown.LegacyMenuDefaults.multi.gap else 4
+        local dur = if isLegacy then dropdown.LegacyMenuDefaults.multi.duration else cs.resolveDuration(resolved)
+        local easeStyleName, easeDirName = cs.resolveEasing(resolved)
+        local easeStyle = (Enum.EasingStyle :: any)[easeStyleName] or Enum.EasingStyle.Sine
+        local easeDir = (Enum.EasingDirection :: any)[easeDirName] or Enum.EasingDirection.InOut
+
+        local keyConn: RBXScriptConnection? = nil
+        local dragCleanup: (() -> ())? = nil
+        local function cleanupMulti()
+            if keyConn then
+                keyConn:Disconnect()
+                keyConn = nil
+            end
+            if dragCleanup then
+                dragCleanup()
+                dragCleanup = nil
+            end
+            self._rerenderPriority = nil
+        end
+
+        local function buildMulti(body)
+            local filterBox: TextBox? = nil
+            if showSearch then
+                filterBox = buildSearchField(body, tb, resolved.searchIcon ~= "none" and resolved.searchIcon ~= false)
+            end
+
+            local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
+            local focusIdx = 0
+            local suppressClick = false
+            local dragStops: { () -> () } = {}
+            local rerender: (() -> ())? = nil
+
+            local function syncRows()
+                local current = registry:get(flag)
+                local priorityNow = normalizePriority(current, self._options)
+                for idx, item in ipairs(rowItems) do
+                    local selected = typeof(current) == "table" and table.find(current, item.opt) ~= nil
+                    local isFocused = (idx == focusIdx)
+                    if selected then
+                        item.btn.BackgroundColor3 = tb:get("selected")
+                        item.btn.BackgroundTransparency = 0
+                    elseif isFocused then
+                        item.btn.BackgroundColor3 = tb:get("hover")
+                        item.btn.BackgroundTransparency = 0.45
+                    else
+                        item.btn.BackgroundColor3 = tb:get("hover")
+                        item.btn.BackgroundTransparency = 1
+                    end
+                    item.label.TextColor3 = if selected or isFocused then tb:get("text") else tb:get("muted")
+                    if self._isPriority then
+                        local rank = table.find(priorityNow, item.opt)
+                        item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
+                    end
+                    if item.ringStroke then
+                        item.ringStroke.Color = if selected then tb:get("text") else tb:get("muted")
+                        item.ringStroke.Transparency = if selected then 0.1 else 0.45
+                    end
+                    if item.dot then
+                        item.dot.Visible = selected
+                        item.dot.BackgroundColor3 = tb:get("text")
+                        item.dot.BackgroundTransparency = if selected then 0 else 1
+                    end
+                end
+            end
+
+            if showBulk then
+                local bulkBar = instance.create("Frame", {
+                    Name = "BulkActions",
+                    Size = UDim2.new(1, 0, 0, 22),
+                    BackgroundTransparency = 1,
+                    LayoutOrder = 2,
+                    ZIndex = 65,
+                    Parent = body,
+                })
+                local selAllBtn = instance.create("TextButton", {
+                    Name = "SelectAllBtn",
+                    Text = "Select All",
+                    AutoButtonColor = false,
+                    Font = Enum.Font.Gotham,
+                    TextSize = 10,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromScale(0.5, 1),
+                    Position = UDim2.fromOffset(4, 0),
+                    ZIndex = 66,
+                    Parent = bulkBar,
+                })
+                tb:bind(selAllBtn, "TextColor3", "muted")
+                selAllBtn.MouseButton1Click:Connect(function()
+                    local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
+                    for _, option in ipairs(self._options) do
+                        if not table.find(nextList, option) then table.insert(nextList, option) end
+                    end
+                    registry:set(flag, nextList)
+                    if self._isPriority and rerender then rerender() else syncRows() end
+                end)
+
+                local clrAllBtn = instance.create("TextButton", {
+                    Name = "ClearAllBtn",
+                    Text = "Clear All",
+                    AutoButtonColor = false,
+                    Font = Enum.Font.Gotham,
+                    TextSize = 10,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Right,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(0.5, -4, 1, 0),
+                    Position = UDim2.fromScale(0.5, 0),
+                    ZIndex = 66,
+                    Parent = bulkBar,
+                })
+                tb:bind(clrAllBtn, "TextColor3", "muted")
+                clrAllBtn.MouseButton1Click:Connect(function()
+                    registry:set(flag, {})
+                    if self._isPriority and rerender then rerender() else syncRows() end
+                end)
+            end
+
+            local optsHolder = instance.create("Frame", {
+                Name = "OptionsList",
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                LayoutOrder = 3,
+                ZIndex = 65,
+                Parent = body,
+            })
+            optsHolder.ClipsDescendants = true
+            local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+
+            local function toggleOption(opt: string)
+                local cur = registry:get(flag)
+                local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
+                local existing = table.find(nextList, opt)
+                if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
+                registry:set(flag, nextList)
+                if self._isPriority and rerender then rerender() else syncRows() end
+            end
+
+            rerender = function()
+                if dragCleanup then dragCleanup(); dragCleanup = nil end
+                table.clear(dragStops)
+                table.clear(rowItems)
+                focusIdx = 0
+                for _, ch in ipairs(optsHolder:GetChildren()) do
+                    if ch:IsA("GuiObject") then ch:Destroy() end
+                end
+                local q = if filterBox then filterBox.Text:lower() else ""
+                local current = registry:get(flag)
+
+                local orderedOptions = {}
+                local priority = normalizePriority(current, self._options)
+                if self._isPriority then
+                    for _, opt in ipairs(priority) do table.insert(orderedOptions, opt) end
+                    for _, opt in ipairs(self._options) do if not table.find(priority, opt) then table.insert(orderedOptions, opt) end end
+                else orderedOptions = self._options end
+                for idx, opt in ipairs(orderedOptions) do
+                    if q == "" or opt:lower():find(q, 1, true) then
+                        local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
+                        local optBtn = instance.create("TextButton", {
+                            Name = "Opt_" .. tostring(idx),
+                            Text = "",
+                            AutoButtonColor = false,
+                            BackgroundColor3 = if selected then tb:get("selected") else tb:get("hover"),
+                            BackgroundTransparency = if selected then 0 else 1,
+                            Size = UDim2.new(1, 0, 0, rowH),
+                            LayoutOrder = idx,
+                            ZIndex = 66,
+                            Parent = optsHolder,
+                        }) :: TextButton
+                        instance.corner(optBtn, 6)
+                        instance.padding(optBtn, 0, 8, 0, 8)
+
+                        local showRadio = not self._isPriority and (resolved.indicator ~= "none" and resolved.indicator ~= false)
+                        local ringStroke: UIStroke? = nil
+                        local dot: Frame? = nil
+                        if showRadio then
+                            local _, st, d = buildRadioIndicator(optBtn, tb, selected, 67)
+                            ringStroke = st
+                            dot = d
+                        end
+
+                        local oLbl = instance.create("TextLabel", {
+                            Name = "OptLabel",
+                            Text = if self._isPriority and selected then tostring(table.find(priority, opt)) .. ". " .. opt else opt,
+                            Font = Enum.Font.Gotham,
+                            TextSize = 11,
+                            TextColor3 = if selected then tb:get("text") else tb:get("muted"),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            TextTruncate = Enum.TextTruncate.AtEnd,
+                            BackgroundTransparency = 1,
+                            Size = UDim2.new(1, if showRadio then -18 else 0, 1, 0),
+                            ZIndex = 67,
+                            Parent = optBtn,
+                        }) :: TextLabel
+
+                        table.insert(rowItems, { opt = opt, btn = optBtn, label = oLbl, ringStroke = ringStroke, dot = dot })
+                        local myVIdx = #rowItems
+
+                        optBtn.MouseEnter:Connect(function()
+                            focusIdx = myVIdx
+                            syncRows()
+                        end)
+                        optBtn.MouseLeave:Connect(function()
+                            if focusIdx == myVIdx then
+                                focusIdx = 0
+                                syncRows()
+                            end
+                        end)
+                        optBtn.MouseButton1Click:Connect(function()
+                            if self._isPriority and suppressClick then
+                                suppressClick = false
+                                return
+                            end
+                            toggleOption(opt)
+                        end)
+
+                        if self._isPriority then
+                            local dragConns: { RBXScriptConnection } = {}
+                            local dragging = false
+                            local moved = false
+                            local activeInput: InputObject? = nil
+                            local startY = 0
+                            local workingOrder: { string } = {}
+                            local manualLayout = false
+                            local targetPositions: { [TextButton]: UDim2 } = {}
+
+                            local function stopDrag()
+                                for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
+                                table.clear(dragConns)
+                                for _, item in ipairs(rowItems) do runtime.cancelTweens(item.btn, { Position = true }) end
+                                optsLayout.Parent = optsHolder
+                                manualLayout = false
+                                dragging = false
+                                activeInput = nil
+                            end
+
+                            local function updateRanks(order: { string })
+                                for _, item in ipairs(rowItems) do
+                                    local rank = table.find(order, item.opt)
+                                    item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
+                                end
+                            end
+
+                            local function beginDrag(input: InputObject)
+                                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                                local current = registry:get(flag)
+                                workingOrder = normalizePriority(current, self._options)
+                                if not table.find(workingOrder, opt) then return end
+                                table.clear(targetPositions)
+                                dragging = false
+                                moved = false
+                                activeInput = input
+                                startY = input.Position.Y
+
+                                local function finish()
+                                    if not activeInput then return end
+                                    local didMove = moved
+                                    stopDrag()
+                                    if didMove then
+                                        local committed = normalizePriority(workingOrder, self._options)
+                                        local existing = normalizePriority(registry:get(flag), self._options)
+                                        if table.concat(committed, "\0") ~= table.concat(existing, "\0") then
+                                            registry:set(flag, committed)
+                                        end
+                                    end
+                                end
+
+                                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(changed)
+                                    if not activeInput then return end
+                                    if changed.UserInputType ~= Enum.UserInputType.MouseMovement and changed ~= activeInput then return end
+                                    local y = changed.Position.Y
+                                    if not dragging and math.abs(y - startY) < 6 then return end
+                                    dragging = true
+                                    moved = true
+                                    suppressClick = true
+                                    if not manualLayout then
+                                        optsLayout.Parent = nil
+                                        manualLayout = true
+                                    end
+                                    local top = optsHolder.AbsolutePosition.Y
+                                    local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
+                                    local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
+                                    optBtn.Position = UDim2.fromOffset(0, clampedY - top)
+
+                                    local visibleSelected = {}
+                                    for _, item in ipairs(rowItems) do
+                                        if table.find(workingOrder, item.opt) then table.insert(visibleSelected, item.opt) end
+                                    end
+                                    local target = 1
+                                    for index, option in ipairs(visibleSelected) do
+                                        local item = nil
+                                        for _, candidate in ipairs(rowItems) do
+                                            if candidate.opt == option then item = candidate; break end
+                                        end
+                                        if item and item.btn ~= optBtn and clampedY > item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y * 0.5 then target = index + 1 end
+                                    end
+                                    local currentIndex = table.find(visibleSelected, opt)
+                                    if currentIndex and target ~= currentIndex then
+                                        table.remove(visibleSelected, currentIndex)
+                                        target = math.clamp(target, 1, #visibleSelected + 1)
+                                        table.insert(visibleSelected, target, opt)
+                                        local cursor = 0
+                                        for index, option in ipairs(workingOrder) do
+                                            if table.find(visibleSelected, option) then
+                                                cursor += 1
+                                                workingOrder[index] = visibleSelected[cursor]
+                                            end
+                                        end
+                                        updateRanks(workingOrder)
+                                        local orderedItems = {}
+                                        for _, option in ipairs(workingOrder) do
+                                            for _, item in ipairs(rowItems) do
+                                                if item.opt == option then table.insert(orderedItems, item); break end
+                                            end
+                                        end
+                                        for _, item in ipairs(rowItems) do
+                                            if not table.find(workingOrder, item.opt) then table.insert(orderedItems, item) end
+                                        end
+                                        for index, item in ipairs(orderedItems) do
+                                            item.btn.LayoutOrder = index
+                                            local targetPosition = UDim2.fromOffset(0, (index - 1) * (rowH + 2))
+                                            if item.btn ~= optBtn then
+                                                if targetPositions[item.btn] ~= targetPosition then
+                                                    targetPositions[item.btn] = targetPosition
+                                                    runtime.cancelTweens(item.btn, { Position = true })
+                                                    runtime.tween(item.btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPosition }, window._animations)
+                                                end
+                                            end
+                                        end
+                                    end
+                                end))
+                                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
+                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then
+                                        local wasDragging = dragging
+                                        if wasDragging then
+                                            local finalIndex = 1
+                                            local visibleRank = 0
+                                            for _, option in ipairs(workingOrder) do
+                                                for _, visibleItem in ipairs(rowItems) do
+                                                    if visibleItem.opt == option then
+                                                        visibleRank += 1
+                                                        if option == opt then finalIndex = visibleRank end
+                                                        break
+                                                    end
+                                                end
+                                            end
+                                            local snapPosition = UDim2.fromOffset(0, (finalIndex - 1) * (rowH + 2))
+                                            local committed = normalizePriority(workingOrder, self._options)
+                                            local existing = normalizePriority(registry:get(flag), self._options)
+                                            for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
+                                            table.clear(dragConns)
+                                            dragging = false
+                                            activeInput = nil
+                                            runtime.cancelTweens(optBtn, { Position = true })
+                                            local snap = runtime.tween(optBtn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = snapPosition }, window._animations)
+                                            local function finishLayout()
+                                                optsLayout.Parent = optsHolder
+                                                manualLayout = false
+                                                if table.concat(committed, "\0") ~= table.concat(existing, "\0") then registry:set(flag, committed) end
+                                            end
+                                            if snap then snap.Completed:Connect(finishLayout) else finishLayout() end
+                                        else
+                                            finish()
+                                        end
+                                    end
+                                end))
+                                table.insert(dragStops, stopDrag)
+                                dragCleanup = function()
+                                    for _, stop in ipairs(dragStops) do stop() end
+                                end
+                            end
+
+                            optBtn.InputBegan:Connect(function(input)
+                                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then beginDrag(input) end
+                            end)
+                        end
+                    end
+                end
+
+                if #rowItems == 0 then
+                    local empty = instance.create("TextLabel", {
+                        Name = "EmptyState",
+                        Text = "No matching options",
+                        Font = Enum.Font.Gotham,
+                        TextSize = 11,
+                        TextColor3 = tb:get("muted"),
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(1, 0, 0, rowH),
+                        ZIndex = 66,
+                        Parent = optsHolder,
+                    })
+                    instance.padding(empty, 0, 8, 0, 8)
+                end
+            end
+            self._rerenderPriority = rerender
+
+            if filterBox then
+                filterBox:GetPropertyChangedSignal("Text"):Connect(function() if rerender then rerender() end end)
+            end
+            if rerender then rerender() end
+
+            if not props.InlinePriority and resolved.keyboard ~= "none" and resolved.keyboard ~= false and runtime.UserInputService then
+                keyConn = runtime.UserInputService.InputBegan:Connect(function(input, processed)
+                    if not window._popover:CanInteract(body) then return end
+                    local owner = runtime.focusedBox()
+                    if owner and owner ~= filterBox then return end
+                    if owner and input.KeyCode == Enum.KeyCode.Escape then
+                        owner:ReleaseFocus()
+                        window._popover:CloseTop()
+                        return
+                    end
+                    if (processed and not owner) or (owner and input.KeyCode == Enum.KeyCode.Space) then return end
+                    if input.UserInputType ~= Enum.UserInputType.Keyboard or #rowItems == 0 then return end
+                    if input.KeyCode == Enum.KeyCode.Down then
+                        focusIdx = if focusIdx >= #rowItems then 1 else focusIdx + 1
+                        syncRows()
+                    elseif input.KeyCode == Enum.KeyCode.Up then
+                        focusIdx = if focusIdx <= 1 then #rowItems else focusIdx - 1
+                        syncRows()
+                    elseif (input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.Space) and focusIdx >= 1 and rowItems[focusIdx] then
+                        toggleOption(rowItems[focusIdx].opt)
+                    end
+                end)
+            end
+        end
+        if props.InlinePriority then
+            trigger.Visible=false
+            local body=instance.create("Frame",{Name="PriorityList",Size=UDim2.new(1,0,0,0),
+                AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Parent=rowMeta.controlSlot})
+            instance.list(body,{Padding=UDim.new(0,2)})
+            instance.own(body,cleanupMulti)
+            buildMulti(body)
+            return
+        end
+        window._popover:Open(props.Title or titleText, trigger, "multi_" .. flag, menuW, popH, buildMulti, cleanupMulti, {
+            hideHeader = true,
+            nested = isNestedInPopup,
+            hideScrollbar = (resolved.scrollbar == "none" or resolved.scrollbar == false),
+            dimTransparency = 0.82,
+            duration = dur,
+            animType = if isLegacy then "slide" else "scale",
+            scaleFade = not isLegacy,
+            easingStyle = easeStyle,
+            easingDirection = easeDir,
+            surfaceToken = if resolved.menuSurface == "match" then "panel" else "pop",
+            padding = padVal,
+            gap = menuGap,
+            placement = "adaptive_below",
+            cornerRadius = menuRadius,
+        })
+    end
+
+    self._open=openPopover
+    if props.InlinePriority then openPopover() else trigger.MouseButton1Click:Connect(openPopover) end
+
+    instance.own(row, registry:on(flag, function(val, old, meta)
+        paintTrigger()
+        if self._isPriority and self._rerenderPriority then self._rerenderPriority() end
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(row, tb:onChange(function()
+        paintTrigger()
+    end))
+
+    paintTrigger()
+    return self
+end
+
+-- Preserves still-valid selections when updating available options
+function dropdown:Refresh(newOptions: { string })
+    local popup = self._window._popover
+    if popup._anchor == self._trigger then popup:Close() end
+    self._options = table.clone(newOptions or {})
+    local reg = self._window._registry
+    local current = reg:get(self._flag)
+    local preserved: any
+    if self._isMulti then
+        preserved = {}
+        if typeof(current) == "table" then
+            for _, item in ipairs(current) do
+                if table.find(self._options, item) then
+                    table.insert(preserved, item)
+                end
+            end
+        end
+    else
+        if typeof(current) == "string" and current ~= "" and table.find(self._options, current) then
+            preserved = current
+        else
+            preserved = ""
+        end
+    end
+
+    if self._isPriority then preserved = normalizePriority(preserved, self._options) end
+
+    local spec = reg:getSpec(self._flag)
+    spec.options = self._options
+    if not spec.apiOwner then spec.default = if self._isMulti then {} else (self._options[1] or "") end
+    -- Validate against the new options while the previous value is still
+    -- observable. Re-registering first would swallow the change notification.
+    reg:set(self._flag, preserved)
+    if self._rerenderPriority then self._rerenderPriority() end
+end
+
+function dropdown:Set(val: any, silent: boolean?) self._window:Set(self._flag, if self._isPriority then normalizePriority(val, self._options) else val, silent) end
+function dropdown:Get(): any
+    local value = self._window._registry:get(self._flag)
+    return if self._isPriority then table.clone(normalizePriority(value, self._options)) else value
+end
+
+return dropdown
+end
+
+__getNode("src/components/selection/radioGroup")
+__modules["src/components/selection/radioGroup"] = function(script, require)
+local style = require(script.Parent.Parent.Parent.utility.style)
+-- src/components/selection/radioGroup.lua
+-- Single-select Radio Group (radius 6, hover token / dark brightness 40, gap 5)
+
+local utility = script.Parent.Parent.Parent.utility
+local runtime = require(utility.runtime)
+local instance = require(utility.instance)
+local componentRow = require(utility.componentRow)
+
+local radioGroup = {}
+radioGroup.__index = radioGroup
+
+local function normalizeOptions(raw: any): { { Id: string, Title: string } }
+    local out = {}
+    if typeof(raw) ~= "table" then return out end
+    for _, item in ipairs(raw) do
+        if typeof(item) == "string" then
+            table.insert(out, { Id = item, Title = item })
+        elseif typeof(item) == "table" and (item.Id or item.id) then
+            local id = tostring(item.Id or item.id)
+            table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+        end
+    end
+    return out
+end
+
+function radioGroup.new(parentGroup: any, props: { [string]: any }?)
+    local p = props or {}
+    local win = parentGroup._window
+    local tb = win._themeBinder
+    local reg = win._registry
+    local flag = p.Flag or p.flag or parentGroup:_widgetFlag("radioGroup", p)
+    local title = tostring(p.Title or p.title or "Radio Group")
+    local options = normalizeOptions(p.Options or p.options)
+    local allowNone = p.AllowNone == true or p.allowNone == true
+    local defaultVal = p.Default or p.default or (if not allowNone and options[1] then options[1].Id else nil)
+    local cb = p.Callback or p.callback
+
+    local optIds = {}
+    for _, o in ipairs(options) do table.insert(optIds, o.Id) end
+
+    reg:register({
+        flag = flag,
+        type = "radio",
+        normalize = function(v)
+            if allowNone and (v == nil or v == "") then return "" end
+            return if table.find(optIds, v) then v else optIds[1]
+        end,
+        default = defaultVal,
+        options = if #optIds > 0 then optIds else nil,
+        persist = p.Persist ~= false and p.persist ~= false,
+    })
+
+    local rowMeta = componentRow.create(win, parentGroup._container, p, {
+        flag = flag,
+        title = title,
+        stacked = true,
+        hideAccessories = p.HideAccessories == true,
+    })
+
+    local listFrame = instance.create("Frame", {
+        Name = "RadioOptions",
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Parent = rowMeta.controlSlot,
+    }) :: Frame
+    instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+
+    local buttons: { [string]: TextButton } = {}
+    local function paint(selectedId: any)
+        for id, btn in pairs(buttons) do
+            local isSel = (id == selectedId)
+            tb:bind(btn, "BackgroundColor3", if isSel then "selected" else "hover")
+            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if isSel then 0 else 0.32}, win._animations)
+            tb:bind(btn, "TextColor3", if isSel then "text" else "muted")
+        end
+    end
+
+    local function buildOptions()
+        for _, opt in ipairs(options) do
+            local btn = instance.create("TextButton", {
+                Name = "Radio_" .. opt.Id,
+                Size = UDim2.new(1, 0, 0, 26),
+                Text = opt.Title,
+                TextSize = style.Text.ComponentName,
+                AutoButtonColor = false,
+                BorderSizePixel = 0,
+                Parent = listFrame,
+            }) :: TextButton
+            instance.corner(btn, 6)
+            buttons[opt.Id] = btn
+            btn.MouseButton1Click:Connect(function()
+                if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
+                local cur = reg:get(flag)
+                if cur == opt.Id and allowNone then
+                    reg:set(flag, nil)
+                else
+                    reg:set(flag, opt.Id)
+                end
+            end)
+        end
+    end
+    buildOptions()
+
+    instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
+        paint(val)
+        if cb and not (meta and meta.silentCallback) then
+            pcall(cb, val, old)
+        end
+    end))
+    paint(reg:get(flag))
+
+    local self = setmetatable({
+        _flag = flag,
+        _row = rowMeta.row,
+        _window = win,
+        _options = options,
+    }, radioGroup)
+    self._rowMeta=rowMeta
+    function self:_replaceOptions(list)
+        for _,btn in pairs(buttons) do btn:Destroy() end
+        table.clear(buttons)
+        options=normalizeOptions(list)
+        table.clear(optIds)
+        for _,opt in ipairs(options) do table.insert(optIds,opt.Id) end
+        reg:getSpec(flag).options=optIds
+        self._options=options
+        buildOptions()
+        paint(reg:get(flag))
+    end
+    function self:Set(v: any, silent: boolean?) reg:set(flag, v, {silentCallback = silent}) end
+    function self:Get(): any return reg:get(flag) end
+    function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
+    function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
+    parentGroup:_registerElement(self, flag, title, "RadioGroup", p)
+    return self
+end
+
+return radioGroup
+end
+
+__getNode("src/components/selection/segmented")
+__modules["src/components/selection/segmented"] = function(script, require)
+-- src/components/selection/segmented.lua
+-- V18 inline Segmented pill switcher (sliding active pill) & Nested inline sub-tabs
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
 
 local segmented = {}
 segmented.__index = segmented
@@ -10385,26 +15198,29 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
     })
 
     local optionBtns: { TextButton } = {}
-    for i, opt in ipairs(options) do
-        local btn = instance.create("TextButton", {
-            Name = "Opt_" .. opt,
-            Text = opt,
-            Font = Enum.Font.GothamMedium,
-            TextSize = style.Text.ComponentName,
-            TextColor3 = tb:get("muted"),
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1 / count, 1),
-            Position = UDim2.fromScale((i - 1) / count, 0),
-            ZIndex = 4,
-            Parent = btnRow,
-        }) :: TextButton
-        optionBtns[i] = btn
-        btn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            registry:set(flag, opt)
-        end)
+    local function buildOptions()
+        for i, opt in ipairs(options) do
+            local btn = instance.create("TextButton", {
+                Name = "Opt_" .. opt,
+                Text = opt,
+                Font = Enum.Font.GothamMedium,
+                TextSize = style.Text.ComponentName,
+                TextColor3 = tb:get("muted"),
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(1 / count, 1),
+                Position = UDim2.fromScale((i - 1) / count, 0),
+                ZIndex = 4,
+                Parent = btnRow,
+            }) :: TextButton
+            optionBtns[i] = btn
+            btn.MouseButton1Click:Connect(function()
+                if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+                registry:set(flag, opt)
+            end)
+        end
     end
+    buildOptions()
 
     local self = setmetatable({
         _window = window,
@@ -10427,13 +15243,14 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
 
     local function updateVisual(val: string, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
+        pill.Visible = table.find(options,val)~=nil
         local idx = table.find(options, val) or 1
         local targetPos = UDim2.fromScale((idx - 1) / count, 0)
         pill.BackgroundColor3 = cs.resolveColor(tb, nil, "selectionChip", 0.04)
         runtime.tween(pill, tweenInfo, { Position = targetPos }, anim)
 
         for i, btn in ipairs(optionBtns) do
-            local isActive = (i == idx)
+            local isActive = pill.Visible and (i == idx)
             btn.Font = if isActive then Enum.Font.GothamMedium else Enum.Font.Gotham
             runtime.tween(btn, tweenInfo, {
                 TextColor3 = if isActive then tb:get("text") else tb:get("muted"),
@@ -10441,6 +15258,16 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    function self:_replaceOptions(list)
+        for _,btn in pairs(optionBtns) do btn:Destroy() end
+        table.clear(optionBtns)
+        options=list
+        count=math.max(1,#options)
+        pill.Size=UDim2.new(1/count,0,1,0)
+        registry:getSpec(flag).options=options
+        buildOptions()
+        updateVisual(registry:get(flag),false)
+    end
     instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
         updateVisual(val, not (meta and meta.silentCallback))
         if not (meta and meta.silentCallback) then
@@ -10575,8 +15402,15 @@ instance.own(holder, tb:onChange(function()
     }
 
     local groups = {}
+    nestedObj._groups=groups
     parentGroup._nestedGroups = parentGroup._nestedGroups or {}
+    function nestedObj:SelectTab(name)
+        assert(pages[name],"Unknown nested page: "..tostring(name))
+        selectSubTab(name,true)
+        return self:GetTab(name)
+    end
     function nestedObj:GetTab(name: string)
+        assert(not self._disposed,"Nested pages destroyed")
         if not pages[name] then name = tabsList[1] end
         if groups[name] then return groups[name] end
         local page = pages[name]
@@ -10586,7 +15420,7 @@ instance.own(holder, tb:onChange(function()
             _tab = parentGroup._tab,
             _window = window,
             _title = parentGroup._title,
-        }, { __index = parentGroup })
+        }, getmetatable(parentGroup))
         groups[name] = proxy
         table.insert(parentGroup._nestedGroups, proxy)
         return proxy
@@ -10605,16 +15439,640 @@ end
 return segmented
 end
 
-__getNode("src/components/settingsModal")
-__modules["src/components/settingsModal"] = function(script, require)
--- src/components/settingsModal.lua
--- SubUI V19 Component F — UI Settings overlay (320px, 344px height, Themes / UI Settings / Save Configs)
+__getNode("src/components/selection/toggle")
+__modules["src/components/selection/toggle"] = function(script, require)
+-- src/components/selection/toggle.lua
+-- SubUI V19 Toggle using shared componentRow (Name -> Favorite -> Settings -> 34x19 switch) & componentSettings popup
 
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
-local themes = require(script.Parent.Parent.themes)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+local componentRow = require(utility.componentRow)
+local componentSettings = require(script.Parent.Parent.settings.componentSettings)
+
+local toggle = {}
+toggle.__index = toggle
+
+-- Preserved contract markers for legacy settings overlay opt-in
+toggle.LegacySettingsDefaults = {
+    dimTransparency = 0.40,
+    duration = 0.10,
+    placement = "adaptive_right",
+    cornerRadius = 10,
+    nestedPrefix = "toggle_nested_",
+}
+
+function toggle.new(parentGroup: any, props: { [string]: any }?)
+    props = props or {}
+    local window = parentGroup._tab._window
+    local tb = window._themeBinder
+    local registry = window._registry
+    local resolved = cs.resolve(window, "toggle", props)
+
+    local flag = props.Flag or props.flag or (props.Name or props.name or "Toggle")
+    local titleText = props.Title or props.title or props.Name or props.name or "Toggle"
+    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
+    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
+    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
+    local descText = props.Description or props.description
+    local hasDesc = (not cs.isNone(resolved.description)) and typeof(descText) == "string" and descText ~= ""
+    local expandableDesc = hasDesc and resolved.description == "expandable"
+    local hasStatusDot = props.StatusDot == true or props.statusDot == true
+
+    registry:register({
+        persist = props.Persist ~= false and props.persist ~= false,
+        flag = flag,
+        type = "toggle",
+        default = defaultVal,
+    })
+
+    if settingsSpec ~= nil and settingsSpec ~= false then
+        componentSettings.registerItems(registry, flag, settingsSpec)
+    end
+
+    local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
+    local switchH = if resolved.size == "compact" then 17 elseif resolved.size == "large" then 21 else 19
+    local thumbD = if resolved.size == "compact" then 11 elseif resolved.size == "large" then 15 else 13
+    local thumbPad = math.floor((switchH - thumbD) / 2)
+    local tweenInfo = cs.makeTweenInfo(resolved)
+
+    local rowMeta = componentRow.create(window, parentGroup._container, props, {
+        flag = flag,
+        title = titleText,
+        hasSettings = hasSettings,
+        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        adaptiveField = false,
+    })
+
+    if hasStatusDot and rowMeta.addStatusDot then
+        rowMeta.addStatusDot()
+    end
+
+    local hitW = math.max(38, switchW + 4)
+    local hitH = math.max(24, switchH + 4)
+    rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
+
+    local switchHit = instance.create("TextButton", {
+        Name = "SwitchHit",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(hitW, hitH),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Parent = rowMeta.controlSlot,
+    }) :: TextButton
+
+    local switch = instance.create("Frame", {
+        Name = "Switch",
+        BackgroundColor3 = tb:get("input"),
+        Size = UDim2.fromOffset(switchW, switchH),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BorderSizePixel = 0,
+        Parent = switchHit,
+    }) :: Frame
+    instance.corner(switch, math.ceil(switchH / 2))
+
+    local knob = instance.create("Frame", {
+        Name = "Knob",
+        BackgroundColor3 = tb:get("text"),
+        Size = UDim2.fromOffset(thumbD, thumbD),
+        Position = UDim2.fromOffset(thumbPad, thumbPad),
+        BorderSizePixel = 0,
+        Parent = switch,
+    }) :: Frame
+    instance.corner(knob, math.ceil(thumbD / 2))
+
+    -- Expandable description beneath topRow
+    local expandBtn: TextButton? = nil
+    local expandIcon: GuiObject? = nil
+    local descClip: Frame? = nil
+    local descLabel: TextLabel? = nil
+    local descExpanded = not expandableDesc
+    local descToken = 0
+
+    if hasDesc then
+        local descSizePx = cs.resolveTextSize(resolved.descriptionSize, 10)
+        descClip = instance.create("Frame", {
+            Name = "DescriptionClip",
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = descExpanded,
+            LayoutOrder = 3,
+            Parent = rowMeta.row,
+        }) :: Frame
+
+        descLabel = instance.create("TextLabel", {
+            Name = "DescriptionText",
+            Text = tostring(descText),
+            Font = Enum.Font.Gotham,
+            TextSize = descSizePx,
+            LineHeight = 1.35,
+            TextColor3 = tb:get("muted"),
+            TextTransparency = if descExpanded then 0 else 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Parent = descClip,
+        }) :: TextLabel
+        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
+
+        local function measureDescHeight(): number
+            local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+            local bounds = runtime.getTextSize(tostring(props.Description or props.description or ""), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
+            return math.max(16, math.ceil(bounds.Y * 1.15) + 4)
+        end
+
+        if descExpanded and descClip then
+            descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
+        end
+
+        if expandableDesc and rowMeta.addHeaderButton then
+            local function toggleDesc()
+                if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
+                    return
+                end
+                descExpanded = not descExpanded
+                descToken += 1
+                local myToken = descToken
+                local anim = window._animations
+                if expandIcon then
+                    icons.setIcon(expandIcon, if descExpanded then "minus" else "plus")
+                end
+                if not descClip or not descLabel then return end
+                runtime.cancelTweens(descClip, { Size = true })
+                runtime.cancelTweens(descLabel, { TextTransparency = true })
+                if descExpanded then
+                    descClip.Visible = true
+                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
+                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
+                else
+                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
+                    if anim then
+                        runtime._afterMotion(descClip, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
+                            if descToken == myToken and not descExpanded and descClip and descClip.Parent then
+                                descClip.Visible = false
+                            end
+                        end)
+                    else
+                        descClip.Visible = false
+                    end
+                end
+            end
+            expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
+            expandIcon = expandBtn:FindFirstChild("Icon") :: GuiObject?
+        end
+    end
+
+    local self = setmetatable({
+        _window = window,
+        _parentGroup = parentGroup,
+        _flag = flag,
+        _title = titleText,
+        _row = rowMeta.row,
+        _rowMeta = rowMeta,
+        _switch = switchHit,
+        _switchTrack = switch,
+        _knob = knob,
+        _expandBtn = expandBtn,
+        _descLabel = descLabel,
+        _gearBtn = rowMeta.gearBtn,
+        _settingsSpec = settingsSpec,
+        _props = props,
+        _style = resolved,
+        _callback = props.Callback or props.callback or function() end,
+    }, toggle)
+
+    if rowMeta.gearBtn then
+        rowMeta.gearBtn.MouseButton1Click:Connect(function()
+            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+            self:_openSettings()
+        end)
+    end
+
+    local function resolveSwitchPalette(val: boolean): (Color3, Color3)
+        local isLight = cs.isLightTheme(tb)
+        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "hover", 0.06)
+        local onTrack = if resolved.contrast == "high"
+            then tb:get("accent")
+            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.14 else 0.18)
+        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if isLight then "main" else "text", 0)
+        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, if isLight then "main" else "text", if isLight then 0 else -0.22)
+        return if val then onTrack else offTrack, if val then thumbOn else thumbOff
+    end
+
+    local function updateVisual(val: boolean, animate: boolean?)
+        local anim = if animate ~= nil then (animate and window._animations) else false
+        local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
+        local targetBg, targetKnob = resolveSwitchPalette(val)
+
+        runtime.tween(knob, runtime.Presets.Toggle, {
+            Position = UDim2.fromOffset(targetX, thumbPad),
+            BackgroundColor3 = targetKnob,
+        }, anim)
+        runtime.tween(switch, tweenInfo, {
+            BackgroundColor3 = targetBg,
+        }, anim)
+        if hasStatusDot and rowMeta.setStatusActive then
+            rowMeta.setStatusActive(val)
+            if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
+                parentGroup._tab._category._syncActiveDot()
+            end
+        end
+    end
+
+    switchHit.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
+            return
+        end
+        registry:set(flag, not registry:get(flag))
+    end)
+
+    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
+        updateVisual(val, not (meta and meta.silentCallback))
+        if not (meta and meta.silentCallback) then
+            pcall(self._callback, val, old)
+        end
+    end))
+
+    instance.own(rowMeta.row, tb:onChange(function()
+        updateVisual(registry:get(flag), false)
+    end))
+
+    updateVisual(registry:get(flag), false)
+    return self
+end
+
+function toggle:_openSettings()
+    if not self._settingsSpec then return end
+    local anchor: GuiObject = self._gearBtn or self._row
+    componentSettings.open(
+        self._window,
+        anchor,
+        self._flag,
+        self._title or self._flag,
+        self._settingsSpec,
+        if self._rowMeta and self._rowMeta.setSettingsActive then self._rowMeta.setSettingsActive else nil
+    )
+end
+
+function toggle:Set(val: boolean, silent: boolean?)
+    self._window:Set(self._flag, val, silent)
+end
+
+function toggle:Get(): boolean
+    return self._window._registry:get(self._flag)
+end
+
+return toggle
+end
+
+__getNode("src/components/settings/componentSettings")
+__modules["src/components/settings/componentSettings"] = function(script, require)
+-- src/components/settings/componentSettings.lua
+-- Reusable Component Settings floating popup (280px, 12px corners, plain header, scrolling content, text-only Reset defaults / Done footer, icon-free reset confirm)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local style = require(utility.style)
+local cs = require(utility.componentStyle)
+
+local componentSettings = {}
+
+function componentSettings.registerItems(registry: any, parentFlag: string, settingsSpec: any): { any }
+    if settingsSpec == nil or settingsSpec == false then
+        return {}
+    end
+    local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
+    local subItems: { any } = specTbl.Controls or specTbl.controls or {
+        { type = "dropdown", flag = parentFlag .. "_mode", title = "Mode", default = "Standard", options = { "Standard", "Fast", "Safe" } },
+        { type = "slider", flag = parentFlag .. "_adj", title = "Adjustment", default = 50, min = 0, max = 100, step = 1, unit = "%" },
+        { type = "checkbox", flag = parentFlag .. "_extra", title = "Additional option", default = false },
+    }
+    for _, item in ipairs(subItems) do
+        local subFlag = item.Flag or item.flag or (parentFlag .. "_" .. tostring(item.Title or item.title or "opt"))
+        local kind = string.lower(tostring(item.type or item.Type or "toggle"))
+        if kind == "segmented" or kind == "dropdown" then
+            local opts = item.options or item.Options or { "Standard", "Fast" }
+            registry:register({
+                flag = subFlag,
+                type = "select",
+                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
+                options = opts,
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
+            })
+        elseif kind == "slider" or kind == "number" or kind == "stepper" then
+            registry:register({
+                flag = subFlag,
+                type = if kind == "slider" then "range" else kind,
+                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else (item.min or item.Min or 0),
+                min = item.min or item.Min or 0,
+                max = item.max or item.Max or 100,
+                step = item.step or item.Step or 1,
+                unit = item.unit or item.Unit or "",
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
+            })
+        elseif kind == "keybind" or kind == "key" then
+            registry:register({
+                flag = subFlag,
+                type = "key",
+                default = item.default or item.Default or { key = "", mode = "Press" },
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
+            })
+        elseif kind == "color" or kind == "colorpicker" then
+            registry:register({
+                flag = subFlag,
+                type = "color",
+                default = item.default or item.Default or "#bbbbbb",
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
+            })
+        elseif kind == "input" or kind == "textbox" or kind == "text" then
+            registry:register({
+                flag = subFlag,
+                type = "text",
+                default = item.default or item.Default or "",
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
+            })
+        elseif kind ~= "button" then
+            registry:register({
+                flag = subFlag,
+                type = if kind == "toggle" then "toggle" else "check",
+                default = (item.default == true or item.Default == true),
+                persist = if item.Persist ~= nil then item.Persist else item.persist,
+            })
+        end
+    end
+    return subItems
+end
+
+function componentSettings.open(
+    window: any,
+    anchor: GuiObject,
+    parentFlag: string,
+    parentTitle: string,
+    settingsSpec: any,
+    onActiveChanged: ((active: boolean) -> ())?
+)
+    if not settingsSpec then return end
+    local tb = window._themeBinder
+    local reg = window._registry
+    local specTbl = if typeof(settingsSpec) == "table" then settingsSpec else {}
+    local title = specTbl.Title or specTbl.title or (parentTitle .. " settings")
+    local items = componentSettings.registerItems(reg, parentFlag, settingsSpec)
+
+    -- Lazy-load component constructors to avoid circular module load
+    local componentsFolder = script.Parent.Parent
+    local toggle = require(componentsFolder.selection.toggle)
+    local slider = require(componentsFolder.numeric.slider)
+    local dropdown = require(componentsFolder.selection.dropdown)
+    local inputCtrl = require(componentsFolder.inputs.input)
+    local button = require(componentsFolder.actions.button)
+    local keybind = require(componentsFolder.inputs.keybind)
+    local colorpicker = require(componentsFolder.inputs.colorpicker)
+    local checkbox = require(componentsFolder.selection.checkbox)
+    local segmented = require(componentsFolder.selection.segmented)
+
+    if onActiveChanged then
+        pcall(onActiveChanged, true)
+    end
+
+    local padVal = 10
+    local headerH = 18
+    local footerH = 22
+    local contentGap = 4
+    local estContentH = math.max(32, #items * 34)
+    local maxAvailH = math.max(160, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
+    local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
+
+    local function onPopupClosed()
+        if onActiveChanged then
+            pcall(onActiveChanged, false)
+        end
+    end
+
+    window._popover:Open(title, anchor, "comp_settings_" .. parentFlag, style.Layout.SettingsPopupWidth, totalH, function(body: Frame)
+        -- 1. Plain left-aligned header (no leading icon, no close icon, no separator)
+        local headerLbl = instance.create("TextLabel", {
+            Name = "SettingsTitle",
+            Text = title,
+            Font = Enum.Font.GothamBold,
+            TextSize = style.Text.PopupTitle,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, headerH),
+            LayoutOrder = 1,
+            ZIndex = 65,
+            Parent = body,
+        }) :: TextLabel
+        tb:bind(headerLbl, "TextColor3", "text")
+
+        -- 2. Scrolling content area (stays inside title + footer)
+        local scrollH = math.max(36, totalH - (padVal * 2 + headerH + footerH + contentGap * 2))
+        local scrollContent = instance.create("ScrollingFrame", {
+            Name = "SettingsScroll",
+            Size = UDim2.new(1, 0, 0, scrollH),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 0,
+            ScrollBarImageTransparency = 1,
+            TopImage = "",
+            MidImage = "",
+            BottomImage = "",
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            LayoutOrder = 2,
+            ZIndex = 65,
+            Parent = body,
+        }) :: ScrollingFrame
+        tb:bind(scrollContent, "ScrollBarImageColor3", "muted")
+        local scrollList = instance.list(scrollContent, { Padding = UDim.new(0, contentGap) })
+
+        local proxyGroup = {
+            _container = scrollContent,
+            _tab = { _window = window },
+            _window = window,
+            _title = title,
+            _isSettingsPopup = true,
+        }
+
+        for _, item in ipairs(items) do
+            local subFlag = item.Flag or item.flag or (parentFlag .. "_" .. tostring(item.Title or item.title or "opt"))
+            local kind = string.lower(tostring(item.type or item.Type or "toggle"))
+            local subProps: { [string]: any } = {
+                Flag = subFlag,
+                Title = item.Title or item.title or "Setting",
+                Default = if item.default ~= nil then item.default else item.Default,
+                Options = item.options or item.Options,
+                Min = item.min or item.Min,
+                Max = item.max or item.Max,
+                Step = item.step or item.Step,
+                Unit = item.unit or item.Unit,
+                Callback = item.callback or item.Callback,
+                ButtonText = item.buttonText or item.ButtonText,
+                Placeholder = item.placeholder or item.Placeholder,
+                HideAccessories = true,
+                HoverSurface = false,
+                Inline = true,
+                Compact = true,
+                SettingsField = true,
+                StyleOverrides = {
+                    width = style.Layout.SettingsFieldScale,
+                    desc = "none",
+                    description = "none",
+                },
+            }
+
+            if kind == "dropdown" or kind == "multi" or kind == "segmented" then
+                subProps.Multi = (kind == "multi")
+                dropdown.new(proxyGroup, subProps)
+            elseif kind == "slider" then
+                slider.new(proxyGroup, subProps)
+            elseif kind == "number" or kind == "stepper" or kind == "input" or kind == "textbox" or kind == "text" then
+                subProps.Mode = if kind == "number" or kind == "stepper" then kind else "text"
+                inputCtrl.new(proxyGroup, subProps)
+            elseif kind == "button" then
+                button.new(proxyGroup, subProps)
+            elseif kind == "keybind" or kind == "key" then
+                keybind.new(proxyGroup, subProps)
+            elseif kind == "color" or kind == "colorpicker" then
+                colorpicker.new(proxyGroup, subProps)
+            elseif kind == "toggle" then
+                toggle.new(proxyGroup, subProps)
+            else
+                checkbox.new(proxyGroup, subProps)
+            end
+        end
+
+        -- 3. Text-only footer (no divider, no filled button backgrounds at rest)
+        local foot = instance.create("Frame", {
+            Name = "SettingsFooter",
+            Size = UDim2.new(1, 0, 0, footerH),
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            ZIndex = 65,
+            Parent = body,
+        }) :: Frame
+
+        local resetBtn = instance.create("TextButton", {
+            Name = "ResetDefaultsBtn",
+            Text = "Reset",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.ComponentName,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(96, footerH),
+            Position = UDim2.fromOffset(0, 0),
+            ZIndex = 66,
+            Parent = foot,
+        }) :: TextButton
+        resetBtn.MouseEnter:Connect(function()
+            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
+        end)
+        resetBtn.MouseLeave:Connect(function()
+            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("muted") }, window._animations)
+        end)
+
+        local doneBtn = instance.create("TextButton", {
+            Name = "DoneBtn",
+            Text = "Done",
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.ComponentName,
+            TextColor3 = tb:get("text"),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(56, footerH),
+            Position = UDim2.new(1, -56, 0, 0),
+            ZIndex = 66,
+            Parent = foot,
+        }) :: TextButton
+        doneBtn.MouseEnter:Connect(function()
+            runtime.tween(doneBtn, runtime.Presets.Component, {
+                TextColor3 = cs.shiftColor(tb:get("text"), 0.25, cs.isLightTheme(tb)),
+            }, window._animations)
+        end)
+        doneBtn.MouseLeave:Connect(function()
+            runtime.tween(doneBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
+        end)
+
+        doneBtn.MouseButton1Click:Connect(function()
+            window._popover:Close()
+        end)
+
+        resetBtn.MouseButton1Click:Connect(function()
+            window._popover:ConfirmTextOnly(
+                "Reset defaults",
+                "Restore this component's settings to their default values?",
+                function()
+                    for _, item in ipairs(items) do
+                        local subFlag = item.Flag or item.flag or (parentFlag .. "_" .. tostring(item.Title or item.title or "opt"))
+                        reg:reset(subFlag)
+                    end
+                    if specTbl.ResetPrimary == true then
+                        reg:reset(parentFlag)
+                    end
+                end,
+                nil,
+                { ConfirmText = "Reset", CancelText = "Cancel" }
+            )
+        end)
+
+        -- Sync scroll frame height to measured content when AutomaticSize updates
+        local function syncMeasuredHeight()
+            local cH = scrollList.AbsoluteContentSize.Y
+            if cH > 0 then
+                local nextScrollH = math.min(maxAvailH - (padVal * 2 + headerH + footerH + contentGap * 2), math.max(36, cH))
+                scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)
+                window._popover:ResizeHeight(padVal * 2 + headerH + footerH + contentGap * 2 + nextScrollH)
+            end
+        end
+        instance.own(scrollContent, scrollList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncMeasuredHeight))
+    end, onPopupClosed, {
+        hideHeader = true,
+        hideScrollbar = true,
+        rawBody = true,
+        dimTransparency = 0.65,
+        duration = 0.44,
+        animType = "scale",
+        scaleFade = true,
+        easingStyle = Enum.EasingStyle.Sine,
+        easingDirection = Enum.EasingDirection.InOut,
+        surfaceToken = "pop",
+        padding = padVal,
+        gap = 6,
+        placement = "right_aligned",
+        cornerRadius = style.Radii.SettingsPopup,
+    })
+end
+
+return componentSettings
+end
+
+__getNode("src/components/settings/settingsModal")
+__modules["src/components/settings/settingsModal"] = function(script, require)
+-- src/components/settings/settingsModal.lua
+-- SubUI V19 Component F — UI Settings overlay (320px, 344px height, Themes / UI Settings / Save Configs)
+
+local utility = script.Parent.Parent.Parent.utility
+local instance = require(utility.instance)
+local runtime = require(utility.runtime)
+local icons = require(utility.icons)
+local themes = require(script.Parent.Parent.Parent.themes)
 
 local settingsModal = {}
 
@@ -11125,6 +16583,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local syncCollapse = addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
         local syncAnim = addInPlaceSwitch("Animations", function() return win._animations end, function(v)
             win._animations = v
+            runtime._setMotion(v)
             if win._configManager then win._configManager:MarkDirty() end
         end)
         local syncTouch = addInPlaceSwitch("Touch targets", function() return win._touch end, function(v) win:SetTouch(v) end)
@@ -12057,6 +17516,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     win:SetCollapsed(false)
                     win:SetTouch(false)
                     win._animations = true
+                    runtime._setMotion(true)
                     syncAllUiSettings(true)
                 end
                 win:Notify("Defaults restored")
@@ -12094,1353 +17554,12 @@ end
 return settingsModal
 end
 
-__getNode("src/components/slider")
-__modules["src/components/slider"] = function(script, require)
--- src/components/slider.lua
--- SubUI V19 stacked Slider using shared componentRow (Row 1: Name -> Favorite -> Settings; Row 2: Track + 8px + Numeric Input)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local units = require(utility.units)
-local componentSettings = require(script.Parent.componentSettings)
-
-local slider = {}
-slider.__index = slider
-
-local function formatNumber(v: number, decimals: number): string
-    if decimals <= 0 then
-        return tostring(math.round(v))
-    end
-    local formatted = string.format("%." .. tostring(decimals) .. "f", v)
-    formatted = formatted:gsub("(%..-)0+$", "%1"):gsub("%.$", "")
-    return formatted
-end
-
-local function inferDecimals(step: number, precisionProp: any): number
-    if typeof(precisionProp) == "number" then
-        return math.max(0, math.floor(precisionProp))
-    end
-    if precisionProp == "integer" then
-        return 0
-    end
-    if step > 0 and step < 1 then
-        local s = tostring(step)
-        local dot = s:find(".", 1, true)
-        if dot then
-            return math.min(4, #s - dot)
-        end
-    end
-    return 0
-end
-
-function slider.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "slider", props)
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "Slider")
-    local titleText = props.Title or props.title or props.Name or props.name or "Slider"
-    local min = tonumber(props.Min or props.min) or 0
-    local max = tonumber(props.Max or props.max) or 100
-    if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
-    if step <= 0 then step = 0 end
-    local unit = props.Unit or props.unit or ""
-    local showSuffix = (not cs.isNone(resolved.suffix)) and unit ~= ""
-    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local descText = props.Description or props.description
-    local hasDesc = (not cs.isNone(resolved.desc)) and typeof(descText) == "string" and descText ~= ""
-    local explicitPrec = if props.Precision ~= nil then props.Precision elseif props.precision ~= nil then props.precision else resolved.precision
-    local decimals = if step > 0 and step < 1 and props.Precision == nil and props.precision == nil
-        then inferDecimals(step, "auto")
-        else inferDecimals(step, explicitPrec)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = "range",
-        default = defaultVal,
-        min = min,
-        max = max,
-        step = step,
-        unit = unit,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        stacked = true,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        adaptiveField = false,
-    })
-
-    local showValueInput = not cs.isNone(resolved.value)
-    local unitW = if showSuffix then math.max(14, #unit * 7) else 0
-    local baseNumW = if showSuffix then 56 else 42
-    local trackHeight = if resolved.track == "thin" then 3 elseif resolved.track == "thick" then 7 else 5
-    local thumbD = if resolved.thumb == "small" then 12 elseif resolved.thumb == "standard" then 14 else 16
-    local halfThumb = math.ceil(thumbD / 2)
-
-    local trackRow = instance.create("Frame", {
-        Name = "TrackRow",
-        Size = UDim2.new(1, 0, 0, 24),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = rowMeta.controlSlot,
-    }) :: Frame
-
-    local numBox: Frame? = nil
-    local valueInput: TextBox? = nil
-    local currentNumW = if showValueInput then baseNumW else 0
-
-    local track = instance.create("TextButton", {
-        Name = "Track",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 1, 0),
-        Position = UDim2.fromOffset(0, 0),
-        Parent = trackRow,
-    }) :: TextButton
-
-    local rail = instance.create("Frame", {
-        Name = "Rail",
-        Position = UDim2.new(0, halfThumb, 0.5, -math.floor(trackHeight / 2)),
-        Size = UDim2.new(1, -(halfThumb * 2), 0, trackHeight),
-        BackgroundColor3 = tb:get("rail"),
-        BorderSizePixel = 0,
-        Parent = track,
-    }) :: Frame
-    instance.corner(rail, if resolved.trackRadius == "none" then 0 else math.ceil(trackHeight / 2))
-
-    local fill = instance.create("Frame", {
-        Name = "Fill",
-        BackgroundColor3 = tb:get("muted"),
-        BorderSizePixel = 0,
-        Size = UDim2.new(0, 0, 1, 0),
-        Parent = rail,
-    }) :: Frame
-    instance.corner(fill, if resolved.trackRadius == "none" then 0 else math.ceil(trackHeight / 2))
-
-    local handle = instance.create("Frame", {
-        Name = "Handle",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.fromOffset(thumbD, thumbD),
-        BackgroundColor3 = tb:get("text"),
-        BorderSizePixel = 0,
-        ZIndex = 3,
-        Parent = rail,
-    }) :: Frame
-    instance.corner(handle, halfThumb)
-
-    if showValueInput then
-        numBox = instance.create("Frame", {
-            Name = "NumBox",
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(currentNumW, 24),
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, 0, 0.5, 0),
-            Parent = trackRow,
-        }) :: Frame
-        instance.corner(numBox :: Frame, cs.resolveRadius(resolved.radius, style.Radii.Input))
-        instance.padding(numBox :: Frame, 0, 6, 0, 6)
-        tb:bind(numBox :: Frame, "BackgroundColor3", "input")
-
-        valueInput = instance.create("TextBox", {
-            Name = "ValueInput",
-            Text = formatNumber(tonumber(registry:get(flag)) or min, decimals),
-            TextColor3 = tb:get("text"),
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            TextXAlignment = if showSuffix then Enum.TextXAlignment.Right else Enum.TextXAlignment.Center,
-            ClearTextOnFocus = false,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, -unitW, 1, 0),
-            Parent = numBox,
-        }) :: TextBox
-        tb:bind(valueInput :: TextBox, "TextColor3", "text")
-
-        if showSuffix then
-            local unitLbl = instance.create("TextLabel", {
-                Name = "Unit",
-                Text = unit,
-                Font = Enum.Font.Gotham,
-                TextSize = style.Text.Description,
-                TextColor3 = tb:get("muted"),
-                TextXAlignment = Enum.TextXAlignment.Right,
-                BackgroundTransparency = 1,
-                Position = UDim2.new(1, -unitW, 0, 0),
-                Size = UDim2.new(0, unitW, 1, 0),
-                Parent = numBox,
-            })
-            tb:bind(unitLbl, "TextColor3", "muted")
-        end
-    end
-
-    -- Hover-revealed Reset button in header
-    local resetBtn: TextButton? = nil
-    local resetIcon: GuiObject? = nil
-    if not cs.isNone(resolved.reset) and rowMeta.addHeaderButton then
-        resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function()
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            registry:reset(flag)
-        end)
-        resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
-    end
-
-    -- Hover-revealed Min/Max Limits
-    local showLimits = not cs.isNone(resolved.limits)
-    local limitsRow: Frame? = nil
-    local minLbl: TextLabel? = nil
-    local maxLbl: TextLabel? = nil
-    if showLimits then
-        local alwaysLimits = (resolved.limits == "always")
-        limitsRow = instance.create("Frame", {
-            Name = "LimitsRow",
-            Size = UDim2.new(1, if showValueInput then -(currentNumW + 8) else 0, 0, if alwaysLimits then 13 else 0),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Visible = alwaysLimits,
-            LayoutOrder = 3,
-            Parent = rowMeta.row,
-        }) :: Frame
-
-        minLbl = instance.create("TextLabel", {
-            Name = "MinLimit",
-            Text = formatNumber(min, decimals),
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
-            TextColor3 = tb:get("muted"),
-            TextTransparency = if alwaysLimits then 0.15 else 1,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(halfThumb, 0),
-            Size = UDim2.new(0.5, -halfThumb, 1, 0),
-            Parent = limitsRow,
-        }) :: TextLabel
-        tb:bind(minLbl :: TextLabel, "TextColor3", "muted")
-
-        maxLbl = instance.create("TextLabel", {
-            Name = "MaxLimit",
-            Text = formatNumber(max, decimals),
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
-            TextColor3 = tb:get("muted"),
-            TextTransparency = if alwaysLimits then 0.15 else 1,
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Position = UDim2.fromScale(0.5, 0),
-            Size = UDim2.new(0.5, -halfThumb, 1, 0),
-            Parent = limitsRow,
-        }) :: TextLabel
-        tb:bind(maxLbl :: TextLabel, "TextColor3", "muted")
-    end
-
-    -- Hover-revealed Description
-    local descClip: Frame? = nil
-    local descLabel: TextLabel? = nil
-    if hasDesc then
-        local alwaysDesc = (resolved.desc == "always")
-        local descSizePx = cs.resolveTextSize(resolved.descSize, 10)
-        descClip = instance.create("Frame", {
-            Name = "DescriptionClip",
-            Size = UDim2.new(1, 0, 0, 0),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Visible = alwaysDesc,
-            LayoutOrder = 4,
-            Parent = rowMeta.row,
-        }) :: Frame
-        descLabel = instance.create("TextLabel", {
-            Name = "DescriptionText",
-            Text = tostring(descText),
-            Font = Enum.Font.Gotham,
-            TextSize = descSizePx,
-            LineHeight = 1.35,
-            TextColor3 = tb:get("muted"),
-            TextTransparency = if alwaysDesc then 0 else 1,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = descClip,
-        }) :: TextLabel
-        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
-        if alwaysDesc and descClip then
-            local b = runtime.getTextSize(tostring(descText), descSizePx, Enum.Font.Gotham, Vector2.new(220, 1000))
-            descClip.Size = UDim2.new(1, 0, 0, math.max(14, math.ceil(b.Y * 1.15) + 4))
-        end
-    end
-
-    local self = setmetatable({
-        _window = window,
-        _flag = flag,
-        _title = titleText,
-        _row = rowMeta.row,
-        _rowMeta = rowMeta,
-        _head = rowMeta.topRow,
-        _rail = rail,
-        _fill = fill,
-        _handle = handle,
-        _valueInput = valueInput,
-        _resetBtn = resetBtn,
-        _limitsRow = limitsRow,
-        _descLabel = descLabel,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _min = min,
-        _max = max,
-        _step = step,
-        _unit = unit,
-        _decimals = decimals,
-        _style = resolved,
-        _props = props,
-        _callback = props.Callback or props.callback or function() end,
-    }, slider)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            componentSettings.open(
-                window,
-                rowMeta.gearBtn :: TextButton,
-                flag,
-                titleText,
-                settingsSpec,
-                rowMeta.setSettingsActive
-            )
-        end)
-    end
-
-    local uis = runtime.UserInputService
-    local dragging = false
-    local rowHovered = false
-    local inputFocused = false
-    local syncingInput = false
-    local hoverToken = 0
-    local activeInput: InputObject? = nil
-    local grabOffset = 0
-    local dragConns: { RBXScriptConnection } = {}
-
-    local function paintPalette(animated: boolean)
-        local isLight = cs.isLightTheme(tb)
-        local railCol = cs.resolveColor(tb, resolved.railColor, "rail", 0)
-        local fillCol = cs.resolveColor(tb, resolved.fillColor, "muted", if isLight then -0.08 else -0.05)
-        local restThumb = cs.resolveColor(tb, resolved.thumbColorOverride, "text", if isLight then 0.08 else -0.06)
-        local brightThumb = if dragging and resolved.press == "bright"
-            then (if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255))
-            else restThumb
-
-        rail.BackgroundColor3 = railCol
-        fill.BackgroundColor3 = fillCol
-        runtime.tween(handle, tweenInfo, { BackgroundColor3 = brightThumb }, animated and window._animations)
-    end
-
-    local function updateHoverAccessories(animated: boolean)
-        local reveal = rowHovered or inputFocused or dragging
-        hoverToken += 1
-        local myToken = hoverToken
-        local anim = animated and window._animations
-        local dur = cs.resolveDuration(resolved)
-
-        if resetBtn and resetIcon and resolved.reset == "hover" then
-            if reveal then
-                resetBtn.Visible = true
-                runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 0.15 }, anim)
-            else
-                runtime.tween(resetIcon, tweenInfo, { ImageTransparency = 1 }, anim)
-                if anim then
-                    runtime._afterMotion(resetBtn, runtime.adaptDuration(dur), function()
-                        if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and resetBtn and resetBtn.Parent then
-                            resetBtn.Visible = false
-                        end
-                    end)
-                else
-                    resetBtn.Visible = false
-                end
-            end
-        end
-
-        if limitsRow and minLbl and maxLbl and resolved.limits == "hover" then
-            runtime.cancelTweens(limitsRow, { Size = true })
-            local wOff = if showValueInput then -(currentNumW + 8) else 0
-            if reveal then
-                limitsRow.Visible = true
-                runtime.tween(limitsRow, tweenInfo, { Size = UDim2.new(1, wOff, 0, 13) }, anim)
-                runtime.tween(minLbl, tweenInfo, { TextTransparency = 0.15 }, anim)
-                runtime.tween(maxLbl, tweenInfo, { TextTransparency = 0.15 }, anim)
-            else
-                runtime.tween(limitsRow, tweenInfo, { Size = UDim2.new(1, wOff, 0, 0) }, anim)
-                runtime.tween(minLbl, tweenInfo, { TextTransparency = 1 }, anim)
-                runtime.tween(maxLbl, tweenInfo, { TextTransparency = 1 }, anim)
-                if anim then
-                    runtime._afterMotion(limitsRow, runtime.adaptDuration(dur), function()
-                        if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and limitsRow and limitsRow.Parent then
-                            limitsRow.Visible = false
-                        end
-                    end)
-                else
-                    limitsRow.Visible = false
-                end
-            end
-        end
-
-        if descClip and descLabel and resolved.desc == "hover" then
-            runtime.cancelTweens(descClip, { Size = true })
-            runtime.cancelTweens(descLabel, { TextTransparency = true })
-            if reveal then
-                local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
-                local b = runtime.getTextSize(tostring(descText), descLabel.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
-                local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
-                descClip.Visible = true
-                runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
-                runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
-            else
-                runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
-                if anim then
-                    runtime._afterMotion(descClip, runtime.adaptDuration(dur), function()
-                        if hoverToken == myToken and not (rowHovered or inputFocused or dragging) and descClip and descClip.Parent then
-                            descClip.Visible = false
-                        end
-                    end)
-                else
-                    descClip.Visible = false
-                end
-            end
-        end
-    end
-
-    local function updateDisplay(v: number, animated: boolean?)
-        local span = math.max(1e-6, max - min)
-        local pct = math.clamp((v - min) / span, 0, 1)
-        if not dragging and animated and window._animations then
-            runtime.tween(fill, runtime.Presets.Slider, { Size = UDim2.new(pct, 0, 1, 0) }, true)
-            runtime.tween(handle, runtime.Presets.Slider, { Position = UDim2.fromScale(pct, 0.5) }, true)
-        else
-            runtime.cancelTweens(fill, { Size = true })
-            runtime.cancelTweens(handle, { Position = true })
-            fill.Size = UDim2.new(pct, 0, 1, 0)
-            handle.Position = UDim2.fromScale(pct, 0.5)
-        end
-        if valueInput and numBox then
-            local formatted = formatNumber(v, decimals)
-            syncingInput = true
-            valueInput.Text = formatted
-            syncingInput = false
-            local neededW = math.max(baseNumW, (#formatted * 7) + unitW + 14)
-            if neededW ~= currentNumW then
-                currentNumW = math.min(96, neededW)
-                numBox.Size = UDim2.fromOffset(currentNumW, 24)
-                track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
-            end
-        end
-    end
-
-    local function snapVal(raw: number): number
-        local snapped: number
-        if step > 0 then
-            snapped = min + math.round((raw - min) / step) * step
-        elseif decimals == 0 then
-            snapped = math.round(raw)
-        else
-            local mult = 10 ^ decimals
-            snapped = math.round(raw * mult) / mult
-        end
-        return math.clamp(snapped, min, max)
-    end
-
-    local function stopDrag()
-        if not dragging then return end
-        dragging = false
-        activeInput = nil
-        grabOffset = 0
-        for _, c in ipairs(dragConns) do
-            pcall(function() c:Disconnect() end)
-        end
-        table.clear(dragConns)
-        paintPalette(true)
-        updateHoverAccessories(true)
-    end
-
-    local setFromX = runtime.frameThrottle(function(x: number)
-        if not dragging or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        local absX = rail.AbsolutePosition.X
-        local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
-        registry:set(flag, snapVal(min + pct * (max - min)))
-    end)
-
-    track.InputBegan:Connect(function(input)
-        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            stopDrag()
-            local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
-            grabOffset = if math.abs(input.Position.X - handleCenterX) <= halfThumb then (input.Position.X - handleCenterX) else 0
-            dragging = true
-            activeInput = input
-            paintPalette(true)
-            updateHoverAccessories(true)
-            setFromX(input.Position.X)
-            if uis then
-                table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
-                    if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopDrag()
-                    end
-                end))
-                table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
-                    if not dragging then return end
-                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
-                        setFromX(chgInp.Position.X)
-                    end
-                end))
-                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
-                    table.insert(dragConns, uis.WindowFocusReleased:Connect(stopDrag))
-                end
-            end
-        end
-    end)
-
-    instance.own(rowMeta.row, stopDrag)
-
-    rowMeta.row.MouseEnter:Connect(function()
-        rowHovered = true
-        updateHoverAccessories(true)
-    end)
-    rowMeta.row.MouseLeave:Connect(function()
-        rowHovered = false
-        updateHoverAccessories(true)
-    end)
-
-    if valueInput then
-        valueInput.Focused:Connect(function()
-            inputFocused = true
-            if numBox then
-                runtime.tween(numBox, tweenInfo, { BackgroundColor3 = tb:get("selected") }, window._animations)
-            end
-            updateHoverAccessories(true)
-        end)
-        valueInput.FocusLost:Connect(function()
-            inputFocused = false
-            if numBox then
-                runtime.tween(numBox, tweenInfo, { BackgroundColor3 = tb:get("input") }, window._animations)
-            end
-            updateHoverAccessories(true)
-            if syncingInput then return end
-            local unitDefs = props.Units or props.units
-            local num: number? = nil
-            if typeof(unitDefs) == "table" and #unitDefs > 0 then
-                local okU, parsed = units.parse(valueInput.Text, unitDefs)
-                if okU and parsed ~= nil then
-                    num = parsed
-                end
-            else
-                local cleaned = (valueInput.Text:gsub("%s+", ""))
-                if unit ~= "" then
-                    cleaned = cleaned:gsub(unit:gsub("([^%w])", "%%%1") .. "$", "")
-                end
-                num = tonumber(cleaned)
-            end
-            if num and num == num and num ~= math.huge and num ~= -math.huge then
-                local nextVal = snapVal(num)
-                if nextVal == registry:get(flag) then
-                    updateDisplay(nextVal, false)
-                else
-                    registry:set(flag, nextVal)
-                end
-            else
-                updateDisplay(registry:get(flag), false)
-            end
-        end)
-    end
-
-    if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
-        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input, processed)
-            if processed or runtime.focusedBox() then return end
-            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            if not (rowHovered or inputFocused) or window._capturingKey then return end
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            if uis.GetFocusedTextBox and uis:GetFocusedTextBox() ~= nil and uis:GetFocusedTextBox() ~= valueInput then
-                return
-            end
-            if inputFocused and (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right) then
-                return
-            end
-            local deltaStep = if step > 0 then step else math.max(1, (max - min) / 100)
-            local mult = if (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)) then 10 else 1
-            local cur = tonumber(registry:get(flag)) or min
-            if input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.Up then
-                registry:set(flag, snapVal(cur + deltaStep * mult))
-            elseif input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Down then
-                registry:set(flag, snapVal(cur - deltaStep * mult))
-            elseif input.KeyCode == Enum.KeyCode.Home then
-                registry:set(flag, min)
-            elseif input.KeyCode == Enum.KeyCode.End then
-                registry:set(flag, max)
-            end
-        end))
-    end
-
-    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
-        updateDisplay(val, not (meta and meta.silentCallback))
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(rowMeta.row, tb:onChange(function()
-        paintPalette(false)
-    end))
-
-    paintPalette(false)
-    updateDisplay(registry:get(flag), false)
-    return self
-end
-
-function slider:Set(val: number, silent: boolean?) self._window:Set(self._flag, val, silent) end
-function slider:Get(): number return self._window._registry:get(self._flag) end
-
-return slider
-end
-
-__getNode("src/components/tab")
-__modules["src/components/tab"] = function(script, require)
--- src/components/tab.lua
--- V19 Obsidian Glass sidebar tab (minimalist active indicator bar, clear page heading, empty state, 2-col responsive grid)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-local group = require(script.Parent.group)
-
-local layoutEngine = require(utility.layoutEngine)
-local tab = {}
-tab.__index = tab
-
-function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryParent: any?)
-    local props: { [string]: any } = if typeof(propsOrTitle) == "string"
-        then { Title = propsOrTitle, Icon = optionalIcon }
-        else (propsOrTitle or {})
-    local tb = window._themeBinder
-
-    local tabName = props.Title or props.title or props.Name or props.name or "Tab"
-    local tabIconInput = props.Icon or props.icon
-    local isSubTab = categoryParent ~= nil
-    local layoutInput = string.lower(tostring(props.Layout or props.layout or "Legacy"))
-    local isNestedLayout = layoutInput == "nested"
-    local navHost = if isSubTab then categoryParent._subList else window._sidebarNav
-
-    local navBtn = instance.create("TextButton", {
-        Name = tabName .. "_NavButton",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundColor3 = tb:get("selected"),
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, if isSubTab then 32 else 36),
-        Parent = navHost,
-    }) :: TextButton
-    instance.corner(navBtn, style.Radii.SidebarItem)
-    local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 12 else 11)
-
-    -- Minimalist active-page indicator bar on left edge
-    local activeBar = instance.create("Frame", {
-        Name = "ActiveIndicator",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, if isSubTab then -10 else -9, 0.5, 0),
-        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
-        BackgroundColor3 = tb:get("accent"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = navBtn,
-    }) :: Frame
-    instance.corner(activeBar, 2)
-
-    local iconToRender = if isSubTab then tabIconInput else (tabIconInput or "layers")
-    local isCustomIcon = icons.isCustomAsset(iconToRender)
-    local iconPx = if isSubTab then 14 else 16
-    local navIcon: ImageLabel? = nil
-    if iconToRender ~= nil then
-        navIcon = icons.create(iconToRender, {
-            Name = "TabIcon",
-            Role = "standard",
-            Size = UDim2.fromOffset(iconPx, iconPx),
-            Position = UDim2.new(0, 2, 0.5, -math.floor(iconPx / 2)),
-            ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
-            Parent = navBtn,
-        })
-    end
-
-    local textOffset = if navIcon then (iconPx + 11) else 2
-    local navLabel = instance.create("TextLabel", {
-        Name = "TabLabel",
-        Text = tabName,
-        TextColor3 = tb:get("muted"),
-        Font = Enum.Font.GothamMedium,
-        TextSize = math.max(style.Text.TabTitle, window:_fontSize(if isSubTab then -1 else 0)),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(textOffset, 0),
-        Size = UDim2.new(1, -textOffset, 1, 0),
-        Parent = navBtn,
-    }) :: TextLabel
-
-    local page = instance.create("ScrollingFrame", {
-        Name = tabName .. "_Page",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Visible = false,
-        Parent = window._contentArea,
-    }) :: ScrollingFrame
-    tb:bind(page, "ScrollBarImageColor3", "muted")
-    instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
-    instance.list(page, { Padding = UDim.new(0, 12) })
-
-    -- Clear Page Heading & Navigation Hierarchy
-    local catPrefix = if categoryParent then categoryParent._name else "Workspace"
-    local pageHeader = instance.create("Frame", {
-        Name = "PageHeader",
-        Size = UDim2.new(1, 0, 0, 38),
-        BackgroundTransparency = 1,
-        LayoutOrder = 0,
-        Parent = page,
-    })
-
-    local crumbLabel = instance.create("TextLabel", {
-        Name = "Breadcrumb",
-        Text = catPrefix,
-        Font = Enum.Font.GothamMedium,
-        TextSize = style.Text.Meta,
-        TextColor3 = tb:get("muted"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 14),
-        Parent = pageHeader,
-    })
-    tb:bind(crumbLabel, "TextColor3", "muted")
-
-    local titleLabel = instance.create("TextLabel", {
-        Name = "PageTitle",
-        Text = tabName,
-        Font = Enum.Font.GothamBold,
-        TextSize = style.Text.PageTitle,
-        TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 15),
-        Size = UDim2.new(1, 0, 0, 22),
-        Parent = pageHeader,
-    })
-    style.applySemiBold(titleLabel :: TextLabel)
-    tb:bind(titleLabel, "TextColor3", "text")
-
-    -- Meaningful Empty State when a tab has no groups yet
-    local emptyState = instance.create("Frame", {
-        Name = "EmptyState",
-        Size = UDim2.new(1, 0, 0, 148),
-        BackgroundColor3 = tb:get("panel"),
-        BackgroundTransparency = style.Alpha.Panel,
-        BorderSizePixel = 0,
-        Visible = true,
-        LayoutOrder = 1,
-        Parent = page,
-    }) :: Frame
-    instance.corner(emptyState, style.Radii.Panel)
-    tb:bind(emptyState, "BackgroundColor3", "panel")
-
-    local esIconWrap = instance.create("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, 26),
-        Size = UDim2.fromOffset(38, 38),
-        BackgroundColor3 = tb:get("input"),
-        BorderSizePixel = 0,
-        Parent = emptyState,
-    })
-    instance.corner(esIconWrap, style.Radii.Pill)
-    tb:bind(esIconWrap, "BackgroundColor3", "input")
-
-    local esIcon = icons.create("layers", {
-        Role = "prominent",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(18, 18),
-        Parent = esIconWrap,
-    })
-    if esIcon then tb:bind(esIcon, "ImageColor3", "muted") end
-
-    local esTitle = instance.create("TextLabel", {
-        Text = tabName .. " is empty",
-        Font = Enum.Font.GothamBold,
-        TextSize = window:_fontSize(0),
-        TextColor3 = tb:get("text"),
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 74),
-        Size = UDim2.new(1, 0, 0, 18),
-        Parent = emptyState,
-    })
-    tb:bind(esTitle, "TextColor3", "text")
-
-    local esSub = instance.create("TextLabel", {
-        Text = "Add a group via CreateGroup() to populate controls on this page.",
-        Font = Enum.Font.Gotham,
-        TextSize = window:_fontSize(-2),
-        TextColor3 = tb:get("muted"),
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 96),
-        Size = UDim2.new(1, 0, 0, 16),
-        Parent = emptyState,
-    })
-    tb:bind(esSub, "TextColor3", "muted")
-
-    local columns = instance.create("Frame", {
-        Name = "Columns",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Visible = false,
-        LayoutOrder = 2,
-        Parent = page,
-    })
-
-    local nestedRoot = instance.create("Frame", {
-        Name = "NestedLayoutRoot",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Visible = false,
-        LayoutOrder = 2,
-        Parent = page,
-    })
-    instance.list(nestedRoot, { Padding = UDim.new(0, 6) })
-
-    local leftStack = instance.create("Frame", {
-        Name = "LeftStack",
-        Size = UDim2.new(1, 0, 0, 0),
-        Position = UDim2.fromOffset(0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Parent = columns,
-    })
-    instance.list(leftStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
-
-    local rightStack = instance.create("Frame", {
-        Name = "RightStack",
-        Size = UDim2.new(0.5, -6, 0, 0),
-        Position = UDim2.new(0.5, 6, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Visible = false,
-        Parent = columns,
-    })
-    instance.list(rightStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
-
-    local fullStack = instance.create("Frame", {
-        Name = "FullStack",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Visible = false,
-        LayoutOrder = 3,
-        Parent = page,
-    })
-    instance.list(fullStack, { Padding = UDim.new(0, style.Layout.ColumnGap) })
-
-    local self = setmetatable({
-        _window = window,
-        _category = categoryParent,
-        _isSubTab = isSubTab,
-        _nestedHost = isNestedLayout,
-        _isCustomIcon = isCustomIcon,
-        _name = tabName,
-        _layoutMode = if isNestedLayout then "Nested" else "Legacy",
-        _id = props.Id or props.id or (if categoryParent then (categoryParent._name .. "/" .. tabName) else tabName),
-        _navBtn = navBtn,
-        _navPad = navPad,
-        _activeBar = activeBar,
-        _navIcon = navIcon,
-        _iconPx = iconPx,
-        _navLabel = navLabel,
-        _page = page,
-        _emptyState = emptyState,
-        _columns = columns,
-        _nestedRoot = nestedRoot,
-        _leftStack = leftStack,
-        _rightStack = rightStack,
-        _fullStack = fullStack,
-        _stack = leftStack,
-        _groups = {},
-        _evaluate = layoutEngine.createBreakpointEvaluator(),
-        _selected = false,
-        _hovered = false,
-    }, tab)
-
-    local function applyNavVisual(animated: boolean)
-        local isSel = self._selected
-        local bgTarget = if isSel then tb:get("selected") elseif self._hovered then tb:get("hover") else tb:get("panel")
-        local bgTrans = if isSel then 0.2 elseif self._hovered then 0.45 else 1
-        local fgTarget = if isSel then tb:get("text") else tb:get("muted")
-
-        navLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        activeBar.BackgroundColor3 = tb:get("accent")
-
-        local anim = animated and window._animations
-        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
-        runtime.tween(navLabel, info, { TextColor3 = fgTarget }, anim)
-        if navIcon and not isCustomIcon then
-            runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, anim)
-        end
-        runtime.tween(activeBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundTransparency = if isSel then 0 else 1,
-            Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
-        }, anim)
-    end
-
-    self._applyNavVisual = applyNavVisual
-
-    navBtn.MouseEnter:Connect(function() self._hovered = true; applyNavVisual(true) end)
-    navBtn.MouseLeave:Connect(function() self._hovered = false; applyNavVisual(true) end)
-    navBtn.MouseButton1Click:Connect(function() self:Select() end)
-    tb:onChange(function() applyNavVisual(false) end)
-    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Reflow() end)
-
-    applyNavVisual(false)
-    return self
-end
-
-function tab:_setCollapsed(collapsed: boolean)
-    if self._isSubTab then return end
-    self._navLabel.Visible = not collapsed
-    self._activeBar.Visible = not collapsed
-    if collapsed then
-        self._navPad.PaddingLeft = UDim.new(0, 0)
-        self._navPad.PaddingRight = UDim.new(0, 0)
-        if self._navIcon then
-            self._navIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-            self._navIcon.Position = UDim2.fromScale(0.5, 0.5)
-        end
-    else
-        self._navPad.PaddingLeft = UDim.new(0, 11)
-        self._navPad.PaddingRight = UDim.new(0, 10)
-        if self._navIcon then
-            self._navIcon.AnchorPoint = Vector2.new(0, 0)
-            self._navIcon.Position = UDim2.new(0, 2, 0.5, -math.floor(self._iconPx / 2))
-        end
-    end
-end
-
-function tab:_nextStack(preferredColumn: string?): Frame
-    if self._layoutMode == "Nested" then
-        return self._nestedRoot
-    end
-    if preferredColumn == "Full" or preferredColumn == "full" then
-        return self._fullStack
-    end
-    if preferredColumn == "Left" or preferredColumn == "left" then
-        return self._leftStack
-    elseif preferredColumn == "Right" or preferredColumn == "right" then
-        return self._rightStack
-    end
-    return if (#self._groups % 2) == 0 then self._leftStack else self._rightStack
-end
-
-function tab:GetBreakpoint(): string
-    return self._evaluate(self._page.AbsoluteSize.X / math.max(self._window._scale or 1, 0.5))
-end
-
-function tab:IsDetached(): boolean
-    return self._floatingHost ~= nil and self._window._panelManager:IsDetached(self._floatingHost)
-end
-
-function tab:Detach(opts: any?)
-    if not self._floatingHost then
-        self._floatingHost = {
-            _panel = self._page, _title = self._name, _panelId = "page_" .. self._id,
-            _onReattach = function()
-                self._page.Visible = self._selected == true
-                self:Reflow()
-            end,
-        }
-    end
-    local panel = self._window:DetachGroup(self._floatingHost, opts)
-    if panel then
-        self._page.Visible = true
-        for _, other in ipairs(self._window._tabs) do
-            if self._selected and other ~= self and not other:IsDetached() then other:Select(true); break end
-        end
-    end
-    return panel
-end
-
-function tab:Reflow()
-    local hasGroups = #self._groups > 0
-    self._emptyState.Visible = not hasGroups
-    self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
-    self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
-    self._fullStack.Visible = false
-    if not hasGroups then return end
-
-    if self._layoutMode == "Nested" then
-        self._nestedRoot.Size = UDim2.new(1, 0, 0, 0)
-        return
-    end
-
-    local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
-    local nonFullCount = 0
-    local fullCount = 0
-    for _, grp in ipairs(self._groups) do
-        if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
-    end
-    local hasRight = nonFullCount >= 2
-    -- Modular workspace pages use one full-width card stack. Keep the existing
-    -- column metadata for compatibility and detached-panel bookkeeping, but do
-    -- not split cards into side-by-side columns in the main workspace.
-    local useTwoCols = false
-    self._fullStack.Visible = fullCount > 0
-    self._fullStack.Size = UDim2.new(1, 0, 0, 0)
-    if useTwoCols then
-        self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
-        self._leftStack.Position = UDim2.fromOffset(0, 0)
-        self._rightStack.Visible = true
-        self._rightStack.Size = UDim2.new(0.5, -6, 0, 0)
-        self._rightStack.Position = UDim2.new(0.5, 6, 0, 0)
-        local leftHeight = 0
-        local rightHeight = 0
-        for i, grp in ipairs(self._groups) do
-            if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                if grp._columnPref == "Full" then
-                    grp._panel.Parent = self._fullStack
-                else
-                    local wantRight = if grp._columnPref == "Right" then true
-                    elseif grp._columnPref == "Left" then false
-                    elseif grp._columnPref == "Auto" then rightHeight < leftHeight
-                    else (i % 2) == 0
-                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
-                    local panelH = grp._panel.AbsoluteSize.Y
-                    if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
-                end
-            end
-        end
-    else
-        self._leftStack.Size = UDim2.new(1, 0, 0, 0)
-        self._leftStack.Position = UDim2.fromOffset(0, 0)
-        self._rightStack.Visible = false
-        self._fullStack.Visible = false
-        for _, grp in ipairs(self._groups) do
-            if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                grp._panel.Parent = self._leftStack
-            end
-        end
-    end
-end
-
-function tab:Select(noAnimation: boolean?)
-    local win = self._window
-    if win._popover then win._popover:Close() end
-    win:_setFavoritesActive(false)
-    if self._category then win:_expandCategory(self._category) end
-
-    for _, t in ipairs(win._tabs) do
-        t._selected = (t == self)
-        t._page.Visible = (t == self) or t:IsDetached()
-        t._applyNavVisual(not noAnimation)
-    end
-    self._page.CanvasPosition = Vector2.zero
-    self:Reflow()
-    if win._onTabSelected then win:_onTabSelected(self) end
-
-    if win._animations and not noAnimation then
-        self._columns.Position = UDim2.fromOffset(0, 6)
-        runtime.tween(self._columns, runtime.Presets.Spring, {
-            Position = UDim2.fromOffset(0, 0),
-        }, true)
-    else
-        self._columns.Position = UDim2.fromOffset(0, 0)
-    end
-end
-
-function tab:Deselect(noAnimation: boolean?)
-    self._selected = false
-    self._page.Visible = self:IsDetached()
-    if self._applyNavVisual then
-        self._applyNavVisual(not noAnimation)
-    end
-end
-
-function tab:Remove()
-    local win = self._window
-    if win._studio and win._studio.Tab == self then
-        win._studio:Cancel()
-        return
-    end
-    for _, grp in ipairs(self._groups) do win._panelManager:UnbindGroup(grp) end
-    if self._floatingHost then win._panelManager:UnbindGroup(self._floatingHost) end
-    if self._category then
-        local idx = table.find(self._category._tabs, self)
-        if idx then table.remove(self._category._tabs, idx) end
-        self._category._updateVisual(false)
-    end
-    if self._navBtn then
-        pcall(function() self._navBtn:Destroy() end)
-    end
-    if self._page then
-        pcall(function() self._page:Destroy() end)
-    end
-    local idx = table.find(win._tabs, self)
-    if idx then
-        table.remove(win._tabs, idx)
-    end
-    if self._selected and win._tabs[1] then
-        win._tabs[1]:Select(true)
-    end
-end
-
-function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
-    local grp = group.new(self, propsOrTitle, optionalIcon)
-    table.insert(self._groups, grp)
-    grp._panel.LayoutOrder = #self._groups
-    if grp._panelId and self._window._docks[grp._panelId] then grp:Detach() end
-    self._activeSection = grp
-    self:Reflow()
-    return grp
-end
-
-function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
-    return self:CreateGroup(propsOrTitle, optionalIcon)
-end
-
-function tab:_ensureTargetGroup()
-    if self._activeSection then
-        return self._activeSection
-    end
-    if self._groups[1] then
-        return self._groups[1]
-    end
-    return self:CreateGroup({ Title = self._name })
-end
-
-function tab:CreateButton(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateButton(props)
-end
-function tab:CreateToggle(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateToggle(props)
-end
-function tab:CreateSlider(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateSlider(props)
-end
-function tab:CreateDropdown(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateDropdown(props)
-end
-function tab:CreateColorPicker(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateColorPicker(props)
-end
-function tab:CreateKeybind(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateKeybind(props)
-end
-function tab:CreateCheckbox(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateCheckbox(props)
-end
-function tab:CreateSegmented(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateSegmented(props)
-end
-function tab:CreateNested(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateNested(props)
-end
-function tab:CreateInput(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateInput(props)
-end
-function tab:CreateProgress(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateProgress(props)
-end
-function tab:CreateStatus(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateStatus(props)
-end
-function tab:CreateStat(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateStat(props)
-end
-function tab:CreateConsole(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateConsole(props)
-end
-function tab:CreateParagraph(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateParagraph(props)
-end
-function tab:CreateText(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateText(props)
-end
-function tab:CreateDivider(props: { [string]: any }?)
-    return self:_ensureTargetGroup():CreateDivider(props)
-end
-function tab:CreateMulti(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateMulti(props)
-end
-function tab:CreateDual(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateDual(props)
-end
-function tab:CreateContainer(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateContainer(props)
-end
-function tab:CreateGrid(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateGrid(props)
-end
-
-function tab:CreateRadioGroup(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateRadioGroup(props)
-end
-function tab:CreateCheckboxGroup(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
-end
-function tab:CreateAutocomplete(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateAutocomplete(props)
-end
-function tab:CreateImageViewer(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateImageViewer(props)
-end
-
-function tab:CreateTagInput(props: any?) return self:_ensureTargetGroup():CreateTagInput(props) end
-function tab:CreateInlineConfirm(props: any?) return self:_ensureTargetGroup():CreateInlineConfirm(props) end
-function tab:CreateFilterChips(props: any?) return self:_ensureTargetGroup():CreateFilterChips(props) end
-function tab:CreateSearchableDropdown(props: any?) return self:_ensureTargetGroup():CreateSearchableDropdown(props) end
-function tab:CreateTextbox(props: any?) return self:_ensureTargetGroup():CreateTextbox(props) end
-function tab:CreateLabel(props: any?) return self:_ensureTargetGroup():CreateLabel(props) end
-function tab:CreateMultiSelectDropdown(props: any?) return self:_ensureTargetGroup():CreateMultiSelectDropdown(props) end
-
-function tab:CreateCustom(kind: string, props: any?)
-    return self:_ensureTargetGroup():CreateCustom(kind, props)
-end
-
-function tab:CreateHotbar(props: any?) return self:_ensureTargetGroup():CreateHotbar(props) end
-function tab:CreateBreadcrumbs(props: any?) return self:_ensureTargetGroup():CreateBreadcrumbs(props) end
-function tab:CreateBadge(props: any?) return self:_ensureTargetGroup():CreateBadge(props) end
-function tab:CreateLivePreview(props: any?) return self:_ensureTargetGroup():CreateLivePreview(props) end
-function tab:CreateDiffViewer(props: any?) return self:_ensureTargetGroup():CreateDiffViewer(props) end
-function tab:CreateHistoryPanel(props: any?) return self:_ensureTargetGroup():CreateHistoryPanel(props) end
-function tab:CreateSnapshotCompare(props: any?) return self:_ensureTargetGroup():CreateSnapshotCompare(props) end
-tab.CreateProgressBar = tab.CreateProgress
-
-return tab
-end
-
-__getNode("src/components/tagInput")
-__modules["src/components/tagInput"] = function(script, require)
--- Enter adds a unique tag. Each row removes its own value.
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local componentRow = require(utility.componentRow)
-local tagInput = {}
-
-function tagInput.new(group: any, p: any)
-    local win = group._window
-    local reg, tb = win._registry, win._themeBinder
-    local flag = p.Flag or p.flag or group:_widgetFlag("tags", p)
-    local title = p.Title or p.Name or "Tags"
-    local function normalize(values)
-        local list = {}
-        if typeof(values) == "table" then
-            for _, value in ipairs(values) do
-                if typeof(value) ~= "string" then continue end
-                local tag = value:match("^%s*(.-)%s*$")
-                if tag ~= "" and not table.find(list, tag) then table.insert(list, tag) end
-                if #list >= (p.MaxTags or 24) then break end
-            end
-        end
-        return list
-    end
-    reg:register({ flag = flag, type = "tags", normalize = normalize, default = p.Default or {},
-        persist = p.Persist ~= false and p.persist ~= false })
-    local row = componentRow.create(win, group._container, p, { flag = flag, title = title, stacked = true })
-    instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
-    local box = instance.create("TextBox", {
-        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", TextSize = 12,
-        Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
-        PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
-    })
-    instance.corner(box, 6)
-    tb:bind(box, "BackgroundColor3", "input")
-    tb:bind(box, "TextColor3", "text")
-    local self = { _row = row.row, _flag = flag, _textBox = box, _window = win }
-    function self:Get() return table.clone(reg:get(flag)) end
-    function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
-    function self:RemoveTag(tag)
-        local values = self:Get()
-        local index = table.find(values, tag)
-        if index then table.remove(values, index); self:Set(values) end
-    end
-    local rows = {}
-    local function paint(values)
-        for i, value in ipairs(values) do
-            if not rows[i] then
-                local item = instance.create("TextButton", {
-                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, TextSize = 12,
-                    TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
-                })
-                rows[i] = item
-                instance.corner(item, 5)
-                tb:bind(item, "BackgroundColor3", "hover")
-                tb:bind(item, "TextColor3", "text")
-                item.MouseButton1Click:Connect(function()
-                    if instance.isInteractive(item) then self:RemoveTag(self:Get()[i]) end
-                end)
-            end
-            rows[i].Visible = true
-            rows[i].Text = "×  " .. value
-            runtime.tween(rows[i], runtime.Presets.Component, {BackgroundTransparency = 0.3}, win._animations)
-        end
-        for i = #values + 1, #rows do rows[i].Visible = false end
-    end
-    box.FocusLost:Connect(function(enter)
-        if enter and instance.isInteractive(box) then
-            local values = self:Get()
-            table.insert(values, box.Text)
-            box.Text = ""
-            self:Set(values)
-        end
-    end)
-    instance.own(row.row, reg:on(flag, function(value, old, meta)
-        paint(value)
-        local cb = p.Callback or p.callback
-        if cb and not (meta and meta.silentCallback) then pcall(cb, table.clone(value), old) end
-    end))
-    paint(self:Get())
-    group:_registerElement(self, flag, title, "TagInput", p)
-    return self
-end
-return tagInput
-end
-
-__getNode("src/components/themeStudio")
-__modules["src/components/themeStudio"] = function(script, require)
+__getNode("src/components/settings/themeStudio")
+__modules["src/components/settings/themeStudio"] = function(script, require)
 -- One draft per window. Only known palette colors cross the storage boundary.
-local utility = script.Parent.Parent.utility
+local utility = script.Parent.Parent.Parent.utility
 local themeTools = require(utility.themeTools)
-local color = require(script.Parent.Parent.themes.color)
+local color = require(script.Parent.Parent.Parent.themes.color)
 local themeStudio = {}
 
 local function toHex(c: any): string?
@@ -13508,718 +17627,12 @@ end
 return themeStudio
 end
 
-__getNode("src/components/toggle")
-__modules["src/components/toggle"] = function(script, require)
--- src/components/toggle.lua
--- SubUI V19 Toggle using shared componentRow (Name -> Favorite -> Settings -> 34x19 switch) & componentSettings popup
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local icons = require(utility.icons)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local componentRow = require(utility.componentRow)
-local componentSettings = require(script.Parent.componentSettings)
-
-local toggle = {}
-toggle.__index = toggle
-
--- Preserved contract markers for legacy settings overlay opt-in
-toggle.LegacySettingsDefaults = {
-    dimTransparency = 0.40,
-    duration = 0.10,
-    placement = "adaptive_right",
-    cornerRadius = 10,
-    nestedPrefix = "toggle_nested_",
-}
-
-function toggle.new(parentGroup: any, props: { [string]: any }?)
-    props = props or {}
-    local window = parentGroup._tab._window
-    local tb = window._themeBinder
-    local registry = window._registry
-    local resolved = cs.resolve(window, "toggle", props)
-
-    local flag = props.Flag or props.flag or (props.Name or props.name or "Toggle")
-    local titleText = props.Title or props.title or props.Name or props.name or "Toggle"
-    local defaultVal = if props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else false
-    local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
-    local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local descText = props.Description or props.description
-    local hasDesc = (not cs.isNone(resolved.description)) and typeof(descText) == "string" and descText ~= ""
-    local expandableDesc = hasDesc and resolved.description == "expandable"
-    local hasStatusDot = props.StatusDot == true or props.statusDot == true
-
-    registry:register({
-        persist = props.Persist ~= false and props.persist ~= false,
-        flag = flag,
-        type = "toggle",
-        default = defaultVal,
-    })
-
-    if settingsSpec ~= nil and settingsSpec ~= false then
-        componentSettings.registerItems(registry, flag, settingsSpec)
-    end
-
-    local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
-    local switchH = if resolved.size == "compact" then 17 elseif resolved.size == "large" then 21 else 19
-    local thumbD = if resolved.size == "compact" then 11 elseif resolved.size == "large" then 15 else 13
-    local thumbPad = math.floor((switchH - thumbD) / 2)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
-    local rowMeta = componentRow.create(window, parentGroup._container, props, {
-        flag = flag,
-        title = titleText,
-        hasSettings = hasSettings,
-        hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        adaptiveField = false,
-    })
-
-    if hasStatusDot and rowMeta.addStatusDot then
-        rowMeta.addStatusDot()
-    end
-
-    local hitW = math.max(38, switchW + 4)
-    local hitH = math.max(24, switchH + 4)
-    rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
-
-    local switchHit = instance.create("TextButton", {
-        Name = "SwitchHit",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(hitW, hitH),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Parent = rowMeta.controlSlot,
-    }) :: TextButton
-
-    local switch = instance.create("Frame", {
-        Name = "Switch",
-        BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(switchW, switchH),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        BorderSizePixel = 0,
-        Parent = switchHit,
-    }) :: Frame
-    instance.corner(switch, math.ceil(switchH / 2))
-
-    local knob = instance.create("Frame", {
-        Name = "Knob",
-        BackgroundColor3 = tb:get("text"),
-        Size = UDim2.fromOffset(thumbD, thumbD),
-        Position = UDim2.fromOffset(thumbPad, thumbPad),
-        BorderSizePixel = 0,
-        Parent = switch,
-    }) :: Frame
-    instance.corner(knob, math.ceil(thumbD / 2))
-
-    -- Expandable description beneath topRow
-    local expandBtn: TextButton? = nil
-    local expandIcon: GuiObject? = nil
-    local descClip: Frame? = nil
-    local descLabel: TextLabel? = nil
-    local descExpanded = not expandableDesc
-    local descToken = 0
-
-    if hasDesc then
-        local descSizePx = cs.resolveTextSize(resolved.descriptionSize, 10)
-        descClip = instance.create("Frame", {
-            Name = "DescriptionClip",
-            Size = UDim2.new(1, 0, 0, 0),
-            BackgroundTransparency = 1,
-            BorderSizePixel = 0,
-            ClipsDescendants = true,
-            Visible = descExpanded,
-            LayoutOrder = 3,
-            Parent = rowMeta.row,
-        }) :: Frame
-
-        descLabel = instance.create("TextLabel", {
-            Name = "DescriptionText",
-            Text = tostring(descText),
-            Font = Enum.Font.Gotham,
-            TextSize = descSizePx,
-            LineHeight = 1.35,
-            TextColor3 = tb:get("muted"),
-            TextTransparency = if descExpanded then 0 else 1,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Top,
-            TextWrapped = true,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Parent = descClip,
-        }) :: TextLabel
-        tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
-
-        local function measureDescHeight(): number
-            local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
-            local bounds = runtime.getTextSize(tostring(descText), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
-            return math.max(16, math.ceil(bounds.Y * 1.15) + 4)
-        end
-
-        if descExpanded and descClip then
-            descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
-        end
-
-        if expandableDesc and rowMeta.addHeaderButton then
-            local function toggleDesc()
-                if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
-                    return
-                end
-                descExpanded = not descExpanded
-                descToken += 1
-                local myToken = descToken
-                local anim = window._animations
-                if expandIcon then
-                    icons.setIcon(expandIcon, if descExpanded then "minus" else "plus")
-                end
-                if not descClip or not descLabel then return end
-                runtime.cancelTweens(descClip, { Size = true })
-                runtime.cancelTweens(descLabel, { TextTransparency = true })
-                if descExpanded then
-                    descClip.Visible = true
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
-                else
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
-                    if anim then
-                        runtime._afterMotion(descClip, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
-                            if descToken == myToken and not descExpanded and descClip and descClip.Parent then
-                                descClip.Visible = false
-                            end
-                        end)
-                    else
-                        descClip.Visible = false
-                    end
-                end
-            end
-            expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = expandBtn:FindFirstChild("Icon") :: GuiObject?
-        end
-    end
-
-    local self = setmetatable({
-        _window = window,
-        _parentGroup = parentGroup,
-        _flag = flag,
-        _title = titleText,
-        _row = rowMeta.row,
-        _rowMeta = rowMeta,
-        _switch = switchHit,
-        _switchTrack = switch,
-        _knob = knob,
-        _expandBtn = expandBtn,
-        _descLabel = descLabel,
-        _gearBtn = rowMeta.gearBtn,
-        _settingsSpec = settingsSpec,
-        _props = props,
-        _style = resolved,
-        _callback = props.Callback or props.callback or function() end,
-    }, toggle)
-
-    if rowMeta.gearBtn then
-        rowMeta.gearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            self:_openSettings()
-        end)
-    end
-
-    local function resolveSwitchPalette(val: boolean): (Color3, Color3)
-        local isLight = cs.isLightTheme(tb)
-        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "hover", 0.06)
-        local onTrack = if resolved.contrast == "high"
-            then tb:get("accent")
-            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.14 else 0.18)
-        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if isLight then "main" else "text", 0)
-        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, if isLight then "main" else "text", if isLight then 0 else -0.22)
-        return if val then onTrack else offTrack, if val then thumbOn else thumbOff
-    end
-
-    local function updateVisual(val: boolean, animate: boolean?)
-        local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
-        local targetBg, targetKnob = resolveSwitchPalette(val)
-
-        runtime.tween(knob, runtime.Presets.Toggle, {
-            Position = UDim2.fromOffset(targetX, thumbPad),
-            BackgroundColor3 = targetKnob,
-        }, anim)
-        runtime.tween(switch, tweenInfo, {
-            BackgroundColor3 = targetBg,
-        }, anim)
-        if hasStatusDot and rowMeta.setStatusActive then
-            rowMeta.setStatusActive(val)
-            if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
-                parentGroup._tab._category._syncActiveDot()
-            end
-        end
-    end
-
-    switchHit.MouseButton1Click:Connect(function()
-        if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
-            return
-        end
-        registry:set(flag, not registry:get(flag))
-    end)
-
-    instance.own(rowMeta.row, registry:on(flag, function(val, old, meta)
-        updateVisual(val, not (meta and meta.silentCallback))
-        if not (meta and meta.silentCallback) then
-            pcall(self._callback, val, old)
-        end
-    end))
-
-    instance.own(rowMeta.row, tb:onChange(function()
-        updateVisual(registry:get(flag), false)
-    end))
-
-    updateVisual(registry:get(flag), false)
-    return self
-end
-
-function toggle:_openSettings()
-    if not self._settingsSpec then return end
-    local anchor: GuiObject = self._gearBtn or self._row
-    componentSettings.open(
-        self._window,
-        anchor,
-        self._flag,
-        self._title or self._flag,
-        self._settingsSpec,
-        if self._rowMeta and self._rowMeta.setSettingsActive then self._rowMeta.setSettingsActive else nil
-    )
-end
-
-function toggle:Set(val: boolean, silent: boolean?)
-    self._window:Set(self._flag, val, silent)
-end
-
-function toggle:Get(): boolean
-    return self._window._registry:get(self._flag)
-end
-
-return toggle
-end
-
-__getNode("src/components/tooltip")
-__modules["src/components/tooltip"] = function(script, require)
--- src/components/tooltip.lua
--- SubUI V19 centralized Tooltip manager (light-gray 85% surface, 10x5 triangle pointer, 500ms click/focus/longpress, instant switch, 440ms Expo Out scale+fade)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local security = require(utility.security)
-local lifecycle = require(utility.lifecycle)
-local positionEngine = require(utility.positionEngine)
-local motionEngine = require(utility.motionEngine)
-local cs = require(utility.componentStyle)
-
-local tooltip = {}
-tooltip.__index = tooltip
-
-local function resolveLightTooltipColors(tb: any): (Color3, Color3)
-    local isLight = cs.isLightTheme(tb)
-    if isLight then
-        return Color3.fromRGB(236, 236, 236), Color3.fromRGB(24, 24, 24)
-    end
-    local accent = tb:get("accent")
-    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
-    local ink = tb:get("ink")
-    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
-    return surface, darkText
-end
-
-function tooltip.new(window: any)
-    local tb = window._themeBinder
-    local root = window._overlayRoot or window._mainFrame
-    local resolved = cs.resolve(window, "tooltip", nil)
-    local bgCol, txtCol = resolveLightTooltipColors(tb)
-    local bgTrans = if resolved.opacity == "opaque" then 0 elseif resolved.opacity == "subtle" then 0.25 else 0.15
-
-    local secCtx = window._security or security.getContextFor(root, nil)
-    local frame = instance.create("Frame", {
-        Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "SharedTooltip",
-        Size = UDim2.fromOffset(0, 24),
-        AutomaticSize = Enum.AutomaticSize.None,
-        ClipsDescendants = false,
-        BackgroundColor3 = bgCol,
-        BackgroundTransparency = bgTrans,
-        BorderSizePixel = 0,
-        Active = false,
-        Visible = false,
-        ZIndex = 95,
-        Parent = root,
-    }) :: Frame
-    pcall(function() (frame :: any).Interactable = false end)
-    instance.corner(frame, cs.resolveRadius(resolved.radius, 6))
-    instance.padding(frame, 4, 6, 4, 6)
-
-    -- Subtle shadow layer (borderless, asset-free)
-    local subtleShadow = instance.create("Frame", {
-        Name = "TooltipDropShadow",
-        Size = UDim2.new(1, 4, 1, 4),
-        Position = UDim2.fromOffset(-2, 2),
-        BackgroundColor3 = Color3.new(0, 0, 0),
-        BackgroundTransparency = 0.82,
-        BorderSizePixel = 0,
-        Active = false,
-        ZIndex = 94,
-        Parent = frame,
-    }) :: Frame
-    pcall(function() (subtleShadow :: any).Interactable = false end)
-    instance.corner(subtleShadow, 7)
-
-    local tipScale = instance.create("UIScale", {
-        Name = "TooltipScale",
-        Scale = 1,
-        Parent = frame,
-    }) :: UIScale
-
-    -- 10x5 triangular pointer (asset-free rotated diamond clipped inside 10x5 frame)
-    local arrowWrap = instance.create("Frame", {
-        Name = "ArrowWrap",
-        Size = UDim2.fromOffset(10, 5),
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, -9),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        Active = false,
-        ZIndex = 96,
-        Parent = frame,
-    }) :: Frame
-    local arrowDiamond = instance.create("Frame", {
-        Name = "ArrowDiamond",
-        Size = UDim2.fromOffset(7, 7),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 1, 0),
-        Rotation = 45,
-        BackgroundColor3 = bgCol,
-        BackgroundTransparency = bgTrans,
-        BorderSizePixel = 0,
-        Active = false,
-        ZIndex = 96,
-        Parent = arrowWrap,
-    }) :: Frame
-
-    local label = instance.create("TextLabel", {
-        Name = "TipText",
-        Text = "",
-        Font = cs.resolveFont(resolved.weight),
-        TextSize = cs.resolveTextSize(resolved.fontSize, 11),
-        LineHeight = 1.5,
-        TextColor3 = txtCol,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top,
-        TextWrapped = true,
-        AutomaticSize = Enum.AutomaticSize.None,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
-        Active = false,
-        ZIndex = 96,
-        Parent = frame,
-    }) :: TextLabel
-
-    local self = setmetatable({
-        _window = window,
-        _frame = frame,
-        _shadow = subtleShadow,
-        _scale = tipScale,
-        _arrowWrap = arrowWrap,
-        _arrowDiamond = arrowDiamond,
-        _label = label,
-        _style = resolved,
-        _bgTrans = bgTrans,
-        _token = 0,
-        _destroyed = false,
-        _scope = lifecycle.new(secCtx),
-        _activeTarget = nil :: GuiObject?,
-        _globalConns = {} :: { RBXScriptConnection },
-    }, tooltip)
-
-    local function syncTheme()
-        local sCol, tCol = resolveLightTooltipColors(tb)
-        frame.BackgroundColor3 = sCol
-        arrowDiamond.BackgroundColor3 = sCol
-        label.TextColor3 = tCol
-    end
-    instance.own(frame, tb:onChange(syncTheme))
-
-    -- Dismiss on Escape or outside interaction (non-consuming, zero hide delay)
-    local uis = runtime.UserInputService
-    if uis then
-        table.insert(self._globalConns, uis.InputBegan:Connect(function(inp)
-            if not self._frame.Visible then return end
-            if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
-                self:Hide(true)
-            elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                local target = self._activeTarget
-                if target and target.Parent and inp.Position then
-                    local p, s = target.AbsolutePosition, target.AbsoluteSize
-                    local inside = s.X > 0 and inp.Position.X >= p.X and inp.Position.X <= p.X + s.X
-                        and inp.Position.Y >= p.Y and inp.Position.Y <= p.Y + s.Y
-                    if inside then
-                        return
-                    end
-                end
-                self:Hide(true)
-            end
-        end))
-    end
-
-    return self
-end
-
-local function isAncestryVisible(target: GuiObject): boolean
-    local cur: Instance? = target
-    while cur do
-        if cur:IsA("GuiObject") and not cur.Visible then
-            return false
-        end
-        cur = cur.Parent
-    end
-    return target.Parent ~= nil
-end
-
-function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?, showDisabled: boolean?, style: { [string]: any }? }?)
-    self:Hide(false)
-    if not text or text == "" or not target or not target.Parent or not self._window._mainFrame.Visible then
-        return
-    end
-    local resolved = if opts and opts.style then opts.style else self._style
-    local allowDisabled = (opts and opts.showDisabled == true) or (resolved.showDisabled == "enabled")
-    if allowDisabled then
-        if not isAncestryVisible(target) or not self._window._popover:CanInteract(target) then
-            return
-        end
-    else
-        if not instance.isInteractive(target) or not self._window._popover:CanInteract(target) then
-            return
-        end
-    end
-
-    local root = self._window._overlayRoot or self._window._mainFrame
-    local displayText = text
-    if opts and typeof(opts.shortcut) == "string" and opts.shortcut ~= "" and resolved.shortcut ~= "none" then
-        displayText = text .. "  (" .. opts.shortcut .. ")"
-    end
-
-    self._activeTarget = target
-    self._label.Text = displayText
-    local textSizePx = self._label.TextSize
-    local bounds = runtime.getTextSize(displayText, textSizePx, self._label.Font, Vector2.new(256, 10000))
-    local baseLine = math.max(12, textSizePx + 2)
-    local estLines = math.max(1, math.ceil(bounds.Y / baseLine))
-    local boxW = math.max(48, math.min(268, math.ceil(bounds.X) + 14))
-    local boxH = math.max(22, math.ceil(estLines * textSizePx * 1.5) + 8)
-    local gap = if resolved.offset == "none" then 0 elseif resolved.offset == "wide" then 10 else 6
-    local showArrow = (resolved.arrow ~= "none" and resolved.arrow ~= false)
-
-    local function place()
-        local s = math.max(0.5, self._window._scale or 1)
-        local x, y, w, h, side, arrowRelX = positionEngine.computeAnchored(root, target, boxW, boxH, s, gap, "below")
-        self._frame.Position = UDim2.fromOffset(x, y)
-        self._frame.Size = UDim2.fromOffset(w, h)
-        self._arrowWrap.Visible = showArrow
-        if showArrow then
-            if side == "above" then
-                self._arrowWrap.AnchorPoint = Vector2.new(0.5, 0)
-                self._arrowWrap.Position = UDim2.new(0, arrowRelX, 1, 4)
-                self._arrowDiamond.Position = UDim2.new(0.5, 0, 0, 0)
-            else
-                self._arrowWrap.AnchorPoint = Vector2.new(0.5, 1)
-                self._arrowWrap.Position = UDim2.new(0, arrowRelX, 0, -4)
-                self._arrowDiamond.Position = UDim2.new(0.5, 0, 1, 0)
-            end
-        end
-    end
-
-    place()
-    self._cleanupAnchor = positionEngine.bindAnchorLifecycle(target, place, function() self:Hide(false) end, root, self._window._uiScale, self._window._mainFrame)
-
-    self._token += 1
-    local myToken = self._token
-    local dur = runtime.Presets.Tooltip.Time
-    local easeName, easeDir = cs.resolveEasing(resolved)
-    local rest = self._frame.Position
-    self._frame.Position = rest + UDim2.fromOffset(0, 4)
-    runtime.tween(self._frame, runtime.Presets.Tooltip, {Position = rest}, self._window._animations)
-    motionEngine.openScaleFade(
-        self._frame,
-        self._scale,
-        self._bgTrans,
-        self._window._animations ~= false,
-        myToken,
-        function() return self._token end,
-        dur,
-        (Enum.EasingStyle :: any)[easeName] or Enum.EasingStyle.Exponential,
-        (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
-    )
-end
-
-function tooltip:Hide(animated: boolean?)
-    self._token += 1
-    local myToken = self._token
-    self._activeTarget = nil
-    if self._cleanupAnchor then
-        self._cleanupAnchor()
-        self._cleanupAnchor = nil
-    end
-
-    if animated == true and self._frame.Visible and self._window._animations ~= false then
-        local dur = runtime.Presets.Tooltip.Time
-        local easeName, easeDir = cs.resolveEasing(self._style)
-        motionEngine.closeScaleFade(
-            self._frame,
-            self._scale,
-            true,
-            function()
-                if self._token == myToken then
-                    self._frame.Visible = false
-                    self._scale.Scale = 1
-                end
-            end,
-            myToken,
-            function() return self._token end,
-            dur,
-            (Enum.EasingStyle :: any)[easeName] or Enum.EasingStyle.Exponential,
-            (Enum.EasingDirection :: any)[easeDir] or Enum.EasingDirection.Out
-        )
-    else
-        motionEngine.cancel(self._frame)
-        runtime.cancelTweens(self._frame)
-        runtime.cancelTweens(self._scale)
-        self._frame.Visible = false
-        self._scale.Scale = 1
-        self._frame.BackgroundTransparency = self._bgTrans
-    end
-end
-
-function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: string?, shortcut: string?, delay: number?, showDisabled: boolean? }?)
-    if not text or text == "" then return end
-    local triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
-    local baseDelay = if opts and typeof(opts.delay) == "number" then opts.delay else 0.50
-
-    local function scheduleShow(overrideDelay: number?)
-        local isSwitching = self._frame.Visible and self._activeTarget ~= target
-        local waitSec = if isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
-        self._token += 1
-        local myToken = self._token
-        if waitSec <= 0 then
-            if target.Parent then
-                self:Show(target, text, opts)
-            end
-        else
-            self._scope:delay(waitSec, function()
-                if not self._destroyed and self._token == myToken and target.Parent then
-                    self:Show(target, text, opts)
-                end
-            end)
-        end
-    end
-
-    -- Click activation (default) + Touch long-press
-    local longPressToken = 0
-    instance.own(target, target.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-            if triggerMode == "click" or triggerMode == "both" then
-                if self._frame.Visible and self._activeTarget == target then
-                    self:Hide(true)
-                else
-                    scheduleShow(baseDelay)
-                end
-            else
-                self:Hide(false)
-            end
-        elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
-            longPressToken += 1
-            local myLP = longPressToken
-            self._scope:delay(0.50, function()
-                if not self._destroyed and longPressToken == myLP and target.Parent then
-                    self:Show(target, text, opts)
-                end
-            end)
-        end
-    end))
-
-    instance.own(target, target.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.Touch then
-            longPressToken += 1
-        end
-    end))
-
-    -- Hover trigger when configured
-    if triggerMode == "hover" or triggerMode == "both" then
-        instance.own(target, target.MouseEnter:Connect(function()
-            scheduleShow(baseDelay)
-        end))
-        instance.own(target, target.MouseLeave:Connect(function()
-            self:Hide(true)
-        end))
-    end
-
-    -- Keyboard focus trigger
-    if self._style.focus == "enabled" then
-        cs.attachFocusFeedback(target, function(isFocused)
-            if isFocused then
-                scheduleShow(baseDelay)
-            elseif self._activeTarget == target then
-                self:Hide(true)
-            end
-        end)
-    end
-end
-
--- Automatic full-text tooltip for truncated labels
-function tooltip:AttachTruncated(labelObj: TextLabel)
-    if self._style.truncated == "none" or self._style.truncated == false then
-        return
-    end
-    instance.own(labelObj, labelObj.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-            local fits = true
-            pcall(function() fits = (labelObj :: any).TextFits ~= false end)
-            if not fits and labelObj.Text ~= "" then
-                self:Show(labelObj, labelObj.Text, { showDisabled = true })
-            end
-        end
-    end))
-end
-
-function tooltip:Destroy()
-    if self._destroyed then return end
-    self._destroyed = true
-    self:Hide(false)
-    if self._scope then
-        self._scope:clean()
-    end
-    for _, c in ipairs(self._globalConns) do
-        pcall(function() c:Disconnect() end)
-    end
-    table.clear(self._globalConns)
-    if self._frame then
-        runtime.cancelTweensRecursive(self._frame)
-        if self._frame.Parent then
-            pcall(function() self._frame:Destroy() end)
-        end
-    end
-end
-
-return tooltip
-end
-
-__getNode("src/components/updatesModal")
-__modules["src/components/updatesModal"] = function(script, require)
+__getNode("src/components/settings/updatesModal")
+__modules["src/components/settings/updatesModal"] = function(script, require)
 -- Structured Updates overview with a fixed header/footer and one scrolling region.
 
-local utility = script.Parent.Parent.utility
-local manager = require(script.Parent.Parent.utility.updateManager)
+local utility = script.Parent.Parent.Parent.utility
+local manager = require(script.Parent.Parent.Parent.utility.updateManager)
 local instance = require(utility.instance)
 local icons = require(utility.icons)
 local runtime = require(utility.runtime)
@@ -14585,2464 +17998,6 @@ end
 return updatesModal
 end
 
-__getNode("src/components/window")
-__modules["src/components/window"] = function(script, require)
--- src/components/window.lua
--- Scaled responsive UI Framework V19 Window (PC/Mobile auto-scale, Logo/Keybind/TextSize, 1,835 Lucide + rbxassetid icons)
-
-local utility = script.Parent.Parent.utility
-local instance = require(utility.instance)
-local runtime = require(utility.runtime)
-local security = require(utility.security)
-local themeBinder = require(utility.themeBinder)
-local registry = require(utility.registry)
-local drag = require(utility.drag)
-local inputModality = require(utility.inputModality)
-local panelManager = require(utility.panelManager)
-local icons = require(utility.icons)
-local Signal = require(utility.signal)
-local style = require(utility.style)
-local cs = require(utility.componentStyle)
-local positionEngine = require(utility.positionEngine)
-local lifecycle = require(utility.lifecycle)
-local configManager = require(utility.configManager)
-
-local focusNavigator = require(utility.focusNavigator)
-local uiDiagnostics = require(utility.uiDiagnostics)
-local themeStudio = require(script.Parent.themeStudio)
-local color = require(script.Parent.Parent.themes.color)
-local themes = require(script.Parent.Parent.themes)
-local notification = require(script.Parent.notification)
-local popover = require(script.Parent.popover)
-local tooltip = require(script.Parent.tooltip)
-local tab = require(script.Parent.tab)
-local favoritesView = require(script.Parent.favoritesView)
-local searchPortal = require(script.Parent.searchPortal)
-
-local window = {}
-window.__index = window
-
-local SIDEBAR_EXPANDED = style.Layout.SidebarExpanded
-local SIDEBAR_COLLAPSED = style.Layout.SidebarCollapsed
-local TOPBAR_HEIGHT = style.Layout.TopbarHeight
-local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
-
-local function getViewportSize(): Vector2
-    return runtime.getViewportSize()
-end
-
-local function computeAutoScale(baseW: number, baseH: number): number
-    local vp = getViewportSize()
-    if vp.X < baseW + 48 or vp.Y < baseH + 72 then
-        local fitX = (vp.X - 28) / math.max(1, baseW)
-        local fitY = (vp.Y - 56) / math.max(1, baseH)
-        return math.clamp(math.min(fitX, fitY), 0.52, 0.96)
-    elseif vp.X >= 2200 and vp.Y >= 1200 then
-        return 1.12
-    end
-    return 1.0
-end
-
-function window.new(framework: any, props: { [string]: any }?)
-    props = props or {}
-    local winTitle = tostring(props.Title or props.title or props.Name or props.name or "SubUI")
-    local initialTheme = props.Theme or props.theme or "Original"
-    local initialPalette = themes.resolve(initialTheme)
-    local initialSize: UDim2 = props.Size or props.size or UDim2.fromOffset(980, 640)
-    local toggleKey = props.ToggleKey or props.toggleKey or props.Keybind or props.keybind
-    local logoInput = props.Logo or props.logo or props.Icon or props.icon or "layout-grid"
-    local isCustomLogo = icons.isCustomAsset(logoInput)
-    local explicitScale = props.Scale or props.scale
-    local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
-    local preferredParent = props.Parent or props.parent
-    local securityCtx = security.resolveContext(props, framework)
-    local secureMode = securityCtx.enabled
-    local zeroAssetMode = securityCtx.zeroAsset
-
-    -- Preflight BEFORE touching any existing window or creating instances
-    local preOk, preErr = security.preflight(securityCtx, preferredParent)
-    if not preOk then
-        error("[SubUI Security] " .. tostring(preErr), 2)
-    end
-
-    local slotTx = security.prepareSlot(securityCtx)
-    local initScope = lifecycle.new(securityCtx)
-    runtime.trackWindow(initScope)
-    local screenGui: ScreenGui? = nil
-    local buildOk, builtOrErr = xpcall(function()
-    return security.withContext(securityCtx, function()
-    local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
-    local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
-    local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
-    local autoScale = typeof(explicitScale) ~= "number"
-    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
-
-    local vp = getViewportSize()
-    local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
-    local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
-
-    local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
-    screenGui = instance.create("ScreenGui", {
-        Name = if securityCtx.randomizeNames then security.randomName(16) else ("SubUI_" .. winTitle:gsub("%s+", "")),
-        ResetOnSpawn = false,
-        DisplayOrder = displayOrder,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }) :: ScreenGui
-    security.registerContext(screenGui :: ScreenGui, securityCtx)
-    security.mountGui(screenGui :: ScreenGui, securityCtx, preferredParent)
-
-    local tb = initScope:add(themeBinder.new())
-    local reg = initScope:add(registry.new())
-    local layoutSignal = initScope:add(Signal.new())
-
-    local main = instance.create("Frame", {
-        Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
-        Size = UDim2.fromOffset(baseW, baseH),
-        Position = UDim2.fromOffset(startX, startY),
-        BackgroundColor3 = initialPalette.main,
-        BackgroundTransparency = style.Alpha.Window,
-        BorderSizePixel = 0,
-        ClipsDescendants = false,
-        ZIndex = 2,
-        Parent = screenGui,
-    })
-    instance.corner(main, style.Radii.MainWindow)
-    tb:bind(main, "BackgroundColor3", "main")
-
-    local uiScale = instance.create("UIScale", {
-        Name = "WindowScale",
-        Scale = startScale,
-        Parent = main,
-    }) :: UIScale
-
-    local top = instance.create("Frame", {
-        Name = "TopBar",
-        Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
-        BackgroundTransparency = 1,
-        ClipsDescendants = true,
-        BorderSizePixel = 0,
-        ZIndex = 10,
-        Parent = main,
-    })
-
-    local topFill = instance.create("Frame", {
-        Name = "TopBarFill",
-        Size = UDim2.new(1, 0, 1, 10),
-        BackgroundColor3 = initialPalette.sidebar,
-        BackgroundTransparency = style.Alpha.Topbar,
-        BorderSizePixel = 0,
-        ZIndex = 10,
-        Parent = top,
-    })
-    instance.corner(topFill, style.Radii.MainWindow)
-    tb:bind(topFill, "BackgroundColor3", "sidebar")
-
-
-    local brand = instance.create("Frame", {
-        Name = "Brand",
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Size = UDim2.fromOffset(SIDEBAR_EXPANDED, TOPBAR_HEIGHT),
-        ZIndex = 11,
-        Parent = top,
-    })
-
-
-    local brandInner = instance.create("Frame", {
-        Name = "Inner",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        ZIndex = 12,
-        Parent = brand,
-    })
-    local brandPad = instance.padding(brandInner, 0, 12, 0, 14)
-
-    local logoPx = if isCustomLogo then 20 else 18
-    local brandIcon = icons.create(logoInput, {
-        Name = "BrandIcon",
-        Size = UDim2.fromOffset(logoPx, logoPx),
-        Position = UDim2.new(0, 0, 0.5, -math.floor(logoPx / 2)),
-        ZIndex = 12,
-        Parent = brandInner,
-    })
-    if brandIcon and not isCustomLogo then
-        tb:bind(brandIcon, "ImageColor3", "accent")
-    end
-
-    local brandLabel = instance.create("TextLabel", {
-        Name = "BrandTitle",
-        Text = winTitle,
-        Font = Enum.Font.GothamBold,
-        TextSize = math.max(14, textSize),
-        TextColor3 = Color3.fromRGB(232, 232, 232),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if brandIcon then (logoPx + 10) else 0, 0),
-        Size = UDim2.new(1, if brandIcon then -(logoPx + 10) else 0, 1, 0),
-        ZIndex = 12,
-        Parent = brandInner,
-    })
-    tb:bind(brandLabel, "TextColor3", "text")
-
-    local function makeTopIconBtn(name: string, iconName: string, pos: UDim2): (TextButton, ImageLabel?)
-        local btn = instance.create("TextButton", {
-            Name = name,
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = Color3.fromRGB(42, 42, 42),
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(30, 30),
-            Position = pos,
-            ZIndex = 12,
-            Parent = top,
-        }) :: TextButton
-        instance.corner(btn, style.Radii.Control)
-
-        local ic = icons.create(iconName, {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(16, 16),
-            ZIndex = 13,
-            Parent = btn,
-        })
-        if ic then
-            tb:bind(ic, "ImageColor3", "muted")
-        end
-        return btn, ic
-    end
-
-    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 8, 0.5, -15))
-
-    local searchWrap = instance.create("Frame", {
-        Name = "SearchWrap",
-        Position = UDim2.new(0, SIDEBAR_EXPANDED + 44, 0, 8),
-        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 44 + RIGHT_CONTROLS_W), 0, 30),
-        BackgroundColor3 = initialPalette.main,
-        BackgroundTransparency = 0,
-        BorderSizePixel = 0,
-        ZIndex = 12,
-        Parent = top,
-    })
-    instance.corner(searchWrap, style.Radii.Input)
-    tb:bind(searchWrap, "BackgroundColor3", "main")
-
-    local searchIcon = icons.create("search", {
-        Name = "SearchIcon",
-        Size = UDim2.fromOffset(14, 14),
-        Position = UDim2.new(0, 10, 0.5, -7),
-        ZIndex = 13,
-        Parent = searchWrap,
-    })
-    if searchIcon then
-        tb:bind(searchIcon, "ImageColor3", "muted")
-    end
-
-    local searchClearBtn = instance.create("TextButton", {
-        Name = "ClearSearch",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(22, 22),
-        Position = UDim2.new(1, -26, 0.5, -11),
-        Visible = false,
-        ZIndex = 14,
-        Parent = searchWrap,
-    }) :: TextButton
-    instance.corner(searchClearBtn, 4)
-    local clearIcon = icons.create("x", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(13, 13),
-        ZIndex = 15,
-        Parent = searchClearBtn,
-    })
-    if clearIcon then
-        tb:bind(clearIcon, "ImageColor3", "muted")
-    end
-
-    local searchBox = instance.create("TextBox", {
-        Name = "SearchInput",
-        Text = "",
-        PlaceholderText = "Search features...",
-        Font = Enum.Font.Gotham,
-        TextSize = textSize - 1,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
-        PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ClearTextOnFocus = false,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(31, 0),
-        Size = UDim2.new(1, -58, 1, 0),
-        ZIndex = 13,
-        Parent = searchWrap,
-    }) :: TextBox
-    tb:bind(searchBox, "TextColor3", "text")
-    tb:bind(searchBox, "PlaceholderColor3", "muted")
-
-    local searchPop = instance.create("ScrollingFrame", {
-        Name = "SearchPopup",
-        Position = UDim2.fromOffset(SIDEBAR_EXPANDED + 44, TOPBAR_HEIGHT + 4),
-        Size = UDim2.fromOffset(380, 0),
-        BackgroundColor3 = initialPalette.pop,
-        BackgroundTransparency = 0,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 2,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Visible = false,
-        ZIndex = 70,
-        Parent = main,
-    })
-    instance.corner(searchPop, 15)
-    instance.padding(searchPop, 8, 8, 8, 8)
-    instance.list(searchPop, { Padding = UDim.new(0, 2) })
-    tb:bind(searchPop, "BackgroundColor3", "pop")
-    tb:bind(searchPop, "ScrollBarImageColor3", "muted")
-
-    local updateBtn = makeTopIconBtn("UpdateBtn", "upload", UDim2.new(1, -142, 0.5, -15))
-    local updateDot = instance.create("Frame", {
-        Name = "Dot",
-        Size = UDim2.fromOffset(5, 5),
-        Position = UDim2.new(1, -8, 0, 4),
-        BackgroundColor3 = Color3.fromRGB(208, 208, 208),
-        BorderSizePixel = 0,
-        ZIndex = 14,
-        Parent = updateBtn,
-    })
-    instance.corner(updateDot, 3)
-    tb:bind(updateDot, "BackgroundColor3", "accent")
-
-    local settingsBtn = makeTopIconBtn("SettingsBtn", "settings", UDim2.new(1, -106, 0.5, -15))
-    local minBtn = makeTopIconBtn("MinimizeBtn", "minus", UDim2.new(1, -70, 0.5, -15))
-    local hideBtn = makeTopIconBtn("HideButton", "x", UDim2.new(1, -34, 0.5, -15))
-
-    local body = instance.create("Frame", {
-        Name = "Body",
-        Size = UDim2.new(1, 0, 1, -TOPBAR_HEIGHT),
-        Position = UDim2.fromOffset(0, TOPBAR_HEIGHT),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        Parent = main,
-    })
-
-    local sidebar = instance.create("Frame", {
-        Name = "Sidebar",
-        Size = UDim2.new(0, SIDEBAR_EXPANDED, 1, 0),
-        BackgroundColor3 = initialPalette.sidebar,
-        BackgroundTransparency = style.Alpha.Sidebar,
-        BorderSizePixel = 0,
-        Parent = body,
-    })
-    instance.padding(sidebar, 10, 8, 8, 8)
-    tb:bind(sidebar, "BackgroundColor3", "sidebar")
-
-
-    local nav = instance.create("ScrollingFrame", {
-        Name = "Navigation",
-        Size = UDim2.new(1, 0, 1, -50),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 2,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Parent = sidebar,
-    })
-    tb:bind(nav, "ScrollBarImageColor3", "muted")
-    instance.list(nav, { Padding = UDim.new(0, 3) })
-
-    local favBtn = instance.create("TextButton", {
-        Name = "Favorites_NavButton",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 36),
-        LayoutOrder = 0,
-        Parent = nav,
-    })
-    instance.corner(favBtn, style.Radii.SidebarItem)
-    local favPad = instance.padding(favBtn, 0, 10, 0, 11)
-
-    local favActiveBar = instance.create("Frame", {
-        Name = "ActiveIndicator",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, -9, 0.5, 0),
-        Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, 8),
-        BackgroundColor3 = tb:get("accent"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Visible = false,
-        Parent = favBtn,
-    })
-    instance.corner(favActiveBar, 2)
-
-    local favIcon = icons.create("star", {
-        Name = "FavIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 2, 0.5, -8),
-        ImageColor3 = Color3.fromRGB(160, 160, 160),
-        Parent = favBtn,
-    })
-
-    local favLabel = instance.create("TextLabel", {
-        Name = "FavLabel",
-        Text = "Favorites",
-        Font = Enum.Font.GothamMedium,
-        TextSize = textSize,
-        TextColor3 = Color3.fromRGB(160, 160, 160),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(29, 0),
-        Size = UDim2.new(1, -29, 1, 0),
-        Parent = favBtn,
-    })
-
-    local localPlayer = runtime.getLocalPlayer()
-    local profileName = if localPlayer then (localPlayer.DisplayName or localPlayer.Name) else "[Guest]"
-    local profileUserId = if localPlayer then localPlayer.UserId else 0
-
-    local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
-        developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
-        premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
-        tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
-        free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
-    }
-    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
-    local roleMap = props.RolesByUserId or props.UserRoles or {}
-    rawRole = tostring(roleMap[profileUserId] or roleMap[tostring(profileUserId)] or rawRole)
-    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
-
-    local profile = instance.create("Frame", {
-        Name = "ProfileFooter",
-        Size = UDim2.new(1, 0, 0, style.Layout.ProfileHeight),
-        Position = UDim2.new(0, 0, 1, -style.Layout.ProfileHeight),
-        BackgroundTransparency = 1,
-        Parent = sidebar,
-    })
-    instance.padding(profile, 6, 4, 2, 4)
-
-    local avatar = instance.create("Frame", {
-        Name = "Avatar",
-        Size = UDim2.fromOffset(36, 36),
-        Position = UDim2.new(0, 0, 0.5, -18),
-        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        Parent = profile,
-    })
-    instance.corner(avatar, 18)
-    tb:bind(avatar, "BackgroundColor3", "input")
-
-    local avatarIcon = icons.create("user", {
-        Name = "AvatarIcon",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(18, 18),
-        Parent = avatar,
-    })
-    if avatarIcon then
-        tb:bind(avatarIcon, "ImageColor3", "text")
-    end
-
-    local avatarImage = instance.create("ImageLabel", {
-        Name = "AvatarImage",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScaleType = Enum.ScaleType.Crop,
-        Image = "",
-        Visible = false,
-        ZIndex = 2,
-        Parent = avatar,
-    }) :: ImageLabel
-    instance.corner(avatarImage, 18)
-
-    local privacyOn = props.PrivacyMode == true or props.privacy == true
-    local hasAvatarThumb = false
-    if profileUserId and profileUserId > 0 then
-        local playersSvc = runtime.Players
-        if playersSvc and typeof((playersSvc :: any).GetUserThumbnailAsync) == "function" then
-            task.spawn(function()
-                local okThumb, thumbUrl, isReady = pcall(function()
-                    return (playersSvc :: any):GetUserThumbnailAsync(
-                        profileUserId,
-                        Enum.ThumbnailType.HeadShot,
-                        Enum.ThumbnailSize.Size100x100
-                    )
-                end)
-                if okThumb and isReady and typeof(thumbUrl) == "string" and thumbUrl ~= "" and avatarImage.Parent then
-                    avatarImage.Image = thumbUrl
-                    hasAvatarThumb = true
-                    if not privacyOn then
-                        avatarImage.Visible = true
-                        if avatarIcon then avatarIcon.Visible = false end
-                    end
-                end
-            end)
-        end
-    end
-
-    local identityHolder = instance.create("Frame", {
-        Name = "Identity",
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(46, 0),
-        Size = UDim2.new(1, -46, 1, 0),
-        ClipsDescendants = true,
-        Parent = profile,
-    })
-
-    local identityStack = instance.create("Frame", {
-        Name = "IdentityStack",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.new(1, 0, 0, 34),
-        BackgroundTransparency = 1,
-        Parent = identityHolder,
-    })
-    instance.list(identityStack, {
-        FillDirection = Enum.FillDirection.Vertical,
-        HorizontalAlignment = Enum.HorizontalAlignment.Left,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 1.5),
-    })
-
-    local nameRow = instance.create("Frame", {
-        Name = "NameRow",
-        Size = UDim2.new(1, 0, 0, 18),
-        BackgroundTransparency = 1,
-        LayoutOrder = 1,
-        Parent = identityStack,
-    })
-    instance.list(nameRow, {
-        FillDirection = Enum.FillDirection.Horizontal,
-        HorizontalAlignment = Enum.HorizontalAlignment.Left,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 5),
-    })
-
-    local nameLine = instance.create("TextLabel", {
-        Name = "Username",
-        Text = profileName,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 14,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 18),
-        LayoutOrder = 1,
-        Parent = nameRow,
-    }) :: TextLabel
-    local nameCap = Instance.new("UISizeConstraint")
-    nameCap.MaxSize = Vector2.new(112, 18)
-    nameCap.Parent = nameLine
-    tb:bind(nameLine, "TextColor3", "text")
-
-    local privacyBtn = instance.create("TextButton", {
-        Name = "PrivacyToggle",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(14, 14),
-        LayoutOrder = 2,
-        Parent = nameRow,
-    }) :: TextButton
-    local privacyIcon = icons.create("eye", {
-        Name = "Icon",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(12, 12),
-        Parent = privacyBtn,
-    })
-    if privacyIcon then
-        tb:bind(privacyIcon, "ImageColor3", "muted")
-    end
-
-    local roleRow = instance.create("Frame", {
-        Name = "RoleRow",
-        Size = UDim2.new(1, 0, 0, 14),
-        BackgroundTransparency = 1,
-        LayoutOrder = 2,
-        Parent = identityStack,
-    })
-    instance.list(roleRow, {
-        FillDirection = Enum.FillDirection.Horizontal,
-        HorizontalAlignment = Enum.HorizontalAlignment.Left,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 4),
-    })
-
-    local roleIcon = icons.create(roleSpec.icon, {
-        Name = "RoleIcon",
-        Size = UDim2.fromOffset(11, 11),
-        ImageColor3 = roleSpec.color,
-        LayoutOrder = 1,
-        Parent = roleRow,
-    })
-    if roleIcon and roleIcon:IsA("TextLabel") then
-        roleIcon.TextColor3 = roleSpec.color
-    end
-
-    instance.create("TextLabel", {
-        Name = "RoleLabel",
-        Text = roleSpec.label,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 11,
-        TextColor3 = roleSpec.color,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, -15, 0, 14),
-        LayoutOrder = 2,
-        Parent = roleRow,
-    })
-
-    local function applyPrivacyState(masked: boolean)
-        privacyOn = masked
-        if masked then
-            nameLine.Text = string.rep("•", math.clamp(#profileName, 4, 8))
-            if privacyIcon then icons.setIcon(privacyIcon, "eye-off") end
-            avatarImage.Visible = false
-            if avatarIcon then avatarIcon.Visible = true end
-        else
-            nameLine.Text = profileName
-            if privacyIcon then icons.setIcon(privacyIcon, "eye") end
-            if hasAvatarThumb then
-                avatarImage.Visible = true
-                if avatarIcon then avatarIcon.Visible = false end
-            else
-                avatarImage.Visible = false
-                if avatarIcon then avatarIcon.Visible = true end
-            end
-        end
-    end
-    applyPrivacyState(privacyOn)
-
-    privacyBtn.MouseButton1Click:Connect(function()
-        applyPrivacyState(not privacyOn)
-    end)
-
-    local contentArea = instance.create("Frame", {
-        Name = "ContentArea",
-        Size = UDim2.new(1, -SIDEBAR_EXPANDED, 1, 0),
-        Position = UDim2.fromOffset(SIDEBAR_EXPANDED, 0),
-        BackgroundColor3 = initialPalette.sidebar,
-        BackgroundTransparency = 0,
-        ClipsDescendants = true,
-        Parent = body,
-    })
-    tb:bind(contentArea, "BackgroundColor3", "sidebar")
-
-    local workspaceSurface = instance.create("Frame", {
-        Name = "WorkspaceSurface",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = initialPalette.main,
-        BorderSizePixel = 0,
-        ZIndex = 1,
-        Parent = contentArea,
-    })
-    instance.corner(workspaceSurface, style.Radii.Workspace)
-    tb:bind(workspaceSurface, "BackgroundColor3", "main")
-
-    for _, corner in ipairs({
-        { Name = "TopRight", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0) },
-        { Name = "BottomLeft", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0) },
-        { Name = "BottomRight", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0) },
-    }) do
-        local squareCorner = instance.create("Frame", {
-            Name = "WorkspaceSquare" .. corner.Name,
-            AnchorPoint = corner.AnchorPoint,
-            Position = corner.Position,
-            Size = UDim2.fromOffset(style.Radii.Workspace, style.Radii.Workspace),
-            BackgroundColor3 = initialPalette.main,
-            BorderSizePixel = 0,
-            ZIndex = 1,
-            Parent = contentArea,
-        })
-        tb:bind(squareCorner, "BackgroundColor3", "main")
-    end
-
-    local favPage = instance.create("ScrollingFrame", {
-        Name = "Favorites_Page",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Visible = false,
-        Parent = contentArea,
-    })
-    tb:bind(favPage, "ScrollBarImageColor3", "muted")
-    instance.padding(favPage, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
-    instance.list(favPage, { Padding = UDim.new(0, 12) })
-
-    local resizeGrip = instance.create("TextButton", {
-        Name = "ResizeGrip",
-        Text = "",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(22, 22),
-        Position = UDim2.new(1, 5, 1, 5),
-        ZIndex = 20,
-        Parent = main,
-    })
-    instance.corner(resizeGrip, 14)
-    local resizeStroke = instance.create("UIStroke", {
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        Thickness = 2,
-        Color = tb:get("muted"),
-        Parent = resizeGrip,
-    }) :: UIStroke
-    tb:bind(resizeStroke, "Color", "muted")
-
-    local reopen = instance.create("TextButton", {
-        Name = if secureMode then runtime.randomName(12) else "ReopenPill",
-        Text = "",
-        AutoButtonColor = false,
-        AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
-        BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(124, 34),
-        Position = UDim2.new(0.5, 0, 0, 18),
-        Visible = false,
-        ZIndex = 90,
-        Parent = screenGui,
-    }) :: TextButton
-    instance.corner(reopen, 9)
-    instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
-    tb:bind(reopen, "BackgroundColor3", "pop")
-
-    local reopenScale = instance.create("UIScale", {
-        Name = "ReopenScale",
-        Scale = 1,
-        Parent = reopen,
-    }) :: UIScale
-
-    local reopenLead = icons.create(logoInput, {
-        Name = "LeadIcon",
-        Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 13, 0.5, -7),
-        ZIndex = 91,
-        Parent = reopen,
-    })
-    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
-
-    local reopenLabel = instance.create("TextLabel", {
-        Name = "Title",
-        Text = winTitle,
-        Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(34, 0),
-        Size = UDim2.new(1, -64, 1, 0),
-        ZIndex = 91,
-        Parent = reopen,
-    })
-    tb:bind(reopenLabel, "TextColor3", "text")
-
-    local reopenMax = icons.create("maximize-2", {
-        Name = "RestoreIcon",
-        Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -24, 0.5, -6),
-        ZIndex = 91,
-        Parent = reopen,
-    })
-    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
-
-    local overlayRoot = instance.create("Frame", {
-        Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        ZIndex = 60,
-        Parent = screenGui,
-    })
-    local overlayScale = instance.create("UIScale", {
-        Name = "OverlayScale",
-        Scale = startScale,
-        Parent = overlayRoot,
-    }) :: UIScale
-    initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
-        overlayScale.Scale = uiScale.Scale
-        overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
-    end))
-    overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
-    searchPop.Parent = overlayRoot
-    -- Keep the editor in the overlay layer for its whole life. Reparenting a
-    -- focused TextBox or disabling its ancestor can terminate the edit.
-    local searchAnchor = instance.create("Frame", {
-        Name = "SearchAnchor", BackgroundTransparency = 1,
-        Position = searchWrap.Position, Size = searchWrap.Size, Parent = top,
-    })
-    searchWrap.Parent = overlayRoot
-    local function alignSearch()
-        local scale = math.max(0.01, uiScale.Scale)
-        local p = searchAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
-        searchWrap.Position = UDim2.fromOffset(p.X / scale, p.Y / scale)
-        searchWrap.Size = UDim2.fromOffset(math.max(0, searchAnchor.AbsoluteSize.X / scale), 30)
-        searchWrap.Visible = main.Visible
-    end
-    for _, property in ipairs({"AbsolutePosition", "AbsoluteSize"}) do
-        initScope:connect(searchAnchor:GetPropertyChangedSignal(property), alignSearch)
-    end
-    initScope:connect(main:GetPropertyChangedSignal("Visible"), alignSearch)
-    initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignSearch)
-    initScope:connect(searchWrap.InputBegan, function(input)
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        if main.Visible and searchWrap.Interactable ~= false and not searchBox:IsFocused() then searchBox:CaptureFocus() end
-    end)
-    alignSearch()
-    instance.shadow(searchPop, 24, 0.48, overlayRoot)
-
-    local self = setmetatable({
-        _framework = framework,
-        _scope = initScope,
-        _destroyed = false,
-        _capturingKey = false,
-        _gui = screenGui,
-        _mainFrame = main,
-        _docks = {},
-        _uiScale = uiScale,
-        _defaultW = baseW,
-        _defaultH = baseH,
-        _baseW = baseW,
-        _baseH = baseH,
-        _autoScale = autoScale,
-        _scale = startScale,
-        _textSize = textSize,
-        _reopenBtn = reopen,
-        _reopenScale = reopenScale,
-        _overlayRoot = overlayRoot,
-        _brand = brand,
-        _brandPad = brandPad,
-        _brandIcon = brandIcon,
-        _logoPx = logoPx,
-        _brandLabel = brandLabel,
-        _collapseBtn = collapseBtn,
-        _collapseIcon = collapseIcon,
-        _searchWrap = searchWrap,
-        _searchLayoutAnchor = searchAnchor,
-        _searchIcon = searchIcon,
-        _searchBox = searchBox,
-        _settingsButton = settingsBtn,
-        _updateButton = updateBtn,
-        _updatesData = props.Updates or props.updates,
-        _commands = {},
-        _searchClearBtn = searchClearBtn,
-        _searchPop = searchPop,
-        _sidebar = sidebar,
-        _sidebarNav = nav,
-        _favBtn = favBtn,
-        _favActiveBar = favActiveBar,
-        _favPad = favPad,
-        _favIcon = favIcon,
-        _favLabel = favLabel,
-        _favPage = favPage,
-        _favActive = false,
-        _identityHolder = identityHolder,
-        _contentArea = contentArea,
-        _themeBinder = tb,
-        _registry = reg,
-        _layoutSignal = layoutSignal,
-        _tabs = {},
-        _categories = {},
-        _connections = {} :: { RBXScriptConnection },
-        _controlEntries = {} :: { any },
-        _entriesByFlag = {} :: { [string]: any },
-        _recentSearches = {} :: { any },
-        _pins = {} :: { [string]: boolean },
-        _profiles = {} :: { [string]: any },
-        _profile = "Default",
-        _keybinds = {} :: { any },
-        _pendingSelectedTab = nil :: string?,
-        _pendingCategories = {} :: { [string]: boolean },
-        _themeName = initialTheme,
-        _density = "Standard",
-        _collapsed = false,
-        _touch = false,
-        _animations = props.Animations ~= false and props.animations ~= false,
-        Unloaded = false,
-        Flags = setmetatable({}, {
-            __index = function(_, key: string)
-                return reg:get(key)
-            end,
-            __newindex = function(_, key: string, val: any)
-                reg:set(key, val)
-            end,
-        }),
-        _state = "initializing",
-        _detached = false,
-        _security = securityCtx,
-        _slotTx = slotTx,
-        _secureMode = secureMode,
-        _zeroAsset = zeroAssetMode,
-        _navOrderCounter = 1,
-    }, window)
-
-    for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
-        instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
-            return self._animations
-        end)
-    end
-    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function()
-        return self._animations
-    end)
-
-    local popMgr = initScope:add(popover.new(self))
-    local tipMgr = initScope:add(tooltip.new(self))
-    local notifStack = initScope:add(notification.new(screenGui, tb, function()
-        return self._animations
-    end))
-    self._panelManager = initScope:add(panelManager.new(self))
-    self._popover = popMgr
-    self._tooltip = tipMgr
-    self._notification = notifStack
-
-    local function clampRestore()
-        local vp = runtime.getViewportSize()
-        local pos, size = reopen.Position, reopen.Size
-        local half = size.X.Offset * 0.5
-        local x = math.clamp(vp.X * pos.X.Scale + pos.X.Offset, math.min(half, vp.X/2), math.max(vp.X/2, vp.X-half))
-        local y = math.clamp(vp.Y * pos.Y.Scale + pos.Y.Offset, 0, math.max(0, vp.Y-size.Y.Offset))
-        reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
-    end
-    self._clampRestore = clampRestore
-    clampRestore()
-    local ws = runtime.Workspace
-    self._vpConn = nil
-    self._camConn = nil
-    initScope:add(function()
-        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
-        if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
-    end)
-    local function onViewportChanged()
-        clampRestore()
-        if self._destroyed then return end
-        if self._autoScale then
-            self._scale = computeAutoScale(self._baseW, self._baseH)
-            self._uiScale.Scale = self._scale
-        end
-        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-        if self._windowDock then self:Dock(self._windowDock) end
-        self._panelManager:Reflow()
-        self._popover:Reflow()
-    end
-    local function bindCamera(cam: Camera?)
-        if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
-        if cam then
-            self._vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportChanged)
-        end
-    end
-    if ws then
-        bindCamera(ws.CurrentCamera)
-        self._camConn = ws:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-            bindCamera(ws.CurrentCamera)
-            onViewportChanged()
-        end)
-    end
-
-    if vp.X < 740 then
-        self:SetCollapsed(true)
-    end
-
-    local dragOpts = {
-        scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
-        onEnd = function()
-            self._windowDock = nil
-            self._freePosition = nil
-            local viewport = runtime.getViewportSize()
-            local function snap(x, limit)
-                for _, stop in ipairs({0, limit, limit / 2}) do
-                    if math.abs(stop - x) <= 10 then return math.round(stop) end
-                end
-                return x
-            end
-            main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
-                snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
-            if self._configManager then self._configManager:MarkDirty() end
-        end,
-    }
-    local cleanupBrandDrag = initScope:add(drag.makeDraggable(brand, main, dragOpts))
-    local cleanupTopDrag = initScope:add(drag.makeDraggable(topFill, main, dragOpts))
-    self._cleanupDrag = function()
-        pcall(cleanupBrandDrag)
-        pcall(cleanupTopDrag)
-    end
-    local function bindCorner(grip, left, top)
-        return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
-        left = left, top = top,
-        scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(grip) and popMgr:CanInteract(grip) end,
-        onResize = function()
-            for _, t in ipairs(self._tabs) do
-                if t._selected then t:Reflow() end
-            end
-            self._panelManager:Reflow()
-        self._popover:Reflow()
-        end,
-        onEnd = function()
-            self._baseW = math.max(380, main.Size.X.Offset)
-            self._baseH = math.max(280, main.Size.Y.Offset)
-            if self._configManager then self._configManager:MarkDirty() end
-        end,
-        }))
-    end
-    self._cleanupResize = bindCorner(resizeGrip, false, false)
-    for _, corner in ipairs({"NW", "NE", "SW"}) do
-        local left, top = corner ~= "NE", corner ~= "SW"
-        local grip = instance.create("TextButton", {
-            Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(12, 12), ZIndex = 20, Parent = main,
-            Position = UDim2.new(if left then 0 else 1, if left then 0 else -12, if top then 0 else 1, if top then 0 else -12),
-        })
-        bindCorner(grip, left, top)
-    end
-
-    collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
-    settingsBtn.MouseButton1Click:Connect(function()
-        searchPop.Visible = false
-        searchWrap.ZIndex = 12
-        searchIcon.ZIndex = 13
-        searchBox.ZIndex = 13
-        searchClearBtn.ZIndex = 14
-        popMgr:SetExternalDimming(nil)
-        popMgr:OpenSettings(settingsBtn)
-    end)
-    updateBtn.MouseButton1Click:Connect(function()
-        searchPop.Visible = false
-        searchWrap.ZIndex = 12
-        searchIcon.ZIndex = 13
-        searchBox.ZIndex = 13
-        searchClearBtn.ZIndex = 14
-        popMgr:SetExternalDimming(nil)
-        popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
-            updateDot.Visible = false
-        end, self._updatesData)
-    end)
-
-    minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
-    hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
-
-    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
-    local pillMoved = false
-    do
-        local pillDragStart = Vector2.zero
-        local pillStartPos = reopen.Position
-        local pillDragging = false
-        local pillUis = runtime.UserInputService
-        local pillActiveConns: { RBXScriptConnection } = {}
-        local function stopPillDrag()
-            if not pillDragging then return end
-            pillDragging = false
-            for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
-            table.clear(pillActiveConns)
-        end
-        reopen.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                stopPillDrag()
-                pillDragging = true
-                pillMoved = false
-                pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
-                pillStartPos = reopen.Position
-                if pillUis then
-                    table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
-                        if not pillDragging then return end
-                        if cInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and cInp.UserInputType == Enum.UserInputType.MouseMovement) then
-                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
-                            if delta.Magnitude >= 6 then
-                                pillMoved = true
-                                reopen.Position = UDim2.new(
-                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
-                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
-                                )
-                                clampRestore()
-                            end
-                        end
-                    end))
-                    table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
-                        if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
-                            stopPillDrag()
-                        end
-                    end))
-                end
-            end
-        end)
-        initScope:add(stopPillDrag)
-    end
-    reopen.MouseButton1Click:Connect(function()
-        if not pillMoved then
-            self:SetVisible(true)
-        end
-        pillMoved = false
-    end)
-
-    local favHovered = false
-    local function paintFav(animated: boolean)
-        local isSel = self._favActive
-        local bg = if isSel then tb:get("selected") elseif favHovered then tb:get("hover") else tb:get("panel")
-        local tr = if isSel then 0.2 elseif favHovered then 0.45 else 1
-        local fg = if isSel then tb:get("text") else tb:get("muted")
-        favLabel.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
-
-        local anim = animated and self._animations
-        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(favBtn, info, { BackgroundColor3 = bg, BackgroundTransparency = tr }, anim)
-        runtime.tween(favLabel, info, { TextColor3 = fg }, anim)
-        if favIcon then runtime.tween(favIcon, info, { ImageColor3 = fg }, anim) end
-    end
-    self._paintFav = paintFav
-
-    favBtn.MouseEnter:Connect(function() favHovered = true; paintFav(true) end)
-    favBtn.MouseLeave:Connect(function() favHovered = false; paintFav(true) end)
-    initScope:add(tb:onChange(function() paintFav(false) end))
-    favBtn.MouseButton1Click:Connect(function() self:_showFavorites() end)
-
-    self._searchPortal = searchPortal.attach(self, initScope)
-    if runtime.UserInputService then
-        local function resolveInputToken(input: InputObject): string?
-            if input.UserInputType == Enum.UserInputType.Keyboard then
-                return input.KeyCode.Name
-            elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-                return "MouseButton1"
-            elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-                return "MouseButton2"
-            elseif input.UserInputType == Enum.UserInputType.MouseButton3 then
-                return "MouseButton3"
-            end
-            return nil
-        end
-
-        self:_trackConnection(runtime.UserInputService.InputBegan:Connect(function(input, gp)
-            local uis = runtime.UserInputService
-            local focused = runtime.focusedBox()
-            if focused == searchBox and self._searchPortal then
-                self._searchPortal:HandleKey(input.KeyCode)
-                return
-            end
-            if gp or focused or self._capturingKey then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard then
-                local ctrlHeld = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
-                if ctrlHeld and input.KeyCode == Enum.KeyCode.K and self._mainFrame.Visible and not self._capturingKey and popMgr:CanInteract(searchBox) then
-                    searchBox:CaptureFocus()
-                    return
-                end
-            end
-            if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
-            local keyName = resolveInputToken(input)
-            if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
-                    if kb.onInputBegan then
-                        kb.onInputBegan(keyName, input)
-                    end
-                end
-            end
-        end))
-        self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
-            local keyName = resolveInputToken(input)
-            if keyName and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
-                    if kb.onInputEnded then
-                        kb.onInputEnded(keyName, input)
-                    end
-                end
-            end
-        end))
-    end
-
-    initScope:add(function()
-        for _, conn in ipairs(self._connections) do
-            pcall(function() conn:Disconnect() end)
-        end
-        table.clear(self._connections)
-    end)
-
-    self._toggleKeyConn = nil
-    if toggleKey and runtime.UserInputService then
-        self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed or runtime.focusedBox() or self._capturingKey then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
-                self:SetVisible(not self._mainFrame.Visible)
-            end
-        end))
-    end
-
-    if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
-        self:_trackConnection(screenGui.Destroying:Connect(function()
-            self:Destroy()
-        end))
-    end
-
-    local cfgMgr = configManager.new(self, props)
-    self._configManager = cfgMgr
-    local loadedProfile = cfgMgr:LoadInitial()
-    cfgMgr:_syncWindowProfileCache()
-    if loadedProfile then
-        self:_applyLoadedProfile(loadedProfile)
-    else
-        self:SetTheme(initialTheme)
-    end
-
-    -- Mark any persisted control change dirty (debounced auto-save)
-    self:_trackConnection(reg:on("*", function(flag, _val, _old, meta)
-        if meta and meta.source == "restore" then return end
-        if reg:isPersistent(flag) then
-            cfgMgr:MarkDirty()
-        end
-    end))
-
-    -- Flush pending config when local player leaves
-    if runtime.Players and localPlayer then
-        self:_trackConnection(runtime.Players.PlayerRemoving:Connect(function(plr)
-            if plr == localPlayer then
-                cfgMgr:Flush()
-            end
-        end))
-    end
-
-    -- Attach dynamic ZeroAsset guard (Layers 2 & 3) and lifecycle-only respawn persistence
-    security.attachAssetGuard(screenGui :: ScreenGui, securityCtx, initScope)
-    security.attachRespawnPersistence(screenGui :: ScreenGui, securityCtx, initScope, {
-        isDestroyed = function()
-            return self._destroyed == true or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed"
-        end,
-        isDetached = function()
-            return self._detached == true
-        end,
-        onRecovered = function()
-            if not self._destroyed then
-                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-                if self._popover then self._popover:Reflow() end
-            end
-        end,
-        onDestroyedExternally = function()
-            self:Destroy()
-        end,
-    })
-
-    -- Ensure external ScreenGui:Destroy() deterministically disposes window, slot, and connections
-    local okDestSig, destSig = pcall(function() return (screenGui :: any).Destroying end)
-    if okDestSig and destSig and typeof((destSig :: any).Connect) == "function" then
-        initScope:connect(destSig, function()
-            if self._state == "active" and not self._destroyed then
-                self:Destroy()
-            end
-        end)
-    end
-
-    -- Final ZeroAsset audit before commit
-    if zeroAssetMode then
-        local auditRes = security.auditAssets(screenGui :: ScreenGui, securityCtx, true)
-        if not auditRes.clean and securityCtx.failClosed then
-            error("[SubUI Security] Strict ZeroAsset audit failed with " .. tostring(auditRes.count) .. " external asset(s)", 2)
-        end
-    end
-
-    initScope:delay(0, function()
-        if not self._destroyed then
-            self:_finalizeTabSelection()
-            cfgMgr:FinishInit()
-        end
-    end)
-
-    -- Transactional commit: only now replace & dispose any prior window in this slot
-    self._state = "active"
-    security.commitSlot(slotTx, {
-        destroy = function()
-            self:Destroy()
-        end,
-        gui = screenGui,
-    })
-
-    if typeof(self._updatesData) == "table" and self._framework.UpdateManager and self._framework.UpdateManager.setStructuredUpdates then
-        self._framework.UpdateManager.setStructuredUpdates(self._updatesData)
-    end
-    return self
-    end)
-    end, debug.traceback)
-
-    if not buildOk then
-        -- Atomic idempotent rollback: leave any prior window untouched and flush nothing to disk
-        security.recordFailure("init", securityCtx.profile, tostring(builtOrErr), securityCtx)
-        security.abortSlot(slotTx)
-        if screenGui then
-            runtime.cancelTweensRecursive(screenGui)
-        end
-        pcall(function() initScope:clean() end)
-        security.unregisterContext(screenGui)
-        if screenGui then
-            pcall(function() (screenGui :: any):Destroy() end)
-        end
-        error(builtOrErr, 2)
-    end
-
-    return builtOrErr
-end
-
-function window:_fontSize(delta: number?): number
-    return math.max(10, self._textSize + (delta or 0))
-end
-
-function window:_trackConnection(conn: RBXScriptConnection, owner: Instance?): RBXScriptConnection
-    table.insert(self._connections, conn)
-    if owner then
-        instance.own(owner, function()
-            conn:Disconnect()
-            local index = table.find(self._connections, conn)
-            if index then table.remove(self._connections, index) end
-        end)
-    end
-    return conn
-end
-
-function window:_rowHeight(base: number?): number
-    local b = base or style.Layout.RowHeight
-    if self._touch then
-        return math.max(46, b + 8)
-    elseif self._density == "Compact" then
-        return math.max(style.Layout.CompactRowHeight, b - 2)
-    end
-    return math.max(style.Layout.CompactRowHeight, b)
-end
-
-local function formatCopyValue(val: any): string?
-    if val == nil then
-        return nil
-    end
-    if typeof(val) == "Color3" then
-        return string.format("#%02X%02X%02X", math.round(val.R * 255), math.round(val.G * 255), math.round(val.B * 255))
-    elseif typeof(val) == "table" then
-        if val.key ~= nil then
-            return tostring(val.key)
-        end
-        local parts = {}
-        for _, item in ipairs(val) do
-            table.insert(parts, tostring(item))
-        end
-        return table.concat(parts, ", ")
-    end
-    return tostring(val)
-end
-
-function window:_registerControlRow(row: Frame, flag: string?, label: string, grp: any, elem: any, kind: string?, props: { [string]: any }?)
-    local entry: any = {
-        row = row,
-        flag = flag,
-        label = label,
-        group = grp,
-        tab = grp._tab,
-        elem = elem,
-        kind = kind or "control",
-        props = props,
-        _visibleOverride = nil :: boolean?,
-        _disabledOverlay = nil :: TextButton?,
-    }
-    table.insert(self._controlEntries, entry)
-    instance.own(row, function()
-        local recent = table.find(self._recentSearches, entry)
-        if recent then table.remove(self._recentSearches, recent) end
-        local idx = table.find(self._controlEntries, entry)
-        if idx then table.remove(self._controlEntries, idx) end
-        if flag and self._entriesByFlag[flag] == entry then
-            self._entriesByFlag[flag] = nil
-            self._registry:unregister(flag)
-            self._pins[flag] = nil
-        end
-        if grp and grp._elements then
-            local i = table.find(grp._elements, elem)
-            if i then table.remove(grp._elements, i) end
-        end
-    end)
-    if flag and flag ~= "" then
-        self._entriesByFlag[flag] = entry
-    end
-
-    local p = props or (if elem and elem._props then elem._props else nil)
-    if p then
-        local tipText = p.Tooltip or p.tooltip
-        if typeof(tipText) == "string" and tipText ~= "" and self._tooltip then
-            self._tooltip:Attach(row, tipText, {
-                shortcut = p.Shortcut or p.shortcut,
-                showDisabled = true,
-            })
-        end
-        if self._tooltip then
-            local rowLbl = row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
-            if rowLbl and rowLbl:IsA("TextLabel") then
-                self._tooltip:AttachTruncated(rowLbl)
-            end
-        end
-
-        local dep = p.Depends or p.depends
-        if typeof(dep) == "table" and dep.flag then
-            local isAutoY = (row.AutomaticSize == Enum.AutomaticSize.Y)
-            local targetH = if row.Size.Y.Offset > 0 then row.Size.Y.Offset else self:_rowHeight(style.Layout.RowHeight)
-            local function evalDepends(animated: boolean?)
-                entry._visibilityToken = (entry._visibilityToken or 0) + 1
-                local token = entry._visibilityToken
-                runtime.cancelTweens(row, { Size = true })
-                if entry._visibleOverride ~= nil then
-                    row.Visible = entry._visibleOverride
-                    return
-                end
-                local curVal = self._registry:get(dep.flag)
-                local match = true
-                if dep.equals ~= nil then
-                    match = (curVal == dep.equals)
-                elseif dep.notEquals ~= nil then
-                    match = (curVal ~= dep.notEquals)
-                else
-                    match = curVal ~= nil and curVal ~= false
-                end
-
-                local anim = (animated == true) and self._animations
-                if match then
-                    row.Visible = true
-                    if isAutoY then
-                        row.ClipsDescendants = false
-                        row.AutomaticSize = Enum.AutomaticSize.Y
-                        row.Size = UDim2.new(1, 0, 0, targetH)
-                    elseif anim then
-                        row.ClipsDescendants = true
-                        row.Size = UDim2.new(1, 0, 0, 0)
-                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, targetH) }, true)
-                        self._scope:delay(style.Timing.Toggle + 0.02, function()
-                            if row.Parent and entry._visibilityToken == token then row.ClipsDescendants = false end
-                        end)
-                    else
-                        row.Size = UDim2.new(1, 0, 0, targetH)
-                    end
-                else
-                    if isAutoY then
-                        row.AutomaticSize = Enum.AutomaticSize.None
-                        row.Size = UDim2.new(1, 0, 0, 0)
-                        row.Visible = false
-                    elseif anim then
-                        row.ClipsDescendants = true
-                        runtime.tween(row, runtime.Presets.Toggle, { Size = UDim2.new(1, 0, 0, 0) }, true)
-                        self._scope:delay(style.Timing.Toggle + 0.02, function()
-                            if row.Parent and entry._visibilityToken == token then
-                                row.Visible = false
-                            end
-                        end)
-                    else
-                        row.Size = UDim2.new(1, 0, 0, 0)
-                        row.Visible = false
-                    end
-                end
-            end
-            evalDepends(false)
-            self:_trackConnection(self._registry:on(dep.flag, function()
-                evalDepends(true)
-            end), row)
-        end
-
-        if p.Disabled == true or p.disabled == true then
-            self:SetControlDisabled(flag or "", true, entry)
-        end
-    end
-
-    if flag and flag ~= "" and kind ~= "paragraph" then
-        -- Wire shared always-visible Favorite accessory if present on the component
-        if elem and elem._rowMeta and elem._rowMeta.favBtn then
-            local rMeta = elem._rowMeta
-            local function syncFav(state: boolean?)
-                local pinned = if state ~= nil then state else (self._pins[flag] == true)
-                if rMeta.setFavorited then
-                    rMeta.setFavorited(pinned)
-                end
-            end
-            syncFav(self._pins[flag] == true)
-            entry._syncStar = function()
-                syncFav(self._pins[flag] == true)
-            end
-            rMeta.favBtn.MouseButton1Click:Connect(function()
-                if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                if self._pins[flag] then
-                    self._pins[flag] = nil
-                else
-                    self._pins[flag] = true
-                end
-                syncFav(self._pins[flag] == true)
-                if self._configManager then self._configManager:MarkDirty() end
-                if self._favActive then self:_renderFavorites() end
-            end)
-        end
-
-        -- Preserve explicitly configured context menu functionality (default ellipsis removed)
-        local customActions = p and (p.ContextActions or p.contextActions)
-        local hasExplicitMenu = (typeof(customActions) == "table" and #customActions > 0) or (p and p.ContextMenu == true)
-        if hasExplicitMenu then
-            local menuStyle = cs.resolve(self, "contextmenu", p)
-            row.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton2 then
-                    if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                    local items: { any } = {}
-                    if typeof(customActions) == "table" then
-                        for _, act in ipairs(customActions) do
-                            if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
-                                table.insert(items, {
-                                    label = act.label or act.Label,
-                                    icon = act.icon or act.Icon,
-                                    disabled = act.disabled or act.Disabled,
-                                    destructive = act.destructive or act.Destructive,
-                                    confirm = act.confirm or act.Confirm,
-                                    onClick = act.onClick or act.OnClick or act.Callback,
-                                })
-                            end
-                        end
-                    end
-                    if #items > 0 then
-                        self._popover:OpenContextMenu(row, items, {
-                            width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
-                            elementMenu = true,
-                            noBackdrop = true,
-                            gap = 0,
-                            placement = "right_aligned",
-                        })
-                    end
-                end
-            end)
-        end
-    end
-end
-
-function window:SetControlVisible(flag: string, visible: boolean)
-    local entry = self._entriesByFlag[flag]
-    if not entry or not entry.row then return end
-    entry._visibleOverride = visible
-    entry._visibilityToken = (entry._visibilityToken or 0) + 1
-    runtime.cancelTweens(entry.row, { Size = true })
-    entry.row.ClipsDescendants = false
-    if visible and entry.row.Size.Y.Offset == 0 then
-        entry.row.Size = UDim2.new(1, 0, 0, self:_rowHeight(style.Layout.RowHeight))
-    end
-    entry.row.Visible = visible
-end
-
-function window:SetControlDisabled(flag: string, disabled: boolean, entryOverride: any?)
-    local entry = entryOverride or self._entriesByFlag[flag]
-    if not entry or not entry.row then return end
-    local tb = self._themeBinder
-    if entry.elem then entry.elem.Locked = disabled end
-    if entry.elem and entry.elem._setDisabled then
-        entry.elem._setDisabled(disabled)
-    else
-        instance.setDisabled(entry.row, disabled)
-    end
-    if disabled then
-        if not entry._disabledOverlay then
-            local blocker = instance.create("TextButton", {
-                Name = "DisabledOverlay",
-                Text = "",
-                AutoButtonColor = false,
-                BackgroundColor3 = tb:get("panel"),
-                BackgroundTransparency = style.Alpha.Disabled,
-                Size = UDim2.fromScale(1, 1),
-                ZIndex = 20,
-                Parent = entry.row,
-            }) :: TextButton
-            instance.corner(blocker, style.Radii.Control)
-            pcall(function() blocker.InputSink = Enum.InputSink.All end)
-            tb:bind(blocker, "BackgroundColor3", "panel")
-            if self._tooltip and entry.props then
-                local tipText = entry.props.Tooltip or entry.props.tooltip
-                if typeof(tipText) == "string" and tipText ~= "" then
-                    self._tooltip:Attach(blocker, tipText, {
-                        shortcut = entry.props.Shortcut or entry.props.shortcut,
-                        showDisabled = true,
-                    })
-                end
-            end
-            entry._disabledOverlay = blocker
-        end
-        entry._disabledOverlay.Visible = true
-    elseif entry._disabledOverlay then
-        entry._disabledOverlay.Visible = false
-    end
-end
-
-function window:_setFavoritesActive(active: boolean)
-    self._favActive = active
-    self._favPage.Visible = active
-    if self._paintFav then self._paintFav(true) end
-end
-
-function window:_renderFavorites()
-    favoritesView.render(self)
-end
-
-function window:_showFavorites()
-    self._popover:Close()
-    for _, t in ipairs(self._tabs) do
-        t._selected = false
-        t._page.Visible = t:IsDetached()
-        t._applyNavVisual(true)
-    end
-    self:_setFavoritesActive(true)
-    self:_renderFavorites()
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:_onTabSelected(_t: any)
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { silentCallback: boolean? }?)
-    if typeof(profileData) ~= "table" then return end
-    local cm = self._configManager
-    local prevInit = if cm then cm._initializing else true
-    if cm then cm._initializing = true end
-    local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
-
-    local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
-    if self._framework.UpdateManager and self._framework.UpdateManager.setReadState then
-        self._framework.UpdateManager.setReadState(ws.updatesRead)
-    end
-    self._docks = table.clone(ws.docks or {})
-    if typeof(ws.theme) == "string" then
-        self:SetTheme(ws.theme)
-    elseif self._themeBinder:palette() == nil then
-        self:SetTheme(self._themeName or "Original")
-    end
-    if ws.customTheme then
-        local palette = table.clone(themes.get(ws.customTheme.base))
-        for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
-        self._savedTheme, self._customTheme = ws.customTheme, palette
-        self._themeBinder:apply(palette, false)
-    end
-    if ws.autoScale == true then
-        self:SetScale(nil)
-    elseif typeof(ws.scale) == "number" then
-        self:SetScale(ws.scale)
-    end
-    if typeof(ws.density) == "string" then
-        self:SetDensity(ws.density)
-    end
-    if typeof(ws.animations) == "boolean" then
-        self._animations = ws.animations
-    end
-    if typeof(ws.touch) == "boolean" then
-        self:SetTouch(ws.touch)
-    end
-    if typeof(ws.collapsed) == "boolean" then
-        self:SetCollapsed(ws.collapsed)
-    end
-    if typeof(ws.size) == "table" and typeof(ws.size[1]) == "number" and typeof(ws.size[2]) == "number" then
-        self._baseW = math.max(380, ws.size[1])
-        self._baseH = math.max(280, ws.size[2])
-        self._mainFrame.Size = UDim2.fromOffset(self._baseW, self._baseH)
-    end
-    if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
-        self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
-    end
-    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-
-    if typeof(ws.favorites) == "table" then
-        local newPins: { [string]: boolean } = {}
-        for _, flag in ipairs(ws.favorites) do
-            if typeof(flag) == "string" and flag ~= "" then
-                newPins[flag] = true
-            end
-        end
-        self._pins = newPins
-        for _, entry in ipairs(self._controlEntries) do
-            if entry._syncStar then entry._syncStar() end
-        end
-    end
-
-    if typeof(ws.categories) == "table" then
-        self._pendingCategories = table.clone(ws.categories)
-        for _, cat in ipairs(self._categories) do
-            if typeof(self._pendingCategories[cat._name]) == "boolean" then
-                cat._open = self._pendingCategories[cat._name]
-                cat._updateVisual(false)
-            end
-        end
-    end
-
-    if typeof(ws.selectedTab) == "string" and ws.selectedTab ~= "" then
-        self._pendingSelectedTab = ws.selectedTab
-        if ws.selectedTab == "__favorites" then
-            self:_showFavorites()
-        else
-            for _, t in ipairs(self._tabs) do
-                if (t._id or t._name) == ws.selectedTab or t._name == ws.selectedTab then
-                    t:Select()
-                    break
-                end
-            end
-        end
-    elseif self._favActive then
-        self:_renderFavorites()
-    end
-
-    if typeof(profileData.controls) == "table" then
-        self._registry:clearPendingValues()
-        for flag, spec in pairs(self._registry._controls) do
-            if spec.persist ~= false and profileData.controls[flag] == nil then
-                self._registry:reset(flag, { silentCallback = silentCb, source = "restore" })
-            end
-        end
-        self._registry:restore(profileData.controls, {
-            silentCallback = silentCb,
-            source = "restore",
-            stageUnregistered = true,
-        })
-    end
-
-    if cm then cm._initializing = prevInit end
-end
-
-function window:CreateModal(options: { [string]: any })
-    if self._popover then
-        return self._popover:CreateModal(options)
-    end
-    return nil
-end
-
-function window:_finalizeTabSelection()
-    if self._pendingSelectedTab ~= nil and not self._favActive and #self._tabs > 0 then
-        local anySelected = false
-        for _, t in ipairs(self._tabs) do
-            if t._selected then
-                anySelected = true
-                break
-            end
-        end
-        self._pendingSelectedTab = nil
-        if not anySelected then
-            if self._tabs[1]._category then
-                self:_expandCategory(self._tabs[1]._category)
-            end
-            self._tabs[1]:Select()
-        end
-    end
-end
-
-function window:GetConfigManager()
-    return self._configManager
-end
-
-function window:OpenSettings(page: string?)
-    return self._popover:OpenSettings(self._settingsButton, page)
-end
-
-function window:OpenUpdates()
-    return self._popover:OpenUpdates(self._updateButton, tostring(self._framework.Version), nil, self._updatesData)
-end
-
-function window:SetUpdates(data: any)
-    self._updatesData = data
-    if typeof(data) == "table" then
-        local manager = self._framework and self._framework.UpdateManager
-        if manager and manager.setStructuredUpdates then manager.setStructuredUpdates(data) end
-    end
-    return self
-end
-
-function window:ShowUpdates()
-    return self:OpenUpdates()
-end
-
-function window:HideUpdates()
-    if self._popover then return self._popover:Close() end
-end
-
-function window:LoadConfiguration()
-    self:_finalizeTabSelection()
-    if self._configManager then
-        self._configManager:FinishInit()
-    end
-end
-
-function window:CreateCategory(name: any, iconInput: (string | number)?)
-    if typeof(name) == "table" then
-        iconInput = name.Icon or name.icon or iconInput
-        name = name.Title or name.title or name.Name or name.name
-    end
-    name = tostring(name or "Category")
-    local tb = self._themeBinder
-    local order = self._navOrderCounter
-    self._navOrderCounter += 1
-    local resolvedInput = iconInput or "folder"
-    local isCustomIcon = icons.isCustomAsset(resolvedInput)
-
-    local catFrame = instance.create("Frame", {
-        Name = name .. "_Category",
-        Size = UDim2.new(1, 0, 0, 34),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        LayoutOrder = order,
-        Parent = self._sidebarNav,
-    })
-    instance.corner(catFrame, style.Radii.SidebarItem)
-
-    local catBtn = instance.create("TextButton", {
-        Name = "CategoryButton",
-        Text = "",
-        AutoButtonColor = false,
-        BackgroundColor3 = tb:get("hover"),
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 34),
-        Parent = catFrame,
-    })
-    instance.corner(catBtn, style.Radii.SidebarItem)
-    local catPad = instance.padding(catBtn, 0, 10, 0, 11)
-
-    local catIcon = icons.create(resolvedInput, {
-        Name = "CatIcon",
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.new(0, 2, 0.5, -8),
-        ImageColor3 = if isCustomIcon then Color3.fromRGB(255, 255, 255) else tb:get("muted"),
-        Parent = catBtn,
-    })
-
-    local catLabel = instance.create("TextLabel", {
-        Name = "CatLabel",
-        Text = name,
-        Font = Enum.Font.GothamMedium,
-        TextSize = self:_fontSize(0),
-        TextColor3 = tb:get("muted"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(29, 0),
-        Size = UDim2.new(1, -46, 1, 0),
-        Parent = catBtn,
-    })
-
-    local catChev = icons.create("chevron-right", {
-        Name = "Chevron",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -6, 0.5, 0),
-        ImageColor3 = tb:get("muted"),
-        Parent = catBtn,
-    })
-
-    local catActiveDot = instance.create("Frame", {
-        Name = "ActiveStatusDot",
-        Size = UDim2.fromOffset(6, 6),
-        Position = UDim2.new(1, -22, 0.5, -3),
-        BackgroundColor3 = tb:get("statusActive"),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Parent = catBtn,
-    })
-    instance.corner(catActiveDot, 3)
-
-    local subList = instance.create("Frame", {
-        Name = "SubList",
-        Position = UDim2.fromOffset(0, 34),
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Parent = catFrame,
-    })
-    instance.padding(subList, 4, 2, 4, 16)
-    instance.list(subList, { Padding = UDim.new(0, 2) })
-
-
-    local catObj: any = {
-        _window = self,
-        _name = name,
-        _frame = catFrame,
-        _btn = catBtn,
-        _pad = catPad,
-        _icon = catIcon,
-        _label = catLabel,
-        _chev = catChev,
-        _activeDot = catActiveDot,
-        _subList = subList,
-        _tabs = {},
-        _open = false,
-        _hovered = false,
-    }
-
-    catObj._syncActiveDot = function()
-        local anyActive = false
-        for _, t in ipairs(catObj._tabs) do
-            for _, grp in ipairs(t._groups or {}) do
-                for _, el in ipairs(grp._elements or {}) do
-                    if el._statusDot and el._flag and self._registry:get(el._flag) == true then
-                        anyActive = true
-                        break
-                    end
-                end
-                if anyActive then break end
-            end
-            if anyActive then break end
-        end
-        catActiveDot.BackgroundColor3 = tb:get("statusActive")
-        runtime.tween(catActiveDot, runtime.Presets.Toggle, {
-            BackgroundTransparency = if anyActive then 0 else 1,
-        }, self._animations)
-    end
-
-    local function updateCatVisual(animated: boolean)
-        local open = catObj._open and not self._collapsed
-        local subCount = #catObj._tabs
-        local targetH = if open then (34 + 8 + (subCount * 34)) else 34
-        local info = runtime.Presets.Spring
-
-        catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
-        local headerBg = tb:get("hover")
-        local headerTr = if catObj._hovered then 0.35 elseif open then 0.7 else 1
-        local fg = if open then tb:get("text") else tb:get("muted")
-
-        local anim = animated and self._animations
-        runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
-        runtime.tween(catBtn, TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundColor3 = headerBg,
-            BackgroundTransparency = headerTr,
-        }, anim)
-        runtime.tween(catLabel, info, { TextColor3 = fg }, anim)
-        if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, anim) end
-        if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, anim) end
-    end
-
-    catObj._updateVisual = updateCatVisual
-
-    catObj._setCollapsed = function(collapsed: boolean)
-        catLabel.Visible = not collapsed
-        if catChev then catChev.Visible = not collapsed end
-        subList.Visible = not collapsed
-        if collapsed then
-            catPad.PaddingLeft = UDim.new(0, 0)
-            catPad.PaddingRight = UDim.new(0, 0)
-            if catIcon then
-                catIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-                catIcon.Position = UDim2.fromScale(0.5, 0.5)
-            end
-        else
-            catPad.PaddingLeft = UDim.new(0, 11)
-            catPad.PaddingRight = UDim.new(0, 10)
-            if catIcon then
-                catIcon.AnchorPoint = Vector2.new(0, 0)
-                catIcon.Position = UDim2.new(0, 0, 0.5, -8)
-            end
-        end
-        updateCatVisual(false)
-    end
-
-    catObj.CreateTab = function(_, propsOrTitle: any, optionalIcon: any?)
-        local t = tab.new(self, propsOrTitle, optionalIcon, catObj)
-        table.insert(catObj._tabs, t)
-        table.insert(self._tabs, t)
-        self:_registerNavigationTab(t)
-        local pendingTab = self._pendingSelectedTab
-        if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
-            self._pendingSelectedTab = nil
-            local savedCats = self._pendingCategories
-            if savedCats and next(savedCats) ~= nil then
-                catObj._open = true
-                catObj._updateVisual(false)
-            else
-                self:_expandCategory(catObj)
-            end
-            t:Select()
-            if savedCats then
-                for _, c in ipairs(self._categories) do
-                    if typeof(savedCats[c._name]) == "boolean" then
-                        c._open = savedCats[c._name] or (c == catObj)
-                        c._updateVisual(false)
-                    end
-                end
-            end
-        elseif #self._tabs == 1 and not pendingTab then
-            self:_expandCategory(catObj)
-            t:Select()
-        else
-            updateCatVisual(false)
-        end
-        return t
-    end
-
-    catBtn.MouseEnter:Connect(function() catObj._hovered = true; updateCatVisual(true) end)
-    catBtn.MouseLeave:Connect(function() catObj._hovered = false; updateCatVisual(true) end)
-    catBtn.MouseButton1Click:Connect(function()
-        if self._collapsed then
-            self:SetCollapsed(false)
-            self:_expandCategory(catObj)
-        elseif catObj._open then
-            catObj._open = false
-            updateCatVisual(true)
-            if self._configManager then self._configManager:MarkDirty() end
-        else
-            self:_expandCategory(catObj)
-        end
-    end)
-
-    tb:onChange(function() updateCatVisual(false) end)
-
-    table.insert(self._categories, catObj)
-    if self._pendingCategories and typeof(self._pendingCategories[name]) == "boolean" then
-        catObj._open = self._pendingCategories[name]
-    end
-    if self._collapsed then
-        catObj._setCollapsed(true)
-    else
-        updateCatVisual(false)
-    end
-    return catObj
-end
-
-function window:_expandCategory(targetCat: any)
-    for _, c in ipairs(self._categories) do
-        c._open = (c == targetCat)
-        c._updateVisual(true)
-    end
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:SetCollapsed(collapsed: boolean)
-    self._collapsed = collapsed
-    local sideW = if collapsed then SIDEBAR_COLLAPSED else SIDEBAR_EXPANDED
-    local info = runtime.Presets.Spring
-
-    self._brandLabel.Visible = not collapsed
-    self._identityHolder.Visible = not collapsed
-    self._favLabel.Visible = not collapsed
-    self._favActiveBar.Visible = false
-
-    if collapsed then
-        self._brandPad.PaddingLeft = UDim.new(0, 0)
-        self._brandPad.PaddingRight = UDim.new(0, 0)
-        if self._brandIcon then
-            self._brandIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-            self._brandIcon.Position = UDim2.fromScale(0.5, 0.5)
-        end
-        self._favPad.PaddingLeft = UDim.new(0, 0)
-        self._favPad.PaddingRight = UDim.new(0, 0)
-        if self._favIcon then
-            self._favIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-            self._favIcon.Position = UDim2.fromScale(0.5, 0.5)
-        end
-    else
-        self._brandPad.PaddingLeft = UDim.new(0, 14)
-        self._brandPad.PaddingRight = UDim.new(0, 12)
-        if self._brandIcon then
-            self._brandIcon.AnchorPoint = Vector2.new(0, 0)
-            self._brandIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._logoPx / 2))
-        end
-        self._favPad.PaddingLeft = UDim.new(0, 11)
-        self._favPad.PaddingRight = UDim.new(0, 10)
-        if self._favIcon then
-            self._favIcon.AnchorPoint = Vector2.new(0, 0)
-            self._favIcon.Position = UDim2.new(0, 2, 0.5, -8)
-        end
-    end
-
-    if self._collapseIcon then
-        icons.setIcon(self._collapseIcon, if collapsed then "chevrons-right" else "chevrons-left")
-    end
-
-    for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
-    for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
-
-    runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
-    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchLayoutAnchor, info, {
-        Position = UDim2.new(0, sideW + 44, 0, 8),
-        Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
-    }, self._animations)
-    runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
-    runtime.tween(self._contentArea, info, {
-        Position = UDim2.fromOffset(sideW, 0),
-        Size = UDim2.new(1, -sideW, 1, 0),
-    }, self._animations)
-    self._popover:Reflow()
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:SetDensity(density: string)
-    self._density = if density == "Compact" then "Compact" else "Standard"
-    self._layoutSignal:Fire()
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:SetTouch(enabled: boolean)
-    self._touch = enabled == true
-    self._layoutSignal:Fire()
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:SetScale(scale: number?)
-    if scale == nil then
-        self._autoScale = true
-        self._scale = computeAutoScale(self._baseW, self._baseH)
-    else
-        self._autoScale = false
-        self._scale = math.clamp(scale, 0.5, 1.5)
-    end
-    self._uiScale.Scale = self._scale
-    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-    self._popover:Reflow()
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:_ensurePanelManager()
-    return self._panelManager
-end
-
-function window:DetachGroup(group: any, opts: any?)
-    return self._panelManager:DetachGroup(group, opts)
-end
-
-function window:Dock(edge: string): boolean
-    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Center" then return false end
-    local frame = self._mainFrame
-    self._freePosition = self._freePosition or frame.Position
-    self._windowDock = edge
-    local viewport = runtime.getViewportSize()
-    local scale = math.max(0.5, self._scale or 1)
-    local dx = math.max(0, viewport.X / scale - frame.Size.X.Offset)
-    local dy = math.max(0, viewport.Y / scale - frame.Size.Y.Offset)
-    local x = if edge == "Left" then 0 elseif edge == "Right" then dx else dx / 2
-    local y = if edge == "Top" then 0 elseif edge == "Bottom" then dy else dy / 2
-    frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
-    if self._configManager then self._configManager:MarkDirty() end
-    return true
-end
-
-function window:Undock(): boolean
-    if not self._freePosition then return false end
-    self._mainFrame.Position = self._freePosition
-    self._freePosition = nil
-    self._windowDock = nil
-    drag.clampWindow(self._mainFrame, function() return self._scale end)
-    if self._configManager then self._configManager:MarkDirty() end
-    return true
-end
-
-function window:DockPanel(panel: any, edge: string, size: number?)
-    return self._panelManager:DockPanel(panel, edge, size)
-end
-
-function window:SetVisible(visible: boolean)
-    if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
-    self._panelManager:SetVisible(visible)
-    if self._tooltip then self._tooltip:Hide() end
-    self._popover:Close()
-    local focused = runtime.focusedBox()
-    if focused and focused:IsDescendantOf(self._gui) then focused:ReleaseFocus() end
-    self._searchPop.Visible = false
-    self._searchWrap.ZIndex = 12
-    self._searchIcon.ZIndex = 13
-    self._searchBox.ZIndex = 13
-    self._searchClearBtn.ZIndex = 14
-    if visible then
-        self._reopenBtn.Visible = false
-        self._mainFrame.Visible = true
-        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-        if self._animations then
-            self._uiScale.Scale = self._scale * 0.95
-            runtime.tween(self._uiScale, runtime.Presets.Spring, { Scale = self._scale }, true)
-        else
-            self._uiScale.Scale = self._scale
-        end
-    else
-        if self._configManager then self._configManager:Flush() end
-        self._mainFrame.Visible = false
-        self._clampRestore()
-        self._reopenBtn.Visible = true
-        self._reopenScale.Scale = if self._animations then 0.92 else 1
-        runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, self._animations)
-    end
-end
-
-function window:SetTheme(themeNameOrTable: any)
-    self._customTheme, self._savedTheme = nil, nil
-    if typeof(themeNameOrTable) == "string" then
-        self._themeName = themeNameOrTable
-    else
-        self._themeName = "Custom"
-    end
-    local palette = themes.resolve(themeNameOrTable)
-    local shouldAnimate = self._themeInitialized == true and self._animations == true
-    self._themeInitialized = true
-    self._themeBinder:apply(palette, shouldAnimate)
-    if self._configManager then self._configManager:MarkDirty() end
-end
-
-function window:CreateTab(propsOrTitle: any, optionalIcon: any)
-    local t = tab.new(self, propsOrTitle, optionalIcon, nil)
-    t._navBtn.LayoutOrder = self._navOrderCounter
-    self._navOrderCounter += 1
-    table.insert(self._tabs, t)
-    self:_registerNavigationTab(t)
-    if self._collapsed then
-        t:_setCollapsed(true)
-    end
-    local pendingTab = self._pendingSelectedTab
-    if pendingTab and ((t._id or t._name) == pendingTab or t._name == pendingTab) then
-        self._pendingSelectedTab = nil
-        t:Select()
-    elseif #self._tabs == 1 and not pendingTab then
-        t:Select()
-    end
-    return t
-end
-
-function window:Navigate(tabOrName: any): boolean
-    for _, t in ipairs(self._tabs) do
-        if t == tabOrName or t._name == tabOrName or t._id == tabOrName then
-            t:Select()
-            return true
-        end
-    end
-    return false
-end
-
-function window:ChangeTheme(themeNameOrTable: any)
-    self:SetTheme(themeNameOrTable)
-end
-
-function window:ToggleHide()
-    self:SetVisible(not self._mainFrame.Visible)
-end
-
-function window:Unload()
-    self:Destroy()
-end
-
-function window:CreateSection(propsOrTitle: any, optionalIcon: any)
-    return self:CreateCategory(propsOrTitle, optionalIcon)
-end
-
-function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)
-    local index = 1
-    local options = opts or {}
-    local tour: any = {}
-    local finished = false
-    local function finish(reason)
-        if finished then return end
-        finished = true
-        if options.OnFinish then pcall(options.OnFinish, reason) end
-    end
-    local function emitStep()
-        local step = steps[index]
-        if not step then return end
-        self:Notify({ Title = step.Title or "Guide", Content = step.Text, Text = step.Text })
-        if options.OnStep then pcall(options.OnStep, index, step) end
-    end
-    function tour:GetStep() return index end
-    function tour:Next()
-        if finished then return end
-        if index < #steps then index += 1; emitStep() else finish("completed") end
-    end
-    function tour:Previous() if finished then return end; index = math.max(1, index - 1); emitStep() end
-    function tour:Cancel() finish("cancelled") end
-    if #steps == 0 then finish("completed") else emitStep() end
-    return tour
-end
-
-function window:Notify(props: any) return self._notification:Notify(props) end
-window.Toast = window.Notify
-
-function window:RegisterCommand(props: any)
-    assert(typeof(props.Title) == "string" and typeof(props.Callback) == "function", "Command needs Title and Callback")
-    local command = { kind = "command", label = props.Title, callback = props.Callback }
-    local commands = self._commands
-    table.insert(commands, command)
-    return function()
-        command.callback = nil
-        local idx = table.find(commands, command)
-        if idx then table.remove(commands, idx) end
-    end
-end
-
-function window:OpenCommandPalette(query: string?)
-    if not self._mainFrame.Visible or not self._popover:CanInteract(self._searchBox) then return false end
-    self._searchBox:CaptureFocus()
-    self._searchBox.Text = ">" .. (query or "")
-    return true
-end
-function window:Confirm(title: string, text: string, onConfirm: () -> ()) self._popover:Confirm(title, text, onConfirm) end
-function window:Get(flag: string): any return self._registry:get(flag) end
-function window:Set(flag: string, value: any, silent: boolean?): any return self._registry:set(flag, value, {silentCallback = silent == true}) end
-function window:GetFlag(flag: string): any return self._registry:get(flag) end
-function window:SetFlag(flag: string, value: any, silent: boolean?): any return self:Set(flag, value, silent) end
-function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
-function window:Reset(flag: string): any return self._registry:reset(flag) end
-function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
-function window:Restore(data: { [string]: any }) self._registry:restore(data) end
-
-function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
-    return self._registry:transaction(fn)
-end
-
-function window:Subscribe(flags: { string }, fn: (values: { [string]: any }, changed: { string }) -> ()): () -> ()
-    return self._registry:subscribe(flags, fn)
-end
-
-function window:Computed(deps: { string }, computeFn: (values: { [string]: any }) -> any)
-    return self._registry:computed(deps, computeFn)
-end
-
-function window:GetResourceCounts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
-    if self._scope and typeof(self._scope.counts) == "function" then
-        return self._scope:counts()
-    end
-    return { connections = 0, instances = 0, timers = 0, tweens = 0, children = 0 }
-end
-
-function window:OpenThemeStudio()
-    return themeStudio.open(self)
-end
-
-function window:CollectUIDiagnostics(opts: any?)
-    return uiDiagnostics.collect(self, opts)
-end
-
-function window:ExportIssueBundle(opts: any?)
-    return uiDiagnostics.exportIssueBundle(self, opts)
-end
-
-function window:_ensureFocusNavigator()
-    if not self._focusNavigator then
-        self._focusNavigator = focusNavigator.new(self, self._scope, self:_ensureInputModality(), self._themeBinder)
-    end
-    return self._focusNavigator
-end
-
-function window:_registerNavigationTab(t)
-    if not self._keyboardNavigation then return end
-    local scope = self._scope:child("navigation-tab")
-    self:_ensureFocusNavigator():RegisterGroup(scope, {t._navBtn}, "tabs")
-    instance.own(t._navBtn, function() scope:clean() end)
-end
-
-function window:EnableKeyboardNavigation()
-    local nav = self:_ensureFocusNavigator()
-    if not self._keyboardNavigation then
-        self._keyboardNavigation = true
-        for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
-    end
-    return nav
-end
-
-function window:_ensureInputModality()
-    if not self._inputModality then
-        self._inputModality = inputModality.new(self, self._scope)
-    end
-    return self._inputModality
-end
-
-function window:GetInputModality(): string
-    return self:_ensureInputModality():Get()
-end
-
-function window:OnInputModalityChanged(fn: (mode: string) -> ()): () -> ()
-    return self:_ensureInputModality():OnChanged(fn)
-end
-
-function window:GetSecurityDiagnostics(): { [string]: any }
-    return security.getDiagnostics(self._security)
-end
-
-function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
-    if not self._gui then
-        return { clean = true, count = 0, violations = {} }
-    end
-    return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
-end
-
-function window:Detach()
-    if self._destroyed or self._state == "disposing" or self._state == "disposed" then
-        return
-    end
-    self._detached = true
-    if self._gui then
-        pcall(function() self._gui.Parent = nil end)
-    end
-end
-
-function window:Destroy()
-    if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
-        return
-    end
-    self._state = "disposing"
-    self._destroyed = true
-    self.Unloaded = true
-    self._detached = true
-
-    if self._configManager then
-        pcall(function() self._configManager:Destroy() end)
-        self._configManager = nil
-    end
-    if self._gui then
-        runtime.cancelTweensRecursive(self._gui)
-    end
-    if self._scope then
-        pcall(function() self._scope:clean() end)
-    end
-    if self._cleanupDrag then
-        pcall(self._cleanupDrag)
-        self._cleanupDrag = nil
-    end
-    if self._cleanupResize then
-        pcall(self._cleanupResize)
-        self._cleanupResize = nil
-    end
-    if self._toggleKeyConn then
-        pcall(function() self._toggleKeyConn:Disconnect() end)
-        self._toggleKeyConn = nil
-    end
-    if self._vpConn then
-        pcall(function() self._vpConn:Disconnect() end)
-        self._vpConn = nil
-    end
-    if self._camConn then
-        pcall(function() self._camConn:Disconnect() end)
-        self._camConn = nil
-    end
-    for _, conn in ipairs(self._connections) do
-        pcall(function() conn:Disconnect() end)
-    end
-    table.clear(self._connections)
-
-    if self._popover then pcall(function() self._popover:Destroy() end) end
-    if self._tooltip then pcall(function() self._tooltip:Destroy() end) end
-    if self._layoutSignal then pcall(function() self._layoutSignal:Destroy() end) end
-    if self._themeBinder then pcall(function() self._themeBinder:destroy() end) end
-    if self._registry then pcall(function() self._registry:destroy() end) end
-    if self._notification then pcall(function() self._notification:Destroy() end) end
-    if self._framework and self._framework._unregisterWindow then
-        pcall(function() self._framework:_unregisterWindow(self) end)
-    end
-
-    security.releaseSlot(self._slotTx)
-    security.unregisterContext(self._gui)
-
-    if self._gui then
-        pcall(function() self._gui:Destroy() end)
-    end
-
-    -- Release internal reference tables to prevent retained cycles
-    if self._tabs then table.clear(self._tabs) end
-    if self._categories then table.clear(self._categories) end
-    if self._controlEntries then table.clear(self._controlEntries) end
-    if self._entriesByFlag then table.clear(self._entriesByFlag) end
-    if self._recentSearches then table.clear(self._recentSearches) end
-    if self._pins then table.clear(self._pins) end
-    if self._profiles then table.clear(self._profiles) end
-    if self._keybinds then table.clear(self._keybinds) end
-
-    self._state = "disposed"
-end
-
-return window
-end
-
 __getNode("src")
 __modules["src"] = function(script, require)
 -- src/init.lua
@@ -17051,7 +18006,7 @@ __modules["src"] = function(script, require)
 local utility = require(script.utility)
 local componentDescriptor = require(script.utility.componentDescriptor)
 local themes = require(script.themes)
-local window = require(script.components.window)
+local window = require(script.components.navigation.window)
 
 local SESSION_KEY = "__subui_session_guard"
 
@@ -17096,6 +18051,7 @@ pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {
+    ClearProperty = require(script.api.schemas).Clear,
     Version = "20.3",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
@@ -17123,24 +18079,24 @@ SubUI = {
     },
     Components = {
         Window = window,
-        Tab = require(script.components.tab),
-        Group = require(script.components.group),
-        Toggle = require(script.components.toggle),
-        Checkbox = require(script.components.checkbox),
-        Segmented = require(script.components.segmented),
-        Input = require(script.components.input),
-        Display = require(script.components.display),
-        Slider = require(script.components.slider),
-        DualSlider = require(script.components.dualSlider),
-        Dropdown = require(script.components.dropdown),
-        ColorPicker = require(script.components.colorpicker),
-        Keybind = require(script.components.keybind),
-        Button = require(script.components.button),
-        Paragraph = require(script.components.paragraph),
-        Console = require(script.components.console),
-        Popover = require(script.components.popover),
-        Tooltip = require(script.components.tooltip),
-        Notification = require(script.components.notification),
+        Tab = require(script.components.navigation.tab),
+        Group = require(script.components.layout.group),
+        Toggle = require(script.components.selection.toggle),
+        Checkbox = require(script.components.selection.checkbox),
+        Segmented = require(script.components.selection.segmented),
+        Input = require(script.components.inputs.input),
+        Display = require(script.components.display.display),
+        Slider = require(script.components.numeric.slider),
+        DualSlider = require(script.components.numeric.dualSlider),
+        Dropdown = require(script.components.selection.dropdown),
+        ColorPicker = require(script.components.inputs.colorpicker),
+        Keybind = require(script.components.inputs.keybind),
+        Button = require(script.components.actions.button),
+        Paragraph = require(script.components.display.paragraph),
+        Console = require(script.components.display.console),
+        Popover = require(script.components.feedback.popover),
+        Tooltip = require(script.components.feedback.tooltip),
+        Notification = require(script.components.feedback.notification),
     },
     _activeWindow = nil :: any,
     _windows = {} :: { any },
@@ -18285,6 +19241,16 @@ function componentRow.create(
         Parent = nameContainer,
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
+    if p.Icon or p.icon then
+        local icon=icons._render("Inline",p.Icon or p.icon,{
+            Name="RowIcon", Position=UDim2.new(0,0,0.5,-7),
+            Size=UDim2.fromOffset(14,14),Parent=nameContainer})
+        if icon then
+            if not icons.isCustomAsset(p.Icon or p.icon) then tb:bind(icon,"ImageColor3","muted") end
+            nameLabel.Position=UDim2.fromOffset(18,0)
+            nameLabel.Size=UDim2.new(1,-18,1,0)
+        end
+    end
 
     -- 3. Right Cluster: [ExtraHeaderBtns | Settings Gear | 8px | ControlSlot]
     local rightCluster = instance.create("Frame", {
@@ -23572,6 +24538,33 @@ function icons.roleSize(role: string?): number?
     if typeof(role) ~= "string" then return nil end
     return ROLE_SIZES[string.lower(role)]
 end
+
+-- Internal role-aware slot renderer used by component call sites. Keep this
+-- private-facing helper separate from the public create API so custom assets
+-- retain their explicit slot while built-ins use consistent optical sizing.
+function icons._render(role: string?, icon: (string | number)?, props: { [string]: any }?): any
+    local input = props or {}
+    if icons.isCustomAsset(icon) then
+        return icons.create(icon, input)
+    end
+
+    local slotSize = icons.roleSize(role) or ROLE_SIZES.standard
+    local rendered: { [string]: any } = {}
+    for key, value in pairs(input) do
+        rendered[key] = value
+    end
+
+    local slot = rendered.Size
+    if slot and slot.X and slot.Y and slot.X.Scale == 0 and slot.Y.Scale == 0 then
+        local anchor = rendered.AnchorPoint or Vector2.zero
+        local dx = (slot.X.Offset - slotSize) * (0.5 - anchor.X)
+        local dy = (slot.Y.Offset - slotSize) * (0.5 - anchor.Y)
+        rendered.Position = (rendered.Position or UDim2.fromOffset(0, 0)) + UDim2.fromOffset(math.round(dx), math.round(dy))
+    end
+    rendered.Role = role
+    rendered.Size = UDim2.fromOffset(slotSize, slotSize)
+    return icons.create(icon, rendered)
+end
 icons.assets = assets
 icons.glyphs = glyphs
 
@@ -26784,6 +27777,8 @@ function registry:register(spec: ControlSpec)
     if typeof(flag) ~= "string" or flag == "" then
         return
     end
+    -- A secondary view subscribes to the owner's spec without replacing it.
+    if self._controls[flag] and self._controls[flag].apiOwner then return end
     local normalized: ControlSpec = table.clone(spec)
     if normalized.persist == nil then
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
@@ -26843,7 +27838,17 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
 
     local validated = self:validate(spec, value)
     local old = self._values[flag]
-    if self._activeFlags[flag] then return cloneValue(old) end
+    local api=spec.apiOwner
+    if api and api.source then
+        meta=table.clone(meta or {})
+        meta.source=api.source
+    end
+    if self._activeFlags[flag] then
+        if api and not valuesEqual(old,validated) then
+            api.pending={value=cloneValue(validated),meta=if silent then true else meta}
+        end
+        return cloneValue(old)
+    end
     self._values[flag] = cloneValue(validated)
 
     if not silent and (force or not valuesEqual(old, validated)) then
@@ -26851,9 +27856,21 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
         if self._signals[flag] then
             self._signals[flag]:Fire(validated, old, meta)
         end
+        if api and not valuesEqual(old,validated) then api.changed(validated,old,meta) end
         self._globalSignal:Fire(flag, validated, old, meta)
         self:_notify({[flag] = true})
         self._activeFlags[flag] = nil
+        if api and api.pending and not api.draining then
+            api.draining=true
+            for _=1,64 do
+                local queued=api.pending
+                if not queued or api.dead then break end
+                api.pending=nil
+                self:set(flag,queued.value,queued.meta)
+            end
+            api.draining=false
+            if api.pending then api.pending=nil warn("Recursive change limit: "..flag) end
+        end
     end
     return validated
 end
@@ -26861,7 +27878,7 @@ end
 function registry:reset(flag: string, silentOrMeta: (boolean | SetMeta)?): any
     local spec = self._controls[flag]
     if spec then
-        return self:set(flag, spec.default, silentOrMeta)
+        return self:set(flag, spec.default, if silentOrMeta==nil then {source="Reset"} else silentOrMeta)
     end
     return nil
 end
@@ -27086,6 +28103,8 @@ function registry:transaction(fn: (tx: any) -> ()): (boolean, string?)
         if self._signals[ch.flag] then
             self._signals[ch.flag]:Fire(ch.new, ch.old, meta)
         end
+        local spec=self._controls[ch.flag]
+        if spec and spec.apiOwner then spec.apiOwner.changed(ch.new,ch.old,meta) end
         self._globalSignal:Fire(ch.flag, ch.new, ch.old, meta)
     end
 
@@ -27416,7 +28435,26 @@ end
 
 runtime.makeTweenInfo = makeTweenInfo
 
+-- Motion hooks shared by the existing press, indicator and disclosure renderers.
+local observers = {}
+local motionEnabled = true
+function runtime._motionEnabled() return motionEnabled end
+function runtime._observeMotion(fn)
+    observers[fn]=true
+    return function() observers[fn]=nil end
+end
+function runtime._setMotion(value)
+    motionEnabled=value
+    for fn in pairs(observers) do pcall(fn,value) end
+end
+function runtime._afterMotion(owner,duration,finish)
+    if not motionEnabled or duration<=0 then finish() return end
+    task.delay(duration,function() if owner.Parent then finish() end end)
+end
+
 runtime.Presets = {
+    Button = makeTweenInfo(0.16,"Quad","Out"),
+    Slider = makeTweenInfo(0.10,"Quad","Out"),
     Glide = makeTweenInfo(0.24, "Quad", "Out"),
     Fast = makeTweenInfo(0.24, "Quad", "Out"),
     Toggle = makeTweenInfo(0.24, "Quad", "Out"),
@@ -31455,165 +32493,149 @@ return __require(__getNode('src'))
 
 end)()
 local function showcase(...)
--- SubUI V20.3 · A small workspace for planning a reading session
--- Pass the library to this chunk, or use the standalone Showcase.lua.
+-- SubUI V20.3 · Component API V2
+-- Pass the matching library as the first argument, or run dist/Showcase.lua.
 local SubUI = ...
 assert(SubUI and SubUI.Version == "20.3", "Pass the matching SubUI library")
-local win = SubUI:CreateWindow({
-    Name = "Reading desk", Logo = "book-open", Theme = "Original",
-    Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",
-    Updates = {
-        Latest = "20.3",
-        Releases = {
-            {Version = "20.3", Date = "2026-12-13", Summary = "Motion, typography and composable layout upgrades.", Changes = {
-                {Type = "Fixed", Scope = "Library", Title = "Release note formatting", Description = "Legacy Markdown markers are now removed from plain text notes."},
-                {Type = "Improved", Scope = "Library", Title = "Version history dropdown", Description = "The release list stays within the Updates panel and scrolls when needed."},
-            }},
-            {Version = "20.1", Date = "2026-12-13", Summary = "Compact release overview.", Changes = {
-                {Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Drag-to-reorder selections."},
-                {Type = "Improved", Scope = "API", Title = "Update Overview", Description = "Structured release notes and filters."},
-            }},
-        },
+local Window = SubUI:CreateWindow({
+    Name = "SubUI Component Gallery", Logo = "layout-grid", Theme = "Original",
+    ToggleKey = Enum.KeyCode.RightShift, ComponentAPI = 2,
+})
+
+local Actions = Window:CreateTab({Title = "Actions", Icon = "mouse-pointer-click"})
+local Boolean = Window:CreateTab({Title = "Boolean", Icon = "check-square"})
+local Numbers = Window:CreateTab({Title = "Numeric", Icon = "sliders"})
+local Choices = Window:CreateTab({Title = "Selection", Icon = "list-checks"})
+local Inputs = Window:CreateTab({Title = "Inputs", Icon = "keyboard"})
+local Display = Window:CreateTab({Title = "Display", Icon = "monitor"})
+local Layout = Window:CreateTab({Title = "Layout", Icon = "columns"})
+local Feedback = Window:CreateTab({Title = "Notifications", Icon = "bell"})
+
+local Log = Display:CreateConsole({
+    Flag = "gallery.log", Title = "Events", Text = "Component gallery", Height = 150, MaxLines = 50,
+})
+local function Record(Value)
+    Log:Append(if type(Value) == "table" then table.concat(Value, ", ") else tostring(Value))
+end
+
+local Direct = Actions:CreateButton({
+    Flag = "actions.hello", Title = "Write a message", Mode = "Standard", ButtonText = "Write",
+    Callback = function() Log:Success("Hello from SubUI") end,
+})
+Direct:OnClicked(function(Context) Log:Info(Context.Source) end)
+Actions:CreateButton({
+    Flag = "actions.log", Title = "Event log", Mode = "Split", ButtonText = "View",
+    Callback = function() Window:Navigate(Display) end,
+    SecondaryActions = {
+        {Title = "Clear log", Callback = function() Log:Clear() end},
+        {Title = "Add a line", Callback = function() Record("New line") end},
     },
 })
-local desk = win:CreateCategory("Library", "library")
-local home = desk:CreateTab("Today", "book-open")
-local library = desk:CreateTab("Collection", "list")
-local lab = win:CreateTab("Workspace", "layout-grid")
-local review = win:CreateTab("Review", "history")
-local setup = win:CreateTab("Preferences", "settings")
 
-local function note(message)
-    return win:Notify({Title = "Reading desk", Content = message})
-end
-
-local plan = home:CreateSection({Title = "Reading session", Id = "session", Column = "Left"})
-local focus = plan:CreateToggle({
-    Title = "Focus mode", Flag = "focus", Default = false,
-    Description = "Use a quieter reading layout.", Tooltip = "Star this control to keep it in Favorites.",
-    Settings = {Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}},
+local Switches = Boolean:CreateSection({Title = "Preferences", Column = "Left"})
+local Toggle = Switches:CreateToggle({
+    Flag = "preferences.focus", Title = "Focus", Default = false,
+    Description = "Log changes to the focus preference.", Tooltip = "A local example", Callback = Record,
 })
-local pages = plan:CreateSlider({Title = "Page goal", Flag = "pages", Min = 1, Max = 100, Default = 20})
-plan:CreateDual({Title = "Page range", Flag = "range", Min = 1, Max = 200, Default = {12, 32}})
-plan:CreateInput({Title = "Timer", Flag = "minutes", Mode = "number", Default = 25, Scrubbable = true,
-    Units = {{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}})
-plan:CreateTextbox({Title = "Bookmark", Flag = "bookmark", Default = "Chapter one", Persist = true})
-plan:CreateKeybind({Title = "Mark a page", Flag = "markKey", Default = {key = "F8", mode = "Press"},
-    OnActivated = function() note("Page marked") end})
-plan:CreateCheckbox({Title = "Take notes", Flag = "notes", Default = true})
-plan:CreateColorPicker({Title = "Highlight color", Flag = "highlight", Default = Color3.fromRGB(136, 175, 163)})
-local meter = home:CreateGroup({Title = "Session progress", Column = "Right", PanelId = "meter"})
-local bar = meter:CreateProgressBar({Title = "Pages read", Flag = "read", Min = 0, Max = 100, Default = 0})
-meter:CreateStatus({Title = "Reader", Flag = "reader", Text = "Ready", Active = true})
-meter:CreateStat({Title = "Weekly goal", Value = 120, Unit = " pages"})
-local badge = meter:CreateBadge({Title = "Session", Text = "Planned"})
-local function advance()
-    bar:Set(math.min(100, bar:Get() + 1))
-    badge:Set(if bar:Get() >= pages:Get() then "Complete" else "Reading")
-end
-meter:CreateButton({ Title = "Log reading", ButtonText = "One page", Callback = advance,
-    SecondaryActions = {{Title = "Finish goal", Callback = function() bar:Set(pages:Get()); badge:Set("Complete") end}},
-})
-meter:CreateInlineConfirm({Title = "Reset session", ButtonText = "Reset", Callback = function()
-    bar:Set(0); badge:Set("Planned")
-end})
-meter:CreateButton({Title = "Distraction-free view", ButtonText = "Lock goal", Callback = function()
-    if pages.Locked then pages:Unlock() else pages:Lock("Goal locked") end
-end})
-meter:CreateNote("Drag this section by its heading to float it. Drag it back to return.")
-local titles = {"The Garden", "Field Notes", "Journeys", "The Night Sky", "Woodlands"}
-library:CreateSearchableDropdown({Title = "Current book", Flag = "book", Options = titles, Default = titles[1]})
-library:CreateMultiSelectDropdown({Title = "Reading list", Flag = "queue", Options = titles, Default = {titles[2]}})
-library:CreateDropdown({Title = "Order by", Flag = "sort", Options = {"Author","Title"}})
-library:CreateAutocomplete({Title = "Find a book", Flag = "lookup", Suggestions = titles})
-library:CreateTagInput({Title = "Tags", Flag = "tags", Default = {"Summer", "Nature"}})
-library:CreateFilterChips({Title = "Format", Flag = "formats", Options = {"Print","Digital","Audio"}})
-local shelf = library:CreateGroup({Title = "Shelf", Column = "Right"})
-shelf:CreateRadioGroup({Title = "Location", Flag = "location", Options = {"Home","Library"}})
-shelf:CreateCheckboxGroup({Title = "Reminders", Flag = "alerts", Options = {"Morning","Evening"}})
-shelf:CreateDropdown({Title = "Next up", Flag = "next", Priority = true, Options = titles, Default = table.clone(titles)})
-shelf:CreateImageViewer({Title = "Cover preview", Asset = "rbxassetid://6031280882"})
-
-local actions = lab:CreateGroup({Title = "Quick actions", Column = "Full"})
-local mark = {Title = "Log page", Callback = advance}
-local undo = {Title = "Undo", Callback = function() bar:Set(math.max(0, bar:Get()-1)) end}
-win:RegisterCommand(mark)
-win:RegisterCommand(undo)
-actions:CreateBreadcrumbs({Items = {{Title="Today", Tab=home},{Title="Collection", Tab=library}}})
-actions:CreateHotbar({Actions = {mark, undo}})
-actions:CreateButton({Title="Commands", ButtonText="Search", Callback=function() win:OpenCommandPalette() end})
-local grid = actions:CreateGrid({MinCellWidth=210, MaxColumns=2, CellHeight=52})
-grid:AddToggle("wrap", "Wrap text", true)
-grid:AddToggle("lines", "Line numbers", false)
-local stack = actions:CreateContainer({Direction="Vertical"})
-stack:CreateSegmented({Title="Page layout", Flag="layout", Options={"Single","Spread"}, Default="Single"})
-local nested = actions:CreateNested({Title="Annotations", Tabs={"Notes","Quotes"}})
-nested:GetTab("Notes"):AddInput("memo", "Note", "")
-nested:GetTab("Quotes"):AddToggle("citation", "Include citation", true)
-actions:CreateDivider()
-actions:CreateLabel({Title="Keyboard",Text="Ctrl+K opens search. Type > to see commands."})
-actions:CreateButton({Title="Float this page", ButtonText="Detach", Callback=function() lab:Detach() end})
-actions:CreateButton({Title="Dock window", ButtonText="Left", Callback=function() win:Dock("Left") end,
-    SecondaryActions={{Title="Center",Callback=function() win:Dock("Center") end},{Title="Restore",Callback=function() win:Undock() end}}})
-
-local flags = {"focus","pages","read"}
-local before = win:Snapshot()
-review:CreateLivePreview({Title="Live progress", Flags=flags, Format=function(v)
-    return tostring(v.read) .. " of " .. tostring(v.pages) .. " pages"
-end})
-review:CreateHistoryPanel({Title="Recent edits", Flags=flags})
-review:CreateDiffViewer({Title="Proposed goal", Before={pages=pages:Get()}, After={pages=30}})
-review:CreateSnapshotCompare({Title="Since opening", Before=before})
-local log = review:CreateConsole({Title="Log", Height=96})
-local stop = win:Subscribe(flags, function(_, changed) log:Append(table.concat(changed, ", ")) end)
-local function preset()
-    win:Transaction(function(tx) tx:Set("pages", 30); tx:Set("focus", true) end)
-    win:Notify({Title="Goal updated",Content="30 pages",Actions={undo}})
-end
-review:CreateButton({Title="Reading preset", ButtonText="Apply", Callback=preset})
-focus:Set(focus:Get(), true)
-local options = setup:CreateSection({Title="Appearance", Column="Full"})
-options:CreateDropdown({Title="Theme", Flag="appearance", Options={"Original","Obsidian","Graphite","Midnight","Titanium","Porcelain"},
-    Default="Original", Persist=false, Callback=function(name) win:SetTheme(name) end})
-options:CreateButton({Title="Theme Studio", ButtonText="Edit", Callback=function() win:OpenThemeStudio() end})
-options:CreateButton({Title="Profiles", ButtonText="Manage", Callback=function() win:OpenSettings("Configs") end})
-options:CreateButton({Title="Release notes", ButtonText="Open", Callback=function() win:OpenUpdates() end})
-options:CreateButton({Title="Bookmark", ButtonText="Edit", Callback=function()
-    win:CreateModal({Title="Bookmark", Input={Default=win:Get("bookmark")},
-        OnConfirm=function(value) win:Set("bookmark", value) end})
-end})
-options:CreateParagraph({Title="Saved workspaces", Text="Open the settings gear to manage configs and autoload. Right-click a control for its context menu."})
-options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=function()
-    local report = win:CollectUIDiagnostics({Layout=true, Contrast=true})
-    note(tostring(#report.contrastIssues) .. " contrast findings")
-end})
-options:CreateButton({Title="Hide workspace", ButtonText="Hide", Callback=function() win:SetVisible(false) end})
-options:CreateInlineConfirm({Title="Close workspace", ButtonText="Unload", Callback=function() stop(); win:Unload() end})
-win:LoadConfiguration()
-home:Select()
--- Notification examples initialize immediately so the showcase demonstrates each API state.
-win:Notify({Title="Reading desk", Content="Your reading workspace is ready.", Type="Info", Duration=4})
-win:Notify({Title="Confirm session reset", Content="Reset today's reading progress?", Type="Warning", Actions={
-    {Title="Cancel", Callback=function() end},
-    {Title="Reset", Primary=true, Callback=function() bar:Set(0); badge:Set("Planned") end},
-}})
-win:Notify({Title="Page goal updated", Content="The goal is now 30 pages.", Type="Success", Actions={undo}})
-win:Notify({Title="Sync paused", Content="The reading list could not be refreshed.", Type="Error", Actions={
-    {Title="Retry", Primary=true, Callback=function() note("Retry requested") end},
-}})
-local loadingNotice = win:Notify({Title="Loading collection", Content="Checking for saved books…", Type="Loading"})
-task.delay(1.4, function()
-    if loadingNotice and loadingNotice:IsActive() then
-        loadingNotice:Update({Title="Collection ready", Content="Your saved books are up to date.", Type="Success", Duration=4})
-    end
+local Listener = Toggle:OnChanged(function(Value, OldValue, Context)
+    Log:Append(Context.Source .. " " .. tostring(OldValue) .. " → " .. tostring(Value))
 end)
-local changingNotice = win:Notify({Title="Preparing export", Content="Gathering your reading notes…", Type="Loading"})
-task.delay(0.7, function()
-    if changingNotice and changingNotice:IsActive() then
-        changingNotice:Update({Title="Export ready", Content="Your notes are ready to save.", Type="Success", Actions={{Title="Review", Callback=function() review:Select() end}}})
-    end
-end)
-return win
+Toggle:On("Updated", function(Patch) Record(Patch.Title or "Preferences updated") end)
+Toggle:Update({Title = "Focus mode"})
+Switches:CreateButton({Flag = "preferences.flip", Title = "Change via Set", ButtonText = "Flip",
+    Callback = function() Toggle:Set(not Toggle:Get()) end})
+Switches:CreateButton({Flag = "preferences.reset", Title = "Restore default", ButtonText = "Reset",
+    Callback = function() Toggle:Reset() end})
+Switches:CreateButton({Flag = "preferences.unsubscribe", Title = "Change listener", ButtonText = "Disconnect",
+    Callback = function() Listener:Disconnect() end})
+local Checks = Boolean:CreateSection({Title = "Checklists", Column = "Right"})
+Checks:CreateCheckbox({Flag = "checks.one", Title = "Show tips", Mode = "Single", Default = true})
+Checks:CreateCheckbox({Flag = "checks.group", Title = "Include", Mode = "Group",
+    Options = {{Id = "notes", Title = "Notes"}, {Id = "tasks", Title = "Tasks"}}, Default = {"notes"}, Callback = Record})
+
+local Single = Numbers:CreateSlider({Flag = "numeric.single", Title = "Volume", Mode = "Single",
+    Min = 0, Max = 100, Step = 5, Default = 40, Unit = "%", Callback = Record})
+Numbers:CreateSlider({Flag = "numeric.range", Title = "Interval", Mode = "Range",
+    Min = 0, Max = 100, Step = 1, Default = {20, 80}, Callback = Record})
+Numbers:CreateButton({Flag = "numeric.step", Title = "Fine adjustment", ButtonText = "Step by 1",
+    Callback = function() Single:SetStep(1) end})
+
+local Menus = Choices:CreateSection({Title = "Dropdowns", Column = "Left"})
+local Options = {"One", "Two", "Three", "Four"}
+Menus:CreateDropdown({Flag = "dropdown.single", Title = "Favorite", Mode = "Single",
+    Options = Options, Default = "Two", Search = true, Callback = Record})
+local Multi = Menus:CreateDropdown({Flag = "dropdown.multi", Title = "Include", Mode = "Multi",
+    Options = Options, Default = {"One"}, Callback = Record})
+Menus:CreateButton({Flag = "dropdown.all", Title = "Select all options", ButtonText = "All",
+    Callback = function() Multi:SelectAll() end})
+local Priority = Menus:CreateDropdown({Flag = "dropdown.priority", Title = "Drag to rank", Mode = "Priority",
+    Options = Options, Default = {"Three", "One", "Two"}, Callback = Record})
+Priority:On("Reordered", function(Order) Log:Info(table.concat(Order, " → ")) end)
+local Lists = Choices:CreateSection({Title = "Inline choices", Column = "Right"})
+Lists:CreateSelection({Flag = "selection.radio", Title = "Radio", Mode = "Radio",
+    Options = {"First", "Last"}, AllowNone = true, Default = "First"})
+Lists:CreateSelection({Flag = "selection.segment", Title = "View", Mode = "Segmented",
+    Options = {"List", "Grid"}, Default = "Grid"})
+Lists:CreateSelection({Flag = "selection.priority", Title = "Priority list", Mode = "PriorityList",
+    Options = {"Read", "Write", "Review"}, Default = {"Read", "Review", "Write"}, Callback = Record})
+
+local Fields = Inputs:CreateSection({Title = "Fields"})
+local Text = Fields:CreateInput({Flag = "input.text", Title = "Name", Mode = "Text", Default = "Sample", Persist = false})
+Text:OnSubmitted(function(Value) Record(Value) end)
+Fields:CreateInput({Flag = "input.number", Title = "Quantity", Mode = "Number", Min = 1, Max = 99, Default = 3})
+Fields:CreateInput({Flag = "input.step", Title = "Copies", Mode = "Stepper", Min = 1, Max = 20, Step = 1, Default = 2})
+Fields:CreateInput({Flag = "input.match", Title = "Find a color", Mode = "Autocomplete",
+    Suggestions = {"Blue", "Green", "Teal", "Violet"}, Default = ""})
+local Tools = Inputs:CreateSection({Title = "Shortcuts and color"})
+Tools:CreateKeybind({Flag = "input.key", Title = "Shortcut", Default = "K", OnActivated = function() Record("Shortcut") end})
+Tools:CreateColorPicker({Flag = "input.color", Title = "Highlight", Mode = "Color", Default = "#82ABC9", Alpha = 0.8})
+Tools:CreateTagInput({Flag = "input.tags", Title = "Tags", Default = {"Example"}})
+
+local Readout = Display:CreateSection({Title = "Readouts"})
+Readout:CreateParagraph({Title = "Text", Mode = "Text", Text = "The console collects interactions from every page."})
+Readout:CreateDivider({})
+Readout:CreateParagraph({Title = "Paragraph", Mode = "Paragraph", Badge = "V2",
+    Text = "Each tab is ready immediately. Try changing a preference, reordering selected items, or choosing an action from a split button."})
+Readout:CreateProgress({Flag = "display.progress", Title = "Progress", Mode = "Determinate", Default = 65, Max = 100})
+Readout:CreateProgress({Flag = "display.wait", Title = "Working", Mode = "Indeterminate"})
+Readout:CreateStatus({Flag = "display.status", Title = "Status", Default = "Ready", Active = true})
+Readout:CreateStat({Flag = "display.stat", Title = "Pages", Default = 8})
+Readout:CreateImageViewer({Flag = "display.image", Title = "Image preview", Asset = SubUI.Icons.get("image"), Height = 96})
+
+local Stacks = Layout:CreateSection({Title = "Containers"})
+local Vertical = Stacks:CreateContainer({Mode = "Vertical", Gap = 6})
+Vertical:CreateToggle({Flag = "layout.vertical", Title = "Vertical row", Default = true})
+local Horizontal = Stacks:CreateContainer({Mode = "Horizontal", Gap = 6})
+Horizontal:CreateCheckbox({Flag = "layout.left", Title = "Left"})
+Horizontal:CreateCheckbox({Flag = "layout.right", Title = "Right"})
+local Grid = Stacks:CreateContainer({Mode = "Grid", MaxColumns = 2, MinCellWidth = 120, CellHeight = 44})
+Grid:CreateToggle({Flag = "layout.a", Title = "Cell A"})
+Grid:CreateToggle({Flag = "layout.b", Title = "Cell B"})
+local Pages = Layout:CreateSection({Title = "Nested pages"}):CreateNested({Tabs = {"General", "Notes"}})
+Pages:GetTab("General"):CreateInput({Flag = "nested.name", Title = "Page title", Default = "General"})
+Pages:GetTab("Notes"):CreateParagraph({Title = "Notes", Text = "This page was constructed at startup."})
+Pages:SelectTab("General")
+
+for _, Kind in ipairs({"Info", "Success", "Warning", "Error", "Loading"}) do
+    Feedback:CreateButton({Flag = "notice." .. Kind, Title = Kind, ButtonText = "Notify", Callback = function()
+        local Notice = Window:Notify({Type = Kind, Title = Kind, Content = "Sample notification", Duration = 4,
+            Closable = true, OnDismiss = function(Reason) Record(Reason) end})
+        if Kind == "Loading" and Notice then
+            task.delay(1, function()
+                if Notice:IsActive() then Notice:Update({Type = "Success", Title = "Complete", Content = "Finished", Duration = 2}) end
+            end)
+        end
+    end})
+end
+Feedback:CreateButton({Flag = "notice.actions", Title = "Action notification", ButtonText = "Notify",
+    Callback = function()
+        Window:Notify({Title = "Event log", Content = "Open the display tab?", Actions = {
+            {Title = "View", Primary = true, Callback = function() Window:Navigate(Display) end},
+            {Title = "Dismiss", Callback = function() Record("Dismissed") end},
+        }})
+    end})
+Window:Notify({Type = "Info", Title = "Components ready", Content = "Try the controls and view the event log in Display."})
+return Window
 
 end
 return showcase(library)

@@ -4,7 +4,7 @@
 
 ## Overview
 
-SubUI builds client-side Luau windows, tabs, controls and saved profiles. This guide follows the [Rayfield documentation](https://docs.sirius.menu/rayfield) sequence. The method names here belong to SubUI. [Open the complete reading desk](example.lua) or [inspect the release checks](QA_REPORT.md).
+SubUI builds client-side Luau windows, tabs, controls and saved profiles. This guide follows the [Rayfield documentation](https://docs.sirius.menu/rayfield) sequence. The method names here belong to SubUI. [Component API V2](API.md) · [Open the component gallery](example.lua) or [inspect the release checks](QA_REPORT.md).
 
 Use a permitted client environment with Roblox GUI and input services. Remote loading requires HTTP access and `loadstring`. File loading requires `readfile`. Storage may fall back to memory. Clipboard, disk, asset rendering and input support depend on the host. There is no verified executor compatibility list.
 

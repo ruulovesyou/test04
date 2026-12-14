@@ -1,159 +1,143 @@
--- SubUI V20.3 · A small workspace for planning a reading session
--- Pass the library to this chunk, or use the standalone Showcase.lua.
+-- SubUI V20.3 · Component API V2
+-- Pass the matching library as the first argument, or run dist/Showcase.lua.
 local SubUI = ...
 assert(SubUI and SubUI.Version == "20.3", "Pass the matching SubUI library")
-local win = SubUI:CreateWindow({
-    Name = "Reading desk", Logo = "book-open", Theme = "Original",
-    Keybind = Enum.KeyCode.RightShift, RolesByUserId = {}, Role = "Free",
-    Updates = {
-        Latest = "20.3",
-        Releases = {
-            {Version = "20.3", Date = "2026-12-13", Summary = "Motion, typography and composable layout upgrades.", Changes = {
-                {Type = "Fixed", Scope = "Library", Title = "Release note formatting", Description = "Legacy Markdown markers are now removed from plain text notes."},
-                {Type = "Improved", Scope = "Library", Title = "Version history dropdown", Description = "The release list stays within the Updates panel and scrolls when needed."},
-            }},
-            {Version = "20.1", Date = "2026-12-13", Summary = "Compact release overview.", Changes = {
-                {Type = "Added", Scope = "Library", Title = "Priority Dropdown", Description = "Drag-to-reorder selections."},
-                {Type = "Improved", Scope = "API", Title = "Update Overview", Description = "Structured release notes and filters."},
-            }},
-        },
+local Window = SubUI:CreateWindow({
+    Name = "SubUI Component Gallery", Logo = "layout-grid", Theme = "Original",
+    ToggleKey = Enum.KeyCode.RightShift, ComponentAPI = 2,
+})
+
+local Actions = Window:CreateTab({Title = "Actions", Icon = "mouse-pointer-click"})
+local Boolean = Window:CreateTab({Title = "Boolean", Icon = "check-square"})
+local Numbers = Window:CreateTab({Title = "Numeric", Icon = "sliders"})
+local Choices = Window:CreateTab({Title = "Selection", Icon = "list-checks"})
+local Inputs = Window:CreateTab({Title = "Inputs", Icon = "keyboard"})
+local Display = Window:CreateTab({Title = "Display", Icon = "monitor"})
+local Layout = Window:CreateTab({Title = "Layout", Icon = "columns"})
+local Feedback = Window:CreateTab({Title = "Notifications", Icon = "bell"})
+
+local Log = Display:CreateConsole({
+    Flag = "gallery.log", Title = "Events", Text = "Component gallery", Height = 150, MaxLines = 50,
+})
+local function Record(Value)
+    Log:Append(if type(Value) == "table" then table.concat(Value, ", ") else tostring(Value))
+end
+
+local Direct = Actions:CreateButton({
+    Flag = "actions.hello", Title = "Write a message", Mode = "Standard", ButtonText = "Write",
+    Callback = function() Log:Success("Hello from SubUI") end,
+})
+Direct:OnClicked(function(Context) Log:Info(Context.Source) end)
+Actions:CreateButton({
+    Flag = "actions.log", Title = "Event log", Mode = "Split", ButtonText = "View",
+    Callback = function() Window:Navigate(Display) end,
+    SecondaryActions = {
+        {Title = "Clear log", Callback = function() Log:Clear() end},
+        {Title = "Add a line", Callback = function() Record("New line") end},
     },
 })
-local desk = win:CreateCategory("Library", "library")
-local home = desk:CreateTab("Today", "book-open")
-local library = desk:CreateTab("Collection", "list")
-local lab = win:CreateTab("Workspace", "layout-grid")
-local review = win:CreateTab("Review", "history")
-local setup = win:CreateTab("Preferences", "settings")
 
-local function note(message)
-    return win:Notify({Title = "Reading desk", Content = message})
-end
-
-local plan = home:CreateSection({Title = "Reading session", Id = "session", Column = "Left"})
-local focus = plan:CreateToggle({
-    Title = "Focus mode", Flag = "focus", Default = false,
-    Description = "Use a quieter reading layout.", Tooltip = "Star this control to keep it in Favorites.",
-    Settings = {Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}},
+local Switches = Boolean:CreateSection({Title = "Preferences", Column = "Left"})
+local Toggle = Switches:CreateToggle({
+    Flag = "preferences.focus", Title = "Focus", Default = false,
+    Description = "Log changes to the focus preference.", Tooltip = "A local example", Callback = Record,
 })
-local pages = plan:CreateSlider({Title = "Page goal", Flag = "pages", Min = 1, Max = 100, Default = 20})
-plan:CreateDual({Title = "Page range", Flag = "range", Min = 1, Max = 200, Default = {12, 32}})
-plan:CreateInput({Title = "Timer", Flag = "minutes", Mode = "number", Default = 25, Scrubbable = true,
-    Units = {{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}})
-plan:CreateTextbox({Title = "Bookmark", Flag = "bookmark", Default = "Chapter one", Persist = true})
-plan:CreateKeybind({Title = "Mark a page", Flag = "markKey", Default = {key = "F8", mode = "Press"},
-    OnActivated = function() note("Page marked") end})
-plan:CreateCheckbox({Title = "Take notes", Flag = "notes", Default = true})
-plan:CreateColorPicker({Title = "Highlight color", Flag = "highlight", Default = Color3.fromRGB(136, 175, 163)})
-local meter = home:CreateGroup({Title = "Session progress", Column = "Right", PanelId = "meter"})
-local bar = meter:CreateProgressBar({Title = "Pages read", Flag = "read", Min = 0, Max = 100, Default = 0})
-meter:CreateStatus({Title = "Reader", Flag = "reader", Text = "Ready", Active = true})
-meter:CreateStat({Title = "Weekly goal", Value = 120, Unit = " pages"})
-local badge = meter:CreateBadge({Title = "Session", Text = "Planned"})
-local function advance()
-    bar:Set(math.min(100, bar:Get() + 1))
-    badge:Set(if bar:Get() >= pages:Get() then "Complete" else "Reading")
-end
-meter:CreateButton({ Title = "Log reading", ButtonText = "One page", Callback = advance,
-    SecondaryActions = {{Title = "Finish goal", Callback = function() bar:Set(pages:Get()); badge:Set("Complete") end}},
-})
-meter:CreateInlineConfirm({Title = "Reset session", ButtonText = "Reset", Callback = function()
-    bar:Set(0); badge:Set("Planned")
-end})
-meter:CreateButton({Title = "Distraction-free view", ButtonText = "Lock goal", Callback = function()
-    if pages.Locked then pages:Unlock() else pages:Lock("Goal locked") end
-end})
-meter:CreateNote("Drag this section by its heading to float it. Drag it back to return.")
-local titles = {"The Garden", "Field Notes", "Journeys", "The Night Sky", "Woodlands"}
-library:CreateSearchableDropdown({Title = "Current book", Flag = "book", Options = titles, Default = titles[1]})
-library:CreateMultiSelectDropdown({Title = "Reading list", Flag = "queue", Options = titles, Default = {titles[2]}})
-library:CreateDropdown({Title = "Order by", Flag = "sort", Options = {"Author","Title"}})
-library:CreateAutocomplete({Title = "Find a book", Flag = "lookup", Suggestions = titles})
-library:CreateTagInput({Title = "Tags", Flag = "tags", Default = {"Summer", "Nature"}})
-library:CreateFilterChips({Title = "Format", Flag = "formats", Options = {"Print","Digital","Audio"}})
-local shelf = library:CreateGroup({Title = "Shelf", Column = "Right"})
-shelf:CreateRadioGroup({Title = "Location", Flag = "location", Options = {"Home","Library"}})
-shelf:CreateCheckboxGroup({Title = "Reminders", Flag = "alerts", Options = {"Morning","Evening"}})
-shelf:CreateDropdown({Title = "Next up", Flag = "next", Priority = true, Options = titles, Default = table.clone(titles)})
-shelf:CreateImageViewer({Title = "Cover preview", Asset = "rbxassetid://6031280882"})
-
-local actions = lab:CreateGroup({Title = "Quick actions", Column = "Full"})
-local mark = {Title = "Log page", Callback = advance}
-local undo = {Title = "Undo", Callback = function() bar:Set(math.max(0, bar:Get()-1)) end}
-win:RegisterCommand(mark)
-win:RegisterCommand(undo)
-actions:CreateBreadcrumbs({Items = {{Title="Today", Tab=home},{Title="Collection", Tab=library}}})
-actions:CreateHotbar({Actions = {mark, undo}})
-actions:CreateButton({Title="Commands", ButtonText="Search", Callback=function() win:OpenCommandPalette() end})
-local grid = actions:CreateGrid({MinCellWidth=210, MaxColumns=2, CellHeight=52})
-grid:AddToggle("wrap", "Wrap text", true)
-grid:AddToggle("lines", "Line numbers", false)
-local stack = actions:CreateContainer({Direction="Vertical"})
-stack:CreateSegmented({Title="Page layout", Flag="layout", Options={"Single","Spread"}, Default="Single"})
-local nested = actions:CreateNested({Title="Annotations", Tabs={"Notes","Quotes"}})
-nested:GetTab("Notes"):AddInput("memo", "Note", "")
-nested:GetTab("Quotes"):AddToggle("citation", "Include citation", true)
-actions:CreateDivider()
-actions:CreateLabel({Title="Keyboard",Text="Ctrl+K opens search. Type > to see commands."})
-actions:CreateButton({Title="Float this page", ButtonText="Detach", Callback=function() lab:Detach() end})
-actions:CreateButton({Title="Dock window", ButtonText="Left", Callback=function() win:Dock("Left") end,
-    SecondaryActions={{Title="Center",Callback=function() win:Dock("Center") end},{Title="Restore",Callback=function() win:Undock() end}}})
-
-local flags = {"focus","pages","read"}
-local before = win:Snapshot()
-review:CreateLivePreview({Title="Live progress", Flags=flags, Format=function(v)
-    return tostring(v.read) .. " of " .. tostring(v.pages) .. " pages"
-end})
-review:CreateHistoryPanel({Title="Recent edits", Flags=flags})
-review:CreateDiffViewer({Title="Proposed goal", Before={pages=pages:Get()}, After={pages=30}})
-review:CreateSnapshotCompare({Title="Since opening", Before=before})
-local log = review:CreateConsole({Title="Log", Height=96})
-local stop = win:Subscribe(flags, function(_, changed) log:Append(table.concat(changed, ", ")) end)
-local function preset()
-    win:Transaction(function(tx) tx:Set("pages", 30); tx:Set("focus", true) end)
-    win:Notify({Title="Goal updated",Content="30 pages",Actions={undo}})
-end
-review:CreateButton({Title="Reading preset", ButtonText="Apply", Callback=preset})
-focus:Set(focus:Get(), true)
-local options = setup:CreateSection({Title="Appearance", Column="Full"})
-options:CreateDropdown({Title="Theme", Flag="appearance", Options={"Original","Obsidian","Graphite","Midnight","Titanium","Porcelain"},
-    Default="Original", Persist=false, Callback=function(name) win:SetTheme(name) end})
-options:CreateButton({Title="Theme Studio", ButtonText="Edit", Callback=function() win:OpenThemeStudio() end})
-options:CreateButton({Title="Profiles", ButtonText="Manage", Callback=function() win:OpenSettings("Configs") end})
-options:CreateButton({Title="Release notes", ButtonText="Open", Callback=function() win:OpenUpdates() end})
-options:CreateButton({Title="Bookmark", ButtonText="Edit", Callback=function()
-    win:CreateModal({Title="Bookmark", Input={Default=win:Get("bookmark")},
-        OnConfirm=function(value) win:Set("bookmark", value) end})
-end})
-options:CreateParagraph({Title="Saved workspaces", Text="Open the settings gear to manage configs and autoload. Right-click a control for its context menu."})
-options:CreateButton({Title="Accessibility", ButtonText="Check", Callback=function()
-    local report = win:CollectUIDiagnostics({Layout=true, Contrast=true})
-    note(tostring(#report.contrastIssues) .. " contrast findings")
-end})
-options:CreateButton({Title="Hide workspace", ButtonText="Hide", Callback=function() win:SetVisible(false) end})
-options:CreateInlineConfirm({Title="Close workspace", ButtonText="Unload", Callback=function() stop(); win:Unload() end})
-win:LoadConfiguration()
-home:Select()
--- Notification examples initialize immediately so the showcase demonstrates each API state.
-win:Notify({Title="Reading desk", Content="Your reading workspace is ready.", Type="Info", Duration=4})
-win:Notify({Title="Confirm session reset", Content="Reset today's reading progress?", Type="Warning", Actions={
-    {Title="Cancel", Callback=function() end},
-    {Title="Reset", Primary=true, Callback=function() bar:Set(0); badge:Set("Planned") end},
-}})
-win:Notify({Title="Page goal updated", Content="The goal is now 30 pages.", Type="Success", Actions={undo}})
-win:Notify({Title="Sync paused", Content="The reading list could not be refreshed.", Type="Error", Actions={
-    {Title="Retry", Primary=true, Callback=function() note("Retry requested") end},
-}})
-local loadingNotice = win:Notify({Title="Loading collection", Content="Checking for saved books…", Type="Loading"})
-task.delay(1.4, function()
-    if loadingNotice and loadingNotice:IsActive() then
-        loadingNotice:Update({Title="Collection ready", Content="Your saved books are up to date.", Type="Success", Duration=4})
-    end
+local Listener = Toggle:OnChanged(function(Value, OldValue, Context)
+    Log:Append(Context.Source .. " " .. tostring(OldValue) .. " → " .. tostring(Value))
 end)
-local changingNotice = win:Notify({Title="Preparing export", Content="Gathering your reading notes…", Type="Loading"})
-task.delay(0.7, function()
-    if changingNotice and changingNotice:IsActive() then
-        changingNotice:Update({Title="Export ready", Content="Your notes are ready to save.", Type="Success", Actions={{Title="Review", Callback=function() review:Select() end}}})
-    end
-end)
-return win
+Toggle:On("Updated", function(Patch) Record(Patch.Title or "Preferences updated") end)
+Toggle:Update({Title = "Focus mode"})
+Switches:CreateButton({Flag = "preferences.flip", Title = "Change via Set", ButtonText = "Flip",
+    Callback = function() Toggle:Set(not Toggle:Get()) end})
+Switches:CreateButton({Flag = "preferences.reset", Title = "Restore default", ButtonText = "Reset",
+    Callback = function() Toggle:Reset() end})
+Switches:CreateButton({Flag = "preferences.unsubscribe", Title = "Change listener", ButtonText = "Disconnect",
+    Callback = function() Listener:Disconnect() end})
+local Checks = Boolean:CreateSection({Title = "Checklists", Column = "Right"})
+Checks:CreateCheckbox({Flag = "checks.one", Title = "Show tips", Mode = "Single", Default = true})
+Checks:CreateCheckbox({Flag = "checks.group", Title = "Include", Mode = "Group",
+    Options = {{Id = "notes", Title = "Notes"}, {Id = "tasks", Title = "Tasks"}}, Default = {"notes"}, Callback = Record})
+
+local Single = Numbers:CreateSlider({Flag = "numeric.single", Title = "Volume", Mode = "Single",
+    Min = 0, Max = 100, Step = 5, Default = 40, Unit = "%", Callback = Record})
+Numbers:CreateSlider({Flag = "numeric.range", Title = "Interval", Mode = "Range",
+    Min = 0, Max = 100, Step = 1, Default = {20, 80}, Callback = Record})
+Numbers:CreateButton({Flag = "numeric.step", Title = "Fine adjustment", ButtonText = "Step by 1",
+    Callback = function() Single:SetStep(1) end})
+
+local Menus = Choices:CreateSection({Title = "Dropdowns", Column = "Left"})
+local Options = {"One", "Two", "Three", "Four"}
+Menus:CreateDropdown({Flag = "dropdown.single", Title = "Favorite", Mode = "Single",
+    Options = Options, Default = "Two", Search = true, Callback = Record})
+local Multi = Menus:CreateDropdown({Flag = "dropdown.multi", Title = "Include", Mode = "Multi",
+    Options = Options, Default = {"One"}, Callback = Record})
+Menus:CreateButton({Flag = "dropdown.all", Title = "Select all options", ButtonText = "All",
+    Callback = function() Multi:SelectAll() end})
+local Priority = Menus:CreateDropdown({Flag = "dropdown.priority", Title = "Drag to rank", Mode = "Priority",
+    Options = Options, Default = {"Three", "One", "Two"}, Callback = Record})
+Priority:On("Reordered", function(Order) Log:Info(table.concat(Order, " → ")) end)
+local Lists = Choices:CreateSection({Title = "Inline choices", Column = "Right"})
+Lists:CreateSelection({Flag = "selection.radio", Title = "Radio", Mode = "Radio",
+    Options = {"First", "Last"}, AllowNone = true, Default = "First"})
+Lists:CreateSelection({Flag = "selection.segment", Title = "View", Mode = "Segmented",
+    Options = {"List", "Grid"}, Default = "Grid"})
+Lists:CreateSelection({Flag = "selection.priority", Title = "Priority list", Mode = "PriorityList",
+    Options = {"Read", "Write", "Review"}, Default = {"Read", "Review", "Write"}, Callback = Record})
+
+local Fields = Inputs:CreateSection({Title = "Fields"})
+local Text = Fields:CreateInput({Flag = "input.text", Title = "Name", Mode = "Text", Default = "Sample", Persist = false})
+Text:OnSubmitted(function(Value) Record(Value) end)
+Fields:CreateInput({Flag = "input.number", Title = "Quantity", Mode = "Number", Min = 1, Max = 99, Default = 3})
+Fields:CreateInput({Flag = "input.step", Title = "Copies", Mode = "Stepper", Min = 1, Max = 20, Step = 1, Default = 2})
+Fields:CreateInput({Flag = "input.match", Title = "Find a color", Mode = "Autocomplete",
+    Suggestions = {"Blue", "Green", "Teal", "Violet"}, Default = ""})
+local Tools = Inputs:CreateSection({Title = "Shortcuts and color"})
+Tools:CreateKeybind({Flag = "input.key", Title = "Shortcut", Default = "K", OnActivated = function() Record("Shortcut") end})
+Tools:CreateColorPicker({Flag = "input.color", Title = "Highlight", Mode = "Color", Default = "#82ABC9", Alpha = 0.8})
+Tools:CreateTagInput({Flag = "input.tags", Title = "Tags", Default = {"Example"}})
+
+local Readout = Display:CreateSection({Title = "Readouts"})
+Readout:CreateParagraph({Title = "Text", Mode = "Text", Text = "The console collects interactions from every page."})
+Readout:CreateDivider({})
+Readout:CreateParagraph({Title = "Paragraph", Mode = "Paragraph", Badge = "V2",
+    Text = "Each tab is ready immediately. Try changing a preference, reordering selected items, or choosing an action from a split button."})
+Readout:CreateProgress({Flag = "display.progress", Title = "Progress", Mode = "Determinate", Default = 65, Max = 100})
+Readout:CreateProgress({Flag = "display.wait", Title = "Working", Mode = "Indeterminate"})
+Readout:CreateStatus({Flag = "display.status", Title = "Status", Default = "Ready", Active = true})
+Readout:CreateStat({Flag = "display.stat", Title = "Pages", Default = 8})
+Readout:CreateImageViewer({Flag = "display.image", Title = "Image preview", Asset = SubUI.Icons.get("image"), Height = 96})
+
+local Stacks = Layout:CreateSection({Title = "Containers"})
+local Vertical = Stacks:CreateContainer({Mode = "Vertical", Gap = 6})
+Vertical:CreateToggle({Flag = "layout.vertical", Title = "Vertical row", Default = true})
+local Horizontal = Stacks:CreateContainer({Mode = "Horizontal", Gap = 6})
+Horizontal:CreateCheckbox({Flag = "layout.left", Title = "Left"})
+Horizontal:CreateCheckbox({Flag = "layout.right", Title = "Right"})
+local Grid = Stacks:CreateContainer({Mode = "Grid", MaxColumns = 2, MinCellWidth = 120, CellHeight = 44})
+Grid:CreateToggle({Flag = "layout.a", Title = "Cell A"})
+Grid:CreateToggle({Flag = "layout.b", Title = "Cell B"})
+local Pages = Layout:CreateSection({Title = "Nested pages"}):CreateNested({Tabs = {"General", "Notes"}})
+Pages:GetTab("General"):CreateInput({Flag = "nested.name", Title = "Page title", Default = "General"})
+Pages:GetTab("Notes"):CreateParagraph({Title = "Notes", Text = "This page was constructed at startup."})
+Pages:SelectTab("General")
+
+for _, Kind in ipairs({"Info", "Success", "Warning", "Error", "Loading"}) do
+    Feedback:CreateButton({Flag = "notice." .. Kind, Title = Kind, ButtonText = "Notify", Callback = function()
+        local Notice = Window:Notify({Type = Kind, Title = Kind, Content = "Sample notification", Duration = 4,
+            Closable = true, OnDismiss = function(Reason) Record(Reason) end})
+        if Kind == "Loading" and Notice then
+            task.delay(1, function()
+                if Notice:IsActive() then Notice:Update({Type = "Success", Title = "Complete", Content = "Finished", Duration = 2}) end
+            end)
+        end
+    end})
+end
+Feedback:CreateButton({Flag = "notice.actions", Title = "Action notification", ButtonText = "Notify",
+    Callback = function()
+        Window:Notify({Title = "Event log", Content = "Open the display tab?", Actions = {
+            {Title = "View", Primary = true, Callback = function() Window:Navigate(Display) end},
+            {Title = "Dismiss", Callback = function() Record("Dismissed") end},
+        }})
+    end})
+Window:Notify({Type = "Info", Title = "Components ready", Content = "Try the controls and view the event log in Display."})
+return Window

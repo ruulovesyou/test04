@@ -1,3 +1,12 @@
+# Unreleased
+
+## Component API V2
+
+- Consolidate component variants behind Mode and share factories across tabs, sections, nested pages and containers.
+- Add per-window flag ownership, patch updates, subscriptions, lifecycle cleanup and an inline priority list.
+- Categorize the renderer sources, retain legacy calls and add API.md and an eager component gallery.
+- Integrate the pending icon renderer fix and restore motion and navigation helpers used by the controls.
+
 # SubUI V20.3
 
 ## Global motion, compact typography and composable layout upgrades

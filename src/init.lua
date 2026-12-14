@@ -5,7 +5,7 @@
 local utility = require(script.utility)
 local componentDescriptor = require(script.utility.componentDescriptor)
 local themes = require(script.themes)
-local window = require(script.components.window)
+local window = require(script.components.navigation.window)
 
 local SESSION_KEY = "__subui_session_guard"
 
@@ -50,6 +50,7 @@ pcall(killPreviousSession)
 
 local SubUI: any
 SubUI = {
+    ClearProperty = require(script.api.schemas).Clear,
     Version = "20.3",
     ZeroAssetFootprint = true,
     SecureMode = nil :: (boolean | string)?,
@@ -77,24 +78,24 @@ SubUI = {
     },
     Components = {
         Window = window,
-        Tab = require(script.components.tab),
-        Group = require(script.components.group),
-        Toggle = require(script.components.toggle),
-        Checkbox = require(script.components.checkbox),
-        Segmented = require(script.components.segmented),
-        Input = require(script.components.input),
-        Display = require(script.components.display),
-        Slider = require(script.components.slider),
-        DualSlider = require(script.components.dualSlider),
-        Dropdown = require(script.components.dropdown),
-        ColorPicker = require(script.components.colorpicker),
-        Keybind = require(script.components.keybind),
-        Button = require(script.components.button),
-        Paragraph = require(script.components.paragraph),
-        Console = require(script.components.console),
-        Popover = require(script.components.popover),
-        Tooltip = require(script.components.tooltip),
-        Notification = require(script.components.notification),
+        Tab = require(script.components.navigation.tab),
+        Group = require(script.components.layout.group),
+        Toggle = require(script.components.selection.toggle),
+        Checkbox = require(script.components.selection.checkbox),
+        Segmented = require(script.components.selection.segmented),
+        Input = require(script.components.inputs.input),
+        Display = require(script.components.display.display),
+        Slider = require(script.components.numeric.slider),
+        DualSlider = require(script.components.numeric.dualSlider),
+        Dropdown = require(script.components.selection.dropdown),
+        ColorPicker = require(script.components.inputs.colorpicker),
+        Keybind = require(script.components.inputs.keybind),
+        Button = require(script.components.actions.button),
+        Paragraph = require(script.components.display.paragraph),
+        Console = require(script.components.display.console),
+        Popover = require(script.components.feedback.popover),
+        Tooltip = require(script.components.feedback.tooltip),
+        Notification = require(script.components.feedback.notification),
     },
     _activeWindow = nil :: any,
     _windows = {} :: { any },

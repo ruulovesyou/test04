@@ -256,6 +256,8 @@ function registry:register(spec: ControlSpec)
     if typeof(flag) ~= "string" or flag == "" then
         return
     end
+    -- A secondary view subscribes to the owner's spec without replacing it.
+    if self._controls[flag] and self._controls[flag].apiOwner then return end
     local normalized: ControlSpec = table.clone(spec)
     if normalized.persist == nil then
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
@@ -315,7 +317,17 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
 
     local validated = self:validate(spec, value)
     local old = self._values[flag]
-    if self._activeFlags[flag] then return cloneValue(old) end
+    local api=spec.apiOwner
+    if api and api.source then
+        meta=table.clone(meta or {})
+        meta.source=api.source
+    end
+    if self._activeFlags[flag] then
+        if api and not valuesEqual(old,validated) then
+            api.pending={value=cloneValue(validated),meta=if silent then true else meta}
+        end
+        return cloneValue(old)
+    end
     self._values[flag] = cloneValue(validated)
 
     if not silent and (force or not valuesEqual(old, validated)) then
@@ -323,9 +335,21 @@ function registry:set(flag: string, value: any, silentOrMeta: (boolean | SetMeta
         if self._signals[flag] then
             self._signals[flag]:Fire(validated, old, meta)
         end
+        if api and not valuesEqual(old,validated) then api.changed(validated,old,meta) end
         self._globalSignal:Fire(flag, validated, old, meta)
         self:_notify({[flag] = true})
         self._activeFlags[flag] = nil
+        if api and api.pending and not api.draining then
+            api.draining=true
+            for _=1,64 do
+                local queued=api.pending
+                if not queued or api.dead then break end
+                api.pending=nil
+                self:set(flag,queued.value,queued.meta)
+            end
+            api.draining=false
+            if api.pending then api.pending=nil warn("Recursive change limit: "..flag) end
+        end
     end
     return validated
 end
@@ -333,7 +357,7 @@ end
 function registry:reset(flag: string, silentOrMeta: (boolean | SetMeta)?): any
     local spec = self._controls[flag]
     if spec then
-        return self:set(flag, spec.default, silentOrMeta)
+        return self:set(flag, spec.default, if silentOrMeta==nil then {source="Reset"} else silentOrMeta)
     end
     return nil
 end
@@ -558,6 +582,8 @@ function registry:transaction(fn: (tx: any) -> ()): (boolean, string?)
         if self._signals[ch.flag] then
             self._signals[ch.flag]:Fire(ch.new, ch.old, meta)
         end
+        local spec=self._controls[ch.flag]
+        if spec and spec.apiOwner then spec.apiOwner.changed(ch.new,ch.old,meta) end
         self._globalSignal:Fire(ch.flag, ch.new, ch.old, meta)
     end
 

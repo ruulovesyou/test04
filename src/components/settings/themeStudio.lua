@@ -1,0 +1,70 @@
+--!strict
+-- One draft per window. Only known palette colors cross the storage boundary.
+local utility = script.Parent.Parent.Parent.utility
+local themeTools = require(utility.themeTools)
+local color = require(script.Parent.Parent.Parent.themes.color)
+local themeStudio = {}
+
+local function toHex(c: any): string?
+    if typeof(c) == "string" and c:match("^#%x%x%x%x%x%x$") then return string.upper(c) end
+    if typeof(c) ~= "Color3" and typeof(c) ~= "table" then return nil end
+    if not c.R or not c.G or not c.B then return nil end
+    local function channel(v) return math.round(math.clamp(v, 0, 1) * 255) end
+    return string.format("#%02X%02X%02X", channel(c.R), channel(c.G), channel(c.B))
+end
+
+function themeStudio.open(window: any)
+    if window._studio then window._studio.Tab:Select(); return window._studio end
+    local tb = window._themeBinder
+    local original = table.clone(tb:palette())
+    local draft = table.clone(original)
+    local previous
+    for _, tab in ipairs(window._tabs) do if tab._selected then previous = tab end end
+    local tab = window:CreateTab({Title = "Theme Studio", Id = "__studio", Icon = "palette"})
+    local session: any = { Tab = tab }
+    window._studio = session
+    local keys = {}
+    for key, value in pairs(draft) do if toHex(value) then table.insert(keys, key) end end
+    table.sort(keys)
+    local selected = if draft.text then "text" else keys[1]
+    local editor
+    local function close()
+        window._studio = nil
+        tab:Remove()
+        if previous and table.find(window._tabs, previous) then previous:Select() end
+    end
+    function session:GetDraft() return table.clone(draft) end
+    function session:SetToken(key, value)
+        local hex = toHex(value)
+        if window._studio ~= self or not hex or not table.find(keys, key) then return false end
+        draft[key] = color.fromHex(hex)
+        tb:apply(draft, false)
+        if editor and key == selected and editor:Get() ~= hex then editor:Set(hex, true) end
+        return true
+    end
+    function session:GenerateHarmony(baseHex, mode) return themeTools.generateHarmony(baseHex, mode) end
+    function session:AuditContrast() return themeTools.auditContrast(draft) end
+    function session:Apply()
+        if window._studio ~= self then return false end
+        local tokens = {}
+        for _, key in ipairs(keys) do tokens[key] = toHex(draft[key]) end
+        if not window._configManager:SetCustomTheme({base = original.name or "Original", tokens = tokens}) then return false end
+        window._customTheme = table.clone(draft)
+        tb:apply(window._customTheme, window._animations)
+        close()
+        return true
+    end
+    function session:Cancel()
+        if window._studio == self then tb:apply(original, window._animations); close() end
+    end
+    local group = tab:CreateGroup({Title = "Live colors", Column = "Full"})
+    group:CreateDropdown({Title = "Color", Flag = "__studio_key", Options = keys, Default = selected, Persist = false,
+        Callback = function(k) selected = k; if editor then editor:Set(toHex(draft[k]), true) end end})
+    editor = group:CreateInput({Title = "Hex color", Flag = "__studio_value", Default = toHex(draft[selected]), Persist = false,
+        Callback = function(v) if not session:SetToken(selected, v) then editor:SetError("Enter #RRGGBB") end end})
+    group:CreateButton({Title = "Save palette", ButtonText = "Apply", Callback = function() session:Apply() end})
+    group:CreateButton({Title = "Discard edits", ButtonText = "Cancel", Callback = function() session:Cancel() end})
+    tab:Select()
+    return session
+end
+return themeStudio

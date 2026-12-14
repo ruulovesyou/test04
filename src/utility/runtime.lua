@@ -224,7 +224,26 @@ end
 
 runtime.makeTweenInfo = makeTweenInfo
 
+-- Motion hooks shared by the existing press, indicator and disclosure renderers.
+local observers = {}
+local motionEnabled = true
+function runtime._motionEnabled() return motionEnabled end
+function runtime._observeMotion(fn)
+    observers[fn]=true
+    return function() observers[fn]=nil end
+end
+function runtime._setMotion(value)
+    motionEnabled=value
+    for fn in pairs(observers) do pcall(fn,value) end
+end
+function runtime._afterMotion(owner,duration,finish)
+    if not motionEnabled or duration<=0 then finish() return end
+    task.delay(duration,function() if owner.Parent then finish() end end)
+end
+
 runtime.Presets = {
+    Button = makeTweenInfo(0.16,"Quad","Out"),
+    Slider = makeTweenInfo(0.10,"Quad","Out"),
     Glide = makeTweenInfo(0.24, "Quad", "Out"),
     Fast = makeTweenInfo(0.24, "Quad", "Out"),
     Toggle = makeTweenInfo(0.24, "Quad", "Out"),
