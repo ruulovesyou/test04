@@ -134,11 +134,12 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         group._suppressNextHeaderClick = false
         local point = readPoint(input)
         local existing = self._groupPanels[group]
+        local originPos = if existing and existing._frame then existing._frame.AbsolutePosition else group._panel.AbsolutePosition
         pending = {
             input = input,
             start = point,
             last = point,
-            offset = point - group._panel.AbsolutePosition,
+            offset = point - originPos,
             panel = existing,
             fromHold = false,
             moved = false,

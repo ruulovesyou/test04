@@ -1,8 +1,8 @@
 {
   "exampleSha256": "ecfe19f331aba5822d252f3f300b418b901a9bb1975134ebf0ce3c60175f1491",
-  "showcaseSha256": "f65c4ae4e0507bb1418199c304bc1cdcb29049fd335b90d8d2ba16af8060073c",
+  "showcaseSha256": "f1ef0cf6bdf7a2f148a3f36bd8ce2beb7fd773631d30d831ae581570ddbe5fee",
   "version": "20.3",
-  "bundleSha256": "f36ff854fe32fd4dc1e0197bbb84071ee8d680441e2d29a930e9e4f0c945f46a",
+  "bundleSha256": "581b113e3bf5e0213de35b5e9183e825ab98baa6f1cfa9398c1d097b406435d4",
   "modules": [
     {
       "id": "src/api/compatibility",
@@ -106,7 +106,7 @@
     },
     {
       "id": "src/components/feedback/popover",
-      "sha256": "80031d5f4067b71650eb331061975058c941e0824f842b125d2477dcfd32d2c7",
+      "sha256": "0440c0f4b89fa73148bf8a77a871739fda3ac6f1330403af309d1594ba05b549",
       "requires": [
         "src/components/settings/settingsModal",
         "src/components/settings/updatesModal",
@@ -668,7 +668,7 @@
     },
     {
       "id": "src/utility/panelManager",
-      "sha256": "4c3fd8b1d76abc081d2b87d22fb832844fc0622119aeebb0dac58b213980e39e",
+      "sha256": "409aace27546a2dbc701031d63aeb9e99cefe65b14e9240ab92c84df186cc416",
       "requires": [
         "src/utility/drag",
         "src/utility/instance",
