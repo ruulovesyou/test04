@@ -25,35 +25,21 @@ runtime.GuiService = safeGetService("GuiService") :: GuiService
 runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
-function runtime.setSecureMode(enabled: (boolean | string)?)
-    security.setSecureMode(enabled)
-end
-
 function runtime.setZeroAsset(enabled: boolean?)
     security.setZeroAsset(enabled)
 end
 
-function runtime.registerRootMode(root: Instance, secure: boolean, zeroAsset: boolean)
-    if not root then return end
-    local ctx = security.resolveContext({
-        SecureMode = secure,
-        ZeroAsset = zeroAsset or secure,
-    }, nil)
-    security.registerContext(root, ctx)
-end
-
-function runtime.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
-    return security.isSecureMode(explicitFlag, contextInst)
+function runtime.isSecureMode(_explicitFlag: (boolean | string)?, _contextInst: Instance?): boolean
+    return true
 end
 
 function runtime.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
     return security.isZeroAsset(explicitFlag, contextInst)
 end
 
-function runtime.withMode<T>(secure: boolean, zeroAsset: boolean, fn: () -> T): T
+function runtime.withMode<T>(_secure: boolean, zeroAsset: boolean, fn: () -> T): T
     local ctx = security.resolveContext({
-        SecureMode = secure,
-        ZeroAsset = zeroAsset or secure,
+        AllowRobloxAssets = not zeroAsset,
     }, nil)
     return security.withContext(ctx, fn)
 end

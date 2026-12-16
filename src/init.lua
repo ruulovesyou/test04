@@ -53,8 +53,7 @@ SubUI = {
     ClearProperty = require(script.api.schemas).Clear,
     Version = "20.3",
     ZeroAssetFootprint = true,
-    SecureMode = nil :: (boolean | string)?,
-    ZeroAsset = nil :: boolean?,
+    ZeroAsset = true :: boolean?,
     Security = utility.Security,
     Utility = utility,
     UpdateManager = utility.UpdateManager,
@@ -63,7 +62,6 @@ SubUI = {
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
     Icons = utility.Icons,
-    _securityProfile = nil :: string?,
     Scale = {
         Window = nil, -- nil = automatic PC/Mobile responsive scale
         Auto = nil,
@@ -101,24 +99,6 @@ SubUI = {
     _windows = {} :: { any },
     _storageAdapter = nil :: any,
 }
-
-function SubUI:SetSecureMode(enabled: (boolean | string)?)
-    self.SecureMode = enabled
-    utility.Security.setSecureMode(enabled)
-end
-
-function SubUI:IsSecureMode(): boolean
-    return utility.Security.isSecureMode(self.SecureMode)
-end
-
-function SubUI:SetSecurityProfile(profile: string?)
-    self._securityProfile = profile
-    utility.Security.setProfile(profile)
-end
-
-function SubUI:GetSecurityProfile(): string
-    return utility.Security.getProfile()
-end
 
 function SubUI:SetZeroAsset(enabled: boolean?)
     self.ZeroAsset = enabled

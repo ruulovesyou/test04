@@ -93,6 +93,9 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: 
     if groupIcon and not isCustomIcon then
         tb:bind(groupIcon, "ImageColor3", "muted")
     end
+    if groupIcon then
+        instance.setRole(header, "GroupIcon", groupIcon)
+    end
 
     local headerLabel = instance.create("TextLabel", {
         Name = "HeaderLabel",
@@ -107,6 +110,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: 
         Parent = header,
     })
     tb:bind(headerLabel, "TextColor3", "text")
+    instance.setRole(header, "HeaderLabel", headerLabel)
 
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
@@ -421,9 +425,6 @@ function group:CreateParagraph(props: { [string]: any }?)
     local p = props or {}
     return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "paragraph", p)
 end
-function group:CreateText(props: { [string]: any }?)
-    return self:CreateParagraph(props)
-end
 function group:CreateStat(props: { [string]: any }?)
     local p = controlProps(self, props, "Stat")
     return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
@@ -436,140 +437,9 @@ function group:CreateDivider(props: { [string]: any }?)
     local p = props or {}
     return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
 end
-function group:CreateMulti(props: { [string]: any }?)
-    local p = table.clone(props or {})
-    p.Multi = true
-    return self:CreateDropdown(p)
-end
 function group:CreateDual(props: { [string]: any }?)
     local p = controlProps(self, props, "DualSlider")
     return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
-end
-
--- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon and extraProps!)
-function group:AddParagraph(flag: string, title: string, text: string, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = title; p.Text = text
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateParagraph(p)
-end
-function group:AddDropdown(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateDropdown(p)
-end
-function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateMulti(p)
-end
-function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateToggle(p)
-end
-function group:AddCheckbox(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateCheckbox(p)
-end
-function group:AddSegment(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateSegmented(p)
-end
-function group:AddInput(flag: string, label: string, default: string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "text"; p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddNumber(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "number"; p.Flag = flag; p.Title = label; p.Default = default
-    if min ~= nil then p.Min = min end
-    if max ~= nil then p.Max = max end
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddStepper(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default
-    if min ~= nil then p.Min = min end
-    if max ~= nil then p.Max = max end
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label
-    if default ~= nil then p.Default = default elseif p.Default == nil then p.Default = 0 end
-    if min ~= nil then p.Min = min elseif p.Min == nil then p.Min = 0 end
-    if max ~= nil then p.Max = max elseif p.Max == nil then p.Max = 100 end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateProgress(p)
-end
-function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label
-    if defaultText ~= nil then p.Default = defaultText elseif p.Default == nil then p.Default = "Idle" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateStatus(p)
-end
-function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateSlider(p)
-end
-function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateDual(p)
-end
-function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateColorPicker(p)
-end
-function group:AddKeybind(flag: string, label: string, default: any, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateKeybind(p)
-end
-function group:AddButton(flag: string, label: string, buttonText: string?, callback: (() -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Name = flag; p.Flag = flag; p.Title = label
-    if buttonText ~= nil then p.ButtonText = buttonText elseif p.ButtonText == nil then p.ButtonText = "Run" end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateButton(p)
 end
 
 local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
@@ -655,28 +525,6 @@ function group:CreateImageViewer(props: { [string]: any }?)
 end
 
 function group:CreateTagInput(props: any?) return tagInput.new(self, props or {}) end
-function group:CreateInlineConfirm(props: any?)
-    local p = table.clone(props or {})
-    p.InlineConfirm = true
-    return self:CreateButton(p)
-end
-function group:CreateFilterChips(props: any?)
-    local p = table.clone(props or {})
-    p.Chips = true
-    return self:CreateCheckboxGroup(p)
-end
-function group:CreateSearchableDropdown(props: any?)
-    local p = table.clone(props or {})
-    p.Search = true
-    return self:CreateDropdown(p)
-end
-function group:CreateMultiSelectDropdown(props: any?)
-    local p = table.clone(props or {})
-    p.Multi = true
-    return self:CreateDropdown(p)
-end
-group.CreateTextbox = group.CreateInput
-group.CreateLabel = group.CreateText
 
 function group:CreateHotbar(props: any?) return review.hotbar(self, props or {}) end
 function group:CreateBreadcrumbs(props: any?) return review.breadcrumbs(self, props or {}) end
@@ -685,20 +533,6 @@ function group:CreateLivePreview(props: any?) return review.livePreview(self, pr
 function group:CreateDiffViewer(props: any?) return review.diffViewer(self, props or {}) end
 function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
 function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
-group.CreateProgressBar = group.CreateProgress
-
-function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    return self:CreateRadioGroup(p)
-end
-function group:AddCheckboxGroup(flag: string, label: string, default: { string }, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    return self:CreateCheckboxGroup(p)
-end
 
 factory.install(group)
 return group

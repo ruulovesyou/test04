@@ -297,6 +297,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(row, "DescriptionClip", descClip)
+        instance.setRole(row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
     end
 

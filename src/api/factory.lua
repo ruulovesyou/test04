@@ -1,7 +1,6 @@
 --!strict
 local schemas = require(script.Parent.schemas)
 local handles = require(script.Parent.handle)
-local compatibility = require(script.Parent.compatibility)
 local factory = {}
 local variants = {
     Checkbox={Group="CheckboxGroup"}, Slider={Range="Dual"},
@@ -26,13 +25,11 @@ function factory.install(group)
     for name, render in pairs(group) do
         if name:match("^Create") then renderers[name:sub(7)] = render end
     end
-    local function create(owner, family, input, legacy)
+    local function create(owner, family, input)
         assert(not rawget(owner,"_disposed"), "Cannot add to destroyed layout")
         local win = owner._window
         local reg = win._registry
-        local strict = win._strictComponents or (not legacy and (family=="Selection" or
-            (typeof(input)=="table" and input.Mode~=nil and (family~="Input" or tostring(input.Mode):match("^%u")))))
-        local p = schemas.normalize(family, input, strict)
+        local p = schemas.normalize(family, input)
         local mode = p.Mode
         local key = (variants[family] or {})[mode] or family
         if family=="Section" then
@@ -91,10 +88,31 @@ function factory.install(group)
         return result
     end
     for family in pairs(schemas.modes) do
-        group["Create"..family]=function(self,p) return create(self,family,p,false) end
+        group["Create"..family]=function(self,p) return create(self,family,p) end
     end
-    group.CreateGroup=group.CreateSection
-    compatibility.install(group,create)
+end
+
+function factory.forwardToTab(tab, group)
+    for family in pairs(schemas.modes) do
+        local name = "Create" .. family
+        if not tab[name] then
+            tab[name] = function(self, p)
+                return self:_ensureTargetGroup()[name](self:_ensureTargetGroup(), p)
+            end
+        end
+    end
+    for _, name in ipairs({
+        "CreateNote", "CreateCustom",
+        "CreateHotbar", "CreateBreadcrumbs", "CreateBadge",
+        "CreateLivePreview", "CreateDiffViewer", "CreateHistoryPanel", "CreateSnapshotCompare",
+    }) do
+        if typeof(group[name]) == "function" and not tab[name] then
+            tab[name] = function(self, ...)
+                local owner = self:_ensureTargetGroup()
+                return owner[name](owner, ...)
+            end
+        end
+    end
 end
 
 function factory.sectionProps(p)

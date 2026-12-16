@@ -2150,7 +2150,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     local parentInst = if props then props.Parent else nil
     local sec = runtime.Security
     local ctx = if sec then sec.getContextFor(parentInst, nil) else nil
-    local isStrict = (ctx ~= nil and ctx.profile == "Strict")
+    local isStrict = (ctx ~= nil and ctx.zeroAsset == true)
     local requestedForce = (props ~= nil and props.ForceAsset == true)
     local forceAsset = requestedForce and (not isStrict)
     local useZeroAsset = (not forceAsset) and (if ctx then ctx.zeroAsset else runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst))

@@ -205,7 +205,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             registry:reset(flag)
         end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
+        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
     end
 
     -- Hover-revealed Min/Max Limits
@@ -289,6 +289,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(rowMeta.row, "DescriptionClip", descClip)
+        instance.setRole(rowMeta.row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
         if alwaysDesc and descClip then
             local b = runtime.getTextSize(tostring(props.Description or props.description or ""), descSizePx, Enum.Font.Gotham, Vector2.new(220, 1000))

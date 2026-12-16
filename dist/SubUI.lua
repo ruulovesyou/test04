@@ -36,49 +36,10 @@ local function __require(target)
     return result
 end
 
-__getNode("src/api/compatibility")
-__modules["src/api/compatibility"] = function(script, require)
--- Only translate legacy entry points. All construction goes through factory.create.
-local compatibility = {}
-local aliases = {
-    Multi={"Dropdown","Multi"}, Dual={"Slider","Range"}, Segmented={"Selection","Segmented"},
-    RadioGroup={"Selection","Radio"}, CheckboxGroup={"Checkbox","Group"},
-    PriorityList={"Selection","PriorityList"}, Autocomplete={"Input","Autocomplete"},
-    Grid={"Container","Grid"}, Text={"Paragraph","Text"}, Label={"Paragraph","Text"},
-    Textbox={"Input","Text"}, MultiSelectDropdown={"Dropdown","Multi"}, ProgressBar={"Progress","Determinate"},
-}
-
-function compatibility.install(group, create)
-    for name, pair in pairs(aliases) do
-        group["Create"..name] = function(owner, input)
-            local p = table.clone(input or {})
-            p.Mode = pair[2]
-            if pair[1]=="Dropdown" and (p.Priority==true or (p.Priority==nil and p.priority)) then p.Mode="Priority" end
-            if name=="Textbox" and (p.Mode=="Text") and input then p.Mode=input.Mode or input.mode or "Text" end
-            if name=="ProgressBar" and (p.Indeterminate or p.indeterminate) then p.Mode="Indeterminate" end
-            return create(owner,pair[1],p,true)
-        end
-    end
-end
-
-function compatibility.forward(tab, group)
-    for name, method in pairs(group) do
-        if typeof(method)=="function" and (name:match("^Add") or name:match("^Create")) and not tab[name] then
-            tab[name]=function(self, ...)
-                local owner=self:_ensureTargetGroup()
-                return owner[name](owner,...)
-            end
-        end
-    end
-end
-return compatibility
-end
-
 __getNode("src/api/factory")
 __modules["src/api/factory"] = function(script, require)
 local schemas = require(script.Parent.schemas)
 local handles = require(script.Parent.handle)
-local compatibility = require(script.Parent.compatibility)
 local factory = {}
 local variants = {
     Checkbox={Group="CheckboxGroup"}, Slider={Range="Dual"},
@@ -103,13 +64,11 @@ function factory.install(group)
     for name, render in pairs(group) do
         if name:match("^Create") then renderers[name:sub(7)] = render end
     end
-    local function create(owner, family, input, legacy)
+    local function create(owner, family, input)
         assert(not rawget(owner,"_disposed"), "Cannot add to destroyed layout")
         local win = owner._window
         local reg = win._registry
-        local strict = win._strictComponents or (not legacy and (family=="Selection" or
-            (typeof(input)=="table" and input.Mode~=nil and (family~="Input" or tostring(input.Mode):match("^%u")))))
-        local p = schemas.normalize(family, input, strict)
+        local p = schemas.normalize(family, input)
         local mode = p.Mode
         local key = (variants[family] or {})[mode] or family
         if family=="Section" then
@@ -168,10 +127,31 @@ function factory.install(group)
         return result
     end
     for family in pairs(schemas.modes) do
-        group["Create"..family]=function(self,p) return create(self,family,p,false) end
+        group["Create"..family]=function(self,p) return create(self,family,p) end
     end
-    group.CreateGroup=group.CreateSection
-    compatibility.install(group,create)
+end
+
+function factory.forwardToTab(tab, group)
+    for family in pairs(schemas.modes) do
+        local name = "Create" .. family
+        if not tab[name] then
+            tab[name] = function(self, p)
+                return self:_ensureTargetGroup()[name](self:_ensureTargetGroup(), p)
+            end
+        end
+    end
+    for _, name in ipairs({
+        "CreateNote", "CreateCustom",
+        "CreateHotbar", "CreateBreadcrumbs", "CreateBadge",
+        "CreateLivePreview", "CreateDiffViewer", "CreateHistoryPanel", "CreateSnapshotCompare",
+    }) do
+        if typeof(group[name]) == "function" and not tab[name] then
+            tab[name] = function(self, ...)
+                local owner = self:_ensureTargetGroup()
+                return owner[name](owner, ...)
+            end
+        end
+    end
 end
 
 function factory.sectionProps(p)
@@ -239,31 +219,35 @@ end
 local function presentation(item,root,p,delta,win)
     if delta.LayoutOrder~=nil then root.LayoutOrder=p.LayoutOrder end
     if delta.Title~=nil then
-        local label=if rawget(item,"_header") and rawget(item,"_panel") then item._header:FindFirstChild("HeaderLabel") else root:FindFirstChild("Label",true) or root:FindFirstChild("Title",true)
+        local label=if rawget(item,"_header") and rawget(item,"_panel")
+            then (instance.getRole(item._header,"HeaderLabel") or item._header:FindFirstChild("HeaderLabel"))
+            else (instance.getRole(root,"Label") or root:FindFirstChild("Label",true) or root:FindFirstChild("Title",true))
         if item.SetTitle then item:SetTitle(p.Title)
         elseif label then label.Text=p.Title end
         item._title=p.Title
     end
     if delta.Description~=nil then
-        local label=root:FindFirstChild("DescriptionText",true) or root:FindFirstChild("Description",true)
+        local label=instance.getRole(root,"DescriptionText") or root:FindFirstChild("DescriptionText",true) or root:FindFirstChild("Description",true)
         if label and label:IsA("TextLabel") then
             label.Text=p.Description or ""
             label.Visible=p.Description~=nil and p.Description~=""
-            local clip=label.Parent
-            if clip.Name=="DescriptionClip" and clip.Visible then
+            local clip=instance.getRole(root,"DescriptionClip") or label.Parent
+            if clip and clip.Visible then
                 clip.Size=UDim2.new(1,0,0,if label.Visible then math.max(16,label.TextBounds.Y+4) else 0)
             end
         elseif item._bodyLabel and not p.Text then item:SetText(p.Description or "") end
-        local info=root:FindFirstChild("DescTooltipBtn",true)
+        local info=instance.getRole(root,"DescTooltipBtn") or root:FindFirstChild("DescTooltipBtn",true)
         if info and win._tooltip then win._tooltip:Attach(info,p.Description,{trigger="click"}) end
     end
     if (delta.Tooltip~=nil or delta.Description~=nil) and win._tooltip then
         local tip=p.Tooltip
-        if not tip and not root:FindFirstChild("DescriptionText",true) and not root:FindFirstChild("DescTooltipBtn",true) then tip=p.Description end
+        if not tip and not (instance.getRole(root,"DescriptionText") or root:FindFirstChild("DescriptionText",true)) and not (instance.getRole(root,"DescTooltipBtn") or root:FindFirstChild("DescTooltipBtn",true)) then tip=p.Description end
         win._tooltip:Attach(root,tip,{showDisabled=true,shortcut=p.Shortcut})
     end
     if delta.Icon~=nil then
-        local ic=if rawget(item,"_header") then item._header:FindFirstChild("GroupIcon") else root:FindFirstChild("RowIcon",true)
+        local ic=if rawget(item,"_header")
+            then (instance.getRole(item._header,"GroupIcon") or item._header:FindFirstChild("GroupIcon"))
+            else (instance.getRole(root,"RowIcon") or root:FindFirstChild("RowIcon",true))
         if ic then
             ic.Visible=p.Icon~=nil
             if p.Icon then icons.setIcon(ic,p.Icon) end
@@ -444,7 +428,7 @@ function handles.attach(item,owner,state)
         Text=family=="Paragraph" or family=="Progress" or family=="Console", Badge=family=="Paragraph",
         ButtonText=family=="Button", Height=family=="Console", MaxLines=family=="Console",
         Asset=family=="ImageViewer", Suggestions=mode=="Autocomplete",
-        Icon=root:FindFirstChild("RowIcon",true)~=nil or root:FindFirstChild("GroupIcon",true)~=nil}
+        Icon=(instance.getRole(root,"RowIcon") or root:FindFirstChild("RowIcon",true))~=nil or (if rawget(item,"_header") then (instance.getRole(item._header,"GroupIcon") or item._header:FindFirstChild("GroupIcon"))~=nil else root:FindFirstChild("GroupIcon",true)~=nil)}
     local nativeRange=item.SetRange
     local nativeRefresh=item.Refresh
     function item:Update(changes)
@@ -722,7 +706,7 @@ local function validate(family, mode, p, patch)
     end
 end
 
-function schemas.normalize(family, input, strict)
+function schemas.normalize(family, input)
     local p = schemas.keys(input or {})
     local modes = schemas.modes[family]
     local requested = p.Mode
@@ -738,7 +722,7 @@ function schemas.normalize(family, input, strict)
     end
     assert(mode, "Invalid " .. family .. " Mode " .. tostring(requested))
     if schemas.layout[family] then p.Flag=nil end
-    if strict and schemas.state[family] then assert(p.Flag, family .. " requires a manual Flag") end
+    if schemas.state[family] then assert(p.Flag, family .. " requires a manual Flag") end
     p.Mode = mode
     if family=="Dropdown" then p.Priority=mode=="Priority" p.Multi=mode~="Single" end
     if family=="Container" then p.Direction=mode end
@@ -759,7 +743,7 @@ function schemas.normalize(family, input, strict)
         end
     end
     validate(family,mode,p,false)
-    if strict and p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
+    if p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
     return p
 end
 
@@ -3033,6 +3017,7 @@ function popover.new(window: any)
     instance.shadow(dialog, 32, style.Alpha.Shadow, dialogMask)
     instance.list(dialog, { Padding = UDim.new(0, 10) })
     tb:bind(dialog, "BackgroundColor3", "pop")
+    instance.setRole(dialogMask, "ConfirmDialog", dialog)
 
     local dlgTitle = instance.create("TextLabel", {
         Name = "Title",
@@ -3205,7 +3190,7 @@ end
 
 local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     if not anchor or not anchor.Parent then return end
-    local icon = anchor:FindFirstChild("Icon")
+    local icon = instance.getRole(anchor, "Icon") or anchor:FindFirstChild("Icon")
     if icon and (icon:IsA("ImageLabel") or icon:IsA("TextLabel")) and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
         anchor.BackgroundTransparency = if active then 0.1 else 1
@@ -3238,7 +3223,7 @@ function popover:_refreshDimmer()
     local dialogZ = math.max(80, self._zCursor + 4)
     if self._dialogMask.Visible then
         self._dialogMask.ZIndex = dialogZ
-        local dlg = self._dialogMask:FindFirstChild("ConfirmDialog")
+        local dlg = instance.getRole(self._dialogMask, "ConfirmDialog") or self._dialogMask:FindFirstChild("ConfirmDialog")
         if dlg and dlg:IsA("GuiObject") then dlg.ZIndex = dialogZ + 2 end
     end
     local layer = if self._activeModal then math.max(84, self._zCursor + 8)
@@ -5604,7 +5589,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     if showReset and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
+        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -5696,6 +5681,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(row, "DescriptionClip", descClip)
+        instance.setRole(row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
     end
 
@@ -7374,6 +7361,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(row, "DescriptionClip", descClip)
+        instance.setRole(row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
     end
 
@@ -8078,6 +8067,9 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: 
     if groupIcon and not isCustomIcon then
         tb:bind(groupIcon, "ImageColor3", "muted")
     end
+    if groupIcon then
+        instance.setRole(header, "GroupIcon", groupIcon)
+    end
 
     local headerLabel = instance.create("TextLabel", {
         Name = "HeaderLabel",
@@ -8092,6 +8084,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: 
         Parent = header,
     })
     tb:bind(headerLabel, "TextColor3", "text")
+    instance.setRole(header, "HeaderLabel", headerLabel)
 
     local chevron = icons.create("chevron-down", {
         Name = "Chevron",
@@ -8406,9 +8399,6 @@ function group:CreateParagraph(props: { [string]: any }?)
     local p = props or {}
     return self:_registerElement(paragraph.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "paragraph", p)
 end
-function group:CreateText(props: { [string]: any }?)
-    return self:CreateParagraph(props)
-end
 function group:CreateStat(props: { [string]: any }?)
     local p = controlProps(self, props, "Stat")
     return self:_registerElement(display.newStat(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "stat", p)
@@ -8421,140 +8411,9 @@ function group:CreateDivider(props: { [string]: any }?)
     local p = props or {}
     return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
 end
-function group:CreateMulti(props: { [string]: any }?)
-    local p = table.clone(props or {})
-    p.Multi = true
-    return self:CreateDropdown(p)
-end
 function group:CreateDual(props: { [string]: any }?)
     local p = controlProps(self, props, "DualSlider")
     return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
-end
-
--- Positional shorthand API (all accept optional trailing Lucide/rbxassetid icon and extraProps!)
-function group:AddParagraph(flag: string, title: string, text: string, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = title; p.Text = text
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateParagraph(p)
-end
-function group:AddDropdown(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateDropdown(p)
-end
-function group:AddMulti(flag: string, label: string, default: { string }, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateMulti(p)
-end
-function group:AddToggle(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateToggle(p)
-end
-function group:AddCheckbox(flag: string, label: string, default: boolean, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateCheckbox(p)
-end
-function group:AddSegment(flag: string, label: string, default: string, options: { string }, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateSegmented(p)
-end
-function group:AddInput(flag: string, label: string, default: string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "text"; p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddNumber(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "number"; p.Flag = flag; p.Title = label; p.Default = default
-    if min ~= nil then p.Min = min end
-    if max ~= nil then p.Max = max end
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddStepper(flag: string, label: string, default: number, min: number?, max: number?, step: number?, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Mode = "stepper"; p.Flag = flag; p.Title = label; p.Default = default
-    if min ~= nil then p.Min = min end
-    if max ~= nil then p.Max = max end
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateInput(p)
-end
-function group:AddProgress(flag: string, label: string, default: number?, min: number?, max: number?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label
-    if default ~= nil then p.Default = default elseif p.Default == nil then p.Default = 0 end
-    if min ~= nil then p.Min = min elseif p.Min == nil then p.Min = 0 end
-    if max ~= nil then p.Max = max elseif p.Max == nil then p.Max = 100 end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateProgress(p)
-end
-function group:AddStatus(flag: string, label: string, defaultText: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label
-    if defaultText ~= nil then p.Default = defaultText elseif p.Default == nil then p.Default = "Idle" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateStatus(p)
-end
-function group:AddSlider(flag: string, label: string, default: number, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateSlider(p)
-end
-function group:AddDual(flag: string, label: string, default: { number }, min: number, max: number, step: number?, callback: ((any, any) -> ())?, unit: string?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Min = min; p.Max = max
-    if step ~= nil then p.Step = step elseif p.Step == nil then p.Step = 1 end
-    if callback ~= nil then p.Callback = callback end
-    if unit ~= nil then p.Unit = unit elseif p.Unit == nil then p.Unit = "" end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateDual(p)
-end
-function group:AddColor(flag: string, label: string, default: Color3 | string, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateColorPicker(p)
-end
-function group:AddKeybind(flag: string, label: string, default: any, callback: ((any, any) -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateKeybind(p)
-end
-function group:AddButton(flag: string, label: string, buttonText: string?, callback: (() -> ())?, icon: any?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Name = flag; p.Flag = flag; p.Title = label
-    if buttonText ~= nil then p.ButtonText = buttonText elseif p.ButtonText == nil then p.ButtonText = "Run" end
-    if callback ~= nil then p.Callback = callback end
-    if icon ~= nil then p.Icon = icon end
-    return self:CreateButton(p)
 end
 
 local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
@@ -8640,28 +8499,6 @@ function group:CreateImageViewer(props: { [string]: any }?)
 end
 
 function group:CreateTagInput(props: any?) return tagInput.new(self, props or {}) end
-function group:CreateInlineConfirm(props: any?)
-    local p = table.clone(props or {})
-    p.InlineConfirm = true
-    return self:CreateButton(p)
-end
-function group:CreateFilterChips(props: any?)
-    local p = table.clone(props or {})
-    p.Chips = true
-    return self:CreateCheckboxGroup(p)
-end
-function group:CreateSearchableDropdown(props: any?)
-    local p = table.clone(props or {})
-    p.Search = true
-    return self:CreateDropdown(p)
-end
-function group:CreateMultiSelectDropdown(props: any?)
-    local p = table.clone(props or {})
-    p.Multi = true
-    return self:CreateDropdown(p)
-end
-group.CreateTextbox = group.CreateInput
-group.CreateLabel = group.CreateText
 
 function group:CreateHotbar(props: any?) return review.hotbar(self, props or {}) end
 function group:CreateBreadcrumbs(props: any?) return review.breadcrumbs(self, props or {}) end
@@ -8670,20 +8507,6 @@ function group:CreateLivePreview(props: any?) return review.livePreview(self, pr
 function group:CreateDiffViewer(props: any?) return review.diffViewer(self, props or {}) end
 function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
 function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
-group.CreateProgressBar = group.CreateProgress
-
-function group:AddRadio(flag: string, label: string, default: string?, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    return self:CreateRadioGroup(p)
-end
-function group:AddCheckboxGroup(flag: string, label: string, default: { string }, options: { any }, callback: ((any, any) -> ())?, extraProps: { [string]: any }?)
-    local p: { [string]: any } = if extraProps then table.clone(extraProps) else {}
-    p.Flag = flag; p.Title = label; p.Default = default; p.Options = options
-    if callback ~= nil then p.Callback = callback end
-    return self:CreateCheckboxGroup(p)
-end
 
 factory.install(group)
 return group
@@ -9923,7 +9746,7 @@ function tab:Remove()
     end
 end
 
-function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
+function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
     grp._panel.LayoutOrder = if typeof(propsOrTitle)=="table" then propsOrTitle.LayoutOrder or propsOrTitle.layoutOrder or #self._groups else #self._groups
@@ -9933,10 +9756,6 @@ function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     return grp
 end
 
-function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
-    return self:CreateGroup(propsOrTitle, optionalIcon)
-end
-
 function tab:_ensureTargetGroup()
     if self._activeSection then
         return self._activeSection
@@ -9944,109 +9763,11 @@ function tab:_ensureTargetGroup()
     if self._groups[1] then
         return self._groups[1]
     end
-    return self:CreateGroup({ Title = self._name })
+    return self:CreateSection({ Title = self._name })
 end
 
-function tab:CreateButton(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateButton(props)
-end
-function tab:CreateToggle(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateToggle(props)
-end
-function tab:CreateSlider(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateSlider(props)
-end
-function tab:CreateDropdown(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateDropdown(props)
-end
-function tab:CreateColorPicker(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateColorPicker(props)
-end
-function tab:CreateKeybind(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateKeybind(props)
-end
-function tab:CreateCheckbox(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateCheckbox(props)
-end
-function tab:CreateSegmented(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateSegmented(props)
-end
-function tab:CreateNested(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateNested(props)
-end
-function tab:CreateInput(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateInput(props)
-end
-function tab:CreateProgress(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateProgress(props)
-end
-function tab:CreateStatus(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateStatus(props)
-end
-function tab:CreateStat(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateStat(props)
-end
-function tab:CreateConsole(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateConsole(props)
-end
-function tab:CreateParagraph(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateParagraph(props)
-end
-function tab:CreateText(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateText(props)
-end
-function tab:CreateDivider(props: { [string]: any }?)
-    return self:_ensureTargetGroup():CreateDivider(props)
-end
-function tab:CreateMulti(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateMulti(props)
-end
-function tab:CreateDual(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateDual(props)
-end
-function tab:CreateContainer(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateContainer(props)
-end
-function tab:CreateGrid(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateGrid(props)
-end
-
-function tab:CreateRadioGroup(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateRadioGroup(props)
-end
-function tab:CreateCheckboxGroup(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
-end
-function tab:CreateAutocomplete(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateAutocomplete(props)
-end
-function tab:CreateImageViewer(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateImageViewer(props)
-end
-
-function tab:CreateTagInput(props: any?) return self:_ensureTargetGroup():CreateTagInput(props) end
-function tab:CreateInlineConfirm(props: any?) return self:_ensureTargetGroup():CreateInlineConfirm(props) end
-function tab:CreateFilterChips(props: any?) return self:_ensureTargetGroup():CreateFilterChips(props) end
-function tab:CreateSearchableDropdown(props: any?) return self:_ensureTargetGroup():CreateSearchableDropdown(props) end
-function tab:CreateTextbox(props: any?) return self:_ensureTargetGroup():CreateTextbox(props) end
-function tab:CreateLabel(props: any?) return self:_ensureTargetGroup():CreateLabel(props) end
-function tab:CreateMultiSelectDropdown(props: any?) return self:_ensureTargetGroup():CreateMultiSelectDropdown(props) end
-
-function tab:CreateCustom(kind: string, props: any?)
-    return self:_ensureTargetGroup():CreateCustom(kind, props)
-end
-
-function tab:CreateHotbar(props: any?) return self:_ensureTargetGroup():CreateHotbar(props) end
-function tab:CreateBreadcrumbs(props: any?) return self:_ensureTargetGroup():CreateBreadcrumbs(props) end
-function tab:CreateBadge(props: any?) return self:_ensureTargetGroup():CreateBadge(props) end
-function tab:CreateLivePreview(props: any?) return self:_ensureTargetGroup():CreateLivePreview(props) end
-function tab:CreateDiffViewer(props: any?) return self:_ensureTargetGroup():CreateDiffViewer(props) end
-function tab:CreateHistoryPanel(props: any?) return self:_ensureTargetGroup():CreateHistoryPanel(props) end
-function tab:CreateSnapshotCompare(props: any?) return self:_ensureTargetGroup():CreateSnapshotCompare(props) end
-tab.CreateProgressBar = tab.CreateProgress
-
-local compatibility = require(script.Parent.Parent.Parent.api.compatibility)
-compatibility.forward(tab,group)
+local factory = require(script.Parent.Parent.Parent.api.factory)
+factory.forwardToTab(tab, group)
 return tab
 end
 
@@ -10273,6 +9994,7 @@ function window.new(framework: any, props: { [string]: any }?)
             Parent = btn,
         })
         if ic then
+            instance.setRole(btn, "Icon", ic)
             tb:bind(ic, "ImageColor3", "muted")
         end
         return btn, ic
@@ -10916,7 +10638,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _registry = reg,
         _apiFlags = {},
         _apiRows = setmetatable({}, {__mode="k"}),
-        _strictComponents = props.ComponentAPI == 2,
+        _strictComponents = true,
         _layoutSignal = layoutSignal,
         _tabs = {},
         _categories = {},
@@ -11441,7 +11163,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             })
         end
         if self._tooltip then
-            local rowLbl = row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
+            local rowLbl = instance.getRole(row, "Label") or row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
             if rowLbl and rowLbl:IsA("TextLabel") then
                 self._tooltip:AttachTruncated(rowLbl)
             end
@@ -12293,10 +12015,6 @@ function window:Unload()
     self:Destroy()
 end
 
-function window:CreateSection(propsOrTitle: any, optionalIcon: any)
-    return self:CreateCategory(propsOrTitle, optionalIcon)
-end
-
 function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)
     local index = 1
     local options = opts or {}
@@ -13116,7 +12834,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             registry:reset(flag)
         end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
+        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
     end
 
     -- Hover-revealed Min/Max Limits
@@ -13200,6 +12918,8 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(rowMeta.row, "DescriptionClip", descClip)
+        instance.setRole(rowMeta.row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
         if alwaysDesc and descClip then
             local b = runtime.getTextSize(tostring(props.Description or props.description or ""), descSizePx, Enum.Font.Gotham, Vector2.new(220, 1000))
@@ -15628,6 +15348,8 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(rowMeta.row, "DescriptionClip", descClip)
+        instance.setRole(rowMeta.row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
 
         local function measureDescHeight(): number
@@ -15674,7 +15396,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 end
             end
             expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = expandBtn:FindFirstChild("Icon") :: GuiObject?
+            expandIcon = (instance.getRole(expandBtn, "Icon") or expandBtn:FindFirstChild("Icon")) :: GuiObject?
         end
     end
 
@@ -17658,7 +17380,7 @@ function themeStudio.open(window: any)
     function session:Cancel()
         if window._studio == self then tb:apply(original, window._animations); close() end
     end
-    local group = tab:CreateGroup({Title = "Live colors", Column = "Full"})
+    local group = tab:CreateSection({Title = "Live colors", Column = "Full"})
     group:CreateDropdown({Title = "Color", Flag = "__studio_key", Options = keys, Default = selected, Persist = false,
         Callback = function(k) selected = k; if editor then editor:Set(toHex(draft[k]), true) end end})
     editor = group:CreateInput({Title = "Hex color", Flag = "__studio_value", Default = toHex(draft[selected]), Persist = false,
@@ -18098,8 +17820,7 @@ SubUI = {
     ClearProperty = require(script.api.schemas).Clear,
     Version = "20.3",
     ZeroAssetFootprint = true,
-    SecureMode = nil :: (boolean | string)?,
-    ZeroAsset = nil :: boolean?,
+    ZeroAsset = true :: boolean?,
     Security = utility.Security,
     Utility = utility,
     UpdateManager = utility.UpdateManager,
@@ -18108,7 +17829,6 @@ SubUI = {
     ComponentStyle = utility.ComponentStyle,
     Themes = themes,
     Icons = utility.Icons,
-    _securityProfile = nil :: string?,
     Scale = {
         Window = nil, -- nil = automatic PC/Mobile responsive scale
         Auto = nil,
@@ -18146,24 +17866,6 @@ SubUI = {
     _windows = {} :: { any },
     _storageAdapter = nil :: any,
 }
-
-function SubUI:SetSecureMode(enabled: (boolean | string)?)
-    self.SecureMode = enabled
-    utility.Security.setSecureMode(enabled)
-end
-
-function SubUI:IsSecureMode(): boolean
-    return utility.Security.isSecureMode(self.SecureMode)
-end
-
-function SubUI:SetSecurityProfile(profile: string?)
-    self._securityProfile = profile
-    utility.Security.setProfile(profile)
-end
-
-function SubUI:GetSecurityProfile(): string
-    return utility.Security.getProfile()
-end
 
 function SubUI:SetZeroAsset(enabled: boolean?)
     self.ZeroAsset = enabled
@@ -19285,11 +18987,13 @@ function componentRow.create(
         Parent = nameContainer,
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
+    instance.setRole(row, "Label", nameLabel)
     if p.Icon or p.icon then
         local icon=icons._render("Inline",p.Icon or p.icon,{
             Name="RowIcon", Position=UDim2.new(0,0,0.5,-7),
             Size=UDim2.fromOffset(14,14),Parent=nameContainer})
         if icon then
+            instance.setRole(row, "RowIcon", icon)
             if not icons.isCustomAsset(p.Icon or p.icon) then tb:bind(icon,"ImageColor3","muted") end
             nameLabel.Position=UDim2.fromOffset(18,0)
             nameLabel.Size=UDim2.new(1,-18,1,0)
@@ -19619,7 +19323,13 @@ function componentRow.create(
             ImageColor3 = tb:get("muted"),
             Parent = b,
         })
-        if ic then tb:bind(ic, "ImageColor3", "muted") end
+        if ic then
+            instance.setRole(b, "Icon", ic)
+            tb:bind(ic, "ImageColor3", "muted")
+        end
+        if btnName == "DescTooltipBtn" then
+            instance.setRole(row, "DescTooltipBtn", b)
+        end
         instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
         b.MouseButton1Click:Connect(onClick)
         return b
@@ -22340,8 +22050,7 @@ end
 
 function focusNavigator.new(window: any, scope: any, modality: any, themeBinder: any)
     nextId += 1
-    local isSecure = (window and window._secureMode == true) or security.isSecureMode(nil, window and window._gui)
-    local actionName = if isSecure then security.randomName(14) else ("SubUIGamepadNav" .. nextId)
+    local actionName = security.randomName(14)
     local self = setmetatable({
         _window = window,
         _scope = scope,
@@ -24770,7 +24479,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     local parentInst = if props then props.Parent else nil
     local sec = runtime.Security
     local ctx = if sec then sec.getContextFor(parentInst, nil) else nil
-    local isStrict = (ctx ~= nil and ctx.profile == "Strict")
+    local isStrict = (ctx ~= nil and ctx.zeroAsset == true)
     local requestedForce = (props ~= nil and props.ForceAsset == true)
     local forceAsset = requestedForce and (not isStrict)
     local useZeroAsset = (not forceAsset) and (if ctx then ctx.zeroAsset else runtime.isZeroAsset(if props then props.ZeroAsset else nil, parentInst))
@@ -25064,10 +24773,27 @@ local security = require(script.Parent.security)
 
 local instance = {}
 
--- Weak-keyed state avoids attaching fingerprinted "SubUI*" attributes to Roblox Instances under SecureMode
+-- Weak-keyed state avoids attaching fingerprinted "SubUI*" attributes to Roblox Instances
 local blockedStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local disabledStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local blockedWatchers: { [Instance]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
+local roleRegistry: { [Instance]: { [string]: Instance } } = setmetatable({}, { __mode = "k" }) :: any
+
+function instance.setRole(owner: Instance?, role: string, target: Instance?)
+    if not owner or not target then return end
+    local map = roleRegistry[owner]
+    if not map then
+        map = setmetatable({}, { __mode = "v" }) :: any
+        roleRegistry[owner] = map
+    end
+    map[role] = target
+end
+
+function instance.getRole(owner: Instance?, role: string): Instance?
+    if not owner then return nil end
+    local map = roleRegistry[owner]
+    return if map then map[role] else nil
+end
 
 local function onBlockedChanged(target: Instance, fn: () -> ()): () -> ()
     local list = blockedWatchers[target]
@@ -25090,22 +24816,12 @@ function instance.setDisabled(target: Instance?, disabled: boolean?)
     local state = (disabled == true)
     if target:IsA("GuiObject") then pcall(function() target.Interactable = not state end) end
     disabledStates[target] = if state then true else nil
-    if not security.shouldIsolateAttributes(target) then
-        pcall(function()
-            target:SetAttribute("SubUIDisabled", if state then true else nil)
-        end)
-    end
 end
 
 function instance.setBlocked(target: Instance?, blocked: boolean?)
     if not target then return end
     local state = (blocked == true)
     blockedStates[target] = if state then true else nil
-    if not security.shouldIsolateAttributes(target) then
-        pcall(function()
-            target:SetAttribute("SubUIBlocked", if state then true else nil)
-        end)
-    end
     local list = blockedWatchers[target]
     if list then
         for _, fn in ipairs(table.clone(list)) do
@@ -25130,10 +24846,10 @@ function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()):
 end
 
 function instance.isInteractive(target: GuiObject): boolean
-    if blockedStates[target] or target:GetAttribute("SubUIBlocked") then return false end
+    if blockedStates[target] then return false end
     local current: Instance? = target
     while current do
-        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current] or current:GetAttribute("SubUIDisabled")) then
+        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current]) then
             return false
         end
         current = current.Parent
@@ -25169,6 +24885,7 @@ function instance.create(className: string, props: { [string]: any }?, children:
     end
     local deferredParent: Instance? = nil
     local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
+    inst.Name = security.randomName(12)
 
     if effectiveProps then
         for k, v in pairs(effectiveProps) do
@@ -25319,12 +25036,6 @@ function instance.attachHover(
         paint(true)
     end)
 
-    if not security.shouldIsolateAttributes(btn) then
-        btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-            hovered = false
-            paint(false)
-        end)
-    end
     instance.own(btn, onBlockedChanged(btn, function()
         hovered = false
         paint(false)
@@ -25378,12 +25089,6 @@ function instance.attachRowHover(
         paint(true)
     end)
 
-    if not security.shouldIsolateAttributes(row) then
-        row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-            hovered = false
-            paint(false)
-        end)
-    end
     instance.own(row, onBlockedChanged(row, function()
         hovered = false
         paint(false)
@@ -28423,35 +28128,21 @@ runtime.GuiService = safeGetService("GuiService") :: GuiService
 runtime.Workspace = safeGetService("Workspace") :: Workspace
 runtime.CoreGui = safeGetService("CoreGui") :: CoreGui
 
-function runtime.setSecureMode(enabled: (boolean | string)?)
-    security.setSecureMode(enabled)
-end
-
 function runtime.setZeroAsset(enabled: boolean?)
     security.setZeroAsset(enabled)
 end
 
-function runtime.registerRootMode(root: Instance, secure: boolean, zeroAsset: boolean)
-    if not root then return end
-    local ctx = security.resolveContext({
-        SecureMode = secure,
-        ZeroAsset = zeroAsset or secure,
-    }, nil)
-    security.registerContext(root, ctx)
-end
-
-function runtime.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
-    return security.isSecureMode(explicitFlag, contextInst)
+function runtime.isSecureMode(_explicitFlag: (boolean | string)?, _contextInst: Instance?): boolean
+    return true
 end
 
 function runtime.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
     return security.isZeroAsset(explicitFlag, contextInst)
 end
 
-function runtime.withMode<T>(secure: boolean, zeroAsset: boolean, fn: () -> T): T
+function runtime.withMode<T>(_secure: boolean, zeroAsset: boolean, fn: () -> T): T
     local ctx = security.resolveContext({
-        SecureMode = secure,
-        ZeroAsset = zeroAsset or secure,
+        AllowRobloxAssets = not zeroAsset,
     }, nil)
     return security.withContext(ctx, fn)
 end
@@ -28960,7 +28651,7 @@ local MAX_CONFLICTS = 16
 local MAX_VIOLATIONS = 32
 local MAX_RESPAWN_EVENTS = 16
 
-export type ProfileName = "Strict" | "Balanced" | "Standard"
+export type ProfileName = "Protected"
 
 export type CapabilityEntry = {
     available: boolean,
@@ -29463,48 +29154,6 @@ function security.recordFailure(stage: string, profile: string, reason: string, 
     end
 end
 
-local function normalizeProfile(raw: any): ProfileName?
-    if typeof(raw) ~= "string" then
-        return nil
-    end
-    local low = string.lower((raw:gsub("^%s+", ""):gsub("%s+$", "")))
-    if low == "strict" then
-        return "Strict"
-    elseif low == "balanced" then
-        return "Balanced"
-    elseif low == "standard" then
-        return "Standard"
-    end
-    return nil
-end
-
-function security.setSecureMode(val: (boolean | string)?)
-    if val == nil then
-        libSecureMode = nil
-        return
-    end
-    if typeof(val) == "boolean" then
-        libSecureMode = val
-    elseif typeof(val) == "string" then
-        libSecureMode = val
-    else
-        libSecureMode = nil
-    end
-end
-
-function security.setProfile(profile: string?)
-    if profile == nil then
-        libProfile = nil
-        return
-    end
-    libProfile = tostring(profile)
-end
-
-function security.getProfile(): ProfileName
-    local ctx = security.resolveContext(nil, nil)
-    return ctx.profile
-end
-
 function security.setZeroAsset(enabled: boolean?)
     libZeroAsset = if enabled == nil then nil else (enabled == true)
 end
@@ -29639,205 +29288,35 @@ local function makeFreshDiagnostics(profile: ProfileName, enabled: boolean, zero
     }
 end
 
--- Precedence chain (1 = Highest, 6 = Lowest):
--- 1. Per-window explicit capability overrides (FailClosed, ZeroAsset, AllowPlayerGui, ReexecutionPolicy, RespawnPersist)
--- 2. Per-window SecurityProfile / SecureMode
--- 3. Library-level setters (SubUI:SetSecurityProfile / SetSecureMode / SetZeroAsset)
--- 4. Host getgenv() globals (SecurityProfile, SecureMode, ZeroAsset / ZeroAssetFootprint, SubUIFailClosed)
--- 5. _G fallback globals
--- 6. Built-in default (Standard)
+-- Unified always-on UI security context (1A: Studio-only PlayerGui fallback; 2A: ZeroAsset ON by default with AllowRobloxAssets opt-in)
 function security.resolveContext(props: { [string]: any }?, framework: any?): SecurityContext
     local p = props or {}
     local caps = security.probeCapabilities(false)
     local conflicts: { string } = {}
     local fallbacks: { string } = {}
-    local preflightError: string? = nil
 
     local function logConflict(code: string)
         pushUniqueBounded(conflicts, MAX_CONFLICTS, code)
     end
 
-    local function logFallback(code: string)
-        pushUniqueBounded(fallbacks, MAX_FALLBACKS, code)
-    end
+    local resolvedProfile: ProfileName = "Protected"
+    local enabled = true
+    local randomizeNames = true
+    local isolateAttributes = true
+    local allowPlayerGui = caps.isStudio
+    local failClosed = not caps.isStudio
 
-    -- Gather inputs across precedence tiers
-    local propProfileRaw = if p.SecurityProfile ~= nil then p.SecurityProfile else p.securityProfile
-    local propSecureRaw = if p.SecureMode ~= nil then p.SecureMode else p.secureMode
+    local allowRoblox = (p.AllowRobloxAssets == true or p.allowRobloxAssets == true)
     local propZeroRaw = if p.ZeroAsset ~= nil then p.ZeroAsset else p.zeroAsset
-    local propFailClosedRaw = if p.FailClosed ~= nil then p.FailClosed else p.failClosed
-    local propAllowPgRaw = if p.AllowPlayerGui ~= nil then p.AllowPlayerGui else p.allowPlayerGui
-    local propReexecRaw = if p.ReexecutionPolicy ~= nil then p.ReexecutionPolicy else p.reexecutionPolicy
-    local propSingleInst = if p.SingleInstance ~= nil then p.SingleInstance else p.singleInstance
-    local propRespawnRaw = if p.RespawnPersist ~= nil then p.RespawnPersist else p.respawnPersist
-
-    local fwProfileRaw = if framework and framework._securityProfile ~= nil then framework._securityProfile else libProfile
-    local fwSecureRaw = if framework and framework.SecureMode ~= nil then framework.SecureMode else libSecureMode
     local fwZeroRaw = if framework and framework.ZeroAsset ~= nil then framework.ZeroAsset else libZeroAsset
+    local zeroAsset = if allowRoblox then false
+        elseif typeof(propZeroRaw) == "boolean" then propZeroRaw
+        elseif typeof(fwZeroRaw) == "boolean" then fwZeroRaw
+        else true
 
-    local hostProfileRaw = readHostRaw("SecurityProfile")
-    local hostSecureRaw = readHostRaw("SecureMode")
-    local hostZeroRaw = readHostRaw("ZeroAsset")
-    if hostZeroRaw == nil then
-        hostZeroRaw = readHostRaw("ZeroAssetFootprint")
-    end
-    local hostFailClosedRaw = readHostRaw("SubUIFailClosed")
-
-    -- Validate raw SecureMode type if provided at any tier
-    local function inspectSecureRaw(val: any, sourceTag: string): (boolean?, ProfileName?, boolean)
-        if val == nil then return nil, nil, false end
-        if typeof(val) == "boolean" then
-            return val, nil, false
-        elseif typeof(val) == "string" then
-            local prof = normalizeProfile(val)
-            if prof then
-                return (prof ~= "Standard"), prof, false
-            end
-            logConflict("invalid_profile:" .. tostring(val))
-            return nil, nil, true
-        else
-            logConflict("invalid_securemode_type:" .. sourceTag .. ":" .. typeof(val))
-            return nil, nil, true
-        end
-    end
-
-    local function inspectProfileRaw(val: any): (ProfileName?, boolean)
-        if val == nil then return nil, false end
-        local prof = normalizeProfile(val)
-        if prof then
-            return prof, false
-        end
-        logConflict("invalid_profile:" .. tostring(val))
-        return nil, true
-    end
-
-    local resolvedProfile: ProfileName = "Standard"
-    local invalidProfileSeen = false
-    local strictRequested = false
-
-    -- Resolve from lowest to highest precedence (so higher tiers cleanly override)
-    -- Tier 4/5: Host globals
-    local hBool, hSecProf, hBadSec = inspectSecureRaw(hostSecureRaw, "host")
-    local hProf, hBadProf = inspectProfileRaw(hostProfileRaw)
-    if hBadSec or hBadProf then invalidProfileSeen = true end
-    if hSecProf then
-        resolvedProfile = hSecProf
-    elseif hBool == true then
-        resolvedProfile = "Balanced"
-    elseif hBool == false then
-        resolvedProfile = "Standard"
-    end
-    if hProf then
-        if hBool == false then
-            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
-            resolvedProfile = "Standard"
-        else
-            if hSecProf and hSecProf ~= hProf then
-                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
-            end
-            resolvedProfile = hProf
-        end
-    end
-
-    -- Tier 3: Library setters
-    local fBool, fSecProf, fBadSec = inspectSecureRaw(fwSecureRaw, "library")
-    local fProf, fBadProf = inspectProfileRaw(fwProfileRaw)
-    if fBadSec or fBadProf then invalidProfileSeen = true end
-    if fSecProf then
-        resolvedProfile = fSecProf
-    elseif fBool == true then
-        resolvedProfile = "Balanced"
-    elseif fBool == false then
-        resolvedProfile = "Standard"
-    end
-    if fProf then
-        if fBool == false then
-            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
-            resolvedProfile = "Standard"
-        else
-            if fSecProf and fSecProf ~= fProf then
-                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
-            end
-            resolvedProfile = fProf
-        end
-    end
-
-    -- Tier 2: Per-window props
-    local pBool, pSecProf, pBadSec = inspectSecureRaw(propSecureRaw, "props")
-    local pProf, pBadProf = inspectProfileRaw(propProfileRaw)
-    if pBadSec or pBadProf then invalidProfileSeen = true end
-    if pSecProf == "Strict" or pProf == "Strict" then
-        strictRequested = true
-    end
-    if pSecProf then
-        resolvedProfile = pSecProf
-    elseif pBool == true then
-        resolvedProfile = "Balanced"
-    elseif pBool == false then
-        resolvedProfile = "Standard"
-    end
-    if pProf then
-        if pBool == false then
-            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
-            resolvedProfile = "Standard"
-        else
-            if pSecProf and pSecProf ~= pProf then
-                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
-            end
-            resolvedProfile = pProf
-        end
-    end
-
-    -- Profile base defaults
-    local enabled = (resolvedProfile ~= "Standard")
-    local zeroAsset = enabled
-    local randomizeNames = enabled
-    local isolateAttributes = enabled
-    local failClosed = (resolvedProfile == "Strict")
-    local allowPlayerGui = (resolvedProfile ~= "Strict")
     local reexecPolicy: "replace" | "allow" = "replace"
-    local respawnPersist = true
-
-    -- Tier 1 & inherited explicit overrides
-    if typeof(hostFailClosedRaw) == "boolean" then
-        failClosed = hostFailClosedRaw
-    end
-    if typeof(propFailClosedRaw) == "boolean" then
-        failClosed = propFailClosedRaw
-    end
-
-    -- Check invalid profile under FailClosed or Strict context
-    if invalidProfileSeen and (failClosed or strictRequested or resolvedProfile == "Strict") then
-        preflightError = "Invalid security profile specified under FailClosed/Strict mode"
-    end
-
-    -- ZeroAsset resolution (tier 4/5 -> tier 3 -> tier 1)
-    local explicitZero: boolean? = nil
-    if typeof(hostZeroRaw) == "boolean" then explicitZero = hostZeroRaw end
-    if typeof(fwZeroRaw) == "boolean" then explicitZero = fwZeroRaw end
-    if typeof(propZeroRaw) == "boolean" then explicitZero = propZeroRaw end
-
-    if explicitZero ~= nil then
-        if resolvedProfile == "Strict" and explicitZero == false then
-            if failClosed then
-                logConflict("conflict:Strict_requires_ZeroAsset")
-                preflightError = preflightError or "Configuration conflict: Strict profile requires ZeroAsset = true"
-            else
-                logConflict("conflict:Strict_enforces_ZeroAsset")
-                zeroAsset = true
-            end
-        else
-            zeroAsset = explicitZero
-        end
-    end
-
-    if typeof(propAllowPgRaw) == "boolean" then
-        if resolvedProfile == "Strict" and propAllowPgRaw == true then
-            logFallback("override:Strict_AllowPlayerGui")
-        end
-        allowPlayerGui = propAllowPgRaw
-    end
-
+    local propSingleInst = if p.SingleInstance ~= nil then p.SingleInstance else p.singleInstance
+    local propReexecRaw = if p.ReexecutionPolicy ~= nil then p.ReexecutionPolicy else p.reexecutionPolicy
     if typeof(propSingleInst) == "boolean" then
         reexecPolicy = if propSingleInst then "replace" else "allow"
     end
@@ -29855,9 +29334,8 @@ function security.resolveContext(props: { [string]: any }?, framework: any?): Se
         reexecPolicy = "allow"
     end
 
-    if typeof(propRespawnRaw) == "boolean" then
-        respawnPersist = propRespawnRaw
-    end
+    local propRespawnRaw = if p.RespawnPersist ~= nil then p.RespawnPersist else p.respawnPersist
+    local respawnPersist = if typeof(propRespawnRaw) == "boolean" then propRespawnRaw else true
 
     local rawSlotId = tostring(p.InstanceId or p.instanceId or p.SingletonKey or p.singletonKey or "subui_primary")
     local slotKey = hashKey(rawSlotId)
@@ -29886,45 +29364,14 @@ function security.resolveContext(props: { [string]: any }?, framework: any?): Se
         mountTier = "none",
         mountContainer = nil,
         mountProtected = false,
-        preflightError = preflightError,
+        preflightError = nil,
         _diag = diag,
         _guardCleanup = nil,
     }
 end
 
--- Simple boolean queries preserving existing runtime.lua API
-function security.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
-    if typeof(explicitFlag) == "boolean" then
-        return explicitFlag
-    elseif typeof(explicitFlag) == "string" then
-        local p = normalizeProfile(explicitFlag)
-        return p ~= nil and p ~= "Standard"
-    end
-    local ctx = security.getContextFor(contextInst, nil)
-    if ctx then
-        return ctx.enabled
-    end
-    if libSecureMode ~= nil then
-        if typeof(libSecureMode) == "boolean" then return libSecureMode end
-        local p = normalizeProfile(libSecureMode)
-        if p then return p ~= "Standard" end
-    end
-    if libProfile ~= nil then
-        local p = normalizeProfile(libProfile)
-        if p then return p ~= "Standard" end
-    end
-    local hSec = readHostRaw("SecureMode")
-    if typeof(hSec) == "boolean" then return hSec end
-    if typeof(hSec) == "string" then
-        local p = normalizeProfile(hSec)
-        if p then return p ~= "Standard" end
-    end
-    local hProf = readHostRaw("SecurityProfile")
-    if typeof(hProf) == "string" then
-        local p = normalizeProfile(hProf)
-        if p then return p ~= "Standard" end
-    end
-    return false
+function security.isSecureMode(_explicitFlag: (boolean | string)?, _contextInst: Instance?): boolean
+    return true
 end
 
 function security.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
@@ -29938,27 +29385,15 @@ function security.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): b
     if libZeroAsset ~= nil then
         return libZeroAsset
     end
-    local hZero = readHostRaw("ZeroAsset")
-    if typeof(hZero) == "boolean" then return hZero end
-    local hFoot = readHostRaw("ZeroAssetFootprint")
-    if typeof(hFoot) == "boolean" then return hFoot end
-    return security.isSecureMode(nil, contextInst)
+    return true
 end
 
-function security.shouldIsolateAttributes(contextInst: Instance?): boolean
-    local ctx = security.getContextFor(contextInst, nil)
-    if ctx then
-        return ctx.isolateAttributes
-    end
-    return security.isSecureMode(nil, contextInst)
+function security.shouldIsolateAttributes(_contextInst: Instance?): boolean
+    return true
 end
 
-function security.isStrict(contextInst: Instance?): boolean
-    local ctx = security.getContextFor(contextInst, nil)
-    if ctx then
-        return ctx.profile == "Strict"
-    end
-    return false
+function security.isStrict(_contextInst: Instance?): boolean
+    return not (cachedCaps ~= nil and cachedCaps.isStudio == true)
 end
 
 -- Helper to resolve fresh PlayerGui safely
@@ -30118,17 +29553,7 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
         error("[SubUI Security] " .. msg, 2)
     end
 
-    -- Build ordered candidate sequence by profile
-    local tryStudioFirst = (activeCtx.profile == "Standard") and caps.isStudio
-
-    if tryStudioFirst then
-        local pg = getPlayerGui()
-        if pg and tryMount("playergui", pg, false) then
-            return pg, "playergui"
-        end
-    end
-
-    -- gethui() (isolated hidden UI)
+    -- Ordered mount sequence: gethui -> CoreGui.RobloxGui -> CoreGui -> Studio-only PlayerGui
     if validatedGethui then
         local okHui, hui = pcall(validatedGethui)
         if okHui and hui ~= nil then
@@ -30172,8 +29597,8 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
         recordAttempt("coregui", false, "unavailable")
     end
 
-    -- PlayerGui fallback (disallowed under Strict unless AllowPlayerGui = true)
-    if activeCtx.allowPlayerGui and not tryStudioFirst then
+    -- PlayerGui fallback (Studio-only; blocked in live games)
+    if activeCtx.allowPlayerGui then
         local pg = getPlayerGui()
         if pg and tryMount("playergui", pg, false) then
             return pg, "playergui"
@@ -30194,16 +29619,11 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
 end
 
 -- Legacy helper preserved for runtime.getGuiParent compatibility (never spawns probe Folders)
-function security.getGuiParent(preferredParent: Instance?, secure: (boolean | string)?): Instance
+function security.getGuiParent(preferredParent: Instance?, _secure: (boolean | string)?): Instance
     if preferredParent ~= nil and isInstanceLike(preferredParent) then
         return preferredParent
     end
-    local ctx = security.resolveContext(if secure ~= nil then { SecureMode = secure } else nil, nil)
-    local caps = security.probeCapabilities(false)
-    if ctx.profile == "Standard" and caps.isStudio then
-        local pg = getPlayerGui()
-        if pg then return pg end
-    end
+    local ctx = security.resolveContext(nil, nil)
     if validatedGethui then
         local ok, hui = pcall(validatedGethui)
         if ok and isValidContainer(hui) then
@@ -30346,26 +29766,21 @@ local function recordAssetViolation(ctx: SecurityContext?, instName: string, pro
 end
 
 -- Layer 1: Pre-assignment interception inside instance.create (zero transient ContentProvider fetch)
--- Also strips any "SubUI*" Instance.Name fingerprints when randomizeNames is active.
+-- Randomizes all Instance.Name values and enforces ZeroAsset even before root registration.
 function security.sanitizeCreateProps(className: string, props: { [string]: any }?, parentInst: Instance?): { [string]: any }?
     if not props then
         return props
     end
     local ctx = security.getContextFor(parentInst, nil)
-    if not ctx then
-        return props
-    end
-
+    local isZero = if ctx then ctx.zeroAsset else security.isZeroAsset(nil, parentInst)
     local sanitized: { [string]: any }? = nil
 
-    if ctx.randomizeNames and typeof(props.Name) == "string" then
-        if string.lower(props.Name):find("subui", 1, true) then
-            sanitized = table.clone(props);
-            (sanitized :: any).Name = security.randomName(10)
-        end
+    if props.Name ~= nil then
+        sanitized = table.clone(props);
+        (sanitized :: any).Name = security.randomName(12)
     end
 
-    if not ctx.zeroAsset then
+    if not isZero then
         return sanitized or props
     end
 

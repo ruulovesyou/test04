@@ -4,7 +4,7 @@ local SubUI = ...
 assert(SubUI and SubUI.Version == "20.3", "Pass the matching SubUI library")
 local Window = SubUI:CreateWindow({
     Name = "SubUI Component Gallery", Logo = "layout-grid", Theme = "Original",
-    ToggleKey = Enum.KeyCode.RightShift, ComponentAPI = 2,
+    ToggleKey = Enum.KeyCode.RightShift,
 })
 
 local Actions = Window:CreateTab({Title = "Actions", Icon = "mouse-pointer-click"})

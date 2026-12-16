@@ -57,7 +57,7 @@ function themeStudio.open(window: any)
     function session:Cancel()
         if window._studio == self then tb:apply(original, window._animations); close() end
     end
-    local group = tab:CreateGroup({Title = "Live colors", Column = "Full"})
+    local group = tab:CreateSection({Title = "Live colors", Column = "Full"})
     group:CreateDropdown({Title = "Color", Flag = "__studio_key", Options = keys, Default = selected, Persist = false,
         Callback = function(k) selected = k; if editor then editor:Set(toHex(draft[k]), true) end end})
     editor = group:CreateInput({Title = "Hex color", Flag = "__studio_value", Default = toHex(draft[selected]), Persist = false,

@@ -21,7 +21,7 @@ local MAX_CONFLICTS = 16
 local MAX_VIOLATIONS = 32
 local MAX_RESPAWN_EVENTS = 16
 
-export type ProfileName = "Strict" | "Balanced" | "Standard"
+export type ProfileName = "Protected"
 
 export type CapabilityEntry = {
     available: boolean,
@@ -524,48 +524,6 @@ function security.recordFailure(stage: string, profile: string, reason: string, 
     end
 end
 
-local function normalizeProfile(raw: any): ProfileName?
-    if typeof(raw) ~= "string" then
-        return nil
-    end
-    local low = string.lower((raw:gsub("^%s+", ""):gsub("%s+$", "")))
-    if low == "strict" then
-        return "Strict"
-    elseif low == "balanced" then
-        return "Balanced"
-    elseif low == "standard" then
-        return "Standard"
-    end
-    return nil
-end
-
-function security.setSecureMode(val: (boolean | string)?)
-    if val == nil then
-        libSecureMode = nil
-        return
-    end
-    if typeof(val) == "boolean" then
-        libSecureMode = val
-    elseif typeof(val) == "string" then
-        libSecureMode = val
-    else
-        libSecureMode = nil
-    end
-end
-
-function security.setProfile(profile: string?)
-    if profile == nil then
-        libProfile = nil
-        return
-    end
-    libProfile = tostring(profile)
-end
-
-function security.getProfile(): ProfileName
-    local ctx = security.resolveContext(nil, nil)
-    return ctx.profile
-end
-
 function security.setZeroAsset(enabled: boolean?)
     libZeroAsset = if enabled == nil then nil else (enabled == true)
 end
@@ -700,205 +658,35 @@ local function makeFreshDiagnostics(profile: ProfileName, enabled: boolean, zero
     }
 end
 
--- Precedence chain (1 = Highest, 6 = Lowest):
--- 1. Per-window explicit capability overrides (FailClosed, ZeroAsset, AllowPlayerGui, ReexecutionPolicy, RespawnPersist)
--- 2. Per-window SecurityProfile / SecureMode
--- 3. Library-level setters (SubUI:SetSecurityProfile / SetSecureMode / SetZeroAsset)
--- 4. Host getgenv() globals (SecurityProfile, SecureMode, ZeroAsset / ZeroAssetFootprint, SubUIFailClosed)
--- 5. _G fallback globals
--- 6. Built-in default (Standard)
+-- Unified always-on UI security context (1A: Studio-only PlayerGui fallback; 2A: ZeroAsset ON by default with AllowRobloxAssets opt-in)
 function security.resolveContext(props: { [string]: any }?, framework: any?): SecurityContext
     local p = props or {}
     local caps = security.probeCapabilities(false)
     local conflicts: { string } = {}
     local fallbacks: { string } = {}
-    local preflightError: string? = nil
 
     local function logConflict(code: string)
         pushUniqueBounded(conflicts, MAX_CONFLICTS, code)
     end
 
-    local function logFallback(code: string)
-        pushUniqueBounded(fallbacks, MAX_FALLBACKS, code)
-    end
+    local resolvedProfile: ProfileName = "Protected"
+    local enabled = true
+    local randomizeNames = true
+    local isolateAttributes = true
+    local allowPlayerGui = caps.isStudio
+    local failClosed = not caps.isStudio
 
-    -- Gather inputs across precedence tiers
-    local propProfileRaw = if p.SecurityProfile ~= nil then p.SecurityProfile else p.securityProfile
-    local propSecureRaw = if p.SecureMode ~= nil then p.SecureMode else p.secureMode
+    local allowRoblox = (p.AllowRobloxAssets == true or p.allowRobloxAssets == true)
     local propZeroRaw = if p.ZeroAsset ~= nil then p.ZeroAsset else p.zeroAsset
-    local propFailClosedRaw = if p.FailClosed ~= nil then p.FailClosed else p.failClosed
-    local propAllowPgRaw = if p.AllowPlayerGui ~= nil then p.AllowPlayerGui else p.allowPlayerGui
-    local propReexecRaw = if p.ReexecutionPolicy ~= nil then p.ReexecutionPolicy else p.reexecutionPolicy
-    local propSingleInst = if p.SingleInstance ~= nil then p.SingleInstance else p.singleInstance
-    local propRespawnRaw = if p.RespawnPersist ~= nil then p.RespawnPersist else p.respawnPersist
-
-    local fwProfileRaw = if framework and framework._securityProfile ~= nil then framework._securityProfile else libProfile
-    local fwSecureRaw = if framework and framework.SecureMode ~= nil then framework.SecureMode else libSecureMode
     local fwZeroRaw = if framework and framework.ZeroAsset ~= nil then framework.ZeroAsset else libZeroAsset
+    local zeroAsset = if allowRoblox then false
+        elseif typeof(propZeroRaw) == "boolean" then propZeroRaw
+        elseif typeof(fwZeroRaw) == "boolean" then fwZeroRaw
+        else true
 
-    local hostProfileRaw = readHostRaw("SecurityProfile")
-    local hostSecureRaw = readHostRaw("SecureMode")
-    local hostZeroRaw = readHostRaw("ZeroAsset")
-    if hostZeroRaw == nil then
-        hostZeroRaw = readHostRaw("ZeroAssetFootprint")
-    end
-    local hostFailClosedRaw = readHostRaw("SubUIFailClosed")
-
-    -- Validate raw SecureMode type if provided at any tier
-    local function inspectSecureRaw(val: any, sourceTag: string): (boolean?, ProfileName?, boolean)
-        if val == nil then return nil, nil, false end
-        if typeof(val) == "boolean" then
-            return val, nil, false
-        elseif typeof(val) == "string" then
-            local prof = normalizeProfile(val)
-            if prof then
-                return (prof ~= "Standard"), prof, false
-            end
-            logConflict("invalid_profile:" .. tostring(val))
-            return nil, nil, true
-        else
-            logConflict("invalid_securemode_type:" .. sourceTag .. ":" .. typeof(val))
-            return nil, nil, true
-        end
-    end
-
-    local function inspectProfileRaw(val: any): (ProfileName?, boolean)
-        if val == nil then return nil, false end
-        local prof = normalizeProfile(val)
-        if prof then
-            return prof, false
-        end
-        logConflict("invalid_profile:" .. tostring(val))
-        return nil, true
-    end
-
-    local resolvedProfile: ProfileName = "Standard"
-    local invalidProfileSeen = false
-    local strictRequested = false
-
-    -- Resolve from lowest to highest precedence (so higher tiers cleanly override)
-    -- Tier 4/5: Host globals
-    local hBool, hSecProf, hBadSec = inspectSecureRaw(hostSecureRaw, "host")
-    local hProf, hBadProf = inspectProfileRaw(hostProfileRaw)
-    if hBadSec or hBadProf then invalidProfileSeen = true end
-    if hSecProf then
-        resolvedProfile = hSecProf
-    elseif hBool == true then
-        resolvedProfile = "Balanced"
-    elseif hBool == false then
-        resolvedProfile = "Standard"
-    end
-    if hProf then
-        if hBool == false then
-            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
-            resolvedProfile = "Standard"
-        else
-            if hSecProf and hSecProf ~= hProf then
-                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
-            end
-            resolvedProfile = hProf
-        end
-    end
-
-    -- Tier 3: Library setters
-    local fBool, fSecProf, fBadSec = inspectSecureRaw(fwSecureRaw, "library")
-    local fProf, fBadProf = inspectProfileRaw(fwProfileRaw)
-    if fBadSec or fBadProf then invalidProfileSeen = true end
-    if fSecProf then
-        resolvedProfile = fSecProf
-    elseif fBool == true then
-        resolvedProfile = "Balanced"
-    elseif fBool == false then
-        resolvedProfile = "Standard"
-    end
-    if fProf then
-        if fBool == false then
-            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
-            resolvedProfile = "Standard"
-        else
-            if fSecProf and fSecProf ~= fProf then
-                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
-            end
-            resolvedProfile = fProf
-        end
-    end
-
-    -- Tier 2: Per-window props
-    local pBool, pSecProf, pBadSec = inspectSecureRaw(propSecureRaw, "props")
-    local pProf, pBadProf = inspectProfileRaw(propProfileRaw)
-    if pBadSec or pBadProf then invalidProfileSeen = true end
-    if pSecProf == "Strict" or pProf == "Strict" then
-        strictRequested = true
-    end
-    if pSecProf then
-        resolvedProfile = pSecProf
-    elseif pBool == true then
-        resolvedProfile = "Balanced"
-    elseif pBool == false then
-        resolvedProfile = "Standard"
-    end
-    if pProf then
-        if pBool == false then
-            logConflict("conflict:SecureMode=false_overrides_SecurityProfile")
-            resolvedProfile = "Standard"
-        else
-            if pSecProf and pSecProf ~= pProf then
-                logConflict("conflict:SecurityProfile_overrides_SecureMode_string")
-            end
-            resolvedProfile = pProf
-        end
-    end
-
-    -- Profile base defaults
-    local enabled = (resolvedProfile ~= "Standard")
-    local zeroAsset = enabled
-    local randomizeNames = enabled
-    local isolateAttributes = enabled
-    local failClosed = (resolvedProfile == "Strict")
-    local allowPlayerGui = (resolvedProfile ~= "Strict")
     local reexecPolicy: "replace" | "allow" = "replace"
-    local respawnPersist = true
-
-    -- Tier 1 & inherited explicit overrides
-    if typeof(hostFailClosedRaw) == "boolean" then
-        failClosed = hostFailClosedRaw
-    end
-    if typeof(propFailClosedRaw) == "boolean" then
-        failClosed = propFailClosedRaw
-    end
-
-    -- Check invalid profile under FailClosed or Strict context
-    if invalidProfileSeen and (failClosed or strictRequested or resolvedProfile == "Strict") then
-        preflightError = "Invalid security profile specified under FailClosed/Strict mode"
-    end
-
-    -- ZeroAsset resolution (tier 4/5 -> tier 3 -> tier 1)
-    local explicitZero: boolean? = nil
-    if typeof(hostZeroRaw) == "boolean" then explicitZero = hostZeroRaw end
-    if typeof(fwZeroRaw) == "boolean" then explicitZero = fwZeroRaw end
-    if typeof(propZeroRaw) == "boolean" then explicitZero = propZeroRaw end
-
-    if explicitZero ~= nil then
-        if resolvedProfile == "Strict" and explicitZero == false then
-            if failClosed then
-                logConflict("conflict:Strict_requires_ZeroAsset")
-                preflightError = preflightError or "Configuration conflict: Strict profile requires ZeroAsset = true"
-            else
-                logConflict("conflict:Strict_enforces_ZeroAsset")
-                zeroAsset = true
-            end
-        else
-            zeroAsset = explicitZero
-        end
-    end
-
-    if typeof(propAllowPgRaw) == "boolean" then
-        if resolvedProfile == "Strict" and propAllowPgRaw == true then
-            logFallback("override:Strict_AllowPlayerGui")
-        end
-        allowPlayerGui = propAllowPgRaw
-    end
-
+    local propSingleInst = if p.SingleInstance ~= nil then p.SingleInstance else p.singleInstance
+    local propReexecRaw = if p.ReexecutionPolicy ~= nil then p.ReexecutionPolicy else p.reexecutionPolicy
     if typeof(propSingleInst) == "boolean" then
         reexecPolicy = if propSingleInst then "replace" else "allow"
     end
@@ -916,9 +704,8 @@ function security.resolveContext(props: { [string]: any }?, framework: any?): Se
         reexecPolicy = "allow"
     end
 
-    if typeof(propRespawnRaw) == "boolean" then
-        respawnPersist = propRespawnRaw
-    end
+    local propRespawnRaw = if p.RespawnPersist ~= nil then p.RespawnPersist else p.respawnPersist
+    local respawnPersist = if typeof(propRespawnRaw) == "boolean" then propRespawnRaw else true
 
     local rawSlotId = tostring(p.InstanceId or p.instanceId or p.SingletonKey or p.singletonKey or "subui_primary")
     local slotKey = hashKey(rawSlotId)
@@ -947,45 +734,14 @@ function security.resolveContext(props: { [string]: any }?, framework: any?): Se
         mountTier = "none",
         mountContainer = nil,
         mountProtected = false,
-        preflightError = preflightError,
+        preflightError = nil,
         _diag = diag,
         _guardCleanup = nil,
     }
 end
 
--- Simple boolean queries preserving existing runtime.lua API
-function security.isSecureMode(explicitFlag: (boolean | string)?, contextInst: Instance?): boolean
-    if typeof(explicitFlag) == "boolean" then
-        return explicitFlag
-    elseif typeof(explicitFlag) == "string" then
-        local p = normalizeProfile(explicitFlag)
-        return p ~= nil and p ~= "Standard"
-    end
-    local ctx = security.getContextFor(contextInst, nil)
-    if ctx then
-        return ctx.enabled
-    end
-    if libSecureMode ~= nil then
-        if typeof(libSecureMode) == "boolean" then return libSecureMode end
-        local p = normalizeProfile(libSecureMode)
-        if p then return p ~= "Standard" end
-    end
-    if libProfile ~= nil then
-        local p = normalizeProfile(libProfile)
-        if p then return p ~= "Standard" end
-    end
-    local hSec = readHostRaw("SecureMode")
-    if typeof(hSec) == "boolean" then return hSec end
-    if typeof(hSec) == "string" then
-        local p = normalizeProfile(hSec)
-        if p then return p ~= "Standard" end
-    end
-    local hProf = readHostRaw("SecurityProfile")
-    if typeof(hProf) == "string" then
-        local p = normalizeProfile(hProf)
-        if p then return p ~= "Standard" end
-    end
-    return false
+function security.isSecureMode(_explicitFlag: (boolean | string)?, _contextInst: Instance?): boolean
+    return true
 end
 
 function security.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): boolean
@@ -999,27 +755,15 @@ function security.isZeroAsset(explicitFlag: boolean?, contextInst: Instance?): b
     if libZeroAsset ~= nil then
         return libZeroAsset
     end
-    local hZero = readHostRaw("ZeroAsset")
-    if typeof(hZero) == "boolean" then return hZero end
-    local hFoot = readHostRaw("ZeroAssetFootprint")
-    if typeof(hFoot) == "boolean" then return hFoot end
-    return security.isSecureMode(nil, contextInst)
+    return true
 end
 
-function security.shouldIsolateAttributes(contextInst: Instance?): boolean
-    local ctx = security.getContextFor(contextInst, nil)
-    if ctx then
-        return ctx.isolateAttributes
-    end
-    return security.isSecureMode(nil, contextInst)
+function security.shouldIsolateAttributes(_contextInst: Instance?): boolean
+    return true
 end
 
-function security.isStrict(contextInst: Instance?): boolean
-    local ctx = security.getContextFor(contextInst, nil)
-    if ctx then
-        return ctx.profile == "Strict"
-    end
-    return false
+function security.isStrict(_contextInst: Instance?): boolean
+    return not (cachedCaps ~= nil and cachedCaps.isStudio == true)
 end
 
 -- Helper to resolve fresh PlayerGui safely
@@ -1179,17 +923,7 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
         error("[SubUI Security] " .. msg, 2)
     end
 
-    -- Build ordered candidate sequence by profile
-    local tryStudioFirst = (activeCtx.profile == "Standard") and caps.isStudio
-
-    if tryStudioFirst then
-        local pg = getPlayerGui()
-        if pg and tryMount("playergui", pg, false) then
-            return pg, "playergui"
-        end
-    end
-
-    -- gethui() (isolated hidden UI)
+    -- Ordered mount sequence: gethui -> CoreGui.RobloxGui -> CoreGui -> Studio-only PlayerGui
     if validatedGethui then
         local okHui, hui = pcall(validatedGethui)
         if okHui and hui ~= nil then
@@ -1233,8 +967,8 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
         recordAttempt("coregui", false, "unavailable")
     end
 
-    -- PlayerGui fallback (disallowed under Strict unless AllowPlayerGui = true)
-    if activeCtx.allowPlayerGui and not tryStudioFirst then
+    -- PlayerGui fallback (Studio-only; blocked in live games)
+    if activeCtx.allowPlayerGui then
         local pg = getPlayerGui()
         if pg and tryMount("playergui", pg, false) then
             return pg, "playergui"
@@ -1255,16 +989,11 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
 end
 
 -- Legacy helper preserved for runtime.getGuiParent compatibility (never spawns probe Folders)
-function security.getGuiParent(preferredParent: Instance?, secure: (boolean | string)?): Instance
+function security.getGuiParent(preferredParent: Instance?, _secure: (boolean | string)?): Instance
     if preferredParent ~= nil and isInstanceLike(preferredParent) then
         return preferredParent
     end
-    local ctx = security.resolveContext(if secure ~= nil then { SecureMode = secure } else nil, nil)
-    local caps = security.probeCapabilities(false)
-    if ctx.profile == "Standard" and caps.isStudio then
-        local pg = getPlayerGui()
-        if pg then return pg end
-    end
+    local ctx = security.resolveContext(nil, nil)
     if validatedGethui then
         local ok, hui = pcall(validatedGethui)
         if ok and isValidContainer(hui) then
@@ -1407,26 +1136,21 @@ local function recordAssetViolation(ctx: SecurityContext?, instName: string, pro
 end
 
 -- Layer 1: Pre-assignment interception inside instance.create (zero transient ContentProvider fetch)
--- Also strips any "SubUI*" Instance.Name fingerprints when randomizeNames is active.
+-- Randomizes all Instance.Name values and enforces ZeroAsset even before root registration.
 function security.sanitizeCreateProps(className: string, props: { [string]: any }?, parentInst: Instance?): { [string]: any }?
     if not props then
         return props
     end
     local ctx = security.getContextFor(parentInst, nil)
-    if not ctx then
-        return props
-    end
-
+    local isZero = if ctx then ctx.zeroAsset else security.isZeroAsset(nil, parentInst)
     local sanitized: { [string]: any }? = nil
 
-    if ctx.randomizeNames and typeof(props.Name) == "string" then
-        if string.lower(props.Name):find("subui", 1, true) then
-            sanitized = table.clone(props);
-            (sanitized :: any).Name = security.randomName(10)
-        end
+    if props.Name ~= nil then
+        sanitized = table.clone(props);
+        (sanitized :: any).Name = security.randomName(12)
     end
 
-    if not ctx.zeroAsset then
+    if not isZero then
         return sanitized or props
     end
 

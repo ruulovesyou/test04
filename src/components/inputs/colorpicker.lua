@@ -105,7 +105,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     if showReset and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = resetBtn:FindFirstChild("Icon") :: GuiObject?
+        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -197,6 +197,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(row, "DescriptionClip", descClip)
+        instance.setRole(row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
     end
 

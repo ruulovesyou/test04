@@ -495,7 +495,7 @@ function tab:Remove()
     end
 end
 
-function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
+function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
     local grp = group.new(self, propsOrTitle, optionalIcon)
     table.insert(self._groups, grp)
     grp._panel.LayoutOrder = if typeof(propsOrTitle)=="table" then propsOrTitle.LayoutOrder or propsOrTitle.layoutOrder or #self._groups else #self._groups
@@ -505,10 +505,6 @@ function tab:CreateGroup(propsOrTitle: any, optionalIcon: any)
     return grp
 end
 
-function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
-    return self:CreateGroup(propsOrTitle, optionalIcon)
-end
-
 function tab:_ensureTargetGroup()
     if self._activeSection then
         return self._activeSection
@@ -516,107 +512,9 @@ function tab:_ensureTargetGroup()
     if self._groups[1] then
         return self._groups[1]
     end
-    return self:CreateGroup({ Title = self._name })
+    return self:CreateSection({ Title = self._name })
 end
 
-function tab:CreateButton(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateButton(props)
-end
-function tab:CreateToggle(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateToggle(props)
-end
-function tab:CreateSlider(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateSlider(props)
-end
-function tab:CreateDropdown(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateDropdown(props)
-end
-function tab:CreateColorPicker(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateColorPicker(props)
-end
-function tab:CreateKeybind(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateKeybind(props)
-end
-function tab:CreateCheckbox(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateCheckbox(props)
-end
-function tab:CreateSegmented(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateSegmented(props)
-end
-function tab:CreateNested(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateNested(props)
-end
-function tab:CreateInput(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateInput(props)
-end
-function tab:CreateProgress(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateProgress(props)
-end
-function tab:CreateStatus(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateStatus(props)
-end
-function tab:CreateStat(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateStat(props)
-end
-function tab:CreateConsole(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateConsole(props)
-end
-function tab:CreateParagraph(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateParagraph(props)
-end
-function tab:CreateText(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateText(props)
-end
-function tab:CreateDivider(props: { [string]: any }?)
-    return self:_ensureTargetGroup():CreateDivider(props)
-end
-function tab:CreateMulti(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateMulti(props)
-end
-function tab:CreateDual(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateDual(props)
-end
-function tab:CreateContainer(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateContainer(props)
-end
-function tab:CreateGrid(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateGrid(props)
-end
-
-function tab:CreateRadioGroup(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateRadioGroup(props)
-end
-function tab:CreateCheckboxGroup(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateCheckboxGroup(props)
-end
-function tab:CreateAutocomplete(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateAutocomplete(props)
-end
-function tab:CreateImageViewer(props: { [string]: any })
-    return self:_ensureTargetGroup():CreateImageViewer(props)
-end
-
-function tab:CreateTagInput(props: any?) return self:_ensureTargetGroup():CreateTagInput(props) end
-function tab:CreateInlineConfirm(props: any?) return self:_ensureTargetGroup():CreateInlineConfirm(props) end
-function tab:CreateFilterChips(props: any?) return self:_ensureTargetGroup():CreateFilterChips(props) end
-function tab:CreateSearchableDropdown(props: any?) return self:_ensureTargetGroup():CreateSearchableDropdown(props) end
-function tab:CreateTextbox(props: any?) return self:_ensureTargetGroup():CreateTextbox(props) end
-function tab:CreateLabel(props: any?) return self:_ensureTargetGroup():CreateLabel(props) end
-function tab:CreateMultiSelectDropdown(props: any?) return self:_ensureTargetGroup():CreateMultiSelectDropdown(props) end
-
-function tab:CreateCustom(kind: string, props: any?)
-    return self:_ensureTargetGroup():CreateCustom(kind, props)
-end
-
-function tab:CreateHotbar(props: any?) return self:_ensureTargetGroup():CreateHotbar(props) end
-function tab:CreateBreadcrumbs(props: any?) return self:_ensureTargetGroup():CreateBreadcrumbs(props) end
-function tab:CreateBadge(props: any?) return self:_ensureTargetGroup():CreateBadge(props) end
-function tab:CreateLivePreview(props: any?) return self:_ensureTargetGroup():CreateLivePreview(props) end
-function tab:CreateDiffViewer(props: any?) return self:_ensureTargetGroup():CreateDiffViewer(props) end
-function tab:CreateHistoryPanel(props: any?) return self:_ensureTargetGroup():CreateHistoryPanel(props) end
-function tab:CreateSnapshotCompare(props: any?) return self:_ensureTargetGroup():CreateSnapshotCompare(props) end
-tab.CreateProgressBar = tab.CreateProgress
-
-local compatibility = require(script.Parent.Parent.Parent.api.compatibility)
-compatibility.forward(tab,group)
+local factory = require(script.Parent.Parent.Parent.api.factory)
+factory.forwardToTab(tab, group)
 return tab

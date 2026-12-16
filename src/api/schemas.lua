@@ -96,7 +96,7 @@ local function validate(family, mode, p, patch)
     end
 end
 
-function schemas.normalize(family, input, strict)
+function schemas.normalize(family, input)
     local p = schemas.keys(input or {})
     local modes = schemas.modes[family]
     local requested = p.Mode
@@ -112,7 +112,7 @@ function schemas.normalize(family, input, strict)
     end
     assert(mode, "Invalid " .. family .. " Mode " .. tostring(requested))
     if schemas.layout[family] then p.Flag=nil end
-    if strict and schemas.state[family] then assert(p.Flag, family .. " requires a manual Flag") end
+    if schemas.state[family] then assert(p.Flag, family .. " requires a manual Flag") end
     p.Mode = mode
     if family=="Dropdown" then p.Priority=mode=="Priority" p.Multi=mode~="Single" end
     if family=="Container" then p.Direction=mode end
@@ -133,7 +133,7 @@ function schemas.normalize(family, input, strict)
         end
     end
     validate(family,mode,p,false)
-    if strict and p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
+    if p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
     return p
 end
 

@@ -142,6 +142,8 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
             AutomaticSize = Enum.AutomaticSize.Y,
             Parent = descClip,
         }) :: TextLabel
+        instance.setRole(rowMeta.row, "DescriptionClip", descClip)
+        instance.setRole(rowMeta.row, "DescriptionText", descLabel)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
 
         local function measureDescHeight(): number
@@ -188,7 +190,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 end
             end
             expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = expandBtn:FindFirstChild("Icon") :: GuiObject?
+            expandIcon = (instance.getRole(expandBtn, "Icon") or expandBtn:FindFirstChild("Icon")) :: GuiObject?
         end
     end
 

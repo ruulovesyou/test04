@@ -27,8 +27,7 @@ end
 
 function focusNavigator.new(window: any, scope: any, modality: any, themeBinder: any)
     nextId += 1
-    local isSecure = (window and window._secureMode == true) or security.isSecureMode(nil, window and window._gui)
-    local actionName = if isSecure then security.randomName(14) else ("SubUIGamepadNav" .. nextId)
+    local actionName = security.randomName(14)
     local self = setmetatable({
         _window = window,
         _scope = scope,

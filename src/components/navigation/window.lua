@@ -220,6 +220,7 @@ function window.new(framework: any, props: { [string]: any }?)
             Parent = btn,
         })
         if ic then
+            instance.setRole(btn, "Icon", ic)
             tb:bind(ic, "ImageColor3", "muted")
         end
         return btn, ic
@@ -863,7 +864,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _registry = reg,
         _apiFlags = {},
         _apiRows = setmetatable({}, {__mode="k"}),
-        _strictComponents = props.ComponentAPI == 2,
+        _strictComponents = true,
         _layoutSignal = layoutSignal,
         _tabs = {},
         _categories = {},
@@ -1388,7 +1389,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             })
         end
         if self._tooltip then
-            local rowLbl = row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
+            local rowLbl = instance.getRole(row, "Label") or row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
             if rowLbl and rowLbl:IsA("TextLabel") then
                 self._tooltip:AttachTruncated(rowLbl)
             end
@@ -2238,10 +2239,6 @@ end
 
 function window:Unload()
     self:Destroy()
-end
-
-function window:CreateSection(propsOrTitle: any, optionalIcon: any)
-    return self:CreateCategory(propsOrTitle, optionalIcon)
 end
 
 function window:StartTour(steps: { any }, opts: { OnStep: ((number, any) -> ())?, OnFinish: ((string) -> ())? }?)

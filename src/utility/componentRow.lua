@@ -261,11 +261,13 @@ function componentRow.create(
         Parent = nameContainer,
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
+    instance.setRole(row, "Label", nameLabel)
     if p.Icon or p.icon then
         local icon=icons._render("Inline",p.Icon or p.icon,{
             Name="RowIcon", Position=UDim2.new(0,0,0.5,-7),
             Size=UDim2.fromOffset(14,14),Parent=nameContainer})
         if icon then
+            instance.setRole(row, "RowIcon", icon)
             if not icons.isCustomAsset(p.Icon or p.icon) then tb:bind(icon,"ImageColor3","muted") end
             nameLabel.Position=UDim2.fromOffset(18,0)
             nameLabel.Size=UDim2.new(1,-18,1,0)
@@ -595,7 +597,13 @@ function componentRow.create(
             ImageColor3 = tb:get("muted"),
             Parent = b,
         })
-        if ic then tb:bind(ic, "ImageColor3", "muted") end
+        if ic then
+            instance.setRole(b, "Icon", ic)
+            tb:bind(ic, "ImageColor3", "muted")
+        end
+        if btnName == "DescTooltipBtn" then
+            instance.setRole(row, "DescTooltipBtn", b)
+        end
         instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
         b.MouseButton1Click:Connect(onClick)
         return b

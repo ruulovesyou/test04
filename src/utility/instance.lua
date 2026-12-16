@@ -6,10 +6,27 @@ local security = if script and script.Parent then require(script.Parent.security
 
 local instance = {}
 
--- Weak-keyed state avoids attaching fingerprinted "SubUI*" attributes to Roblox Instances under SecureMode
+-- Weak-keyed state avoids attaching fingerprinted "SubUI*" attributes to Roblox Instances
 local blockedStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local disabledStates: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local blockedWatchers: { [Instance]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
+local roleRegistry: { [Instance]: { [string]: Instance } } = setmetatable({}, { __mode = "k" }) :: any
+
+function instance.setRole(owner: Instance?, role: string, target: Instance?)
+    if not owner or not target then return end
+    local map = roleRegistry[owner]
+    if not map then
+        map = setmetatable({}, { __mode = "v" }) :: any
+        roleRegistry[owner] = map
+    end
+    map[role] = target
+end
+
+function instance.getRole(owner: Instance?, role: string): Instance?
+    if not owner then return nil end
+    local map = roleRegistry[owner]
+    return if map then map[role] else nil
+end
 
 local function onBlockedChanged(target: Instance, fn: () -> ()): () -> ()
     local list = blockedWatchers[target]
@@ -32,22 +49,12 @@ function instance.setDisabled(target: Instance?, disabled: boolean?)
     local state = (disabled == true)
     if target:IsA("GuiObject") then pcall(function() target.Interactable = not state end) end
     disabledStates[target] = if state then true else nil
-    if not security.shouldIsolateAttributes(target) then
-        pcall(function()
-            target:SetAttribute("SubUIDisabled", if state then true else nil)
-        end)
-    end
 end
 
 function instance.setBlocked(target: Instance?, blocked: boolean?)
     if not target then return end
     local state = (blocked == true)
     blockedStates[target] = if state then true else nil
-    if not security.shouldIsolateAttributes(target) then
-        pcall(function()
-            target:SetAttribute("SubUIBlocked", if state then true else nil)
-        end)
-    end
     local list = blockedWatchers[target]
     if list then
         for _, fn in ipairs(table.clone(list)) do
@@ -72,10 +79,10 @@ function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()):
 end
 
 function instance.isInteractive(target: GuiObject): boolean
-    if blockedStates[target] or target:GetAttribute("SubUIBlocked") then return false end
+    if blockedStates[target] then return false end
     local current: Instance? = target
     while current do
-        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current] or current:GetAttribute("SubUIDisabled")) then
+        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current]) then
             return false
         end
         current = current.Parent
@@ -111,6 +118,7 @@ function instance.create(className: string, props: { [string]: any }?, children:
     end
     local deferredParent: Instance? = nil
     local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
+    inst.Name = security.randomName(12)
 
     if effectiveProps then
         for k, v in pairs(effectiveProps) do
@@ -261,12 +269,6 @@ function instance.attachHover(
         paint(true)
     end)
 
-    if not security.shouldIsolateAttributes(btn) then
-        btn:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-            hovered = false
-            paint(false)
-        end)
-    end
     instance.own(btn, onBlockedChanged(btn, function()
         hovered = false
         paint(false)
@@ -320,12 +322,6 @@ function instance.attachRowHover(
         paint(true)
     end)
 
-    if not security.shouldIsolateAttributes(row) then
-        row:GetAttributeChangedSignal("SubUIBlocked"):Connect(function()
-            hovered = false
-            paint(false)
-        end)
-    end
     instance.own(row, onBlockedChanged(row, function()
         hovered = false
         paint(false)
