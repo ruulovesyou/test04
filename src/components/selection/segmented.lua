@@ -115,6 +115,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         _title = titleText,
         _row = rowMeta.row,
         _rowMeta = rowMeta,
+        _options = options,
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
         _props = props,
@@ -149,6 +150,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
         for _,btn in pairs(optionBtns) do btn:Destroy() end
         table.clear(optionBtns)
         options=list
+        self._options=options
         count=math.max(1,#options)
         pill.Size=UDim2.new(1/count,0,1,0)
         registry:getSpec(flag).options=options

@@ -104,6 +104,16 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     }) :: TextLabel
     tb:bind(titleLabel, "TextColor3", if resolved.labelContrast == "dim" then "muted" else "text")
 
+    local function syncTitleSizing(hasBadge: boolean)
+        if hasBadge then
+            titleLabel.Size = UDim2.new(0, 0, 0, 0)
+            titleLabel.AutomaticSize = Enum.AutomaticSize.XY
+        else
+            titleLabel.Size = UDim2.new(1, if leadIcon then -19 else 0, 0, 0)
+            titleLabel.AutomaticSize = Enum.AutomaticSize.Y
+        end
+    end
+
     local badgeLabel: TextLabel? = nil
     if showBadge or props._api then
         badgeLabel = instance.create("TextLabel", {
@@ -270,6 +280,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
         _style = resolved,
         _props = props,
         _syncBodyHeight = syncBodyHeight,
+        _syncTitleSizing = syncTitleSizing,
         _setExpanded = function(state: boolean)
             expanded = state == true
             syncBodyHeight(true)
@@ -292,11 +303,15 @@ end
 
 function paragraph:SetBadge(text: string?)
     if self._badgeLabel then
-        if typeof(text) == "string" and text ~= "" then
-            self._badgeLabel.Text = text
+        local show = typeof(text) == "string" and text ~= ""
+        if show then
+            self._badgeLabel.Text = text :: string
             self._badgeLabel.Visible = true
         else
             self._badgeLabel.Visible = false
+        end
+        if self._syncTitleSizing then
+            self._syncTitleSizing(show)
         end
     end
 end

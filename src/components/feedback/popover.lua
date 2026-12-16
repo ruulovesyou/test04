@@ -408,6 +408,13 @@ function popover:_syncInput(active: boolean)
         if win._mainFrame then
             (win._mainFrame :: any).Interactable = not active
         end
+        if win._panelManager and win._panelManager._panels then
+            for _, pnl in pairs(win._panelManager._panels) do
+                if pnl._frame and pnl._frame.Parent then
+                    (pnl._frame :: any).Interactable = not active
+                end
+            end
+        end
         local stackCount = #self._stack
         local modalOpen = self._activeModal ~= nil
         local dialogOpen = (self._dialogMask and self._dialogMask.Visible == true) or modalOpen

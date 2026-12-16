@@ -92,13 +92,16 @@ function panelManager:UnbindGroup(group: any)
     self._groupBindings[group] = nil
 end
 
+local HOLD_DETACH_SEC = 0.35
+
 function panelManager:BindGroup(group: any, header: GuiObject)
     if self._groupBindings[group] then return end
     local win = self._window
     local uis = runtime.UserInputService
     if not uis then return end
-    local pending: { input: InputObject, start: Vector2, offset: Vector2, panel: any? }? = nil
+    local pending: { input: InputObject, start: Vector2, last: Vector2, offset: Vector2, panel: any?, fromHold: boolean, moved: boolean, leftZone: boolean }? = nil
     local dragged = false
+    local holdToken = 0
 
     local function readPoint(input: InputObject): Vector2
         if input.UserInputType == Enum.UserInputType.MouseMovement and typeof((uis :: any).GetMouseLocation) == "function" then
@@ -107,47 +110,104 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         return Vector2.new(input.Position.X, input.Position.Y)
     end
 
+    local function detachFromHeader(point: Vector2, fromHold: boolean)
+        if not pending then return end
+        local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
+        local panel = self:DetachGroup(group, {
+            Title = group._title,
+            Size = Vector2.new(math.max(MIN_FLOAT_SIZE.X, size.X), math.max(MIN_FLOAT_SIZE.Y, size.Y)),
+            Position = self:_overlayPoint(point - pending.offset),
+        })
+        pending.panel = panel
+        pending.fromHold = fromHold
+        dragged = panel ~= nil
+        if dragged then
+            group._suppressNextHeaderClick = true
+            panel._dragOffset = pending.offset
+        end
+    end
+
     local began = header.InputBegan:Connect(function(input)
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         if win._destroyed or win._mainFrame.Visible == false then return end
         if not win._popover:CanInteract(header) then return end
         group._suppressNextHeaderClick = false
         local point = readPoint(input)
-        pending = { input = input, start = point, offset = point - group._panel.AbsolutePosition, panel = nil }
+        local existing = self._groupPanels[group]
+        local originPos = if existing and existing._frame then existing._frame.AbsolutePosition else group._panel.AbsolutePosition
+        pending = {
+            input = input,
+            start = point,
+            last = point,
+            offset = point - originPos,
+            panel = existing,
+            fromHold = false,
+            moved = false,
+            leftZone = false,
+        }
         dragged = false
+        holdToken += 1
+        local myTok = holdToken
+        if not existing then
+            task.delay(HOLD_DETACH_SEC, function()
+                if not pending or holdToken ~= myTok or dragged or win._destroyed or self:IsDetached(group) or not header.Parent then
+                    return
+                end
+                local d = pending.last - pending.start
+                if math.max(math.abs(d.X), math.abs(d.Y)) < 8 then
+                    detachFromHeader(pending.last, true)
+                end
+            end)
+        end
     end)
     local changed = uis.InputChanged:Connect(function(input)
         if not pending then return end
         if input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
         local point = readPoint(input)
+        pending.last = point
         local delta = point - pending.start
         if not dragged then
             if math.max(math.abs(delta.X), math.abs(delta.Y)) < 8 then return end
-            local mainPos, mainSize = self:_mainRect()
-            if not self:IsDetached(group) and pointInRect(point, mainPos, mainSize) then return end
-            local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
-            local panel = self:DetachGroup(group, {
-                Title = group._title,
-                Size = Vector2.new(math.max(MIN_FLOAT_SIZE.X, size.X), math.max(MIN_FLOAT_SIZE.Y, size.Y)),
-                Position = self:_overlayPoint(point - pending.offset),
-            })
-            pending.panel = panel
-            dragged = panel ~= nil
-            if dragged then
-                group._suppressNextHeaderClick = true
-                panel._dragOffset = pending.offset
+            holdToken += 1
+            if not self:IsDetached(group) then
+                local mainPos, mainSize = self:_mainRect()
+                if pointInRect(point, mainPos, mainSize) then return end
+                detachFromHeader(point, false)
+            else
+                pending.panel = self._groupPanels[group]
+                dragged = pending.panel ~= nil
+                if dragged then
+                    group._suppressNextHeaderClick = true
+                    pending.panel._dragOffset = pending.offset
+                end
             end
         end
         if dragged and pending.panel and pending.panel:IsDetached() then
+            pending.moved = true
             pending.panel:SetPosition(self:_overlayPoint(point - pending.offset))
-            local mainPos, mainSize = self:_mainRect()
-            local overZone = pointInRect(point, mainPos, mainSize)
+            local overZone = false
+            if pending.fromHold then
+                local dz = pending.panel._dropZone
+                if dz and pending.moved then
+                    local ovPoint = self:_overlayPoint(point)
+                    local inDz = pointInRect(ovPoint, Vector2.new(dz.Position.X.Offset, dz.Position.Y.Offset), Vector2.new(dz.Size.X.Offset, dz.Size.Y.Offset))
+                    if not inDz then
+                        pending.leftZone = true
+                    elseif pending.leftZone then
+                        overZone = true
+                    end
+                end
+            else
+                local mainPos, mainSize = self:_mainRect()
+                overZone = pointInRect(point, mainPos, mainSize)
+            end
             self:_setDropPreview(pending.panel, overZone)
             pending.panel._dropTargeted = overZone
         end
     end)
     local ended = uis.InputEnded:Connect(function(input)
         if not pending or (input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
+        holdToken += 1
         local panel = pending.panel
         local target = dragged and panel and panel._dropTargeted
         pending = nil
@@ -157,7 +217,10 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         end
     end)
     self._groupBindings[group] = { began, changed, ended }
-    instance.own(header, function() self:UnbindGroup(group) end)
+    instance.own(header, function()
+        holdToken += 1
+        self:UnbindGroup(group)
+    end)
 end
 
 function panelManager:ResolvePanelId(group: any, explicitId: string?): (string, boolean)
@@ -193,6 +256,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     local viewFrame = group._panel or group._frame or group._container
     local origParent = if viewFrame then viewFrame.Parent else nil
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
+    local origBgTrans = if viewFrame and viewFrame:IsA("GuiObject") then viewFrame.BackgroundTransparency else nil
     local origAbsPos = if viewFrame then viewFrame.AbsolutePosition else Vector2.zero
     local originalOffset = origAbsPos - win._mainFrame.AbsolutePosition
     local origAbsSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X, viewFrame.AbsoluteSize.Y) else Vector2.new(380, 280)
@@ -202,50 +266,67 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     local sz = o.Size or Vector2.new(380, 280)
     local pos = o.Position or Vector2.new(40, 40)
 
+    -- Borderless dropdown-style surface (pop token, 8px corners, soft shadow, scale+fade open)
     local floatWin = instance.create("Frame", {
         Name = "DetachedPanel_" .. panelId,
         Size = UDim2.fromOffset(math.clamp(sz.X, MIN_FLOAT_SIZE.X, 640), math.clamp(sz.Y, MIN_FLOAT_SIZE.Y, 560)),
         Position = UDim2.fromOffset(pos.X, pos.Y),
+        BackgroundColor3 = if tb then tb:get("pop") else Color3.fromRGB(28, 28, 28),
+        BackgroundTransparency = 0,
         BorderSizePixel = 0,
-        ZIndex = 400,
+        ZIndex = 50,
         Parent = hostLayer,
     }) :: Frame
+    floatWin.Active = true
     instance.corner(floatWin, 8)
-    instance.stroke(floatWin, nil, 1, 0)
+    instance.shadow(floatWin, 28, 0.72, hostLayer)
     if tb then
-        tb:bind(floatWin, "BackgroundColor3", "panel")
-        local st = floatWin:FindFirstChildOfClass("UIStroke")
-        if st then tb:bind(st, "Color", "border") end
+        tb:bind(floatWin, "BackgroundColor3", "pop")
     end
+
+    local popScale = instance.create("UIScale", {
+        Name = "PopScale",
+        Scale = 1,
+        Parent = floatWin,
+    }) :: UIScale
 
     local header = instance.create("Frame", {
         Name = "Header",
-        Size = UDim2.new(1, 0, 0, 30),
+        Size = UDim2.new(1, 0, 0, 12),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
+        ZIndex = 52,
         Parent = floatWin,
     }) :: Frame
-    if tb then tb:bind(header, "BackgroundColor3", "sidebar") end
 
-    header.Size = UDim2.new(1, 0, 0, 10)
-    local grip = instance.create("Frame", {
-        Name = "Grip", Size = UDim2.fromOffset(36, 2), BorderSizePixel = 0,
-        Position = UDim2.new(0.5, -18, 0, 4), Parent = header,
-    })
-    tb:bind(grip, "BackgroundColor3", "muted")
     local body = instance.create("ScrollingFrame", {
         Name = "Body",
-        Size = UDim2.new(1, -12, 1, -16),
-        Position = UDim2.fromOffset(6, 10),
+        Size = UDim2.new(1, -12, 1, -12),
+        Position = UDim2.fromOffset(6, 6),
         BackgroundTransparency = 1,
+        BorderSizePixel = 0,
         ClipsDescendants = true,
-        ScrollBarThickness = 3,
+        ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
+        ZIndex = 51,
         Parent = floatWin,
     }) :: Frame
+    if tb then tb:bind(body, "ScrollBarImageColor3", "muted") end
 
     if viewFrame then
+        if group._panel and viewFrame == group._panel and viewFrame:IsA("GuiObject") then
+            viewFrame.BackgroundTransparency = 1
+        end
         viewFrame.Parent = body
+    end
+
+    if win._animations then
+        popScale.Scale = 0.95
+        floatWin.BackgroundTransparency = 0.25
+        local openTween = runtime.makeTweenInfo(0.18, "Sine", "Out")
+        runtime.tween(popScale, openTween, { Scale = 1 }, true)
+        runtime.tween(floatWin, openTween, { BackgroundTransparency = 0 }, true)
     end
 
     local floatPosition = Vector2.new(pos.X, pos.Y)
@@ -262,7 +343,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         BorderSizePixel = 0,
         Visible = false,
         Active = false,
-        ZIndex = 390,
+        ZIndex = 48,
         Parent = hostLayer,
     }) :: Frame
     if tb then tb:bind(dropZone, "BackgroundColor3", "accent") end
@@ -365,6 +446,9 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         if stopDrag then pcall(stopDrag) end
         runtime.cancelTweens(floatWin)
         if viewFrame and origParent then
+            if origBgTrans ~= nil and viewFrame:IsA("GuiObject") then
+                viewFrame.BackgroundTransparency = origBgTrans
+            end
             viewFrame.Parent = origParent
             viewFrame.LayoutOrder = origOrder
         end

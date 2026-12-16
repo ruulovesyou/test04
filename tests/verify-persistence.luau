@@ -258,7 +258,7 @@ local function makeInstance(className)
         Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
         MouseLeave = makeSignal(), MouseButton1Click = makeSignal(), InputBegan = makeSignal(),
         InputEnded = makeSignal(), InputChanged = makeSignal(), Focused = makeSignal(),
-        FocusLost = makeSignal(), ChildAdded = makeSignal(),
+        FocusLost = makeSignal(), ChildAdded = makeSignal(), ChildRemoved = makeSignal(),
     }
     local methods = {}
     function methods:IsA(cls)
@@ -326,7 +326,11 @@ local function makeInstance(className)
                     end
                 end
                 props.Parent = v
-                if v and v.__children then table.insert(v.__children, self) end
+                if oldP and oldP.__events then oldP.__events.ChildRemoved:Fire(self) end
+                if v and v.__children then
+                    table.insert(v.__children, self)
+                    v.__events.ChildAdded:Fire(self)
+                end
                 events.AncestryChanged:Fire(self, v)
                 return
             end
@@ -851,6 +855,7 @@ do
     w10:Set("col10", Color3.fromRGB(12, 34, 56))
     w10:Set("kb10", "F8")
     local okA = w10._configManager:CreateConfig("Alpha", false)
+    assertEq(#w10._configManager:ListConfigs(), 1, "First named save does not also create Default")
     assertEq(okA, true, "CreateConfig Alpha succeeds")
     w10:Set("spd10", 88)
     local okB = w10._configManager:CreateConfig("Beta", false)

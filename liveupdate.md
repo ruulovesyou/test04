@@ -1,12 +1,7 @@
 Version: 20.3
-Date: 2026-12-11
-Title: SubUI V20.2 — Live Fixes, Docs & V20.0 Architecture
+Title: SubUI V20.3 motion, typography and composable layout upgrades
 
-## Announcements
-- **SubUI V20.2:** Live Roblox panel/config/style fixes, updated `Documentation.md`, new `Features.md`, and full `example.lua` V20 showcase.
-- **SecureMode V3.0 Preserved:** Zero-Trust policies, all 6 built-in themes, and legacy/Gen2 APIs remain 100% compatible.
-
-## Release Notes
-- **V20.2 (2026-12-11):** Fixed detached panel body scrolling & minimum drag bounds, `configManager` persistence (`ws.docks`, `ws.customTheme`), `style.lua` polish, `Documentation.md` V20.0 API reference, and `Features.md`.
-- **V20.1 (2026-12-11):** Resolved live Roblox `CreateConsole` `_lines` error, container/panel/notification edge cases, and rebuilt `dist/SubUI.lua` (70 modules).
-- **V20.0 (2026-12-10):** 41 upgrades — `lifecycle` scopes & `GetResourceCounts()`, `componentDescriptor` error boundaries + 1x auto-recovery, `Window:Transaction()`, `Subscribe()`, `CreateContainer`/`CreateGrid`, `Group:Detach()`/`DockPanel()`, RadioGroup, CheckboxGroup, the Priority Dropdown mode, Autocomplete, ImageViewer, `OpenThemeStudio()`, `CollectUIDiagnostics()`, and `SubUI:RegisterComponent()`.
+- Added the shared motion policy, compact role typography, role-based icon sizing, dynamic group columns and nested tabs/groups.
+- Fixed Markdown cleanup in legacy release notes so emphasis markers do not appear in the Updates panel.
+- Made version history fit within the panel, scroll when it has many releases, and open above the selector when needed.
+- Added a versioned quick-start loader URL to avoid stale HTTP cache responses.

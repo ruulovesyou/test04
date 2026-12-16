@@ -18,6 +18,7 @@ const defaultLuau = [
 const luauBin = process.env.LUAU_BIN || (fs.existsSync(defaultLuau) ? defaultLuau : "luau");
 
 const args = process.argv.slice(2);
+const phases = args.filter(a=>/^[1-8]$/.test(a)).map(Number);
 const emitIdx = args.indexOf("--emit-live");
 if (emitIdx !== -1 && args[emitIdx + 1]) {
     const outDir = path.resolve(args[emitIdx + 1]);
@@ -39,19 +40,16 @@ let failed = 0;
 let unverified = 0;
 
 for (let p = 1; p <= 8; p++) {
+    if (phases.length && !phases.includes(p)) continue;
     const name = `verify-v20-p${p}.luau`;
     const full = path.join(rootDir, "tests", name);
-    if (!fs.existsSync(full)) continue;
+    if (!fs.existsSync(full)) throw Error("Missing suite " + full);
     let src = fs.readFileSync(full, "utf8");
-    if (src.includes(needle)) {
-        src = src.replace(needle, () => `${mockPreamble}\nlocal SubUI = (function()\n${bundleSource}\nend)()`);
-    }
-    // Inline local src/utility and src/components requires if present
-    src = src.replace(/require\("\.\/src\/([^"]+)"\)/g, (_, rel) => {
-        const modPath = path.join(rootDir, "src", `${rel}.lua`);
-        const modSrc = fs.readFileSync(modPath, "utf8");
-        return `(function()\n${modSrc}\nend)()`;
-    });
+    // Resolve fixture imports through the actual bundled loader, including transitive dependencies.
+    const fixtureBundle = bundleSource.replace("return __require(__getNode('src'))",
+        "return __require(__getNode('src')), __require");
+    src = src.replace(needle, () => mockPreamble + "\nlocal SubUI, fixtureRequire = (function()\n" + fixtureBundle + "\nend)()")
+        .replace(/require\("\.\/src\/([^"]+)"\)/g, (_, rel) => 'fixtureRequire("src/'+rel+'")');
     const tmp = path.join(os.tmpdir(), `subui-v20-p${p}-${Date.now()}.luau`);
     fs.writeFileSync(tmp, src, "utf8");
     const res = spawnSync(luauBin, [tmp], { stdio: "inherit" });
@@ -68,7 +66,7 @@ for (let p = 1; p <= 8; p++) {
 const luauCompile = luauBin.replace(/luau(\.exe)?$/i, "luau-compile$1");
 for (const live of ["verify-overlays.luau", "verify-loadstring.luau"]) {
     const full = path.join(rootDir, "tests", live);
-    if (!fs.existsSync(full)) continue;
+    if (!fs.existsSync(full)) throw Error("Missing suite " + full);
     const checker = fs.existsSync(luauCompile) ? luauCompile : luauBin;
     const res = spawnSync(checker, [full], { encoding: "utf8" });
     if (res.status === 0) {

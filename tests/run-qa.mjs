@@ -1,5 +1,5 @@
 // tests/run-qa.mjs
-// Unified Automated QA & Issue Detection Runner for SubUI V19.
+// Unified Automated QA & Issue Detection Runner for SubUI V20.0.
 // Orchestrates static analysis, existing test/bench suites, and deep Luau QA probes,
 // then generates deduplicated QA_REPORT.json and QA_REPORT.md.
 
@@ -70,50 +70,16 @@ function runStaticAnalysis() {
   const files = walkLuaFiles(srcDir);
   let staticDefects = 0;
 
-  // Check bundle freshness
-  if (!fs.existsSync(bundlePath)) {
+  const parity = spawnSync(process.execPath, ["bundle.mjs", "--check"], {cwd: rootDir, encoding: "utf8"});
+  if (parity.status !== 0) {
     staticDefects++;
     addFinding({
-      category: "static_analysis",
-      severity: "critical",
-      classification: "confirmed_defect",
-      component: "Build/Bundle",
-      file: "dist/SubUI.lua",
-      line: 1,
-      summary: "Missing dist/SubUI.lua bundle",
-      reproductionSteps: ["Check for dist/SubUI.lua before running tests"],
-      expected: "dist/SubUI.lua exists and matches src/",
-      actual: "File not found",
-      evidence: "fs.existsSync('dist/SubUI.lua') === false",
-      recommendedFix: "Run node bundle.mjs --no-qa to generate dist/SubUI.lua",
-      confidence: "high",
+      category: "static_analysis", severity: "critical", classification: "confirmed_defect",
+      component: "Build/Bundle", file: "dist/SubUI.lua", line: 1, summary: "Bundle parity failed",
+      reproductionSteps: ["node bundle.mjs --check"], expected: "Exact source and manifest parity",
+      actual: "Invalid build", evidence: parity.stderr || String(parity.error),
+      recommendedFix: "Resolve module errors and rebuild with node bundle.mjs", confidence: "high",
     });
-  } else {
-    const bundleMtime = fs.statSync(bundlePath).mtimeMs;
-    let newestSrc = null;
-    for (const f of files) {
-      const m = fs.statSync(f).mtimeMs;
-      if (m > bundleMtime + 1000 && (!newestSrc || m > newestSrc.mtime)) {
-        newestSrc = { file: path.relative(rootDir, f).replace(/\\/g, "/"), mtime: m };
-      }
-    }
-    if (newestSrc) {
-      addFinding({
-        category: "static_analysis",
-        severity: "medium",
-        classification: "suspected_issue",
-        component: "Build/Bundle",
-        file: newestSrc.file,
-        line: 1,
-        summary: "dist/SubUI.lua appears older than source file " + newestSrc.file,
-        reproductionSteps: ["Compare mtime of dist/SubUI.lua against " + newestSrc.file],
-        expected: "dist/SubUI.lua rebuilt after latest src/ edit",
-        actual: newestSrc.file + " is newer than dist/SubUI.lua",
-        evidence: "src mtime > dist/SubUI.lua mtime",
-        recommendedFix: "Run node bundle.mjs to rebuild dist/SubUI.lua",
-        confidence: "medium",
-      });
-    }
   }
 
   for (const fullPath of files) {
@@ -288,7 +254,7 @@ function runSubprocessSuite({ name, category, cmd, args, file }) {
     });
   }
 
-  addCheck(name, category, ok ? "passed" : "failed", ok ? "All assertions passed" : `Exit ${res.status}`, elapsed);
+  addCheck(name, category, ok ? "passed" : "failed", `${path.basename(cmd)} ${args.map(a=>a.replace(rootDir+path.sep,"")).join(" ")} (exit ${res.status})`, elapsed);
   return { ok, output: combined };
 }
 
@@ -425,6 +391,8 @@ function deduplicateFindings(list) {
 
 function generateReports(issues) {
   const unverifiedChecks = [
+    {name: "Live graphical rendering and native input", category: "visual_regression", status: "unverified",
+     details: "Requires a graphical Roblox client. Mock input is scoped to the headless harness."},
     {
       name: "Live Roblox Client GPU Pixel-Diff Visual Regression",
       category: "visual_regression",
@@ -457,7 +425,7 @@ function generateReports(issues) {
 
   const report = {
     generatedAt: new Date().toISOString(),
-    project: "SubUI V19",
+    project: "SubUI V20.0",
     environment: {
       node: process.version,
       platform: process.platform,
@@ -481,7 +449,7 @@ function generateReports(issues) {
   fs.writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\n", "utf8");
 
   const md = [];
-  md.push("# SubUI V19 Automated QA Report");
+  md.push("# SubUI V20.0 Automated QA Report");
   md.push("");
   md.push(`- **Generated At (UTC):** ${report.generatedAt}`);
   md.push(`- **Runtime:** Node ${process.version} (${process.platform}) + Headless Luau`);
@@ -584,7 +552,7 @@ function generateReports(issues) {
 // ============================================================================
 // MAIN EXECUTION
 // ============================================================================
-console.log("=== SubUI V19 Automated QA & Issue Detection ===");
+console.log("=== SubUI V20.0 Automated QA & Issue Detection ===");
 runStaticAnalysis();
 
 runSubprocessSuite({
@@ -714,6 +682,15 @@ if (benchRes.ok) {
 
 runQaProbe();
 
+for (const [name, args] of [
+  ["Dependency graph", ["tests/verify-bundle.mjs"]],
+  ["Hash and version parity", ["bundle.mjs", "--check"]],
+  ["V20 headless features (8 suites)", ["tests/run-v20.mjs","1","2","3","4","5","6","7","8"]],
+  ["Recovery and example", ["tests/run-recovery.mjs"]],
+  ["Guide examples and source index", ["tests/check-docs.mjs"]],
+  ["Standalone showcase execution", ["tests/run-standalone.mjs"]],
+  ["Luau syntax", ["tests/check-syntax.mjs"]],
+]) runSubprocessSuite({name, category:"integration", cmd:process.execPath, args, file:args[0]});
 const dedupedIssues = deduplicateFindings(rawFindings);
 const report = generateReports(dedupedIssues);
 
@@ -727,7 +704,7 @@ console.log("Generated: QA_REPORT.json, QA_REPORT.md");
 const blocking = dedupedIssues.filter(
   (i) => i.classification === "confirmed_defect" && (i.severity === "critical" || i.severity === "high")
 );
-if (report.summary.failed > 0 && blocking.length > 0) {
+if (report.summary.failed > 0 || blocking.length > 0) {
   process.exit(1);
 }
 process.exit(0);

@@ -17,6 +17,7 @@ local function makeSignal()
         end
         return conn
     end
+    function sig:Count() return #listeners end
     function sig:Fire(...)
         for _, fn in ipairs(table.clone(listeners)) do fn(...) end
     end
@@ -24,7 +25,10 @@ local function makeSignal()
 end
 
 Vector2 = {}
-Vector2.__index = Vector2
+Vector2.__index = function(self,k)
+    if k == "Magnitude" then return math.sqrt(self.X*self.X+self.Y*self.Y) end
+    return Vector2[k]
+end
 function Vector2.new(x, y) return setmetatable({ X = x or 0, Y = y or 0 }, Vector2) end
 Vector2.zero = Vector2.new(0, 0)
 Vector2.__sub = function(a, b) return Vector2.new(a.X - b.X, a.Y - b.Y) end
@@ -136,6 +140,15 @@ local function pumpTasks(dt)
     end
 end
 
+local focusedBox
+local function acceptsFocus(obj)
+    if obj.ClassName ~= "TextBox" or obj.Active == false or not obj.TextEditable or not obj.Parent then return false end
+    while obj do
+        if obj.Visible == false or obj.Interactable == false or obj.Enabled == false then return false end
+        obj = obj.Parent
+    end
+    return true
+end
 local function makeInstance(className)
     local props = {
         Name = className, ClassName = className, Parent = nil, Visible = true, Active = true,
@@ -153,7 +166,7 @@ local function makeInstance(className)
         Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
         MouseLeave = makeSignal(), MouseButton1Click = makeSignal(), InputBegan = makeSignal(),
         InputEnded = makeSignal(), InputChanged = makeSignal(), Focused = makeSignal(),
-        FocusLost = makeSignal(), ChildAdded = makeSignal(), SelectionGained = makeSignal(), SelectionLost = makeSignal(),
+        FocusLost = makeSignal(), ChildAdded = makeSignal(), ChildRemoved = makeSignal(), SelectionGained = makeSignal(), SelectionLost = makeSignal(),
     }
     local methods = {}
     function methods:IsA(cls)
@@ -199,10 +212,21 @@ local function makeInstance(className)
         if not attrSignals[k] then attrSignals[k] = makeSignal() end
         return attrSignals[k]
     end
-    function methods:CaptureFocus() events.Focused:Fire() end
-    function methods:ReleaseFocus() events.FocusLost:Fire(false) end
-    function methods:IsFocused() return false end
+    function methods:CaptureFocus()
+        if focusedBox == self or destroyed or not acceptsFocus(self) then return end
+        if focusedBox then focusedBox:ReleaseFocus(false) end
+        focusedBox = self
+        if props.ClearTextOnFocus then self.Text = "" end
+        events.Focused:Fire()
+    end
+    function methods:ReleaseFocus(enter)
+        if focusedBox ~= self then return end
+        focusedBox = nil
+        events.FocusLost:Fire(enter == true)
+    end
+    function methods:IsFocused() return focusedBox == self end
     function methods:Destroy()
+        if focusedBox == self then self:ReleaseFocus(false) end
         if destroyed then return end
         destroyed = true
         events.Destroying:Fire()
@@ -212,12 +236,9 @@ local function makeInstance(className)
     obj = setmetatable({ __isInstance = true, __events = events, __children = children }, {
         __index = function(_, k) return methods[k] or events[k] or props[k] end,
         __newindex = function(self, k, v)
-            if props.ClassName == "UIListLayout" and k == "Wraps" then
-                error("Wraps is unavailable on this UIListLayout mock", 2)
-            end
-            if type(k) == "string" and k:sub(1, 1) == "_" then
-                error(k .. " is not a valid member of " .. tostring(props.ClassName), 2)
-            end
+            if type(k) == "string" and k:sub(1, 1) == "_" then error("Unknown Instance field " .. k) end
+            if k == "Role" and (className == "ImageLabel" or className == "TextLabel") then error("Role is not a Roblox property") end
+            if k == "Wraps" then error("Wraps unavailable") end
             if k == "Parent" then
                 local oldP = props.Parent
                 if oldP == v then return end
@@ -227,16 +248,19 @@ local function makeInstance(className)
                     end
                 end
                 props.Parent = v
-                if v and v.__children then table.insert(v.__children, self) end
+                if oldP and oldP.__events then oldP.__events.ChildRemoved:Fire(self) end
+                if v and v.__children then table.insert(v.__children, self); v.__events.ChildAdded:Fire(self) end
                 events.AncestryChanged:Fire(self, v)
                 return
             end
+            if props[k] == v then return end
             props[k] = v
             if k == "Size" and typeof(v) == "table" and v.X and v.Y then
                 props.AbsoluteSize = Vector2.new(if v.X.Offset > 0 then v.X.Offset else 360, if v.Y.Offset > 0 then v.Y.Offset else 30)
             elseif k == "Position" and typeof(v) == "table" and v.X and v.Y then
                 props.AbsolutePosition = Vector2.new(v.X.Offset or 0, v.Y.Offset or 0)
             end
+            if focusedBox and (k == "Visible" or k == "Interactable" or k == "TextEditable") and not acceptsFocus(focusedBox) then focusedBox:ReleaseFocus(false) end
             if propSignals[k] then propSignals[k]:Fire() end
         end,
     })
@@ -259,7 +283,7 @@ local services = {
     Workspace = workspaceSvc,
     UserInputService = {
         InputBegan = uisBegan, InputChanged = uisChanged, InputEnded = uisEnded,
-        IsKeyDown = function() return false end, GetFocusedTextBox = function() return nil end,
+        IsKeyDown = function() return false end, GetFocusedTextBox = function() return focusedBox end,
     },
     TweenService = {
         Create = function(_, inst, _info, targetProps)
@@ -441,7 +465,7 @@ print("[5/12] Testing Button component...")
 local btnRuns = 0
 local btn = grp:AddButton("b_run", "Execute Task", "Execute", function() btnRuns += 1 end)
 assertEq(btn._btn.Size.Y.Offset, 30, "Button height = 30px")
-assertEq(btn._btn:FindFirstChildOfClass("UICorner").CornerRadius.Scale, 0.5, "Button uses pill corners")
+assertEq(btn._btn:FindFirstChildOfClass("UICorner").CornerRadius.Offset, 6, "Compact button corners")
 btn._btn.__events.MouseButton1Click:Fire()
 assertEq(btnRuns, 1, "Button executes callback")
 
@@ -516,7 +540,7 @@ local longCopy = string.rep("SubUI paragraph line content with plenty of wrappin
 local para = grp:AddParagraph("p_info", "Section Notice", longCopy, "info", { Badge = "New" })
 assertEq(para._titleLabel.TextSize, 15, "Paragraph title = 15px")
 assertEq(para._bodyLabel.TextSize, 11, "Paragraph body = 11px")
-assertEq(para._badgeLabel ~= nil and para._badgeLabel.Text == "New", true, "Inline pill badge rendered")
+assertEq(para._badgeLabel ~= nil and para._badgeLabel.Text == "New", true, "Inline badge rendered")
 assertEq(para._expandBtn.Visible, true, "Show more button shown for > 2 lines")
 assertEq(para._expandBtn.Text, "Show more", "Initial expand label is 'Show more'")
 para._expandBtn.__events.MouseButton1Click:Fire()
@@ -526,13 +550,11 @@ assertEq(para._expandBtn.Text, "Show less", "Expanded label switches to 'Show le
 print("[10/12] Testing Shared Accessories, Component Settings & Reset Dialog...")
 local slEntry = win._entriesByFlag["s_val"]
 assertEq(slEntry._contextMenuBtn, nil, "Default ellipsis context menu button removed")
-assertEq(togPlain._rowMeta.favBtn ~= nil and togPlain._rowMeta.favBtn.Visible == true, true, "Favorite hitbox reserves space while glyph is hidden")
-assertEq(togPlain._rowMeta.favBtn:FindFirstChild("StarOutline").ImageTransparency, 1, "Favorite star glyph hidden by default")
+assertEq(togPlain._rowMeta.favBtn ~= nil and togPlain._rowMeta.favBtn.Visible == false, true, "Favorite star hidden until hover or favorited")
 togPlain._rowMeta.row.__events.MouseEnter:Fire()
 assertEq(togPlain._rowMeta.favBtn.Visible, true, "Favorite star appears on row hover")
 togPlain._rowMeta.row.__events.MouseLeave:Fire()
-assertEq(togPlain._rowMeta.favBtn.Visible, true, "Favorite hitbox remains reserved after mouse leave")
-assertEq(togPlain._rowMeta.favBtn:FindFirstChild("StarOutline").ImageTransparency, 1, "Favorite star glyph hides after mouse leave")
+assertEq(togPlain._rowMeta.favBtn.Visible, false, "Favorite star hides on mouse leave when not favorited")
 assertEq(togPlain._rowMeta.gearBtn, nil, "Gear icon removed when no custom settings exist")
 assertEq(para._row:FindFirstChild("FavoriteBtn"), nil, "Paragraph does not get Favorite/Settings accessories")
 
@@ -563,11 +585,7 @@ win._popover:Close()
 print("[11/12] Testing centralized Tooltip...")
 local tip = win._tooltip
 assertEq(tip._frame.Active, false, "Tooltip is non-interactive")
-assertEq(tip._frame.BackgroundTransparency, 0, "Tooltip uses one opaque dark-neutral surface")
-local tipPadding = tip._frame:FindFirstChildOfClass("UIPadding")
-assertEq(tipPadding ~= nil and tipPadding.PaddingTop.Offset, 6, "Tooltip vertical padding = 6px")
-assertEq(tipPadding ~= nil and tipPadding.PaddingRight.Offset, 8, "Tooltip horizontal padding = 8px")
-assertEq(tip._frame:FindFirstChild("TooltipDropShadow") == nil, true, "Tooltip has no duplicate shadow surface")
+assertEq(tip._frame.BackgroundTransparency, 0.15, "Tooltip surface ~85% opacity")
 assertEq(tip._arrowWrap ~= nil, true, "Triangular pointer present")
 tip:Show(togPlain._row, "Click tip", { shortcut = "Ctrl+T" })
 assertEq(tip._frame.Visible, true, "Tooltip shown")

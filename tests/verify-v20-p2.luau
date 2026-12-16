@@ -73,3 +73,15 @@ assertEq(t2:Get(), true, "g2 untouched")
 
 win:Destroy()
 print("ALL P2 VERIFICATION CHECKS PASSED!")
+
+local w = SubUI:CreateWindow({Name="Reactive"})
+local toggle = w:CreateTab("Demo"):CreateToggle({Flag="react",Default=false})
+local seen=0
+local off=w:Subscribe({"react"},function(value) seen+=1; toggle:Set(not value.react) end)
+local derived=w:Computed({"react"},function(value) return not value.react end)
+toggle:Set(true)
+assertEq(seen,1,"ordinary Set delivers once without recursive writes")
+assertEq(derived:Get(),false,"ordinary Set refreshes computed value")
+off()
+derived:Destroy()
+w:Destroy()

@@ -14,6 +14,8 @@ local strictProbeOk = pcall(function() strictProbe._unknown = true end)
 assertEq(strictProbeOk, false, "strict Instance mock rejects unknown private fields")
 
 local win = SubUI:CreateWindow({ Name = "V20 P3 Test", Theme = "Obsidian" })
+-- ScreenGui layout is not computed by the mock. Supply the camera resolution.
+win._overlayRoot.AbsoluteSize = Vector2.new(1920, 1080)
 local tab = win:CreateTab("Layout")
 local grp = tab:CreateGroup({ Name = "Main", PanelId = "main_panel" })
 

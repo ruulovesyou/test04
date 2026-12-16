@@ -1,0 +1,4 @@
+*.lua text eol=lf
+*.luau text eol=lf
+*.mjs text eol=lf
+/dist/manifest.json text eol=lf

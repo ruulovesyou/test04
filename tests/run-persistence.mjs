@@ -40,9 +40,8 @@ try {
   const res = spawnSync(luauBin, [tmpFile], { stdio: "inherit" });
   if (res.error) {
     console.error(res.error.message);
-    process.exit(1);
   }
-  process.exit(res.status ?? 1);
+  process.exitCode = res.status ?? 1;
 } finally {
   try {
     fs.unlinkSync(tmpFile);
