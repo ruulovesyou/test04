@@ -4,6 +4,7 @@
 
 local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
 local themes = if script and script.Parent and script.Parent.Parent then require(script.Parent.Parent.themes) else require("../themes")
 
 local configManager = {}
@@ -13,6 +14,10 @@ local SCHEMA_VERSION = 2
 local MAX_CONFIG_NAME_LEN = 48
 
 local function encodeJson(tbl: any): (boolean, string?)
+    local okSchema, schemaErr = storageGuardian.validateConfigSchema(tbl)
+    if not okSchema then
+        return false, schemaErr or "invalid_config_schema"
+    end
     local http = runtime.HttpService
     if http and typeof((http :: any).JSONEncode) == "function" then
         local ok, res = pcall(function()
@@ -35,7 +40,10 @@ local function decodeJson(raw: string): (boolean, any)
             return http:JSONDecode(raw)
         end)
         if ok and typeof(res) == "table" then
-            return true, res
+            local okSchema = storageGuardian.validateConfigSchema(res)
+            if okSchema then
+                return true, res
+            end
         end
     end
     return false, nil
@@ -53,6 +61,8 @@ local function serializeValue(v: any): any
             b = b,
             hex = string.format("#%02x%02x%02x", r, g, b),
         }
+    elseif typeof(v) == "EnumItem" then
+        return tostring(v)
     elseif typeof(v) == "table" then
         local out = {}
         for k, item in pairs(v) do
@@ -108,6 +118,27 @@ local function cloneTable(t: any): any
         copy[k] = cloneTable(v)
     end
     return copy
+end
+
+local function validateTheme(value: any)
+    if typeof(value) ~= "table" or typeof(value.tokens) ~= "table" then return nil end
+    local base = if typeof(value.base) == "string" then themes.get(value.base) else themes.get("Original")
+    local tokens = {}
+    for key, hex in pairs(value.tokens) do
+        if base[key] and key ~= "name" and key ~= "isLight" and typeof(hex) == "string" and hex:match("^#%x%x%x%x%x%x$") then
+            tokens[key] = hex
+        end
+    end
+    if not next(tokens) then return nil end
+    return {base = base.name, tokens = tokens}
+end
+
+function configManager:SetCustomTheme(value: any): boolean
+    local saved = validateTheme(value)
+    if not saved then return false end
+    self._window._savedTheme = saved
+    self:MarkDirty()
+    return true
 end
 
 local function validateWorkspace(raw: any): { [string]: any }
@@ -171,6 +202,25 @@ local function validateWorkspace(raw: any): { [string]: any }
             end
         end
         ws.favorites = favs
+    end
+    if typeof(raw.updatesRead) == "table" then
+        local read: { [string]: boolean } = {}
+        for version, value in pairs(raw.updatesRead) do
+            if typeof(version) == "string" and value == true then read[version] = true end
+        end
+        ws.updatesRead = read
+    end
+    ws.customTheme = validateTheme(raw.customTheme)
+    if typeof(raw.docks) == "table" then
+        local docks: { [string]: { edge: string, size: number } } = {}
+        for id, pref in pairs(raw.docks) do
+            if typeof(id) == "string" and typeof(pref) == "table"
+                and (pref.edge == "Left" or pref.edge == "Right" or pref.edge == "Top" or pref.edge == "Bottom" or pref.edge == "Float")
+                and typeof(pref.size) == "number" and pref.size == pref.size then
+                docks[id] = { edge = pref.edge, size = math.clamp(math.round(pref.size), 160, 640) }
+            end
+        end
+        ws.docks = docks
     end
     return ws
 end
@@ -412,6 +462,27 @@ function configManager:GetAutoload(): { enabled: boolean, config: string? }
     }
 end
 
+function configManager:SetDockPreference(id: string, edge: string, size: number?): boolean
+    if typeof(id) ~= "string" or id == "" then return false end
+    if edge ~= "Left" and edge ~= "Right" and edge ~= "Top" and edge ~= "Bottom" and edge ~= "Float" then
+        return false
+    end
+    local win = self._window
+    win._docks = win._docks or {}
+    win._docks[id] = {
+        edge = edge,
+        size = math.clamp(math.round(tonumber(size) or 280), 160, 640),
+    }
+    self:MarkDirty()
+    return true
+end
+
+function configManager:GetDockPreference(id: string): { edge: string, size: number }?
+    local pref = self._window._docks and self._window._docks[id]
+    if typeof(pref) ~= "table" then return nil end
+    return { edge = pref.edge, size = pref.size }
+end
+
 function configManager:_readDocumentFromPath(path: string): (boolean, { [string]: any }?)
     local ok, raw = self._adapter:read(path)
     if not ok or typeof(raw) ~= "string" or raw == "" then
@@ -563,10 +634,11 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = win._pendingSelectedTab
     end
 
-    local mainPos = win._mainFrame.Position
+    local mainPos = win._restingPosition or win._mainFrame.Position
     local mainSize = win._mainFrame.Size
     return {
-        theme = win._themeName or "Original",
+        theme = if win._savedTheme then win._savedTheme.base else win._themeName or "Original",
+        customTheme = win._savedTheme,
         scale = math.round((win._scale or 1) * 100) / 100,
         autoScale = win._autoScale == true,
         density = win._density or "Standard",
@@ -578,6 +650,8 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
+        updatesRead = if win._framework and win._framework.UpdateManager then win._framework.UpdateManager.getReadState() else {},
+        docks = table.clone(win._docks or {}),
     }
 end
 
@@ -619,14 +693,26 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
     end
 
     local currentForce = force == true
+    if typeof(self._doc) == "table" and typeof(self._doc.profiles) == "table" then
+        for _, profile in pairs(self._doc.profiles) do
+            if typeof(profile) == "table" and typeof(profile.controls) == "table" then
+                for k, v in pairs(profile.controls) do
+                    if typeof(v) == "Color3" or typeof(v) == "EnumItem" then
+                        profile.controls[k] = serializeValue(v)
+                    end
+                end
+            end
+        end
+    end
     local passes = 0
     while passes < 2 do
         passes += 1
         local okEnc, encoded = encodeJson(self._doc)
         if not okEnc or not encoded then
-            self._lastError = "json_encode_failed"
+            local errReason = if not okEnc and typeof(encoded) == "string" then encoded else "json_encode_failed"
+            self._lastError = errReason
             self._queuedSave = false
-            return false, "json_encode_failed"
+            return false, errReason
         end
 
         local okDedup, dedupJson = encodeDedupJson(self._doc)
@@ -719,6 +805,10 @@ function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean,
 end
 
 function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if typeof(self._doc.autoload) ~= "table" then
         self._doc.autoload = { enabled = false, config = nil }
     end
@@ -744,6 +834,10 @@ function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
 end
 
 function configManager:SetAutoloadConfig(name: string?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if typeof(self._doc.autoload) ~= "table" then
         self._doc.autoload = { enabled = false, config = nil }
     end
@@ -770,6 +864,12 @@ function configManager:CreateConfig(name: string, allowOverwrite: boolean?): (bo
     local target = normalizedOrErr
     if self:HasConfig(target) and allowOverwrite ~= true then
         return false, "already_exists"
+    end
+    -- A first named save consumes the unsaved workspace. Only flush an
+    -- existing profile, otherwise SaveNow would invent a second "Default".
+    if self._enabled and self._dirty and self:HasConfig(self:GetActiveProfile()) then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
     end
     local prevEntry = self._doc.profiles[target]
     local prevActive = self._doc.activeProfile
@@ -798,6 +898,10 @@ function configManager:OverwriteConfig(name: string): (boolean, string?)
     if not self:HasConfig(target) then
         return false, "config_not_found"
     end
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local prevEntry = self._doc.profiles[target]
     self._doc.profiles[target] = self:_buildActiveProfilePayload()
     self._doc.workspace = self:_captureWorkspaceState()
@@ -814,6 +918,10 @@ function configManager:OverwriteConfig(name: string): (boolean, string?)
 end
 
 function configManager:RenameConfig(oldName: string, newName: string, allowOverwrite: boolean?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self:HasConfig(oldName) then
         return false, "config_not_found"
     end
@@ -861,6 +969,10 @@ function configManager:RenameConfig(oldName: string, newName: string, allowOverw
 end
 
 function configManager:DeleteConfig(name: string): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self:HasConfig(name) then
         return false, "config_not_found"
     end
@@ -892,6 +1004,10 @@ function configManager:DeleteConfig(name: string): (boolean, string?)
 end
 
 function configManager:LoadConfigByName(name: string, opts: { silentCallback: boolean? }?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local profileData = self._doc.profiles[name]
     if not profileData then
         return false, "config_not_found"
@@ -905,6 +1021,10 @@ function configManager:LoadConfigByName(name: string, opts: { silentCallback: bo
 end
 
 function configManager:ExportConfigJson(name: string): (boolean, string?, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, nil, err end
+    end
     local profileData = self._doc.profiles[name]
     if not profileData then
         return false, nil, "config_not_found"
@@ -949,7 +1069,85 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
     return true, encoded, targetInfo
 end
 
+function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?)
+    if typeof(rawJson) ~= "string" then
+        return false, nil, "JSON must be a string"
+    end
+    local trimmed = rawJson:gsub("^%s+", ""):gsub("%s+$", "")
+    if trimmed == "" then
+        return false, nil, "Paste config JSON"
+    end
+    if #trimmed > 262144 then
+        return false, nil, "JSON exceeds 256 KB limit"
+    end
+    local okDec, decoded = decodeJson(trimmed)
+    if not okDec or typeof(decoded) ~= "table" then
+        return false, nil, "Invalid JSON syntax"
+    end
+    if typeof(decoded.profiles) == "table" then
+        local active = if typeof(decoded.activeProfile) == "string" then decoded.activeProfile else nil
+        local prof = if active and typeof(decoded.profiles[active]) == "table" then decoded.profiles[active] else nil
+        if not prof then
+            for _, v in pairs(decoded.profiles) do
+                if typeof(v) == "table" then
+                    prof = v
+                    break
+                end
+            end
+        end
+        if typeof(prof) ~= "table" then
+            return false, nil, "JSON contains no valid config profile"
+        end
+        decoded = prof
+    end
+    local controls = decoded.controls or decoded.flags
+    if controls == nil and typeof(decoded.ui) == "table" then controls = {} end
+    if typeof(controls) ~= "table" then return false, nil, "Invalid config controls" end
+    for key in pairs(controls) do
+        if typeof(key) ~= "string" or key == "" then return false, nil, "Invalid flag name" end
+    end
+    return true, {
+        controls = deserializeValue(controls),
+        workspace = validateWorkspace(decoded.workspace or decoded.ui),
+        updatedAt = tonumber(decoded.updatedAt) or 0,
+    }, nil
+end
+
+function configManager:ImportConfigJson(targetName: string, rawJson: string): (boolean, string?)
+    local okName, cleanName = self:ValidateConfigName(targetName)
+    if not okName or not cleanName then
+        return false, cleanName or "invalid_name"
+    end
+    local okVal, profileData, valErr = self:ValidateConfigJson(rawJson)
+    if not okVal or not profileData then
+        return false, valErr or "invalid_json"
+    end
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
+    local old, workspace = self._doc.profiles[cleanName], self._doc.workspace
+    local active = self._doc.activeProfile == cleanName
+    self._doc.profiles[cleanName] = cloneTable(profileData)
+    if active then self._doc.workspace = cloneTable(profileData.workspace) end
+    if self._enabled then
+        -- SaveNow would capture live values over the newly imported profile.
+        local ok, err = self:_writeDocument(true)
+        if not ok then
+            self._doc.profiles[cleanName], self._doc.workspace = old, workspace
+            return false, err
+        end
+    end
+    self:_syncWindowProfileCache()
+    if active then self._window:_applyLoadedProfile(profileData, { silentCallback = false }) end
+    return true, nil
+end
+
 function configManager:RefreshConfigs(): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     if not self._enabled then
         return false, "disabled"
     end
@@ -1006,13 +1204,17 @@ function configManager:Flush(): (boolean, string?)
 end
 
 function configManager:ApplyProfile(profileName: string, persistSelection: boolean?): (boolean, string?)
+    if self._enabled and self._dirty then
+        local saved, err = self:Flush()
+        if not saved then return false, err end
+    end
     local target = profileName
     self._doc.activeProfile = target
     local profileData = self._doc.profiles[target]
     self:_syncWindowProfileCache()
 
     if profileData then
-        self._window:_applyLoadedProfile(profileData)
+        self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     else
         -- Switching to an unsaved profile keeps current controls unless loaded/saved explicitly
         self._window._registry:clearPendingValues()
@@ -1036,7 +1238,7 @@ function configManager:ReloadProfile(profileName: string?): (boolean, string?)
     end
     self._doc.activeProfile = target
     self:_syncWindowProfileCache()
-    self._window:_applyLoadedProfile(profileData)
+    self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     self._dirty = false
     return true, nil
 end
@@ -1063,7 +1265,7 @@ function configManager:ResetDefaults(): (boolean, string?)
     win:SetScale(nil)
     win:SetCollapsed(false)
     win:SetTouch(false)
-    win._animations = true
+    if win._setMotion then win:_setMotion(true) else win._animations = true end
     local defW = win._defaultW or 980
     local defH = win._defaultH or 640
     win._baseW = defW
@@ -1130,7 +1332,7 @@ function configManager:ImportFromFile(filename: string): (boolean, string?)
     end
     self._doc.profiles[self:GetActiveProfile()] = cloneTable(profileData)
     self:_syncWindowProfileCache()
-    self._window:_applyLoadedProfile(profileData)
+    self._window:_applyLoadedProfile(profileData, { silentCallback = false })
     self:MarkDirty()
     return true, nil
 end

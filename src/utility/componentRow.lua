@@ -110,15 +110,17 @@ function componentRow.create(
     local hasSettings = (not hideAcc) and (o.hasSettings == true)
     local showFav = not hideAcc
     local forceStacked = o.stacked == true
+    local disableStack = (o.stacked == false or p.DisableStack == true or p.Inline == true)
     local adaptiveField = o.adaptiveField ~= false
     local fieldScale = o.controlWidthScale or (if hideAcc then style.Layout.SettingsFieldScale else style.Layout.FieldScale)
-    local fieldMinW = o.controlMinWidth or style.Layout.FieldMinWidth
+    local fieldMinW = if disableStack then math.min(o.controlMinWidth or style.Layout.FieldMinWidth, 96) else (o.controlMinWidth or style.Layout.FieldMinWidth)
     local fieldMaxW = o.controlMaxWidth or style.Layout.FieldMaxWidth
-    local padH = style.Layout.RowPadH
-    local padV = style.Layout.RowPadV
+    local padH = if p.Compact == true then 2 else style.Layout.RowPadH
+    local padV = if p.Compact == true then 2 else style.Layout.RowPadV
     local ctrlH = o.controlHeight or 0
-    local minH = math.max(o.minHeight or style.Layout.RowHeight, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
-    local innerMinH = math.max(24, minH - padV * 2, ctrlH)
+    local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
+    local minH = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local innerMinH = math.max(22, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
@@ -133,7 +135,7 @@ function componentRow.create(
     instance.padding(row, padV, padH, padV, padH)
     instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
 
-    if o.hoverSurface ~= false then
+    if o.hoverSurface ~= false and p.HoverSurface ~= false then
         instance.attachRowHover(row, tb, runtime, function() return window._animations end)
     end
 
@@ -157,13 +159,21 @@ function componentRow.create(
         Parent = row,
     }) :: Frame
 
-    -- 1. Fixed Left-Aligned Favorite Star Column (24px hitbox, 12px muted outline -> bright filled when pinned)
+    -- 1. Left-Aligned Favorite Star (hover-revealed on mouse, tap/long-press revealed on touch, always visible when favorited)
     local favBtn: TextButton? = nil
     local favStarOutline: GuiObject? = nil
     local favStarFilled: TextLabel? = nil
     local isFavorited = false
+    local rowHovered = false
+    local touchRevealed = false
+    local touchHideToken = 0
     local repaintFav: ((boolean) -> ())? = nil
     local favColumnW = if showFav then (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap) else 0
+
+    local function isFavVisible(): boolean
+        if not showFav then return false end
+        return isFavorited or rowHovered or touchRevealed
+    end
 
     if showFav then
         favBtn = instance.create("TextButton", {
@@ -175,13 +185,14 @@ function componentRow.create(
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
             Size = UDim2.fromOffset(style.Layout.AccessoryHit, style.Layout.AccessoryHit),
+            Visible = false,
             ZIndex = 5,
             Parent = topRow,
         }) :: TextButton
         instance.corner(favBtn :: TextButton, style.Radii.Accessory)
 
         local favIconPx = style.Layout.FavoriteIcon
-        favStarOutline = icons.create("star", {
+        favStarOutline = icons._render("Accessory", "star", {
             Name = "StarOutline",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -223,11 +234,11 @@ function componentRow.create(
         )
     end
 
-    -- 2. Left Name Container (starts right after fixed Favorite column, truncates with Ellipsis)
+    -- 2. Left Name Container (slides right when Favorite star is visible, truncates with Ellipsis)
     local nameContainer = instance.create("Frame", {
         Name = "NameRegion",
-        Position = UDim2.fromOffset(favColumnW, 0),
-        Size = UDim2.new(1, -favColumnW, 1, 0),
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Parent = topRow,
@@ -239,7 +250,7 @@ function componentRow.create(
         Name = "Label",
         Text = titleText,
         TextColor3 = tb:get("text"),
-        Font = Enum.Font.Gotham,
+        Font = Enum.Font.GothamMedium,
         TextSize = style.Text.ComponentName,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
@@ -250,6 +261,16 @@ function componentRow.create(
         Parent = nameContainer,
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
+    if p.Icon or p.icon then
+        local icon=icons._render("Inline",p.Icon or p.icon,{
+            Name="RowIcon", Position=UDim2.new(0,0,0.5,-7),
+            Size=UDim2.fromOffset(14,14),Parent=nameContainer})
+        if icon then
+            if not icons.isCustomAsset(p.Icon or p.icon) then tb:bind(icon,"ImageColor3","muted") end
+            nameLabel.Position=UDim2.fromOffset(18,0)
+            nameLabel.Size=UDim2.new(1,-18,1,0)
+        end
+    end
 
     -- 3. Right Cluster: [ExtraHeaderBtns | Settings Gear | 8px | ControlSlot]
     local rightCluster = instance.create("Frame", {
@@ -287,7 +308,7 @@ function componentRow.create(
         }) :: TextButton
         instance.corner(gearBtn :: TextButton, style.Radii.Accessory)
 
-        gearIcon = icons.create("settings", {
+        gearIcon = icons._render("Accessory", "settings", {
             Name = "GearIcon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -360,7 +381,7 @@ function componentRow.create(
         lastRightW = rightW
 
         if not forceStacked then
-            local shouldStack = availW < style.Layout.ResponsiveBreakpoint
+            local shouldStack = (not disableStack) and (availW < style.Layout.ResponsiveBreakpoint)
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then
@@ -387,7 +408,7 @@ function componentRow.create(
             end
 
             if not currentlyStacked and adaptiveField then
-                local targetW = math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
+                local targetW = if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
             elseif currentlyStacked and adaptiveField then
@@ -406,8 +427,100 @@ function componentRow.create(
             end
         end
         local gapW = if effRightW > 0 then style.Layout.NameToControlGap else 0
-        local nameW = math.max(0, math.floor(availW - favColumnW - effRightW - gapW))
+        local activeFavW = favColumnW
+        local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
+        nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+    end
+
+    local function syncFavVisibility(animated: boolean)
+        if not showFav or not favBtn then return end
+        local visible = isFavVisible()
+        local fb = favBtn :: TextButton
+        fb.Visible = visible
+        fb.Active = visible
+        pcall(function() fb.Interactable = visible end)
+    end
+
+    if showFav then
+        local stopGesture
+        instance.own(row, function()
+            touchHideToken += 1
+            if stopGesture then stopGesture() end
+        end)
+        instance.own(row, row.MouseEnter:Connect(function()
+            if not instance.isInteractive(row) then return end
+            rowHovered = true
+            syncFavVisibility(true)
+        end))
+        instance.own(row, row.MouseLeave:Connect(function()
+            rowHovered = false
+            syncFavVisibility(true)
+        end))
+
+        -- Mobile / touch support: tap or long-press on row reveals the favorite star for 3.5s
+        local function revealForTouch(durationSec: number)
+            touchRevealed = true
+            touchHideToken += 1
+            local myTok = touchHideToken
+            syncFavVisibility(true)
+            task.delay(durationSec, function()
+                if touchHideToken == myTok and row.Parent then
+                    touchRevealed = false
+                    syncFavVisibility(true)
+                end
+            end)
+        end
+
+        instance.own(row, row.InputBegan:Connect(function(inp: InputObject)
+            if inp.UserInputType ~= Enum.UserInputType.Touch then return end
+            if not instance.isInteractive(row) then return end
+            if stopGesture then stopGesture() end
+            local startPos = Vector2.new(inp.Position.X, inp.Position.Y)
+            local released = false
+            local moved = false
+            local endConn: RBXScriptConnection? = nil
+            local chgConn: RBXScriptConnection? = nil
+            local uis = runtime.UserInputService
+
+            local function cleanupTouch()
+                if endConn then pcall(function() (endConn :: RBXScriptConnection):Disconnect() end); endConn = nil end
+                if chgConn then pcall(function() (chgConn :: RBXScriptConnection):Disconnect() end); chgConn = nil end
+            end
+
+            stopGesture = function()
+                released = true
+                cleanupTouch()
+            end
+            if uis then
+                chgConn = uis.InputChanged:Connect(function(c)
+                    if c == inp then
+                        if (Vector2.new(c.Position.X, c.Position.Y) - startPos).Magnitude > 12 then
+                            moved = true
+                            cleanupTouch()
+                        end
+                    end
+                end)
+                endConn = uis.InputEnded:Connect(function(e)
+                    if e == inp then
+                        released = true
+                        cleanupTouch()
+                        if not moved then
+                            revealForTouch(3.5)
+                        end
+                    end
+                end)
+            else
+                revealForTouch(3.5)
+            end
+
+            task.delay(0.45, function()
+                if not released and not moved and row.Parent then
+                    cleanupTouch()
+                    revealForTouch(4.5)
+                end
+            end)
+        end))
     end
 
     instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
@@ -421,6 +534,7 @@ function componentRow.create(
         isFavorited = (state == true)
         if favStarOutline then favStarOutline.Visible = not isFavorited end
         if favStarFilled then favStarFilled.Visible = isFavorited end
+        syncFavVisibility(true)
         if repaintFav then repaintFav(true) end
     end
 
@@ -473,7 +587,7 @@ function componentRow.create(
             Parent = rightCluster,
         }) :: TextButton
         instance.corner(b, style.Radii.Accessory)
-        local ic = icons.create(iconName, {
+        local ic = icons._render("Accessory", iconName, {
             Name = "Icon",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -488,6 +602,7 @@ function componentRow.create(
     end
 
     recalcLayout()
+    syncFavVisibility(false)
 
     return {
         row = row,

@@ -149,7 +149,7 @@ function componentDescriptor.mountWithBoundary(
     local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps or {})
     local onError = props.OnError or props.onError
     local lazy = props.Lazy == true or props.lazy == true
-    local flag = props.Flag or props.flag
+    local flag = nil :: string?
 
     local spec = if desc.flagSpec then desc.flagSpec(props) else nil
     local reg = nil :: any
@@ -157,7 +157,10 @@ function componentDescriptor.mountWithBoundary(
     reg = placeholderCtx.registry
 
     if spec and reg and typeof(reg.register) == "function" then
+        flag = spec.flag or props.Flag or props.flag
+        spec.flag = flag
         reg:register(spec)
+        logicalScope:add(function() reg:unregister(flag) end)
     end
 
     local state = "Unmounted" -- "Unmounted" | "Mounted" | "Recovering" | "Failed"
@@ -172,6 +175,14 @@ function componentDescriptor.mountWithBoundary(
             pcall(onError, { source = source, message = tostring(msg) })
         end
     end
+
+    local function updateView(value)
+        if currentView and currentView.update then
+            local ok, err = pcall(currentView.update, value)
+            if not ok then reportError("internal", tostring(err)) end
+        end
+    end
+    if flag then logicalScope:add(reg:on(flag, updateView)) end
 
     local function clearPlaceholder()
         if placeholderInst then
@@ -234,8 +245,9 @@ function componentDescriptor.mountWithBoundary(
                 currentViewScope:track("instance", currentView.root)
             end
             state = "Mounted"
-            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.registerGroup) == "function" then
-                ctx.focusNavigator:registerGroup(currentViewScope, currentView.focusables)
+            if flag then updateView(reg:get(flag)) end
+            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.RegisterGroup) == "function" then
+                ctx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
             end
             return true
         end
@@ -258,8 +270,9 @@ function componentDescriptor.mountWithBoundary(
                     currentViewScope:track("instance", currentView.root)
                 end
                 state = "Mounted"
-                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.registerGroup) == "function" then
-                    rCtx.focusNavigator:registerGroup(currentViewScope, currentView.focusables)
+                if flag then updateView(reg:get(flag)) end
+                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.RegisterGroup) == "function" then
+                    rCtx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
                 end
                 return true
             end
@@ -331,6 +344,9 @@ function componentDescriptor.mountWithBoundary(
         end
     end
 
+    if placeholderCtx.parent and placeholderCtx.parent.Destroying then
+        logicalScope:add(placeholderCtx.parent.Destroying:Connect(function() handle:Destroy() end))
+    end
     return handle
 end
 

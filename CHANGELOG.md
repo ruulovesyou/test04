@@ -1,3 +1,48 @@
+# Unreleased
+
+## Component API V2
+
+- Consolidate component variants behind Mode and share factories across tabs, sections, nested pages and containers.
+- Add per-window flag ownership, patch updates, subscriptions, lifecycle cleanup and an inline priority list.
+- Categorize the renderer sources, retain legacy calls and add API.md and an eager component gallery.
+- Integrate the pending icon renderer fix and restore motion and navigation helpers used by the controls.
+
+# SubUI V20.3
+
+## Global motion, compact typography and composable layout upgrades
+
+### Added
+- Added a shared motion policy with interrupt-safe presets and a saved animation toggle across windows, panels, tabs, groups, overlays and notifications.
+- Applied compact semantic typography and role-based icon slots while preserving custom assets and the six built-in themes.
+- Added dynamic group columns, nested tabs and recursive groups with responsive, weighted, constrained and full-width layout options.
+- Added the Dynamic Group Columns and nested layout showcase documentation.
+
+### Changed
+- Rebuilt the standalone distribution and manifest from the reconciled V20.2 baseline.
+
+# SubUI V20.2
+
+## Updates dropdown and release notes
+
+### Fixed
+- Removed stray Markdown emphasis markers from legacy release note text.
+- Kept release history inside the Updates panel with a scrollable menu and edge-aware placement.
+- Added a versioned quick-start loader URL to avoid stale HTTP cache responses.
+
+# SubUI V20.1
+
+## Window geometry rebuild
+
+### Changed
+- Set the main window radius to 16px and the default titlebar and sidebar to `#121212`.
+- Added a `#191919` workspace surface with a 28px curve only at the titlebar/sidebar junction.
+- Matched the search bar to the workspace color in each built-in theme.
+- Moved the 22×22px, 2px resize indicator 5px outside the bottom-right window corner with a 14px curve. The grip remains attached during window movement and resizing.
+
+# SubUI V20.0 recovery
+
+Recovered from V19.1 with subsystem commits. Repaired focus routing, panel ownership, restore positioning, config flushes, silent refreshes and resource disposal. Added the [41 requested upgrades](Features.md), a self-contained reading desk and reproducible source and distribution hashes. Four live checks remain unverified.
+
 # Changelog
 
 ## SubUI V19.1 — SecureMode V3.0 (Zero Trust) & Review Remediation

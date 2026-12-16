@@ -135,12 +135,20 @@ end
 local adaptiveFpsEnabled = true
 local smoothedFps = 60
 
-do
+local sampler
+local owners = 0
+function runtime.trackWindow(scope: any)
+    owners += 1
+    scope:add(function()
+        owners -= 1
+        if owners == 0 and sampler then sampler:Disconnect(); sampler = nil end
+    end)
+    if sampler then return end
     local rs = runtime.RunService
     local sig = if rs then ((rs :: any).RenderStepped or (rs :: any).Heartbeat) else nil
     if sig and typeof((sig :: any).Connect) == "function" then
         pcall(function()
-            (sig :: any):Connect(function(dt: number)
+            sampler = (sig :: any):Connect(function(dt: number)
                 if typeof(dt) == "number" and dt > 0.001 and dt < 0.25 then
                     local instFps = math.clamp(1 / dt, 20, 120)
                     smoothedFps = smoothedFps * 0.9 + instFps * 0.1
@@ -148,6 +156,12 @@ do
             end)
         end)
     end
+end
+
+function runtime.focusedBox()
+    local uis = runtime.UserInputService
+    if uis and uis.GetFocusedTextBox then return uis:GetFocusedTextBox() end
+    return nil
 end
 
 function runtime.setAdaptiveFPS(enabled: boolean)
@@ -210,12 +224,31 @@ end
 
 runtime.makeTweenInfo = makeTweenInfo
 
+-- Motion hooks shared by the existing press, indicator and disclosure renderers.
+local observers = {}
+local motionEnabled = true
+function runtime._motionEnabled() return motionEnabled end
+function runtime._observeMotion(fn)
+    observers[fn]=true
+    return function() observers[fn]=nil end
+end
+function runtime._setMotion(value)
+    motionEnabled=value
+    for fn in pairs(observers) do pcall(fn,value) end
+end
+function runtime._afterMotion(owner,duration,finish)
+    if not motionEnabled or duration<=0 then finish() return end
+    task.delay(duration,function() if owner.Parent then finish() end end)
+end
+
 runtime.Presets = {
-    Glide = makeTweenInfo(0.12, "Quad", "Out"),
-    Fast = makeTweenInfo(0.12, "Quad", "Out"),
-    Toggle = makeTweenInfo(0.14, "Quad", "Out"),
-    Spring = makeTweenInfo(0.16, "Quint", "Out"),
-    Smooth = makeTweenInfo(0.18, "Quad", "Out"),
+    Button = makeTweenInfo(0.16,"Quad","Out"),
+    Slider = makeTweenInfo(0.10,"Quad","Out"),
+    Glide = makeTweenInfo(0.24, "Quad", "Out"),
+    Fast = makeTweenInfo(0.24, "Quad", "Out"),
+    Toggle = makeTweenInfo(0.24, "Quad", "Out"),
+    Spring = makeTweenInfo(0.24, "Quint", "Out"),
+    Smooth = makeTweenInfo(0.24, "Quad", "Out"),
     Component = makeTweenInfo(0.24, "Exponential", "Out"),
     Dropdown = makeTweenInfo(0.24, "Sine", "InOut"),
     Tooltip = makeTweenInfo(0.44, "Exponential", "Out"),
@@ -354,19 +387,133 @@ function runtime.tween(
     return tw
 end
 
+function runtime.motionBudget(window: any?)
+    local degraded = false
+    local highCount = 0
+    local lowCount = 0
+    local avgDt = 1 / 60
+
+    local function sampleFrame(dt: number)
+        if typeof(dt) ~= "number" or dt <= 0 or dt ~= dt then
+            return
+        end
+        avgDt = avgDt * 0.8 + dt * 0.2
+        smoothedFps = math.clamp(1 / math.max(0.004, avgDt), 20, 120)
+        if not degraded then
+            if avgDt > 0.028 then
+                highCount += 1
+                if highCount >= 5 then
+                    degraded = true
+                    highCount = 0
+                    lowCount = 0
+                end
+            else
+                highCount = 0
+            end
+        else
+            if avgDt < 0.018 then
+                lowCount += 1
+                if lowCount >= 10 then
+                    degraded = false
+                    lowCount = 0
+                    highCount = 0
+                end
+            else
+                lowCount = 0
+            end
+        end
+    end
+
+    local function allowDecorative(): boolean
+        if window and window._animations == false then
+            return false
+        end
+        return not degraded
+    end
+
+    return {
+        sampleFrame = sampleFrame,
+        allowDecorative = allowDecorative,
+        isDegraded = function(): boolean
+            return degraded
+        end,
+    }
+end
+
+function runtime.checkPresentationCapability(kind: string): (boolean, string?)
+    if kind == "image" then
+        return true, nil
+    elseif kind == "clipboard" then
+        local fn = (setclipboard or toclipboard)
+        if typeof(fn) == "function" then
+            return true, nil
+        end
+        return false, "clipboard_unavailable"
+    elseif kind == "gamepadSink" then
+        local cas = safeGetService("ContextActionService")
+        if cas and typeof((cas :: any).BindActionAtPriority) == "function" then
+            return true, nil
+        end
+        return false, "context_action_service_unavailable"
+    elseif kind == "textBounds" then
+        local ts = runtime.TextService or safeGetService("TextService")
+        if ts and typeof((ts :: any).GetTextSize) == "function" then
+            return true, nil
+        end
+        return false, "text_service_unavailable"
+    end
+    return false, "unknown_capability"
+end
+
 -- Coalesces high-frequency pointer updates (e.g. 1000Hz mice) to at most once per render frame
-function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
+function runtime.frameThrottle(
+    fn: (...any) -> (),
+    opts: { scope: any?, flushOnCancel: boolean? }?
+): ((...any) -> (), { flush: () -> (), cancel: () -> () })
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
     if not stepSignal then
-        return fn
+        local noopCtrl = { flush = function() end, cancel = function() end }
+        return fn, noopCtrl
     end
 
     local scheduled = false
     local latestArgs: { any } = {}
     local argCount = 0
+    local activeConn: RBXScriptConnection? = nil
 
-    return function(...: any)
+    local function flush()
+        if not scheduled then
+            return
+        end
+        scheduled = false
+        if activeConn then
+            pcall(function() activeConn:Disconnect() end)
+            activeConn = nil
+        end
+        fn(table.unpack(latestArgs, 1, argCount))
+    end
+
+    local function cancel()
+        if not scheduled then
+            return
+        end
+        if opts and opts.flushOnCancel then
+            flush()
+            return
+        end
+        scheduled = false
+        if activeConn then
+            pcall(function() activeConn:Disconnect() end)
+            activeConn = nil
+        end
+    end
+
+    if opts and opts.scope and typeof(opts.scope.add) == "function" then
+        opts.scope:add(cancel)
+    end
+
+    local throttled = function(...: any)
         argCount = select("#", ...)
         for i = 1, argCount do
             latestArgs[i] = select(i, ...)
@@ -375,13 +522,17 @@ function runtime.frameThrottle(fn: (...any) -> ()): (...any) -> ()
             return
         end
         scheduled = true
-        local conn: RBXScriptConnection
-        conn = stepSignal:Connect(function()
-            conn:Disconnect()
+        activeConn = stepSignal:Connect(function()
+            if activeConn then
+                pcall(function() activeConn:Disconnect() end)
+                activeConn = nil
+            end
             scheduled = false
             fn(table.unpack(latestArgs, 1, argCount))
         end)
     end
+
+    return throttled, { flush = flush, cancel = cancel }
 end
 
 return runtime

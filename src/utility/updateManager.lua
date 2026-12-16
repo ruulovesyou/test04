@@ -17,6 +17,9 @@ updateManager.DEFAULT_URL = "https://raw.githubusercontent.com/ruulovesyou/test0
 updateManager.CACHE_PATH = "SubUI/liveupdate_cache.json"
 updateManager.MAX_PAYLOAD_BYTES = 65536
 updateManager.DEFAULT_TIMEOUT_SEC = 8
+updateManager.STRUCTURED_CACHE_PATH = "SubUI/updates_feed.json"
+updateManager.DEFAULT_CACHE_LIFETIME = 900
+updateManager.DEFAULT_STRUCTURED_URL = "https://raw.githubusercontent.com/ruulovesyou/test04/main/updates.json"
 
 export type UpdateStatus =
     "Checking for updates..."
@@ -53,6 +56,13 @@ local _requestToken = 0
 local _initialized = false
 local _customFetcher: ((string) -> string)? = nil
 local _customUrl: string? = nil
+local _structuredUrl: string? = updateManager.DEFAULT_STRUCTURED_URL
+local _structuredCacheUntil = 0
+local _structuredToken = 0
+local _structuredReleases: { any } = {}
+local _structuredLatest: string? = nil
+local _structuredChanged = signal.new()
+local _seenVersions: { [string]: boolean } = {}
 
 local _state: UpdateState = {
     status = "Checking for updates...",
@@ -409,6 +419,129 @@ function updateManager.setUrl(url: string?)
     _customUrl = url
 end
 
+local function sanitizeFeed(data: any): ({ any }?, string?, string?)
+    if typeof(data) ~= "table" or typeof(data.Releases) ~= "table" then return nil, nil, "invalid_releases" end
+    local releases, seen = {}, {}
+    for _, raw in ipairs(data.Releases) do
+        if typeof(raw) == "table" and typeof(raw.Version) == "string" and raw.Version ~= "" and not seen[raw.Version] then
+            seen[raw.Version] = true
+            local changes = {}
+            if typeof(raw.Changes) == "table" then
+                local changeSeen = {}
+                for _, change in ipairs(raw.Changes) do
+                    if typeof(change) == "table" and typeof(change.Title) == "string" and change.Title ~= "" then
+                        local kind = tostring(change.Type or "Added")
+                        if kind ~= "Added" and kind ~= "Improved" and kind ~= "Fixed" and kind ~= "Breaking" then kind = "Added" end
+                        local scope = tostring(change.Scope or "Library")
+                        if scope ~= "Library" and scope ~= "Games" and scope ~= "API" then scope = "Library" end
+                        local placeIds = {}
+                        if typeof(change.PlaceIds) == "table" then
+                            for _, id in ipairs(change.PlaceIds) do local n = tonumber(id); if n then table.insert(placeIds, n) end end
+                        end
+                        local key = kind .. "|" .. scope .. "|" .. change.Title
+                        if not changeSeen[key] then
+                            changeSeen[key] = true
+                            table.insert(changes, { Type = kind, Scope = scope, Title = change.Title, Description = tostring(change.Description or ""), PlaceIds = placeIds })
+                        end
+                    end
+                end
+            end
+            table.insert(releases, { Version = raw.Version, Date = tostring(raw.Date or ""), Summary = tostring(raw.Summary or ""), Changes = changes })
+        end
+    end
+    table.sort(releases, function(a, b)
+        local cmp = updateManager.compareVersions(a.Version, b.Version)
+        return if cmp == nil then a.Version > b.Version else cmp > 0
+    end)
+    if #releases == 0 then return nil, nil, "empty_releases" end
+    local latest = if typeof(data.Latest) == "string" and seen[data.Latest] then data.Latest else releases[1].Version
+    return releases, latest, nil
+end
+
+function updateManager.getStructuredUpdates(): any
+    local out = { Latest = _structuredLatest, Releases = {} }
+    for _, rel in ipairs(_structuredReleases) do
+        local copy = { Version = rel.Version, Date = rel.Date, Summary = rel.Summary, Changes = {} }
+        for _, ch in ipairs(rel.Changes) do table.insert(copy.Changes, { Type = ch.Type, Scope = ch.Scope, Title = ch.Title, Description = ch.Description, PlaceIds = table.clone(ch.PlaceIds) }) end
+        table.insert(out.Releases, copy)
+    end
+    return out
+end
+
+function updateManager.setStructuredUpdates(data: any)
+    local releases, latest = sanitizeFeed(data)
+    if not releases then return false end
+    _structuredReleases, _structuredLatest = releases, latest
+    _structuredCacheUntil = os.time() + updateManager.DEFAULT_CACHE_LIFETIME
+    _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    return true
+end
+
+function updateManager.setStructuredUrl(url: string?, cacheLifetime: number?)
+    _structuredUrl = if typeof(url) == "string" and url ~= "" then url else updateManager.DEFAULT_STRUCTURED_URL
+    updateManager.DEFAULT_CACHE_LIFETIME = math.max(0, tonumber(cacheLifetime) or updateManager.DEFAULT_CACHE_LIFETIME)
+end
+
+function updateManager.onStructuredChanged(fn: (any) -> ()): any return _structuredChanged:Connect(fn) end
+
+local function loadStructuredCache(): boolean
+    local http = security.getService("HttpService")
+    local adapter = storage.resolve(nil)
+    if not http or not adapter or not adapter:exists(updateManager.STRUCTURED_CACHE_PATH) then return false end
+    local okRead, raw = adapter:read(updateManager.STRUCTURED_CACHE_PATH)
+    if not okRead or typeof(raw) ~= "string" then return false end
+    local okDecode, data = pcall(function() return (http :: any):JSONDecode(raw) end)
+    if not okDecode then return false end
+    local releases, latest = sanitizeFeed(data)
+    if not releases then return false end
+    _structuredReleases, _structuredLatest = releases, latest
+    _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    return true
+end
+
+function updateManager.refreshStructured(opts: { force: boolean?, url: string? }?): boolean
+    local o = opts or {}
+    local url = o.url or _structuredUrl
+    if not url then return false end
+    if not o.force and os.time() < _structuredCacheUntil then return false end
+    _structuredToken += 1
+    local token = _structuredToken
+    task.spawn(function()
+        local okFetch, response = networkGuardian.fetch(url, defaultHttpFetch, 1, { requireRedirectVerification = (_customFetcher == nil) })
+        if token ~= _structuredToken or not okFetch then return end
+        local http = security.getService("HttpService")
+        if not http or typeof((http :: any).JSONDecode) ~= "function" then return end
+        local okDecode, data = pcall(function() return (http :: any):JSONDecode(response) end)
+        if not okDecode then return end
+        local releases, latest = sanitizeFeed(data)
+        if not releases or token ~= _structuredToken then return end
+        _structuredReleases, _structuredLatest = releases, latest
+        _structuredCacheUntil = os.time() + updateManager.DEFAULT_CACHE_LIFETIME
+        local adapter = storage.resolve(nil)
+        if adapter then
+            pcall(function() adapter:write(updateManager.STRUCTURED_CACHE_PATH, (http :: any):JSONEncode({ Latest = latest, Releases = releases })) end)
+        end
+        _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    end)
+    return true
+end
+
+function updateManager.getReadState(): { [string]: boolean } return table.clone(_seenVersions) end
+function updateManager.setReadState(state: any)
+    _seenVersions = {}
+    if typeof(state) == "table" then
+        for version, value in pairs(state) do
+            if typeof(version) == "string" and value == true then _seenVersions[version] = true end
+        end
+    end
+end
+function updateManager.isRead(version: string): boolean return _seenVersions[version] == true end
+function updateManager.markRead(version: string): boolean
+    if _seenVersions[version] then return false end
+    _seenVersions[version] = true
+    return true
+end
+
 function updateManager.getState(): UpdateState
     return deepClone(_state)
 end
@@ -521,6 +654,7 @@ function updateManager.init(localVersion: string?)
     end
     _initialized = true
     loadCache()
+    loadStructuredCache()
     updateManager.checkUpdates({ force = false })
 end
 
@@ -529,6 +663,11 @@ function updateManager._resetForTest(localVersion: string?)
     _inFlight = false
     _requestToken += 1
     _initialized = false
+    _structuredToken += 1
+    _structuredCacheUntil = 0
+    _structuredReleases = {}
+    _structuredLatest = nil
+    _seenVersions = {}
     _state = {
         status = "Checking for updates...",
         localVersion = localVersion or "19.0",

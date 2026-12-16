@@ -1,0 +1,785 @@
+{
+  "exampleSha256": "ecfe19f331aba5822d252f3f300b418b901a9bb1975134ebf0ce3c60175f1491",
+  "showcaseSha256": "b8ef8fa27633a7776f3fcfdc36c7d1b8a164be32d52655943ee1ea54570aef42",
+  "version": "20.3",
+  "bundleSha256": "71457e0e6fd036fd8b8e41610d4f2a4289db74dc3f48980371354aeae7b2dab9",
+  "modules": [
+    {
+      "id": "src/api/compatibility",
+      "sha256": "81b3c0c8009bc62dec8da008b69eeecbfb00f434090855bde7f724b15bac0a16",
+      "requires": []
+    },
+    {
+      "id": "src/api/factory",
+      "sha256": "e3b045767f96eccc7ad9664a43d0ec38dc72da96fb1ee38df317dd5f98b4f6f7",
+      "requires": [
+        "src/api/compatibility",
+        "src/api/handle",
+        "src/api/schemas"
+      ]
+    },
+    {
+      "id": "src/api/handle",
+      "sha256": "2713b95548604bae459080e7c1b702e37b10fb8c9e16cae8ea9297b3c849b78e",
+      "requires": [
+        "src/api/schemas",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/signal"
+      ]
+    },
+    {
+      "id": "src/api/schemas",
+      "sha256": "cc96a3b1c639914899018be22513c23ab2050bfc368d19a61b7c1a7f2d6d91f9",
+      "requires": []
+    },
+    {
+      "id": "src/components/actions/button",
+      "sha256": "9232d881248e0e2452db876ecc4367491fb69ce12345c2ab39cf976b98fe9c10",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/display/console",
+      "sha256": "94013ee91f11c0771ab5672b5245c1feab9dc4c7d1ab9105c8df082478ed6f1d",
+      "requires": [
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/display/display",
+      "sha256": "97a96529e2322d2fbb894a16bb828a91d876561a6ff155684385badd1d7dfd55",
+      "requires": [
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/display/imageViewer",
+      "sha256": "788d71e4a1d763ac30e1f330dc5e501336f49a040c7b651f0732ff65de680810",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/display/paragraph",
+      "sha256": "3e1fb28d444839043ac88314abb7294fd87daf7da17a75e38f87f52b5ce2b722",
+      "requires": [
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/display/reviewTools",
+      "sha256": "b5a5a7a79388fa24386666b6124b324e612c95be90cc9fde4895185a45aefe58",
+      "requires": [
+        "src/utility/instance"
+      ]
+    },
+    {
+      "id": "src/components/feedback/notification",
+      "sha256": "804934119178e196072d27e71c81245d57f9aba8f85317f48425414250f06160",
+      "requires": [
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/lifecycle",
+        "src/utility/runtime",
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/components/feedback/popover",
+      "sha256": "80031d5f4067b71650eb331061975058c941e0824f842b125d2477dcfd32d2c7",
+      "requires": [
+        "src/components/settings/settingsModal",
+        "src/components/settings/updatesModal",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/motionEngine",
+        "src/utility/positionEngine",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/feedback/tooltip",
+      "sha256": "3e1c7055b0e455bdb53dab4297bea0294a5f113adc58a6bca6eabf8991e382c5",
+      "requires": [
+        "src/utility/componentStyle",
+        "src/utility/instance",
+        "src/utility/lifecycle",
+        "src/utility/motionEngine",
+        "src/utility/positionEngine",
+        "src/utility/runtime",
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/components/inputs/autocomplete",
+      "sha256": "f6018c0db313d5b5e1cfe65deb18f20ebe754bcf63da8c577add973d3475cc3c",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/inputs/colorpicker",
+      "sha256": "3ae7fc2b93ca7de0a5e54c954342b6a172c9f0de6c2be0a2e573221303fef7e6",
+      "requires": [
+        "src/components/selection/dropdown",
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/inputs/input",
+      "sha256": "61eaf33516ddd945887a66e3a4f21d8a4eb25b9c790fb39fc8b0a700fda82ef6",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style",
+        "src/utility/units"
+      ]
+    },
+    {
+      "id": "src/components/inputs/keybind",
+      "sha256": "b825d64727481f0547c88b358386e696a1a9b604b1580ec93e0b0f896473061b",
+      "requires": [
+        "src/components/selection/dropdown",
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/inputs/tagInput",
+      "sha256": "1a37b703deea2480b687d79d7eb86ce809f0787ec53bba1cc10ff91763bd1452",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/layout/container",
+      "sha256": "1cbf0949224e68022ac440b1454306fabcf663907b1ab500105ecc835f4a7d05",
+      "requires": [
+        "src/utility/instance",
+        "src/utility/layoutEngine"
+      ]
+    },
+    {
+      "id": "src/components/layout/group",
+      "sha256": "045ea8941a9fde6f6e108031c55ecca6f62014ffa5fb113ce9e888d98a3ce21d",
+      "requires": [
+        "src/api/factory",
+        "src/components/actions/button",
+        "src/components/display/console",
+        "src/components/display/display",
+        "src/components/display/imageViewer",
+        "src/components/display/paragraph",
+        "src/components/display/reviewTools",
+        "src/components/inputs/autocomplete",
+        "src/components/inputs/colorpicker",
+        "src/components/inputs/input",
+        "src/components/inputs/keybind",
+        "src/components/inputs/tagInput",
+        "src/components/layout/container",
+        "src/components/numeric/dualSlider",
+        "src/components/numeric/slider",
+        "src/components/selection/checkbox",
+        "src/components/selection/checkboxGroup",
+        "src/components/selection/dropdown",
+        "src/components/selection/radioGroup",
+        "src/components/selection/segmented",
+        "src/components/selection/toggle",
+        "src/utility/componentDescriptor",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/lifecycle",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/navigation/favoritesView",
+      "sha256": "12f68396b20bee3911d9a3157ffb4b7908e04f504436f02bbfe3fa8865fc5343",
+      "requires": [
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/navigation/searchPortal",
+      "sha256": "829b578439511cec236972c3041546ef752cab8288994cf96da6e7c6bd6d9dec",
+      "requires": [
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/positionEngine",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/navigation/tab",
+      "sha256": "986bbaff48ca2478e87d65b6315fd57888ca1c9362256a3ed4aa94f8a633a453",
+      "requires": [
+        "src/api/compatibility",
+        "src/components/layout/group",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/layoutEngine",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/navigation/window",
+      "sha256": "07e43440f921a1a7a225a7aa5f39da77832e515dea3fab2b1506e1199e15f207",
+      "requires": [
+        "src/components/feedback/notification",
+        "src/components/feedback/popover",
+        "src/components/feedback/tooltip",
+        "src/components/navigation/favoritesView",
+        "src/components/navigation/searchPortal",
+        "src/components/navigation/tab",
+        "src/components/settings/themeStudio",
+        "src/themes",
+        "src/themes/color",
+        "src/utility/componentStyle",
+        "src/utility/configManager",
+        "src/utility/drag",
+        "src/utility/focusNavigator",
+        "src/utility/icons",
+        "src/utility/inputModality",
+        "src/utility/instance",
+        "src/utility/lifecycle",
+        "src/utility/panelManager",
+        "src/utility/positionEngine",
+        "src/utility/registry",
+        "src/utility/runtime",
+        "src/utility/security",
+        "src/utility/signal",
+        "src/utility/style",
+        "src/utility/themeBinder",
+        "src/utility/uiDiagnostics"
+      ]
+    },
+    {
+      "id": "src/components/numeric/dualSlider",
+      "sha256": "d6dc59cbf42136282eeac15564529df55a1c4fa4a929088a7e9c4c938de68ed6",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/numeric/slider",
+      "sha256": "b82a2fe84aee48770a4cc3454e64fafa1599d67d8cfca2e180bafdd9dc262f7d",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style",
+        "src/utility/units"
+      ]
+    },
+    {
+      "id": "src/components/selection/checkbox",
+      "sha256": "5a9dd3c839618b1fa29a1d43c0669bc78b657dc4db32e610555937fb0a7b2b58",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/selection/checkboxGroup",
+      "sha256": "b9e3a235c175f6387963f037a84dd8dc4a712e50edca6ba383de9ff6a1a6fd06",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/selection/dropdown",
+      "sha256": "61ea8d8859207e2b4590aa9aa41e006b08794d4d1916d3f02f70eb153664ba2f",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/selection/radioGroup",
+      "sha256": "e53d2f7d07774b86da7700c58f89fcf3c3142807d73e933196a064304a3a824a",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/selection/segmented",
+      "sha256": "dfc960e61ff5e07dbbaf56eea76aefd5ccf0d52dea375d73a6354625a4b2a6ef",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/selection/toggle",
+      "sha256": "c362077a7559223091f05ec845d7d498814dbab4f092502d7cccf04749a024dd",
+      "requires": [
+        "src/components/settings/componentSettings",
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/settings/componentSettings",
+      "sha256": "0ce89896d67d81603014258a4c890a1d3f7952434695fff55b32e20c53c08f0c",
+      "requires": [
+        "src/components/actions/button",
+        "src/components/inputs/colorpicker",
+        "src/components/inputs/input",
+        "src/components/inputs/keybind",
+        "src/components/numeric/slider",
+        "src/components/selection/checkbox",
+        "src/components/selection/dropdown",
+        "src/components/selection/segmented",
+        "src/components/selection/toggle",
+        "src/utility/componentStyle",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/components/settings/settingsModal",
+      "sha256": "2313826ea269681053a84a6255a264e7942811c918390dda23182b370f8343b6",
+      "requires": [
+        "src/themes",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/components/settings/themeStudio",
+      "sha256": "c6ee2485128462ffd259a75689f597e77303d6d6a1634d313d78abfe9b14ab2e",
+      "requires": [
+        "src/themes/color",
+        "src/utility/themeTools"
+      ]
+    },
+    {
+      "id": "src/components/settings/updatesModal",
+      "sha256": "733c977f350beb055ed6c88537afa72ec1097a4f22c36e954c74c1b87810ccce",
+      "requires": [
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/updateManager"
+      ]
+    },
+    {
+      "id": "src",
+      "sha256": "d12660c1cc556848274e98eeacbbe43a3ff28601051b7309e0f33afcc91294db",
+      "requires": [
+        "src/api/schemas",
+        "src/components/actions/button",
+        "src/components/display/console",
+        "src/components/display/display",
+        "src/components/display/paragraph",
+        "src/components/feedback/notification",
+        "src/components/feedback/popover",
+        "src/components/feedback/tooltip",
+        "src/components/inputs/colorpicker",
+        "src/components/inputs/input",
+        "src/components/inputs/keybind",
+        "src/components/layout/group",
+        "src/components/navigation/tab",
+        "src/components/navigation/window",
+        "src/components/numeric/dualSlider",
+        "src/components/numeric/slider",
+        "src/components/selection/checkbox",
+        "src/components/selection/dropdown",
+        "src/components/selection/segmented",
+        "src/components/selection/toggle",
+        "src/themes",
+        "src/utility",
+        "src/utility/componentDescriptor"
+      ]
+    },
+    {
+      "id": "src/themes/color",
+      "sha256": "58f7bc189df8ba6fcbb14e7147facc00add208b535d9f3c278238c3aaa25bb3a",
+      "requires": []
+    },
+    {
+      "id": "src/themes/graphite",
+      "sha256": "324a2d1b6653eb8133dd28c719a8fe418a0b9b114d07a6b0aad45a3d400f9086",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/themes",
+      "sha256": "b6e85fa3ba20765fac9ef0b95796584ff8afaa96ef90773ed4f725e234f77605",
+      "requires": [
+        "src/themes/graphite",
+        "src/themes/midnight",
+        "src/themes/obsidian",
+        "src/themes/original",
+        "src/themes/porcelain",
+        "src/themes/titanium"
+      ]
+    },
+    {
+      "id": "src/themes/midnight",
+      "sha256": "835c10e84f1363adfb91341fdf1ab97a6bc4887113c0d89efeafa1e237e518bb",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/themes/obsidian",
+      "sha256": "de15ae6fb87d80fc0859aed3a613e7c49dd1dd81184cdb8d2570477890a7c936",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/themes/original",
+      "sha256": "a0870c68dec41cf8f00e036f8a60e53a2880dbf636e2060c7b54f4c2bae6b3e9",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/themes/porcelain",
+      "sha256": "9505e95730f46b281412974e91b87621ccd5c65d8ba01c89b8307ae038473ddd",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/themes/titanium",
+      "sha256": "febec061c33680a38b3153da11da568a134c21166fdf30ca7ea98f17a3c44323",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/utility/componentDescriptor",
+      "sha256": "a5deb4f83d18e74a161893a5ee8717644f8c35fe0a87eaa46985b189252dc74f",
+      "requires": [
+        "src/utility/instance"
+      ]
+    },
+    {
+      "id": "src/utility/componentRow",
+      "sha256": "d3eee8697387a598962fe3aa6dacd37e1318fc6bb1cb474611a2fcb9add2e33f",
+      "requires": [
+        "src/utility/componentStyle",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/style"
+      ]
+    },
+    {
+      "id": "src/utility/componentStyle",
+      "sha256": "371131765031a69ec027bd1080e1cd73b1d95d100e4cfdd3ea61c16dc67c08c6",
+      "requires": [
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/utility/configManager",
+      "sha256": "d1b1bed8f5779c26fd60bfbe03964e9ae98f4d513afced3ac85f6af451a3ccf3",
+      "requires": [
+        "src/themes",
+        "src/utility/runtime",
+        "src/utility/storage",
+        "src/utility/storageGuardian"
+      ]
+    },
+    {
+      "id": "src/utility/drag",
+      "sha256": "edc7cc664f0fcfe24dce15cba18f36477350e3bde8706840a7b655aa6a48333a",
+      "requires": [
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/utility/focusNavigator",
+      "sha256": "e8d1de1954b83f38f3b6c30553d676686ceb8e35d239593d838eb27f416b0cae",
+      "requires": [
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/utility/icons",
+      "sha256": "f2f16b14fcb71ad4b438fd2a32fc7fdfb3cb5a6d35d8519158c7d076dc113fad",
+      "requires": [
+        "src/utility/instance",
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/utility",
+      "sha256": "24da3cd64b058ed49669e1c557df962d0241b14f02d39e44e37cbe14d0fe460c",
+      "requires": [
+        "src/utility/componentRow",
+        "src/utility/componentStyle",
+        "src/utility/configManager",
+        "src/utility/drag",
+        "src/utility/icons",
+        "src/utility/instance",
+        "src/utility/integrityEngine",
+        "src/utility/lifecycle",
+        "src/utility/motionEngine",
+        "src/utility/networkGuardian",
+        "src/utility/positionEngine",
+        "src/utility/registry",
+        "src/utility/runtime",
+        "src/utility/security",
+        "src/utility/signal",
+        "src/utility/storage",
+        "src/utility/storageGuardian",
+        "src/utility/style",
+        "src/utility/themeBinder",
+        "src/utility/trustEngine",
+        "src/utility/updateManager"
+      ]
+    },
+    {
+      "id": "src/utility/inputModality",
+      "sha256": "c8ca135a9775729ea63a7d5cc87572428e065c963c80913348d143f497a584fe",
+      "requires": [
+        "src/utility/runtime",
+        "src/utility/signal"
+      ]
+    },
+    {
+      "id": "src/utility/instance",
+      "sha256": "3d23adf8a6e875f94cc9cca97e24245e007af949633e4680cb775e3d08109443",
+      "requires": [
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/utility/integrityEngine",
+      "sha256": "6b947f5bac8514f202eec0dff6d9f58a579779dc36ae315703d7b78fdcce3d86",
+      "requires": [
+        "src/utility/trustEngine"
+      ]
+    },
+    {
+      "id": "src/utility/layoutEngine",
+      "sha256": "c87f7f8530a21593af45aaa80fb8b59511acb2f1b19451cc0ae47fa5cc884b0e",
+      "requires": [
+        "src/utility/instance"
+      ]
+    },
+    {
+      "id": "src/utility/lifecycle",
+      "sha256": "29b9d3db7011e11bdb5c10260a081c3cc15fbe5d3327b3f27f52e74d2eb02556",
+      "requires": [
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/utility/motionEngine",
+      "sha256": "caf1439d5d0bb05c6575033f4ac02108657f214daf6b0692de31f5c7b724a493",
+      "requires": [
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/utility/networkGuardian",
+      "sha256": "01bc4e93b0cf356af803f82496a67b0ee144d2221913d3a3126d70c715fc2eb3",
+      "requires": [
+        "src/utility/trustEngine"
+      ]
+    },
+    {
+      "id": "src/utility/panelManager",
+      "sha256": "c75f605e6b93414bc38ccec317503eea04a93652a801f36c5a1a3bacaa7bf7f7",
+      "requires": [
+        "src/utility/drag",
+        "src/utility/instance",
+        "src/utility/runtime",
+        "src/utility/storage"
+      ]
+    },
+    {
+      "id": "src/utility/positionEngine",
+      "sha256": "8e68661397257a71a51a3876c016cf7e7dcc3401b03cf53c07d0cfb0ee3a2d7b",
+      "requires": [
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/utility/registry",
+      "sha256": "1ee1a8e4ac7d096047dd1a9d15c82916048afcbbf462e1e195845e746603c29f",
+      "requires": [
+        "src/utility/runtime",
+        "src/utility/signal"
+      ]
+    },
+    {
+      "id": "src/utility/runtime",
+      "sha256": "fe9251d019472b3d34ac0b1c6e88f60c4910bda2b46100ed0e0821e73729e3a5",
+      "requires": [
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/utility/security",
+      "sha256": "9884806fdceda49c6ca4287d63f8b6f736f80a27fa761b789e524120f7b2a997",
+      "requires": [
+        "src/utility/integrityEngine",
+        "src/utility/networkGuardian",
+        "src/utility/storageGuardian",
+        "src/utility/trustEngine"
+      ]
+    },
+    {
+      "id": "src/utility/signal",
+      "sha256": "f9e40dfc476bd9316da1107959cd200d91bd77f8e30663d3a00a989470a88a70",
+      "requires": [
+        "src/utility/security"
+      ]
+    },
+    {
+      "id": "src/utility/storage",
+      "sha256": "657e4510fdd1e76bc6e77dac6cac567aa4426e86be3a7fe855ede0a090b87493",
+      "requires": [
+        "src/utility/storageGuardian"
+      ]
+    },
+    {
+      "id": "src/utility/storageGuardian",
+      "sha256": "1b751c562f4e7797e12686ae07857c50535235d5b70bc9cbe1bd8e3b70405eea",
+      "requires": [
+        "src/utility/trustEngine"
+      ]
+    },
+    {
+      "id": "src/utility/style",
+      "sha256": "74f350c7d9e6a7f3ec42a9cdd880141279d06928acdba4deb895b0c6d9756904",
+      "requires": [
+        "src/themes/color"
+      ]
+    },
+    {
+      "id": "src/utility/themeBinder",
+      "sha256": "1881a8d3ac4b188225e5d13898af9b305a8de97fa760e1f7ddff46b1c9e2285a",
+      "requires": [
+        "src/utility/runtime"
+      ]
+    },
+    {
+      "id": "src/utility/themeTools",
+      "sha256": "5183c3f181d5e2cb809e887a8a77d4ead24b74fc918335980112b460efe760d9",
+      "requires": []
+    },
+    {
+      "id": "src/utility/trustEngine",
+      "sha256": "898cc87a126ca292b7aa80c2c663e7a5b87ed39bdd6790c80c2e67f16e1ae35a",
+      "requires": []
+    },
+    {
+      "id": "src/utility/uiDiagnostics",
+      "sha256": "9eefac0a6f24d27b7c0caa96da51ae8f7cb0438072aadc8ccb62cd6e7f729f4c",
+      "requires": [
+        "src/utility/runtime",
+        "src/utility/storage",
+        "src/utility/storageGuardian",
+        "src/utility/themeTools",
+        "src/utility/trustEngine"
+      ]
+    },
+    {
+      "id": "src/utility/units",
+      "sha256": "d1e90c919ca5199e55c70587010314c363511d3aa772b7d5bd9d3ac22be91286",
+      "requires": []
+    },
+    {
+      "id": "src/utility/updateManager",
+      "sha256": "d45ce2acdf483e059b1f14175398f1c9140297b94eb0112de6744e2dac4f80ea",
+      "requires": [
+        "src/utility/integrityEngine",
+        "src/utility/networkGuardian",
+        "src/utility/runtime",
+        "src/utility/security",
+        "src/utility/signal",
+        "src/utility/storage"
+      ]
+    }
+  ]
+}

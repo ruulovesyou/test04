@@ -1948,15 +1948,74 @@ local function normalizeName(name: string): string
 end
 
 local icons = {}
+local ROLE_SIZES = {
+    chevron = 12,
+    close = 12,
+    accessory = 14,
+    inlineaction = 14,
+    standard = 16,
+    prominent = 20,
+    notification = 24,
+    notificationaction = 15,
+}
+
+function icons.roleSize(role: string?): number?
+    if typeof(role) ~= "string" then return nil end
+    return ROLE_SIZES[string.lower(role)]
+end
+
+-- Internal role-aware slot renderer used by component call sites. Keep this
+-- private-facing helper separate from the public create API so custom assets
+-- retain their explicit slot while built-ins use consistent optical sizing.
+function icons._render(role: string?, icon: (string | number)?, props: { [string]: any }?): any
+    local input = props or {}
+    if icons.isCustomAsset(icon) then
+        return icons.create(icon, input)
+    end
+
+    local slotSize = icons.roleSize(role) or ROLE_SIZES.standard
+    local rendered: { [string]: any } = {}
+    for key, value in pairs(input) do
+        rendered[key] = value
+    end
+
+    local slot = rendered.Size
+    if slot and slot.X and slot.Y and slot.X.Scale == 0 and slot.Y.Scale == 0 then
+        local anchor = rendered.AnchorPoint or Vector2.zero
+        local dx = (slot.X.Offset - slotSize) * (0.5 - anchor.X)
+        local dy = (slot.Y.Offset - slotSize) * (0.5 - anchor.Y)
+        rendered.Position = (rendered.Position or UDim2.fromOffset(0, 0)) + UDim2.fromOffset(math.round(dx), math.round(dy))
+    end
+    rendered.Role = role
+    rendered.Size = UDim2.fromOffset(slotSize, slotSize)
+    return icons.create(icon, rendered)
+end
 icons.assets = assets
 icons.glyphs = glyphs
+
+local function isLocalAssetInput(icon: (string | number)?): boolean
+    if typeof(icon) ~= "string" or icon == "" then
+        return false
+    end
+    local sec = runtime.Security
+    if sec and typeof(sec.isLocalAsset) == "function" and sec.isLocalAsset(icon) then
+        return true
+    end
+    if sec and typeof(sec.isCustomAssetPath) == "function" and sec.isCustomAssetPath(icon) then
+        return true
+    end
+    return false
+end
 
 function icons.isCustomAsset(icon: (string | number)?): boolean
     if typeof(icon) == "number" then
         return true
     end
     if typeof(icon) == "string" then
-        return icon:match("^rbxassetid://") ~= nil or icon:match("^rbxthumb://") ~= nil or icon:match("^%d+$") ~= nil
+        return icon:match("^rbxassetid://") ~= nil
+            or icon:match("^rbxthumb://") ~= nil
+            or icon:match("^%d+$") ~= nil
+            or isLocalAssetInput(icon)
     end
     return false
 end
@@ -1991,6 +2050,13 @@ function icons.get(icon: (string | number)?): string?
         return "rbxassetid://" .. tostring(icon)
     end
     if typeof(icon) ~= "string" or icon == "" then
+        return nil
+    end
+    if isLocalAssetInput(icon) then
+        local sec = runtime.Security
+        if sec and typeof(sec.resolveCustomAsset) == "function" then
+            return sec.resolveCustomAsset(icon)
+        end
         return nil
     end
     if icon:match("^rbxassetid://") or icon:match("^rbxthumb://") then
@@ -2032,12 +2098,41 @@ function icons.setColor(inst: Instance?, color: Color3)
     end
 end
 
+local LOCAL_ICON_DIR = "SubUI/icons"
+
+local function resolveLocalLucidePng(icon: (string | number)?): string?
+    if typeof(icon) ~= "string" or icon == "" then
+        return nil
+    end
+    local sec = runtime.Security
+    if not sec or typeof(sec.resolveCustomAsset) ~= "function" then
+        return nil
+    end
+    local key = normalizeName(icon)
+    if key == "" or key:find("[^%w_%-]") then
+        return nil
+    end
+    local direct = sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. key .. ".png", true)
+    if direct then
+        return direct
+    end
+    local aliased = aliases[key]
+    if aliased and aliased ~= key and not aliased:find("[^%w_%-]") then
+        return sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. aliased .. ".png", true)
+    end
+    return nil
+end
+
 function icons.setIcon(inst: Instance?, icon: (string | number)?)
     if not inst or icon == nil then return end
     if inst:IsA("TextLabel") then
         (inst :: TextLabel).Text = icons.getGlyph(icon)
     elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
         local asset = icons.get(icon)
+        local sec = runtime.Security
+        if runtime.isZeroAsset(nil, inst) and sec and typeof(sec.isExternalAsset) == "function" and sec.isExternalAsset(asset) then
+            asset = resolveLocalLucidePng(icon)
+        end
         if asset then
             (inst :: any).Image = asset
         end
@@ -2049,7 +2144,9 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
     if not assetId then
         return nil
     end
+    local roleSize = if props then icons.roleSize(props.Role) else nil
     local isCustom = icons.isCustomAsset(icon)
+    local isLocalCustom = isLocalAssetInput(icon)
     local parentInst = if props then props.Parent else nil
     local sec = runtime.Security
     local ctx = if sec then sec.getContextFor(parentInst, nil) else nil
@@ -2072,8 +2169,11 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
         })
     end
 
-    if useZeroAsset and ((not isCustom) or isSecure) then
-        local sizePx = 14
+    local localLucidePng = if useZeroAsset and (not isLocalCustom) and (not isCustom) then resolveLocalLucidePng(icon) else nil
+    if localLucidePng then
+        assetId = localLucidePng
+    elseif useZeroAsset and (not isLocalCustom) and ((not isCustom) or isSecure) then
+        local sizePx = roleSize or 14
         if props and props.Size and (typeof(props.Size) == "UDim2" or typeof(props.Size) == "table") then
             local s = props.Size :: any
             if s.X and typeof(s.X.Offset) == "number" and s.X.Offset > 0 then
@@ -2089,7 +2189,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
             TextXAlignment = Enum.TextXAlignment.Center,
             TextYAlignment = Enum.TextYAlignment.Center,
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
+            Size = UDim2.fromOffset(roleSize or 18, roleSize or 18),
         }
         if props then
             for k, v in pairs(props) do
@@ -2099,7 +2199,7 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
                     end
                 elseif k == "ImageTransparency" then
                     config.TextTransparency = v
-                elseif k ~= "ScaleType" and k ~= "Image" and k ~= "ZeroAsset" and k ~= "ForceAsset" then
+                elseif k ~= "ScaleType" and k ~= "Image" and k ~= "Role" and k ~= "ZeroAsset" and k ~= "ForceAsset" then
                     config[k] = v
                 end
             end
@@ -2112,12 +2212,12 @@ function icons.create(icon: (string | number)?, props: { [string]: any }?): any
         Image = assetId,
         ImageColor3 = if isCustom then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(221, 221, 221),
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(roleSize or 18, roleSize or 18),
         ScaleType = Enum.ScaleType.Fit,
     }
     if props then
         for k, v in pairs(props) do
-            if k ~= "ZeroAsset" and k ~= "ForceAsset" and not (isCustom and k == "ImageColor3") then
+            if k ~= "Role" and k ~= "ZeroAsset" and k ~= "ForceAsset" and not (isCustom and k == "ImageColor3") then
                 config[k] = v
             end
         end

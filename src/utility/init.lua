@@ -18,6 +18,11 @@ local storage = require(script.storage)
 local configManager = require(script.configManager)
 local componentStyle = require(script.componentStyle)
 local componentRow = require(script.componentRow)
+local updateManager = require(script.updateManager)
+local trustEngine = require(script.trustEngine)
+local integrityEngine = require(script.integrityEngine)
+local networkGuardian = require(script.networkGuardian)
+local storageGuardian = require(script.storageGuardian)
 
 return {
     Instance = instance,
@@ -36,6 +41,11 @@ return {
     Lifecycle = lifecycle,
     Storage = storage,
     ConfigManager = configManager,
+    UpdateManager = updateManager,
+    TrustEngine = trustEngine,
+    IntegrityEngine = integrityEngine,
+    NetworkGuardian = networkGuardian,
+    StorageGuardian = storageGuardian,
 
     -- Convenience shortcuts
     create = instance.create,

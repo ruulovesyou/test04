@@ -81,6 +81,17 @@ function panelManager:_setDropPreview(panel: any, visible: boolean)
     end
 end
 
+function panelManager:IsDetached(group: any): boolean
+    return self._groupPanels[group] ~= nil
+end
+
+function panelManager:UnbindGroup(group: any)
+    local panel = self._groupPanels[group]
+    if panel then panel:Reattach() end
+    for _, connection in ipairs(self._groupBindings[group] or {}) do connection:Disconnect() end
+    self._groupBindings[group] = nil
+end
+
 function panelManager:BindGroup(group: any, header: GuiObject)
     if self._groupBindings[group] then return end
     local win = self._window
@@ -99,19 +110,21 @@ function panelManager:BindGroup(group: any, header: GuiObject)
     local began = header.InputBegan:Connect(function(input)
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         if win._destroyed or win._mainFrame.Visible == false then return end
+        if not win._popover:CanInteract(header) then return end
+        group._suppressNextHeaderClick = false
         local point = readPoint(input)
         pending = { input = input, start = point, offset = point - group._panel.AbsolutePosition, panel = nil }
         dragged = false
     end)
     local changed = uis.InputChanged:Connect(function(input)
         if not pending then return end
-        if input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        if input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
         local point = readPoint(input)
         local delta = point - pending.start
         if not dragged then
             if math.max(math.abs(delta.X), math.abs(delta.Y)) < 8 then return end
             local mainPos, mainSize = self:_mainRect()
-            if pointInRect(point, mainPos, mainSize) then return end
+            if not self:IsDetached(group) and pointInRect(point, mainPos, mainSize) then return end
             local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
             local panel = self:DetachGroup(group, {
                 Title = group._title,
@@ -127,10 +140,8 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         end
         if dragged and pending.panel and pending.panel:IsDetached() then
             pending.panel:SetPosition(self:_overlayPoint(point - pending.offset))
-            local zone = pending.panel._dropZone
-            local zonePos = if zone then zone.AbsolutePosition else Vector2.zero
-            local zoneSize = if zone then Vector2.new(zone.AbsoluteSize.X, zone.AbsoluteSize.Y) else Vector2.zero
-            local overZone = zone ~= nil and pointInRect(point, zonePos, zoneSize)
+            local mainPos, mainSize = self:_mainRect()
+            local overZone = pointInRect(point, mainPos, mainSize)
             self:_setDropPreview(pending.panel, overZone)
             pending.panel._dropTargeted = overZone
         end
@@ -146,6 +157,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         end
     end)
     self._groupBindings[group] = { began, changed, ended }
+    instance.own(header, function() self:UnbindGroup(group) end)
 end
 
 function panelManager:ResolvePanelId(group: any, explicitId: string?): (string, boolean)
@@ -175,13 +187,14 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     end
     local panelId, isExplicit = self:ResolvePanelId(group, group._panelId)
     if self._panels[panelId] then
-        return self._panels[panelId]
+        panelId, isExplicit = self:ResolvePanelId(group, nil)
     end
 
     local viewFrame = group._panel or group._frame or group._container
     local origParent = if viewFrame then viewFrame.Parent else nil
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
     local origAbsPos = if viewFrame then viewFrame.AbsolutePosition else Vector2.zero
+    local originalOffset = origAbsPos - win._mainFrame.AbsolutePosition
     local origAbsSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X, viewFrame.AbsoluteSize.Y) else Vector2.new(380, 280)
 
     local hostLayer = win._overlayRoot or win._mainFrame
@@ -213,22 +226,16 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     }) :: Frame
     if tb then tb:bind(header, "BackgroundColor3", "sidebar") end
 
-    local titleLbl = instance.create("TextLabel", {
-        Name = "Title",
-        Size = UDim2.new(1, -70, 1, 0),
-        Position = UDim2.fromOffset(10, 0),
-        BackgroundTransparency = 1,
-        Text = o.Title or group._title or "Panel",
-        TextSize = 12,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Parent = header,
-    }) :: TextLabel
-    if tb then tb:bind(titleLbl, "TextColor3", "text") end
-
+    header.Size = UDim2.new(1, 0, 0, 10)
+    local grip = instance.create("Frame", {
+        Name = "Grip", Size = UDim2.fromOffset(36, 2), BorderSizePixel = 0,
+        Position = UDim2.new(0.5, -18, 0, 4), Parent = header,
+    })
+    tb:bind(grip, "BackgroundColor3", "muted")
     local body = instance.create("ScrollingFrame", {
         Name = "Body",
-        Size = UDim2.new(1, -12, 1, -38),
-        Position = UDim2.fromOffset(6, 34),
+        Size = UDim2.new(1, -12, 1, -16),
+        Position = UDim2.fromOffset(6, 10),
         BackgroundTransparency = 1,
         ClipsDescendants = true,
         ScrollBarThickness = 3,
@@ -339,6 +346,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     end
 
     function panelObj:SetPosition(p: Vector2)
+        p = mgr:_clampPosition(p, floatSize)
         floatWin.Position = UDim2.fromOffset(p.X, p.Y)
         floatPosition = p
     end
@@ -360,12 +368,19 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
             viewFrame.Parent = origParent
             viewFrame.LayoutOrder = origOrder
         end
+        mgr._panels[panelId] = nil
+        mgr._groupPanels[group] = nil
+        if not mgr._closing and win._docks[panelId] then
+            win._docks[panelId] = nil
+            if win._configManager then win._configManager:MarkDirty() end
+        end
+        if group._onReattach then group._onReattach() end
+        runtime.cancelTweens(dropZone)
+        dropZone:Destroy()
         if group._tab and group._tab.Reflow then
             group._tab:Reflow()
         end
-        pcall(function() floatWin:Destroy() end)
-        mgr._panels[panelId] = nil
-        mgr._groupPanels[group] = nil
+        floatWin:Destroy()
     end
 
     function panelObj:SnapBack()
@@ -378,7 +393,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
             Position = UDim2.fromOffset(targetPos.X, targetPos.Y),
             Size = UDim2.fromOffset(math.max(MIN_FLOAT_SIZE.X, origAbsSize.X / scale), math.max(MIN_FLOAT_SIZE.Y, origAbsSize.Y / scale)),
         }, true)
-        task.delay(0.24, function()
+        win._scope:delay(0.24, function()
             if detached then self:Reattach() end
         end)
     end
@@ -400,12 +415,14 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     panelObj._reflow = function()
         if not detached then return end
         local _, hostSize, scale = mgr:_hostMetrics()
-        local currentSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+        if edge ~= "Float" then return end
+        local currentSize = Vector2.new(math.min(floatSize.X,hostSize.X), math.min(floatSize.Y,hostSize.Y))
+        floatWin.Size = UDim2.fromOffset(currentSize.X,currentSize.Y)
         local clamped = mgr:_clampPosition(Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset), currentSize)
         floatWin.Position = UDim2.fromOffset(clamped.X, clamped.Y)
         if dropZone then
             local mainPos = win._mainFrame.AbsolutePosition
-            local slotOffset = origAbsPos - (if win._mainFrame then mainPos else Vector2.zero)
+            local slotOffset = originalOffset
             local slotPos = mgr:_overlayPoint(mainPos + slotOffset)
             local slotSize = Vector2.new(math.max(160, origAbsSize.X / scale), math.max(120, origAbsSize.Y / scale))
             dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)
@@ -453,6 +470,7 @@ function panelManager:Reflow()
 end
 
 function panelManager:Destroy()
+    self._closing = true
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end

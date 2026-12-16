@@ -1,55 +1,54 @@
-# SubUI V19.1 (FrameworkV19 Modular)
+<div align="center">
 
-Modular, code-built Roblox Luau UI library with a borderless monochrome design, 1,835 Lucide icons (plus pure-code Zero-Asset mode), 6 themes (`Original`, `Obsidian`, `Graphite`, `Midnight`, `Titanium`, `Porcelain`), persistent configs, 30–60 FPS adaptive animations, and SecureMode V3.0 (Zero Trust).
+# SubUI V20.3
 
-- **Complete Documentation:** [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)
-- **Full Showcase:** [example.lua](example.lua)
+**A modular, borderless monochrome Roblox Luau UI library with a zero-asset mode.**
 
-## Quick Start (GitHub Raw)
+![Luau](https://img.shields.io/badge/Luau-Strict-1C1C1C?style=flat-square&logo=lua&logoColor=EEEEEE)
+![Version](https://img.shields.io/badge/Version-20.3-1C1C1C?style=flat-square)
+![Themes](https://img.shields.io/badge/Themes-6_Built--in-1C1C1C?style=flat-square)
+![Icons](https://img.shields.io/badge/Lucide_Icons-1,835-1C1C1C?style=flat-square)
+![SecureMode](https://img.shields.io/badge/SecureMode-V2_%2F_Zero--Asset-1C1C1C?style=flat-square)
 
-```lua
-getgenv().SecureMode = true -- Optional: Zero-Asset, randomized names, isolated mount, silent logs
-local SubUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua"))()
+[Component API V2](API.md) · [Documentation](Documentation.md) · [Full showcase](dist/Showcase.lua) · [Dist bundle](dist/SubUI.lua)
 
+</div>
+
+## Quick start
+
+In a permitted environment with HTTP and Luau compilation, load a reviewed build. Replace `main` with a trusted commit ID to pin the version.
+
+```luau
+local url = "https://raw.githubusercontent.com/ruulovesyou/test04/main/dist/SubUI.lua?v=20.3"
+local SubUI = assert(loadstring(game:HttpGet(url)))()
 local window = SubUI:CreateWindow({
-    name = "UI Framework V19",
-    size = UDim2.fromOffset(920, 590),
-    toggleKey = Enum.KeyCode.RightShift,
+    Title = "SubUI V20.3",
+    Size = UDim2.fromOffset(920, 590),
+    ToggleKey = Enum.KeyCode.RightShift,
 })
-
-local tab = window:CreateTab({ name = "Configuration", icon = "sliders" })
-
-tab:CreateToggle({
-    name = "Autofarm",
-    flag = "autofarm",
-    default = false,
-    callback = function(val)
-        -- handle value
-    end,
-})
-
-window:Notify({ title = "SubUI V19", content = "Loaded successfully." })
+local tab = window:CreateTab({Title = "Configuration", Icon = "sliders"})
+local group = tab:CreateGroup({Title = "Preferences", Icon = "zap"})
+group:CreateToggle({Title = "Focus mode", Flag = "focus", Default = false,
+    Callback = function(value) print("Focus", value) end})
+window:LoadConfiguration()
+window:Notify({Title = "SubUI V20.3", Content = "Loaded successfully."})
 ```
 
-See [example.lua](example.lua) for a full showcase.
+[Getting started](Documentation.md#getting-started) · [All elements](Documentation.md#interactive-elements) · [API index](docs/API-Index.md) · [Example](example.lua) · [Release audit](docs/RELEASE_AUDIT.md) · [QA report](QA_REPORT.md)
 
-## Rebuilding `dist/SubUI.lua`
+## Run the example
 
-After editing files inside `src/`, regenerate the single-file bundle:
+[Showcase.lua](dist/Showcase.lua) is the self-contained component gallery. [SubUI.lua](dist/SubUI.lua) returns the library alone. To run the example from reviewed local files in an environment that supports file access and Luau compilation, use this block.
 
-```bash
-node bundle.mjs
+```luau
+local ui = assert(loadstring(readfile("dist/SubUI.lua")))()
+local demo = assert(loadstring(readfile("example.lua")))(ui)
 ```
 
-Before publishing, run `tests/verify-loadstring.luau` in a Roblox client with
-`loadstring` available, passing the bundle source to its returned function. It
-compiles the bundle, creates and destroys a test window, and checks toggle state
-and interrupted theme changes. The PowerShell contract checks do not compile Luau.
+The [guide](Documentation.md) covers remote loading, the reopen button, notifications, controls and persistence. Without filesystem support, changes may only last for the session.
 
-## Project Layout
+## Verify a checkout
 
-- `src/init.lua`: Entrypoint returning `SubUI` (`CreateWindow`, `Notify`, `SetFlag`, `GetFlag`, `SaveConfig`, `LoadConfig`, `SetStorageAdapter`).
-- `src/utility/`: Instance helpers, Signal, Registry, Runtime (`gethui`/`CoreGui`/`PlayerGui`), Storage (`StorageAdapter`), ConfigManager (debounced auto-save, schema v2, profiles), Lifecycle, ThemeBinder, Drag, PositionEngine, MotionEngine, Style, and Lucide Icons (`icons.lua`).
-- `src/themes/`: `original.lua`, `obsidian.lua`, `graphite.lua`, `midnight.lua`, `titanium.lua`, `porcelain.lua`, `color.lua`.
-- `src/components/`: `window.lua`, `tab.lua`, `group.lua`, `favoritesView.lua`, `paragraph.lua`, `toggle.lua`, `checkbox.lua`, `segmented.lua`, `input.lua`, `display.lua`, `slider.lua`, `dualSlider.lua`, `dropdown.lua`, `colorpicker.lua`, `keybind.lua`, `button.lua`, `popover.lua`, `tooltip.lua`, `notification.lua`.
-- `dist/SubUI.lua`: Generated single-file build for `loadstring(game:HttpGet(...))()`.
+With Node, Luau and luau-compile available, run `node bundle.mjs --no-qa`, `node tests/check-docs.mjs --write`, `node tests/run-qa.mjs` and `node bundle.mjs --check`. LUAU_BIN and LUAU_COMPILE can select the local tools. The headless tests cannot certify native rendering, host behavior or device input.
+
+[Feature inventory](Features.md) · [Historical recovery notes](BUG_AUDIT.md) · [Earlier implementation report](SUBUI_V20_IMPLEMENTATION_REPORT.md)

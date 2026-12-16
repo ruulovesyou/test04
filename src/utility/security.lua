@@ -5,9 +5,14 @@
 -- context inheritance, transactional window replacement, lifecycle-only respawn persistence, and
 -- bounded diagnostic telemetry.
 
+local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
+local integrityEngine = if script and script.Parent then require(script.Parent.integrityEngine) else require("./integrityEngine")
+local networkGuardian = if script and script.Parent then require(script.Parent.networkGuardian) else require("./networkGuardian")
+local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
+
 local security = {}
 
-security.VERSION = "2.0"
+security.VERSION = "3.0"
 
 local MAX_ATTEMPTS = 16
 local MAX_FALLBACKS = 16
@@ -28,6 +33,7 @@ export type CapabilityReport = {
     cloneref: CapabilityEntry,
     gethui: CapabilityEntry,
     protectGui: CapabilityEntry,
+    getcustomasset: CapabilityEntry,
     coreGui: CapabilityEntry,
     robloxGui: CapabilityEntry,
     playerGui: CapabilityEntry,
@@ -201,6 +207,7 @@ local cachedCaps: CapabilityReport? = nil
 local validatedCloneRef: ((any) -> any)? = nil
 local validatedGethui: (() -> any)? = nil
 local validatedProtectGui: ((Instance) -> ())? = nil
+local validatedCustomAsset: ((string) -> string)? = nil
 local rawCoreGui: any = nil
 local rawPlayers: any = nil
 local rawRunService: any = nil
@@ -221,6 +228,7 @@ function security.probeCapabilities(forceRefresh: boolean?): CapabilityReport
     validatedCloneRef = nil
     validatedGethui = nil
     validatedProtectGui = nil
+    validatedCustomAsset = nil
 
     -- 1. getgenv
     local genv, _ = getHostTables()
@@ -299,6 +307,17 @@ function security.probeCapabilities(forceRefresh: boolean?): CapabilityReport
     }
     if capProtect.validated then
         validatedProtectGui = rawProtect
+    end
+
+    -- 4b. getcustomasset / getsynasset (callable availability — zero-probe, never writes temp files)
+    local rawCustomAsset = resolveHostFn("getcustomasset") or resolveHostFn("getsynasset")
+    local capCustomAsset: CapabilityEntry = {
+        available = rawCustomAsset ~= nil,
+        validated = typeof(rawCustomAsset) == "function",
+        error = if rawCustomAsset == nil then "unavailable" else nil,
+    }
+    if capCustomAsset.validated then
+        validatedCustomAsset = rawCustomAsset
     end
 
     -- 5. CoreGui & RobloxGui (zero-probe inspection — never spawns dummy Folder)
@@ -388,6 +407,7 @@ function security.probeCapabilities(forceRefresh: boolean?): CapabilityReport
         cloneref = capCloneRef,
         gethui = capGethui,
         protectGui = capProtect,
+        getcustomasset = capCustomAsset,
         coreGui = capCoreGui,
         robloxGui = capRobloxGui,
         playerGui = capPlayerGui,
@@ -1314,6 +1334,61 @@ function security.isExternalAsset(val: any): boolean
     return false
 end
 
+function security.isLocalAsset(val: any): boolean
+    if typeof(val) ~= "string" or val == "" then
+        return false
+    end
+    if val:find("..", 1, true) or val:find("[%c]") then
+        return false
+    end
+    local low = string.lower(val)
+    return low:match("^rbxasset://") ~= nil or low:match("^rbxtemp://") ~= nil
+end
+
+function security.isCustomAssetPath(val: any): boolean
+    if typeof(val) ~= "string" or val == "" then
+        return false
+    end
+    local low = string.lower(val)
+    local isImgExt = low:match("%.png$") ~= nil
+        or low:match("%.jpe?g$") ~= nil
+        or low:match("%.webp$") ~= nil
+        or low:match("%.bmp$") ~= nil
+        or low:match("%.tga$") ~= nil
+    if not isImgExt then
+        return false
+    end
+    local okPath = storageGuardian.validateRelativePath(val)
+    return okPath
+end
+
+function security.resolveCustomAsset(input: any, requireFileExists: boolean?): string?
+    if security.isLocalAsset(input) then
+        return input :: string
+    end
+    if not security.isCustomAssetPath(input) then
+        return nil
+    end
+    local customAssetFn = validatedCustomAsset or resolveHostFn("getcustomasset") or resolveHostFn("getsynasset")
+    if typeof(customAssetFn) ~= "function" then
+        return nil
+    end
+    local isfileFn = resolveHostFn("isfile")
+    if typeof(isfileFn) == "function" then
+        local okExists, exists = pcall(isfileFn, input)
+        if not okExists or exists ~= true then
+            return nil
+        end
+    elseif requireFileExists == true then
+        return nil
+    end
+    local okUri, uri = pcall(customAssetFn, input)
+    if okUri and typeof(uri) == "string" and uri ~= "" and not uri:find("[%c]") and not security.isExternalAsset(uri) then
+        return uri
+    end
+    return nil
+end
+
 local function recordAssetViolation(ctx: SecurityContext?, instName: string, prop: string, asset: string, stage: string, neutralized: boolean)
     if not ctx or not ctx._diag then return end
     local aa = ctx._diag.assetAudit
@@ -1365,6 +1440,15 @@ function security.sanitizeCreateProps(className: string, props: { [string]: any 
                 end;
                 (sanitized :: any)[propName] = ""
                 recordAssetViolation(ctx, tostring(props.Name or className), propName, tostring(rawVal), "create", true)
+            elseif security.isCustomAssetPath(rawVal) then
+                local resolved = security.resolveCustomAsset(rawVal)
+                if not sanitized then
+                    sanitized = table.clone(props)
+                end;
+                (sanitized :: any)[propName] = resolved or ""
+                if not resolved then
+                    recordAssetViolation(ctx, tostring(props.Name or className), propName, tostring(rawVal), "create", true)
+                end
             end
         end
     end
@@ -1736,27 +1820,26 @@ function security.attachRespawnPersistence(
     end
 end
 
--- Environment & Hook Integrity Check
-function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string } }
-    local issues: { string } = {}
-    if game == nil then
-        table.insert(issues, "missing_game")
-    else
-        local okGs = pcall(function() return typeof((game :: any).GetService) == "function" end)
-        if not okGs then table.insert(issues, "invalid_GetService") end
-    end
-    if Instance == nil or typeof((Instance :: any).new) ~= "function" then
-        table.insert(issues, "invalid_Instance_new")
-    end
-    for _, svcName in ipairs({ "Players", "TweenService", "UserInputService" }) do
-        if security.getService(svcName) == nil then
-            table.insert(issues, "missing_service:" .. svcName)
+-- Environment & Hook Integrity Check (delegated to IntegrityEngine)
+function security.checkEnvironmentIntegrity(): { ok: boolean, issues: { string }, limitations: { string }? }
+    return integrityEngine.checkRuntime(security.getService)
+end
+
+local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityReport)
+    local unsupported: { string } = {}
+    for k, entry in pairs(caps :: any) do
+        if typeof(entry) == "table" and entry.validated == false then
+            table.insert(unsupported, tostring(k))
         end
     end
-    return {
-        ok = (#issues == 0),
-        issues = issues,
-    }
+    table.sort(unsupported)
+    snap.securityVersion = security.VERSION
+    snap.subuiVersion = "20.3"
+    snap.networkPolicy = networkGuardian.getPolicyStatus()
+    snap.storagePolicy = storageGuardian.getStatus()
+    snap.policyViolations = trustEngine.getViolations()
+    snap.unsupportedCapabilities = unsupported
+    snap.limitations = integrityEngine.CLIENT_LIMITATIONS
 end
 
 -- Deep-cloned read-only diagnostics snapshots
@@ -1764,6 +1847,7 @@ function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     if ctx and ctx._diag then
         local snap = deepClone(ctx._diag)
         snap.integrity = security.checkEnvironmentIntegrity()
+        attachV3Diagnostics(snap, snap.capabilities or security.probeCapabilities(false))
         return snap
     end
     local caps = security.probeCapabilities(false)
@@ -1773,6 +1857,7 @@ function security.getDiagnostics(ctx: SecurityContext?): { [string]: any }
     snap.integrity = security.checkEnvironmentIntegrity()
     snap.recentFailures = deepClone(globalFailures)
     snap.totalGlobalFailures = globalFailureTotal
+    attachV3Diagnostics(snap, caps)
     return snap
 end
 

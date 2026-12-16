@@ -12,6 +12,7 @@ focusNavigator.__index = focusNavigator
 local RING_STROKE_PX = 1.5
 local THUMBSTICK_DEADZONE = 0.35
 
+local nextId = 0
 local function isTargetValid(target: any): boolean
     if not target then return false end
     local ok, valid = pcall(function()
@@ -25,6 +26,9 @@ local function isTargetValid(target: any): boolean
 end
 
 function focusNavigator.new(window: any, scope: any, modality: any, themeBinder: any)
+    nextId += 1
+    local isSecure = (window and window._secureMode == true) or security.isSecureMode(nil, window and window._gui)
+    local actionName = if isSecure then security.randomName(14) else ("SubUIGamepadNav" .. nextId)
     local self = setmetatable({
         _window = window,
         _scope = scope,
@@ -88,12 +92,12 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
         if wantSink then
             local okBind = pcall(function()
                 (cas :: any):BindActionAtPriority(
-                    "SubUIGamepadNav",
+                    actionName,
                     function(_name, state, inp)
-                        if state == Enum.UserInputState.Begin then
-                            self:HandleInput(inp)
+                        if state == Enum.UserInputState.Begin and not runtime.focusedBox() and self:HandleInput(inp) then
+                            return Enum.ContextActionResult.Sink
                         end
-                        return Enum.ContextActionResult.Sink
+                        return Enum.ContextActionResult.Pass
                     end,
                     false,
                     (Enum.ContextActionPriority.High.Value :: number) + 50,
@@ -107,7 +111,7 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
             self._casBound = okBind
             self._gamepadSinkActive = okBind
         else
-            pcall(function() (cas :: any):UnbindAction("SubUIGamepadNav") end)
+            pcall(function() (cas :: any):UnbindAction(actionName) end)
             self._casBound = false
             self._gamepadSinkActive = false
         end
@@ -129,7 +133,7 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
             if self._casBound then
                 pcall(function()
                     local cas = security.getService("ContextActionService")
-                    if cas then cas:UnbindAction("SubUIGamepadNav") end
+                    if cas then cas:UnbindAction(actionName) end
                 end)
                 self._casBound = false
                 self._gamepadSinkActive = false
@@ -175,8 +179,7 @@ function focusNavigator:RegisterGroup(groupScope: any, focusables: { GuiObject }
             local idx = table.find(self._groups, entry)
             if idx then table.remove(self._groups, idx) end
             if self._current and table.find(focusables, self._current) then
-                self._current = nil
-                self:_syncRingBounds()
+                self:SetFocus(nil)
             end
         end)
     end
@@ -195,8 +198,7 @@ function focusNavigator:PopOverlay()
     if top and top.prevFocus and isTargetValid(top.prevFocus) then
         self:SetFocus(top.prevFocus)
     else
-        self._current = nil
-        self:_syncRingBounds()
+        self:SetFocus(nil)
     end
 end
 
@@ -255,7 +257,7 @@ function focusNavigator:Move(delta: number): GuiObject?
 end
 
 function focusNavigator:HandleInput(inp: any): boolean
-    if not inp then return false end
+    if not inp or runtime.focusedBox() or self._window._capturingKey or not self._window._mainFrame.Visible then return false end
     local kc = inp.KeyCode
     local kcName = if kc then kc.Name else ""
     if kcName == "Tab" or kcName == "Down" or kcName == "DPadDown" or kcName == "Right" or kcName == "DPadRight" then
@@ -266,6 +268,9 @@ function focusNavigator:HandleInput(inp: any): boolean
         return true
     elseif kcName == "Return" or kcName == "Space" or kcName == "ButtonA" then
         if self._current and isTargetValid(self._current) then
+            for _, tab in ipairs(self._window._tabs) do
+                if tab._navBtn == self._current then tab:Select(); return true end
+            end
             local btn = self._current :: any
             if typeof(btn.MouseButton1Click) == "table" or typeof(btn.MouseButton1Click) == "RBXScriptSignal" then
                 pcall(function()
