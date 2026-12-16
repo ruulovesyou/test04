@@ -17514,15 +17514,20 @@ local function normalize(data: any): any
     return { Latest = latest, Releases = releases }
 end
 
-function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, onRead: (() -> ())?, provided: any?)
+function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, onRead: (() -> ())?, provided: any?)
     local win = popMgr._window
     local tb = win._themeBinder
+    local localVer = text(versionStr, "")
+    if localVer == "" and win._framework and typeof(win._framework.Version) == "string" then
+        localVer = win._framework.Version
+    end
     local data = normalize(provided or manager.getStructuredUpdates())
     local selectedVersion = data.Latest
     local selectedRelease = data.Releases[1]
     for _, release in ipairs(data.Releases) do if release.Version == selectedVersion then selectedRelease = release; break end end
     selectedRelease = selectedRelease or { Version = "", Date = "", Summary = "No release notes available.", Changes = {} }
     local selectedCategory = "All"
+    local searchQuery = ""
     local function selectorWidth(version: string): number
         return math.clamp(58 + #version * 6, 82, 126)
     end
@@ -17534,7 +17539,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
     local refreshFeed: (() -> ())? = nil
     if onRead then pcall(onRead) end
 
-    popMgr:Open("Updates", anchor, "update", 420, 400, function(body: Frame)
+    popMgr:Open("Updates", anchor, "update", 430, 430, function(body: Frame)
         local bodyLayout = body:FindFirstChildOfClass("UIListLayout")
         if bodyLayout then bodyLayout:Destroy() end
         local header = instance.create("Frame", { Name = "UpdatesHeader", Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 64, Parent = body })
@@ -17549,14 +17554,58 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         end
         if titleWidth <= 0 then titleWidth = #title.Text * title.TextSize * 0.62 end
         title.Size = UDim2.fromOffset(math.ceil(titleWidth), 26)
-        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = "v" .. selectedVersion, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = if selectedVersion ~= "" then ("v" .. selectedVersion) else "v—", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
         local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
+
+        local statusPill = instance.create("TextLabel", {
+            Name = "UpdateStatusPill",
+            Text = "",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 10,
+            TextColor3 = tb:get("text"),
+            BackgroundColor3 = tb:get("filledSection"),
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, math.ceil(titleWidth) + selectorWidth(selectedVersion) + 12, 0, 12),
+            Size = UDim2.fromOffset(82, 20),
+            ZIndex = 65,
+            Parent = header,
+        })
+        instance.corner(statusPill, 5)
+        tb:bind(statusPill, "BackgroundColor3", "filledSection")
+        local function syncStatusPill()
+            local cmp = if data.Latest ~= "" and localVer ~= "" then manager.compareVersions(data.Latest, localVer) else nil
+            if cmp == 1 then
+                statusPill.Text = "Update ready"
+                statusPill.TextColor3 = latestVersionColor
+            elseif data.Latest ~= "" then
+                statusPill.Text = "Up to date"
+                statusPill.TextColor3 = tb:get("muted")
+            else
+                statusPill.Text = "Offline"
+                statusPill.TextColor3 = tb:get("muted")
+            end
+            statusPill.Position = UDim2.new(0, math.ceil(titleWidth) + selectorWidth(selectedVersion) + 12, 0, 12)
+        end
+        syncStatusPill()
+
+        local headerTween = runtime.makeTweenInfo(0.14, "Quad", "Out")
+        local refreshBtn = instance.create("TextButton", { Name = "RefreshBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -28, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
+        local refreshIcon = icons.create("refresh-cw", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(13, 13), ZIndex = 67, Parent = refreshBtn })
+        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
+        refreshBtn.MouseEnter:Connect(function() if refreshIcon then runtime.tween(refreshIcon, headerTween, { ImageColor3 = tb:get("text") }, true) end end)
+        refreshBtn.MouseLeave:Connect(function() if refreshIcon then runtime.tween(refreshIcon, headerTween, { ImageColor3 = tb:get("muted") }, true) end end)
+        refreshBtn.MouseButton1Click:Connect(function()
+            if manager.refreshStructured then manager.refreshStructured({ force = true }) end
+            if manager.checkUpdates then manager.checkUpdates({ force = true }) end
+        end)
+
         local close = instance.create("TextButton", { Name = "CloseBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
         local closeIcon = icons.create("x", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(15, 15), ZIndex = 67, Parent = close })
         if closeIcon then tb:bind(closeIcon, "ImageColor3", "muted") end
         close.MouseButton1Click:Connect(function() popMgr:Close() end)
-        local headerTween = runtime.makeTweenInfo(0.14, "Quad", "Out")
         close.MouseEnter:Connect(function()
             if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("text") }, true) end
         end)
@@ -17567,32 +17616,37 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         if dateIcon then tb:bind(dateIcon, "ImageColor3", "muted") end
         local date = instance.create("TextLabel", { Name = "ReleaseDate", Text = "", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(17, 47), Size = UDim2.new(1, -17, 0, 13), ZIndex = 65, Parent = header })
         tb:bind(date, "TextColor3", "muted")
-        local releaseTitle = instance.create("TextLabel", { Name = "ReleaseTitle", Text = "", Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 25), Size = UDim2.new(1, -30, 0, 18), ZIndex = 65, Parent = header })
+        local releaseTitle = instance.create("TextLabel", { Name = "ReleaseTitle", Text = "", Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 25), Size = UDim2.new(1, -56, 0, 18), ZIndex = 65, Parent = header })
         tb:bind(releaseTitle, "TextColor3", "text")
 
-        local notes = instance.create("TextLabel", { Name = "ReleaseNotesTitle", Text = "Release notes", Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 76), Size = UDim2.new(1, 0, 0, 18), ZIndex = 65, Parent = body })
-        tb:bind(notes, "TextColor3", "text")
-        local filters = instance.create("ScrollingFrame", { Name = "CategoryFilters", Position = UDim2.fromOffset(0, 100), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 65, Parent = body })
-        local filterButtons, filterX = {}, 0
+        local searchWrap = instance.create("Frame", { Name = "UpdatesSearch", Position = UDim2.fromOffset(0, 74), Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = tb:get("input"), BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 65, Parent = body })
+        instance.corner(searchWrap, 6)
+        tb:bind(searchWrap, "BackgroundColor3", "input")
+        local sIcon = icons.create("search", { Name = "SearchIcon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(12, 12), ZIndex = 66, Parent = searchWrap })
+        if sIcon then tb:bind(sIcon, "ImageColor3", "muted") end
+        local searchBox = instance.create("TextBox", { Name = "SearchBox", Text = "", PlaceholderText = "Filter changes...", PlaceholderColor3 = tb:get("muted"), Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -34, 1, 0), ZIndex = 66, Parent = searchWrap }) :: TextBox
+        tb:bind(searchBox, "TextColor3", "text")
+        tb:bind(searchBox, "PlaceholderColor3", "muted")
+
+        local filters = instance.create("ScrollingFrame", { Name = "CategoryFilters", Position = UDim2.fromOffset(0, 106), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 65, Parent = body })
+        local filterButtons = {}
         for _, category in ipairs(categories) do
-            local width = math.max(30, #category * 6 + 12)
-            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(filterX, 0), Size = UDim2.fromOffset(width, 24), ZIndex = 66, Parent = filters })
+            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(50, 24), ZIndex = 66, Parent = filters })
             instance.corner(button, 4)
             tb:bind(button, "TextColor3", "muted")
             tb:bind(button, "BackgroundColor3", "selected")
             filterButtons[category] = button
-            filterX += width + 4
         end
-        filters.CanvasSize = UDim2.fromOffset(filterX, 0)
 
-        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Position = UDim2.fromOffset(0, 132), Size = UDim2.new(1, 0, 1, -168), BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 64, Parent = body })
+        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Position = UDim2.fromOffset(0, 136), Size = UDim2.new(1, 0, 1, -172), BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 64, Parent = body })
         instance.corner(list, 6)
         instance.padding(list, 10, 10, 10, 10)
         instance.list(list, { Padding = UDim.new(0, 10) })
         tb:bind(list, "BackgroundColor3", "filledSection")
 
         local footer = instance.create("Frame", { Name = "Footer", Position = UDim2.new(0, 0, 1, -28), Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 65, Parent = body })
-        local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = if data.Latest ~= "" then "Latest: v" .. data.Latest else "Latest: unavailable", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(0.45, 0, 1, 0), ZIndex = 66, Parent = footer })
+        local verSummary = if localVer ~= "" and data.Latest ~= "" then ("v" .. localVer .. " • Latest v" .. data.Latest) elseif data.Latest ~= "" then ("Latest: v" .. data.Latest) else "Latest: unavailable"
+        local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = verSummary, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(0.48, 0, 1, 0), ZIndex = 66, Parent = footer })
         tb:bind(latest, "TextColor3", "muted")
         local read = instance.create("TextButton", { Name = "MarkReadBtn", Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -65, 0, 1), Size = UDim2.fromOffset(92, 26), ZIndex = 66, Parent = footer })
         tb:bind(read, "TextColor3", "muted")
@@ -17615,37 +17669,65 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             table.clear(rows)
             local placeId = 0
             pcall(function() placeId = game.PlaceId end)
+            local counts = { All = 0, Added = 0, Improved = 0, Fixed = 0, Breaking = 0 }
+            local q = string.lower(searchQuery)
             for _, change in ipairs(selectedRelease.Changes) do
                 local category = text(change.Type, "Added")
                 local placeIds = change.PlaceIds
                 local applies = typeof(placeIds) ~= "table" or #placeIds == 0 or table.find(placeIds, placeId) ~= nil
-                if applies and (selectedCategory == "All" or selectedCategory == category) then
-                    local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
-                    local breaking = category == "Breaking" or category == "Removed"
-                    local indicator = instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = if breaking then Color3.fromRGB(223, 119, 119) else Color3.fromRGB(121, 185, 138), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
-                    local words = instance.create("Frame", { Name = "EntryText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })
-                    instance.list(words, { Padding = UDim.new(0, 2) })
-                    local entryTitle = instance.create("TextLabel", { Name = "EntryTitle", Text = plainMarkdown(text(change.Title)), Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
-                    tb:bind(entryTitle, "TextColor3", "text")
-                    local description = plainMarkdown(text(change.Description))
-                    if description ~= "" then
-                        local desc = instance.create("TextLabel", { Name = "EntryDescription", Text = description, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
-                        tb:bind(desc, "TextColor3", "muted")
+                if applies then
+                    local titleStr = plainMarkdown(text(change.Title))
+                    local descStr = plainMarkdown(text(change.Description))
+                    local scopeStr = text(change.Scope, "Library")
+                    local matchesQuery = (q == "")
+                        or string.lower(titleStr):find(q, 1, true) ~= nil
+                        or string.lower(descStr):find(q, 1, true) ~= nil
+                        or string.lower(scopeStr):find(q, 1, true) ~= nil
+                    if matchesQuery then
+                        counts.All += 1
+                        if counts[category] ~= nil then counts[category] += 1 end
                     end
-                    table.insert(rows, row)
+                    if matchesQuery and (selectedCategory == "All" or selectedCategory == category) then
+                        local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
+                        local breaking = category == "Breaking" or category == "Removed"
+                        instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = if breaking then Color3.fromRGB(223, 119, 119) else Color3.fromRGB(121, 185, 138), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
+                        local words = instance.create("Frame", { Name = "EntryText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })
+                        instance.list(words, { Padding = UDim.new(0, 2) })
+                        local entryTitle = instance.create("TextLabel", { Name = "EntryTitle", Text = titleStr .. "  [" .. scopeStr .. "]", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
+                        tb:bind(entryTitle, "TextColor3", "text")
+                        if descStr ~= "" then
+                            local desc = instance.create("TextLabel", { Name = "EntryDescription", Text = descStr, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
+                            tb:bind(desc, "TextColor3", "muted")
+                        end
+                        table.insert(rows, row)
+                    end
                 end
             end
             if #rows == 0 then
-                local empty = instance.create("TextLabel", { Name = "EmptyState", Text = "No release notes available.", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0, 18), ZIndex = 65, Parent = list })
+                local empty = instance.create("TextLabel", { Name = "EmptyState", Text = if q ~= "" then ("No matches for \"" .. searchQuery .. "\".") else "No release notes available.", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0, 18), ZIndex = 65, Parent = list })
                 tb:bind(empty, "TextColor3", "muted")
                 table.insert(rows, empty)
             end
-            for name, button in pairs(filterButtons) do
-                local active = name == selectedCategory
+            local fx = 0
+            for _, cat in ipairs(categories) do
+                local button = filterButtons[cat]
+                local active = cat == selectedCategory
+                local label = cat .. " (" .. tostring(counts[cat] or 0) .. ")"
+                local w = math.max(42, #label * 6 + 12)
+                button.Text = label
+                button.Position = UDim2.fromOffset(fx, 0)
+                button.Size = UDim2.fromOffset(w, 24)
                 button.BackgroundTransparency = if active then 0.35 else 1
                 button.TextColor3 = tb:get(if active then "text" else "muted")
+                fx += w + 4
             end
+            filters.CanvasSize = UDim2.fromOffset(fx, 0)
         end
+
+        searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+            searchQuery = searchBox.Text
+            render()
+        end)
 
         local function selectRelease(release: any)
             selectedRelease = release
@@ -17653,6 +17735,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
             selectedCategory = "All"
             versionButton.Text = "v" .. selectedVersion
             versionButton.Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26)
+            syncStatusPill()
             date.Text = formatReleaseDate(release.Date)
             releaseTitle.Text = release.Summary
             versionButton.TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor
@@ -17725,7 +17808,8 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, _versionStr: string, 
         refreshFeed = function()
             local nextData = normalize(manager.getStructuredUpdates())
             data = nextData
-            latest.Text = if data.Latest ~= "" then "Latest: v" .. data.Latest else "Latest: unavailable"
+            latest.Text = if localVer ~= "" and data.Latest ~= "" then ("v" .. localVer .. " • Latest v" .. data.Latest) elseif data.Latest ~= "" then ("Latest: v" .. data.Latest) else "Latest: unavailable"
+            syncStatusPill()
             closeVersionMenu()
             local nextRelease = data.Releases[1]
             for _, release in ipairs(data.Releases) do

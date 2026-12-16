@@ -1,0 +1,73 @@
+{
+  "Latest": "20.3",
+  "Releases": [
+    {
+      "Version": "20.3",
+      "Date": "2026-12-16",
+      "Summary": "Pure Component API V2, Unified Always-On UI Security, getcustomasset() Support & Smart Updates UI",
+      "Changes": [
+        {
+          "Type": "Added",
+          "Scope": "Library",
+          "Title": "getcustomasset() & Local Lucide PNG Lookup",
+          "Description": "ZeroAsset mode now resolves local workspace paths (e.g. SubUI/logo.png), getcustomasset() URIs, and SubUI/icons/<name>.png automatically, with Unicode glyph fallback."
+        },
+        {
+          "Type": "Added",
+          "Scope": "Library",
+          "Title": "Smart Updates UI",
+          "Description": "Added live keyword search, category counts on filter chips, scope tags, installed-vs-latest status, and a force-refresh button."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Library",
+          "Title": "Unified Always-On UI Security (Protected Mode)",
+          "Description": "Collapsed Standard/Balanced/Strict into one always-on UI protection layer with 100% DOM name randomization, weak-table role registry, zero SubUI* attributes, and Studio-only PlayerGui fallback."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Library",
+          "Title": "Hardened Runtime Footprints",
+          "Description": "Obfuscated global session guard key, randomized ContextActionService gamepad action names, muted LogService warnings, and disabled GetUserThumbnailAsync under ZeroAsset."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Library",
+          "Title": "Updates & Settings Modal Surface Color",
+          "Description": "Matched Updates modal background surface token (pop) to the Settings modal across all themes."
+        },
+        {
+          "Type": "Breaking",
+          "Scope": "API",
+          "Title": "Pure Component API V2 (API 1 Retired)",
+          "Description": "Removed legacy Add* positional methods, compatibility aliases, and ComponentAPI = 2 flag; all stateful V2 controls now require manual Flag and PascalCase props."
+        },
+        {
+          "Type": "Breaking",
+          "Scope": "API",
+          "Title": "Single Security Mode API",
+          "Description": "Removed SetSecureMode, SetSecurityProfile, and SecurityProfile props; protection is always active with AllowRobloxAssets = true opt-in."
+        }
+      ]
+    },
+    {
+      "Version": "20.2",
+      "Date": "2026-12-11",
+      "Summary": "Live panel/config/style fixes, Documentation.md V20.0 API reference, and Features.md",
+      "Changes": [
+        {
+          "Type": "Fixed",
+          "Scope": "Library",
+          "Title": "Detached Panel Drag & Scroll",
+          "Description": "Fixed detached panel body scrolling and minimum drag bounds."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Library",
+          "Title": "Config Persistence",
+          "Description": "Added ws.docks and ws.customTheme persistence in configManager."
+        }
+      ]
+    }
+  ]
+}

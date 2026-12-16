@@ -1,7 +1,14 @@
 Version: 20.3
-Title: SubUI V20.3 motion, typography and composable layout upgrades
+Date: 2026-12-16
+Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Updates UI
 
-- Added the shared motion policy, compact role typography, role-based icon sizing, dynamic group columns and nested tabs/groups.
-- Fixed Markdown cleanup in legacy release notes so emphasis markers do not appear in the Updates panel.
-- Made version history fit within the panel, scroll when it has many releases, and open above the selector when needed.
-- Added a versioned quick-start loader URL to avoid stale HTTP cache responses.
+## Announcements
+- **SubUI V20.3:** Pure Component API V2, unified always-on UI security (`Protected` mode), `getcustomasset()` local icon/image support, and smart Updates UI.
+- **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
+
+## Release Notes
+- **Added — `getcustomasset()` & Local `SubUI/icons/<name>.png`:** ZeroAsset renders local workspace PNGs via `getcustomasset()` and falls back to glyphs when absent.
+- **Added — Smart Updates UI:** Live keyword search, category counts, scope badges, installed-vs-latest status, and force-refresh.
+- **Improved — Unified Always-On UI Security:** 100% DOM name randomization, weak-table role registry, zero `SubUI*` attributes, `cloneref` services, and Studio-only `PlayerGui` fallback.
+- **Fixed — Settings & Updates Surface Color:** Both modals now share the `pop` surface token across all 6 themes.
+- **Breaking — Pure Component API V2:** Retired legacy `Add*` positional methods and `ComponentAPI = 2` opt-in; manual `Flag` is required on stateful controls.
