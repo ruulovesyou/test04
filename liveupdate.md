@@ -7,6 +7,7 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Stable Window Scaling and Resize Controls:** UI scale dragging uses captured rail bounds; scale changes preserve the window's screen center and correctly track Auto Scale mode transitions. Mobile Mode disables all eight desktop resize hitboxes and restores them with adaptive scaling on exit. Added axis-specific edge resizing and a viewport-aligned external corner grip with 50% default opacity and full opacity on hover.
 - **Added — `getcustomasset()` & Local `SubUI/icons/<name>.png`:** ZeroAsset renders local workspace PNGs via `getcustomasset()` and falls back to glyphs when absent.
 - **Added — Smart Updates UI:** Live keyword search, category counts, scope badges, installed-vs-latest status, and force-refresh.
 - **Improved — Unified Always-On UI Security:** 100% DOM name randomization, weak-table role registry, zero `SubUI*` attributes, `cloneref` services, and Studio-only `PlayerGui` fallback.

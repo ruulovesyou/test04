@@ -34,6 +34,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     local win = popMgr._window
     local tb = win._themeBinder
     local dragConns: { RBXScriptConnection } = {}
+    local settingsConns: { RBXScriptConnection } = {}
     local function cleanupSettingsDrags()
         for _, c in ipairs(dragConns) do c:Disconnect() end
         table.clear(dragConns)
@@ -76,6 +77,18 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Parent = body,
         })
         tb:bind(contentScroll, "ScrollBarImageColor3", "muted")
+        local function fitSettingsScroll()
+            local rootSize = win._overlayRoot.AbsoluteSize
+            local scale = math.max(0.5, win._scale or 1)
+            local available = math.max(92, rootSize.Y / scale - 142)
+            local height = math.min(210, available)
+            if contentScroll.Size.Y.Offset ~= height then
+                contentScroll.Size = UDim2.new(1, 0, 0, height)
+            end
+        end
+        fitSettingsScroll()
+        table.insert(settingsConns, win._uiScale:GetPropertyChangedSignal("Scale"):Connect(fitSettingsScroll))
+        table.insert(settingsConns, win._overlayRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
 
         for _, name in ipairs(tabNames) do
             if name == "Configs" then
@@ -360,11 +373,13 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local draggingScale = false
         local activeScaleInput: InputObject? = nil
+        local scaleDragLeft = 0
+        local scaleDragWidth = 1
+        local scaleDragStartX = 0
+        local scaleDragStartPct = 0
         local updateScaleFromX = runtime.frameThrottle(function(x: number)
             if not draggingScale or win._autoScale then return end
-            local absX = scaleRail.AbsolutePosition.X
-            local absW = math.max(1, scaleRail.AbsoluteSize.X)
-            local pct = math.clamp((x - absX) / absW, 0, 1)
+            local pct = math.clamp(scaleDragStartPct + (x - scaleDragStartX) / scaleDragWidth, 0, 1)
             local raw = MIN_SCALE + pct * (MAX_SCALE - MIN_SCALE)
             local stepped = MIN_SCALE + math.round((raw - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
             win:SetScale(math.clamp(stepped, MIN_SCALE, MAX_SCALE))
@@ -384,6 +399,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 stopScaleDrag()
                 draggingScale = true
                 activeScaleInput = input
+                scaleDragLeft = scaleRail.AbsolutePosition.X
+                scaleDragWidth = math.max(1, scaleRail.AbsoluteSize.X)
+                scaleDragStartX = input.Position.X
+                scaleDragStartPct = math.clamp((scaleDragStartX - scaleDragLeft) / scaleDragWidth, 0, 1)
                 updateScaleFromX(input.Position.X)
                 if runtime.UserInputService then
                     table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(endInp)
@@ -520,7 +539,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             runtime._setMotion(v)
             if win._configManager then win._configManager:MarkDirty() end
         end)
-        local syncTouch = addInPlaceSwitch("Touch targets", function() return win._touch end, function(v) win:SetTouch(v) end)
+        local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
         local function syncAllUiSettings(animated: boolean?)
             updateThemeSelectionVisual()
             densityBtn.Text = win._density
@@ -1474,7 +1493,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         tb:bind(doneBtn, "TextColor3", "ink")
         tb:bind(doneBtn, "BackgroundColor3", "accent")
         doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
-    end, cleanupSettingsDrags, {
+    end, function()
+        cleanupSettingsDrags()
+        for _, conn in ipairs(settingsConns) do conn:Disconnect() end
+        table.clear(settingsConns)
+    end, {
         hideScrollbar = true,
         dimTransparency = 0.20,
         duration = 0.16,

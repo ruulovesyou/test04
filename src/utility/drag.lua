@@ -163,7 +163,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { left: boolean?, top: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -196,8 +196,8 @@ function drag.makeResizable(
     local function updateSizeGoal(posX: number, posY: number)
         local dx = (posX - resizeStart.X) / cachedScale
         local dy = (posY - resizeStart.Y) / cachedScale
-        goalW = math.clamp(startW + (if opts.left then -dx else dx), math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
-        goalH = math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+        goalW = if opts.resizeX == false then startW else math.clamp(startW + (if opts.left then -dx else dx), math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
+        goalH = if opts.resizeY == false then startH else math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
     end
 
     local function stopResize()

@@ -7,6 +7,18 @@
       "Summary": "Pure Component API V2, Unified Always-On UI Security, getcustomasset() Support & Smart Updates UI",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Stable Window Scaling and Resize Controls",
+          "Description": "Fixed UI scale slider feedback by holding drag bounds constant, preserved window screen anchoring and Auto Scale mode transitions, restored adaptive scale after Mobile Mode is disabled, disabled all desktop resize hitboxes on mobile, and added axis-specific edge resizing with a viewport-aligned external corner grip."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Mobile Resize Input and Grip Opacity",
+          "Description": "Mobile Mode now deactivates all eight desktop resize hitboxes and restores them immediately on exit. The Short Curve grip uses 50% default opacity and full opacity on hover."
+        },
+        {
           "Type": "Improved",
           "Scope": "API",
           "Title": "Complete Exports, Uniform ReviewTools Handles & Callback Diagnostics",

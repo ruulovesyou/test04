@@ -57,16 +57,25 @@ check("Phases 1-4 component, layout, and lifecycle integration", function()
     win:SetToggleKey(Enum.KeyCode.F9)
     assertEq(win._toggleKey, Enum.KeyCode.F9, "SetToggleKey updated _toggleKey")
 
-    -- DEF-01: ResizeGrip anchored inside WindowFrame
+    -- DEF-01: Short Curve hitbox is external; keep all eight resize handles.
     local main = win._mainFrame
-    local foundInnerGrip = false
-    for _, ch in ipairs(main:GetChildren()) do
-        if ch:IsA("TextButton") and ch.AnchorPoint.X == 1 and ch.AnchorPoint.Y == 1 and ch.Position.X.Scale == 1 and ch.Position.X.Offset == -2 then
-            foundInnerGrip = true
-            break
-        end
+    assertEq(win._resizeGrip.Parent, win._gui, "Short Curve hitbox stays outside WindowFrame")
+    assertEq(win._resizeGrip.Size.X.Offset, 28, "Short Curve hitbox width")
+    assertEq(#win._cornerResizeGrips + #win._edgeResizeGrips + 1, 8, "All eight resize directions remain installed")
+    local curve = nil
+    for _, child in ipairs(win._resizeGrip:GetChildren()) do
+        if child:IsA("TextLabel") then curve = child; break end
     end
-    assert(foundInnerGrip, "SE ResizeGrip must be anchored inside WindowFrame")
+    assert(curve ~= nil, "Short Curve mark exists")
+    assertEq(curve.TextTransparency, 0.5, "Short Curve default opacity is 50%")
+    local baseCenterX = (main.Position.X.Offset + main.Size.X.Offset / 2) * win._scale
+    local baseCenterY = (main.Position.Y.Offset + main.Size.Y.Offset / 2) * win._scale
+    win:SetScale(0.8)
+    assert(math.abs((main.Position.X.Offset + main.Size.X.Offset / 2) * win._scale - baseCenterX) <= 1, "Scaling preserves horizontal screen anchor")
+    assert(math.abs((main.Position.Y.Offset + main.Size.Y.Offset / 2) * win._scale - baseCenterY) <= 1, "Scaling preserves vertical screen anchor")
+    local stablePosition = main.Position
+    win:SetScale(0.8)
+    assertEq(main.Position, stablePosition, "Duplicate scale update does not move window")
 
     -- DEF-04: Two-column reflow on wide viewport
     local tab = win:CreateTab({ Title = "Main" })
@@ -122,6 +131,24 @@ check("Phases 1-4 component, layout, and lifecycle integration", function()
     -- DEF-15: Touch mode expands row height >= 44
     win:SetTouch(true)
     assert(dd._row.Size.Y.Offset >= 44, "Touch mode expands componentRow height >= 44px")
+    assertEq(win._resizeGrip.Active, false, "Mobile Mode disables the external corner resize input")
+    for _, grip in ipairs(win._cornerResizeGrips) do
+        assertEq(grip.btn.Active, false, "Mobile Mode disables corner resize input")
+    end
+    for _, grip in ipairs(win._edgeResizeGrips) do
+        assertEq(grip.Active, false, "Mobile Mode disables edge resize input")
+    end
+    win:SetScale(0.8)
+    win:SetTouch(false)
+    for _, grip in ipairs(win._cornerResizeGrips) do
+        assertEq(grip.btn.Active, true, "Desktop Mode restores corner resize input")
+    end
+    for _, grip in ipairs(win._edgeResizeGrips) do
+        assertEq(grip.Active, true, "Desktop Mode restores edge resize input")
+    end
+    assertEq(win._resizeGrip.Active, true, "Desktop Mode restores the external corner resize input")
+    assertEq(win._autoScale, true, "Disabling Mobile Mode restores adaptive scale")
+    assertEq(win._resizeGrip.Visible, true, "External resize grip returns after Mobile Mode")
 
     -- Pillar 4/5: xpcall callback diagnostic capture
     local errBtn = secL:CreateButton({
