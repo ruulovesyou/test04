@@ -33,6 +33,18 @@
         {
           "Type": "Fixed",
           "Scope": "Library",
+          "Title": "Main Window Bottom Rounded Corners",
+          "Description": "Clipped SidebarFill and WorkspaceSquareBottomRight to the 16px MainWindow UICorner so all four window corners are smooth."
+        },
+        {
+          "Type": "Added",
+          "Scope": "API",
+          "Title": "UserRoles & Window:SetRole() API",
+          "Description": "Added dev/vip/qa/staff/owner role aliases, custom role specs, and Window:SetRole(), Window:SetUserRoles(), and Window:GetRole()."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Library",
           "Title": "Updates & Settings Modal Surface Color",
           "Description": "Matched Updates modal background surface token (pop) to the Settings modal across all themes."
         },

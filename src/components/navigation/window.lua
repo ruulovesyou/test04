@@ -344,13 +344,33 @@ function window.new(framework: any, props: { [string]: any }?)
     local sidebar = instance.create("Frame", {
         Name = "Sidebar",
         Size = UDim2.new(0, SIDEBAR_EXPANDED, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = body,
+    })
+    local sidebarFill = instance.create("Frame", {
+        Name = "SidebarFill",
+        Position = UDim2.fromOffset(0, -style.Radii.MainWindow),
+        Size = UDim2.new(1, style.Radii.MainWindow, 1, style.Radii.MainWindow),
         BackgroundColor3 = initialPalette.sidebar,
         BackgroundTransparency = style.Alpha.Sidebar,
         BorderSizePixel = 0,
-        Parent = body,
+        ZIndex = 0,
+        Parent = sidebar,
     })
-    instance.padding(sidebar, 10, 8, 8, 8)
-    tb:bind(sidebar, "BackgroundColor3", "sidebar")
+    instance.corner(sidebarFill, style.Radii.MainWindow)
+    tb:bind(sidebarFill, "BackgroundColor3", "sidebar")
+
+    local sidebarContent = instance.create("Frame", {
+        Name = "SidebarContent",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 2,
+        Parent = sidebar,
+    })
+    instance.padding(sidebarContent, 10, 8, 8, 8)
 
 
     local nav = instance.create("ScrollingFrame", {
@@ -361,7 +381,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
-        Parent = sidebar,
+        Parent = sidebarContent,
     })
     tb:bind(nav, "ScrollBarImageColor3", "muted")
     instance.list(nav, { Padding = UDim.new(0, 3) })
@@ -423,17 +443,39 @@ function window.new(framework: any, props: { [string]: any }?)
         tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
         free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
     }
-    local rawRole = tostring(props.Role or props.role or props.Plan or props.plan or "Free")
+    local ROLE_ALIASES: { [string]: string } = {
+        dev = "developer",
+        staff = "developer",
+        owner = "developer",
+        vip = "premium",
+        pro = "premium",
+        qa = "tester",
+    }
+    local function resolveRoleSpec(input: any): { label: string, color: Color3, icon: string }
+        if typeof(input) == "table" then
+            local base = ROLE_STYLES[string.lower(tostring(input.Base or input.base or "free"))] or ROLE_STYLES.free
+            return {
+                label = tostring(input.Label or input.label or input.Title or input.title or base.label),
+                color = if typeof(input.Color or input.color) == "Color3" then (input.Color or input.color) else base.color,
+                icon = tostring(input.Icon or input.icon or base.icon),
+            }
+        end
+        local key = string.lower(tostring(input or "free"))
+        key = ROLE_ALIASES[key] or key
+        return ROLE_STYLES[key] or ROLE_STYLES.free
+    end
+    local rawRole: any = props.Role or props.role or props.Plan or props.plan or "Free"
     local roleMap = props.RolesByUserId or props.UserRoles or {}
-    rawRole = tostring(roleMap[profileUserId] or roleMap[tostring(profileUserId)] or rawRole)
-    local roleSpec = ROLE_STYLES[string.lower(rawRole)] or ROLE_STYLES.free
+    local mappedRole = roleMap[profileUserId] or roleMap[tostring(profileUserId)]
+    if mappedRole ~= nil then rawRole = mappedRole end
+    local roleSpec = resolveRoleSpec(rawRole)
 
     local profile = instance.create("Frame", {
         Name = "ProfileFooter",
         Size = UDim2.new(1, 0, 0, style.Layout.ProfileHeight),
         Position = UDim2.new(0, 0, 1, -style.Layout.ProfileHeight),
         BackgroundTransparency = 1,
-        Parent = sidebar,
+        Parent = sidebarContent,
     })
     instance.padding(profile, 6, 4, 2, 4)
 
@@ -600,7 +642,7 @@ function window.new(framework: any, props: { [string]: any }?)
         roleIcon.TextColor3 = roleSpec.color
     end
 
-    instance.create("TextLabel", {
+    local roleLabel = instance.create("TextLabel", {
         Name = "RoleLabel",
         Text = roleSpec.label,
         Font = Enum.Font.GothamMedium,
@@ -613,6 +655,20 @@ function window.new(framework: any, props: { [string]: any }?)
         LayoutOrder = 2,
         Parent = roleRow,
     })
+
+    local function applyRoleSpec(specInput: any)
+        roleSpec = resolveRoleSpec(specInput)
+        roleLabel.Text = roleSpec.label
+        roleLabel.TextColor3 = roleSpec.color
+        if roleIcon then
+            icons.setIcon(roleIcon, roleSpec.icon)
+            if roleIcon:IsA("TextLabel") then
+                roleIcon.TextColor3 = roleSpec.color
+            elseif roleIcon:IsA("ImageLabel") then
+                roleIcon.ImageColor3 = roleSpec.color
+            end
+        end
+    end
 
     local function applyPrivacyState(masked: boolean)
         privacyOn = masked
@@ -643,12 +699,22 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "ContentArea",
         Size = UDim2.new(1, -SIDEBAR_EXPANDED, 1, 0),
         Position = UDim2.fromOffset(SIDEBAR_EXPANDED, 0),
-        BackgroundColor3 = initialPalette.sidebar,
-        BackgroundTransparency = 0,
+        BackgroundTransparency = 1,
         ClipsDescendants = true,
         Parent = body,
     })
-    tb:bind(contentArea, "BackgroundColor3", "sidebar")
+
+    local sidebarCornerFill = instance.create("Frame", {
+        Name = "SidebarCornerFill",
+        Size = UDim2.fromOffset(style.Radii.Workspace, style.Radii.Workspace),
+        Position = UDim2.fromOffset(0, 0),
+        BackgroundColor3 = initialPalette.sidebar,
+        BackgroundTransparency = style.Alpha.Sidebar,
+        BorderSizePixel = 0,
+        ZIndex = 0,
+        Parent = contentArea,
+    })
+    tb:bind(sidebarCornerFill, "BackgroundColor3", "sidebar")
 
     local workspaceSurface = instance.create("Frame", {
         Name = "WorkspaceSurface",
@@ -664,7 +730,6 @@ function window.new(framework: any, props: { [string]: any }?)
     for _, corner in ipairs({
         { Name = "TopRight", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0) },
         { Name = "BottomLeft", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0) },
-        { Name = "BottomRight", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0) },
     }) do
         local squareCorner = instance.create("Frame", {
             Name = "WorkspaceSquare" .. corner.Name,
@@ -678,6 +743,29 @@ function window.new(framework: any, props: { [string]: any }?)
         })
         tb:bind(squareCorner, "BackgroundColor3", "main")
     end
+
+    local bottomRightClip = instance.create("Frame", {
+        Name = "WorkspaceSquareBottomRight",
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, 0, 1, 0),
+        Size = UDim2.fromOffset(style.Radii.Workspace, style.Radii.Workspace),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 1,
+        Parent = contentArea,
+    })
+    local bottomRightFill = instance.create("Frame", {
+        Name = "BottomRightFill",
+        Position = UDim2.fromOffset(-style.Radii.MainWindow, -style.Radii.MainWindow),
+        Size = UDim2.new(1, style.Radii.MainWindow, 1, style.Radii.MainWindow),
+        BackgroundColor3 = initialPalette.main,
+        BorderSizePixel = 0,
+        ZIndex = 1,
+        Parent = bottomRightClip,
+    })
+    instance.corner(bottomRightFill, style.Radii.MainWindow)
+    tb:bind(bottomRightFill, "BackgroundColor3", "main")
 
     local favPage = instance.create("ScrollingFrame", {
         Name = "Favorites_Page",
@@ -850,6 +938,9 @@ function window.new(framework: any, props: { [string]: any }?)
         _searchClearBtn = searchClearBtn,
         _searchPop = searchPop,
         _sidebar = sidebar,
+        _applyRole = applyRoleSpec,
+        _profileUserId = profileUserId,
+        _getRoleSpec = function() return roleSpec end,
         _sidebarNav = nav,
         _favBtn = favBtn,
         _favActiveBar = favActiveBar,
@@ -2370,6 +2461,30 @@ end
 
 function window:GetSecurityDiagnostics(): { [string]: any }
     return security.getDiagnostics(self._security)
+end
+
+function window:SetRole(roleOrSpec: any)
+    if typeof(self._applyRole) == "function" then
+        self._applyRole(roleOrSpec)
+    end
+end
+
+function window:SetUserRoles(roleMap: { [any]: any }?, fallbackRole: any?)
+    if typeof(roleMap) ~= "table" then return end
+    local uid = self._profileUserId or 0
+    local matched = roleMap[uid] or roleMap[tostring(uid)]
+    if matched ~= nil then
+        self:SetRole(matched)
+    elseif fallbackRole ~= nil then
+        self:SetRole(fallbackRole)
+    end
+end
+
+function window:GetRole(): { label: string, color: Color3, icon: string }?
+    if typeof(self._getRoleSpec) == "function" then
+        return self._getRoleSpec()
+    end
+    return nil
 end
 
 function window:AuditAssets(): { clean: boolean, count: number, violations: { any } }
