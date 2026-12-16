@@ -86,6 +86,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", if resolved.iconContrast == "bright" then "text" else "muted")
     end
+    if leadIcon then instance.setRole(row, "RowIcon", leadIcon) end
 
     local titleSizePx = cs.resolveTextSize(resolved.labelSize, 15)
     local titleLabel = instance.create("TextLabel", {
@@ -103,6 +104,7 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
         Parent = head,
     }) :: TextLabel
     tb:bind(titleLabel, "TextColor3", if resolved.labelContrast == "dim" then "muted" else "text")
+    instance.setRole(row, "Label", titleLabel)
 
     local function syncTitleSizing(hasBadge: boolean)
         if hasBadge then

@@ -590,6 +590,9 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         if onActivated then pcall(onActivated, false) end
     end
     instance.own(row, releaseHold)
+    if runtime.UserInputService and typeof((runtime.UserInputService :: any).WindowFocusReleased) ~= "nil" then
+        instance.own(row, runtime.UserInputService.WindowFocusReleased:Connect(releaseHold))
+    end
     local kbEntry = {
         onInputBegan = function(keyName: string)
             if held or capturing or not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end

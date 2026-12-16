@@ -34,11 +34,14 @@ function motionEngine.duration(name: string): number
     return PRESET_DURATIONS[name] or motionEngine.MODAL_DURATION
 end
 
--- Weak-key cache of resting transparencies so rapid open/close never loses original values
+-- Weak-key cache of resting transparencies captured per transition so state changes aren't frozen
 local restingCache: { [Instance]: { bg: number?, txt: number?, img: number? } } = setmetatable({}, { __mode = "k" }) :: any
+local activeFades: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
-local function snapshotResting(obj: Instance)
-    if restingCache[obj] then return restingCache[obj] end
+local function snapshotResting(obj: Instance, fadeIn: boolean)
+    if fadeIn and activeFades[obj] and restingCache[obj] then
+        return restingCache[obj]
+    end
     local entry: { bg: number?, txt: number?, img: number? } = {}
     if obj:IsA("GuiObject") then
         local bg = (obj :: any).BackgroundTransparency
@@ -60,7 +63,7 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
         if desc:IsA("GuiObject") then
-            local rest = snapshotResting(desc)
+            local rest = snapshotResting(desc, fadeIn)
             local props: { [string]: any } = {}
             if rest.bg ~= nil and rest.bg < 1 then
                 if fadeIn and animated then (desc :: any).BackgroundTransparency = 1 end
@@ -75,6 +78,7 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
                 props.ImageTransparency = if fadeIn then rest.img else 1
             end
             if next(props) ~= nil then
+                activeFades[desc] = not fadeIn
                 runtime.tween(desc, info, props, animated)
             end
         end

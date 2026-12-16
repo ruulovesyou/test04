@@ -976,20 +976,12 @@ end
 
 function componentStyle.copyToClipboard(text: string): boolean
     local str = tostring(text or "")
-    local ok, copied = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" then
-            if typeof(env.setclipboard) == "function" then
-                env.setclipboard(str)
-                return true
-            elseif typeof(env.toclipboard) == "function" then
-                env.toclipboard(str)
-                return true
-            end
-        end
+    local fn = runtime.getHostCapability("setclipboard") or runtime.getHostCapability("toclipboard")
+    if typeof(fn) ~= "function" then
         return false
-    end)
-    return ok and copied == true
+    end
+    local ok = pcall(fn, str)
+    return ok
 end
 
 return componentStyle

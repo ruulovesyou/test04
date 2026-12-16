@@ -529,18 +529,59 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
     instance.own(rowMeta.row, stopDrag)
 
+    local keyConn: RBXScriptConnection? = nil
+    local function syncKeyboardNudge()
+        if resolved.keyboard == "none" or resolved.keyboard == false or not uis then return end
+        local want = (rowHovered or inputFocused)
+        if want and not keyConn then
+            keyConn = uis.InputBegan:Connect(function(input, processed)
+                if processed or runtime.focusedBox() then return end
+                if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                if not (rowHovered or inputFocused) or window._capturingKey then return end
+                if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
+                if uis.GetFocusedTextBox and uis:GetFocusedTextBox() ~= nil and uis:GetFocusedTextBox() ~= valueInput then
+                    return
+                end
+                if inputFocused and (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right) then
+                    return
+                end
+                local deltaStep = if step > 0 then step else math.max(1, (max - min) / 100)
+                local mult = if (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)) then 10 else 1
+                local cur = tonumber(registry:get(flag)) or min
+                if input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.Up then
+                    registry:set(flag, snapVal(cur + deltaStep * mult))
+                elseif input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Down then
+                    registry:set(flag, snapVal(cur - deltaStep * mult))
+                elseif input.KeyCode == Enum.KeyCode.Home then
+                    registry:set(flag, min)
+                elseif input.KeyCode == Enum.KeyCode.End then
+                    registry:set(flag, max)
+                end
+            end)
+        elseif not want and keyConn then
+            keyConn:Disconnect()
+            keyConn = nil
+        end
+    end
+    instance.own(rowMeta.row, function()
+        if keyConn then keyConn:Disconnect(); keyConn = nil end
+    end)
+
     rowMeta.row.MouseEnter:Connect(function()
         rowHovered = true
+        syncKeyboardNudge()
         updateHoverAccessories(true)
     end)
     rowMeta.row.MouseLeave:Connect(function()
         rowHovered = false
+        syncKeyboardNudge()
         updateHoverAccessories(true)
     end)
 
     if valueInput then
         valueInput.Focused:Connect(function()
             inputFocused = true
+            syncKeyboardNudge()
             if numBox then
                 runtime.tween(numBox, tweenInfo, { BackgroundColor3 = tb:get("selected") }, window._animations)
             end
@@ -548,6 +589,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         end)
         valueInput.FocusLost:Connect(function()
             inputFocused = false
+            syncKeyboardNudge()
             if numBox then
                 runtime.tween(numBox, tweenInfo, { BackgroundColor3 = tb:get("input") }, window._animations)
             end
@@ -578,33 +620,6 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
                 updateDisplay(registry:get(flag), false)
             end
         end)
-    end
-
-    if resolved.keyboard ~= "none" and resolved.keyboard ~= false and uis then
-        instance.own(rowMeta.row, uis.InputBegan:Connect(function(input, processed)
-            if processed or runtime.focusedBox() then return end
-            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            if not (rowHovered or inputFocused) or window._capturingKey then return end
-            if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-            if uis.GetFocusedTextBox and uis:GetFocusedTextBox() ~= nil and uis:GetFocusedTextBox() ~= valueInput then
-                return
-            end
-            if inputFocused and (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right) then
-                return
-            end
-            local deltaStep = if step > 0 then step else math.max(1, (max - min) / 100)
-            local mult = if (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift)) then 10 else 1
-            local cur = tonumber(registry:get(flag)) or min
-            if input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.Up then
-                registry:set(flag, snapVal(cur + deltaStep * mult))
-            elseif input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Down then
-                registry:set(flag, snapVal(cur - deltaStep * mult))
-            elseif input.KeyCode == Enum.KeyCode.Home then
-                registry:set(flag, min)
-            elseif input.KeyCode == Enum.KeyCode.End then
-                registry:set(flag, max)
-            end
-        end))
     end
 
     function self:_bounds(spec)

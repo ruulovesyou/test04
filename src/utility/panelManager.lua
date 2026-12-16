@@ -148,7 +148,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         dragged = false
         holdToken += 1
         local myTok = holdToken
-        if not existing then
+        if not existing and input.UserInputType ~= Enum.UserInputType.Touch then
             task.delay(HOLD_DETACH_SEC, function()
                 if not pending or holdToken ~= myTok or dragged or win._destroyed or self:IsDetached(group) or not header.Parent then
                     return
@@ -292,17 +292,54 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 
     local header = instance.create("Frame", {
         Name = "Header",
-        Size = UDim2.new(1, 0, 0, 12),
+        Size = UDim2.new(1, 0, 0, 30),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ZIndex = 52,
         Parent = floatWin,
     }) :: Frame
+    instance.padding(header, 0, 8, 0, 10)
+    local floatTitle = instance.create("TextLabel", {
+        Name = "Title",
+        Text = tostring(o.Title or (group._title or "Panel")),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextColor3 = if tb then tb:get("text") else Color3.fromRGB(238, 238, 238),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, -66, 1, 0),
+        ZIndex = 53,
+        Parent = header,
+    }) :: TextLabel
+    if tb then tb:bind(floatTitle, "TextColor3", "text") end
+
+    local reattachBtn = instance.create("TextButton", {
+        Name = "ReattachBtn",
+        Text = "Dock",
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = if tb then tb:get("text") else Color3.fromRGB(238, 238, 238),
+        BackgroundColor3 = if tb then tb:get("hover") else Color3.fromRGB(60, 60, 60),
+        BackgroundTransparency = 0.25,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.fromOffset(52, 22),
+        ZIndex = 53,
+        Parent = header,
+    }) :: TextButton
+    instance.corner(reattachBtn, 5)
+    if tb then
+        tb:bind(reattachBtn, "TextColor3", "text")
+        tb:bind(reattachBtn, "BackgroundColor3", "hover")
+    end
 
     local body = instance.create("ScrollingFrame", {
         Name = "Body",
-        Size = UDim2.new(1, -12, 1, -12),
-        Position = UDim2.fromOffset(6, 6),
+        Size = UDim2.new(1, -12, 1, -34),
+        Position = UDim2.fromOffset(6, 30),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
@@ -335,6 +372,9 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         Id = panelId,
         IsExplicitId = isExplicit,
     }
+    reattachBtn.MouseButton1Click:Connect(function()
+        if panelObj.Reattach then panelObj:Reattach() end
+    end)
     local dropZone = instance.create("Frame", {
         Name = "DockDropZone_" .. panelId,
         Position = UDim2.fromOffset(mgr:_overlayPoint(origAbsPos).X, mgr:_overlayPoint(origAbsPos).Y),

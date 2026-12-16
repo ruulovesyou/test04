@@ -26,8 +26,24 @@ function handles.state(win,p,family,view,claimed)
     function state.action(...)
         if state.dead then return end
         if state.props.Callback then
-            local ok,err=pcall(state.props.Callback,...)
-            if not ok then runtime.warn(tostring(err)) end
+            local ok, err = xpcall(state.props.Callback, function(e)
+                if typeof(debug) == "table" and typeof(debug.traceback) == "function" then
+                    return debug.traceback(tostring(e), 2)
+                end
+                return tostring(e)
+            end, ...)
+            if not ok then
+                if win and typeof(win._recordDiagnostic) == "function" then
+                    win:_recordDiagnostic({
+                        flag = p.Flag,
+                        family = family,
+                        mode = p.Mode,
+                        error = tostring(err),
+                        timestamp = os.clock(),
+                    })
+                end
+                runtime.warn(tostring(err))
+            end
         end
         if family=="Button" then state.emit("Clicked",state.source or "User") end
     end
@@ -318,7 +334,12 @@ function handles.attach(item,owner,state)
     if options then
         function item:GetOptions() return copy(state.props.Options or {}) end
         function item:SetOptions(list) assert(typeof(list)=="table","Options required") return self:Update({Options=list}) end
-        if family=="Dropdown" or mode=="PriorityList" then item.Refresh=item.SetOptions end
+        item.Refresh=item.SetOptions
+    end
+    if mode=="Autocomplete" then
+        item.Refresh=item.SetSuggestions
+    end
+    if options then
         function item:Clear()
             assert(mode~="Radio" or state.props.AllowNone,"Radio Clear requires AllowNone")
             self:Set(if mode=="Group" or mode=="PriorityList" or mode=="Multi" or mode=="Priority" then {} else "")

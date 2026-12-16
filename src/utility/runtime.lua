@@ -121,14 +121,18 @@ end
 local adaptiveFpsEnabled = true
 local smoothedFps = 60
 
-local sampler
+local sampler: RBXScriptConnection? = nil
 local owners = 0
-function runtime.trackWindow(scope: any)
-    owners += 1
-    scope:add(function()
-        owners -= 1
-        if owners == 0 and sampler then sampler:Disconnect(); sampler = nil end
-    end)
+local visibleOwners = 0
+
+local function syncFpsSampler()
+    if visibleOwners <= 0 then
+        if sampler then
+            pcall(function() sampler:Disconnect() end)
+            sampler = nil
+        end
+        return
+    end
     if sampler then return end
     local rs = runtime.RunService
     local sig = if rs then ((rs :: any).RenderStepped or (rs :: any).Heartbeat) else nil
@@ -142,6 +146,43 @@ function runtime.trackWindow(scope: any)
             end)
         end)
     end
+end
+
+function runtime.trackWindow(scope: any, visibleHost: GuiObject?)
+    owners += 1
+    local isVis = if visibleHost ~= nil then (visibleHost.Visible == true) else true
+    if isVis then
+        visibleOwners += 1
+    end
+    syncFpsSampler()
+
+    local visConn: RBXScriptConnection? = nil
+    if visibleHost ~= nil then
+        pcall(function()
+            visConn = visibleHost:GetPropertyChangedSignal("Visible"):Connect(function()
+                local nextVis = visibleHost.Visible == true
+                if nextVis == isVis then return end
+                isVis = nextVis
+                visibleOwners += if nextVis then 1 else -1
+                if visibleOwners < 0 then visibleOwners = 0 end
+                syncFpsSampler()
+            end)
+        end)
+    end
+
+    scope:add(function()
+        owners = math.max(0, owners - 1)
+        if isVis then
+            isVis = false
+            visibleOwners = math.max(0, visibleOwners - 1)
+        end
+        if visConn then
+            pcall(function() visConn:Disconnect() end)
+            visConn = nil
+        end
+        if owners == 0 then visibleOwners = 0 end
+        syncFpsSampler()
+    end)
 end
 
 function runtime.focusedBox()
@@ -426,11 +467,31 @@ function runtime.motionBudget(window: any?)
     }
 end
 
+function runtime.getHostCapability(name: string): any
+    local okGenv, genv = pcall(function()
+        local g = (getgenv :: any)
+        return if typeof(g) == "function" then g() else nil
+    end)
+    if okGenv and typeof(genv) == "table" and genv[name] ~= nil then
+        return genv[name]
+    end
+    local okFenv, fenv = pcall(function()
+        return getfenv()
+    end)
+    if okFenv and typeof(fenv) == "table" and fenv[name] ~= nil then
+        return fenv[name]
+    end
+    if typeof(_G) == "table" and (_G :: any)[name] ~= nil then
+        return (_G :: any)[name]
+    end
+    return nil
+end
+
 function runtime.checkPresentationCapability(kind: string): (boolean, string?)
     if kind == "image" then
         return true, nil
     elseif kind == "clipboard" then
-        local fn = (setclipboard or toclipboard)
+        local fn = runtime.getHostCapability("setclipboard") or runtime.getHostCapability("toclipboard")
         if typeof(fn) == "function" then
             return true, nil
         end

@@ -558,6 +558,18 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         end, { flushOnCancel = false })
         instance.own(row, scrubCtrl.cancel)
 
+        local scrubConns: { RBXScriptConnection } = {}
+        local function disconnectScrub()
+            for _, c in ipairs(scrubConns) do c:Disconnect() end
+            table.clear(scrubConns)
+        end
+        instance.own(row, function()
+            scrubbing = false
+            pointer = nil
+            disconnectScrub()
+            scrubCtrl.cancel()
+        end)
+
         boxFrame.InputBegan:Connect(function(inp)
             if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)
                 and not scrubbing and instance.isInteractive(row) and window._popover:CanInteract(row) then
@@ -566,38 +578,42 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 scrubMoved = false
                 scrubStartX = inp.Position.X
                 scrubStartVal = tonumber(registry:get(flag)) or 0
+                disconnectScrub()
+                table.insert(scrubConns, uis.InputChanged:Connect(function(chg)
+                    if not scrubbing then return end
+                    if chg == pointer or (pointer and pointer.UserInputType == Enum.UserInputType.MouseButton1 and chg.UserInputType == Enum.UserInputType.MouseMovement) then
+                        local dx = chg.Position.X - scrubStartX
+                        if not scrubMoved and math.abs(dx) > 4 then
+                            scrubMoved = true
+                        end
+                        if scrubMoved then
+                            throttledScrub(dx)
+                        end
+                    end
+                end))
+                table.insert(scrubConns, uis.InputEnded:Connect(function(ended)
+                    if not scrubbing then return end
+                    if ended == pointer then
+                        pointer = nil
+                        scrubbing = false
+                        disconnectScrub()
+                        if scrubMoved then
+                            scrubCtrl.flush()
+                        end
+                    end
+                end))
+                table.insert(scrubConns, uis.InputBegan:Connect(function(keyInp)
+                    if scrubbing and keyInp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
+                        scrubbing = false
+                        scrubMoved = false
+                        pointer = nil
+                        disconnectScrub()
+                        scrubCtrl.cancel()
+                        registry:set(flag, scrubStartVal)
+                    end
+                end))
             end
         end)
-        instance.own(row, uis.InputChanged:Connect(function(inp)
-            if not scrubbing then return end
-            if inp == pointer or (pointer and pointer.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement) then
-                local dx = inp.Position.X - scrubStartX
-                if not scrubMoved and math.abs(dx) > 4 then
-                    scrubMoved = true
-                end
-                if scrubMoved then
-                    throttledScrub(dx)
-                end
-            end
-        end))
-        instance.own(row, uis.InputEnded:Connect(function(inp)
-            if not scrubbing then return end
-            if inp == pointer then
-                pointer = nil
-                scrubbing = false
-                if scrubMoved then
-                    scrubCtrl.flush()
-                end
-            end
-        end))
-        instance.own(row, uis.InputBegan:Connect(function(inp)
-            if scrubbing and inp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
-                scrubbing = false
-                scrubMoved = false
-                scrubCtrl.cancel()
-                registry:set(flag, scrubStartVal)
-            end
-        end))
     end
 
     textBox.Focused:Connect(function()

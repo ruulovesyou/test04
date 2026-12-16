@@ -62,7 +62,11 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         Parent = rowMeta.controlSlot,
     }) :: Frame
-    instance.list(listFrame, { FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
+    instance.list(listFrame, {
+        FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical,
+        Wraps = p.Chips == true,
+        Padding = UDim.new(0, 5),
+    })
 
     local buttons: { [string]: TextButton } = {}
     local function paint(arr: any)
@@ -79,9 +83,11 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
 
     local function buildOptions()
         for _, opt in ipairs(options) do
+            local chipH = if win._touch then 34 else 26
             local btn = instance.create("TextButton", {
                 Name = "Check_" .. opt.Id,
-                Size = if p.Chips then UDim2.new(1 / #options, -5, 0, 26) else UDim2.new(1, 0, 0, 26),
+                Size = if p.Chips then UDim2.fromOffset(0, chipH) else UDim2.new(1, 0, 0, chipH),
+                AutomaticSize = if p.Chips then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
@@ -89,6 +95,9 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 BorderSizePixel = 0,
                 Parent = listFrame,
             }) :: TextButton
+            if p.Chips then
+                instance.padding(btn, 0, 10, 0, 10)
+            end
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
             btn.MouseButton1Click:Connect(function()

@@ -178,9 +178,6 @@ end
 function group:CreateContainer(props: { [string]: any }?)
     return stackContainer.newStack(self, props or {})
 end
-function group:CreateGrid(props: { [string]: any }?)
-    return stackContainer.newGrid(self, props or {})
-end
 
 function group:CreateNote(text: string)
     return self:CreateParagraph({ Title = "Note", Text = text, Persist = false })
@@ -384,10 +381,6 @@ function group:CreateCheckbox(props: { [string]: any }?)
     local p = controlProps(self, props, "Checkbox")
     return self:_registerElement(checkbox.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "checkbox", p)
 end
-function group:CreateSegmented(props: { [string]: any }?)
-    local p = controlProps(self, props, "Segmented")
-    return self:_registerElement(segmented.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "segmented", p)
-end
 function group:CreateNested(props: { [string]: any }?)
     return segmented.newNested(self, props or {})
 end
@@ -437,10 +430,6 @@ function group:CreateDivider(props: { [string]: any }?)
     local p = props or {}
     return self:_registerElement(display.newDivider(self, p), nil, "Divider", "divider", p)
 end
-function group:CreateDual(props: { [string]: any }?)
-    local p = controlProps(self, props, "DualSlider")
-    return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
-end
 
 local DISPLAY_TRANSIENT_KINDS: { [string]: boolean } = {
     paragraph = true, text = true, stat = true, status = true,
@@ -454,7 +443,7 @@ function group:CreateCustom(kind: string, props: { [string]: any }?)
     end
     local win = self._window
     local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
-    return componentDescriptor.mountWithBoundary(desc, function(vs)
+    local handle = componentDescriptor.mountWithBoundary(desc, function(vs)
         return {
             window = win,
             group = self,
@@ -467,6 +456,13 @@ function group:CreateCustom(kind: string, props: { [string]: any }?)
             focusNavigator = win._focusNavigator,
         }
     end, props or {}, scope)
+    if typeof(handle) == "table" then
+        if not handle.GetType then handle.GetType = function() return "Custom" end end
+        if not handle.Destroy and handle._root then
+            handle.Destroy = function() if handle._root and handle._root.Parent then handle._root:Destroy() end end
+        end
+    end
+    return handle
 end
 
 function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
@@ -511,15 +507,6 @@ function group:_widgetFlag(kind: string, props: any): string
     return controlProps(self, {}, base).Flag
 end
 
-function group:CreateRadioGroup(props: { [string]: any }?)
-    return radioGroup.new(self, props or {})
-end
-function group:CreateCheckboxGroup(props: { [string]: any }?)
-    return checkboxGroup.new(self, props or {})
-end
-function group:CreateAutocomplete(props: { [string]: any }?)
-    return autocomplete.new(self, props or {})
-end
 function group:CreateImageViewer(props: { [string]: any }?)
     return imageViewer.new(self, props or {})
 end
@@ -534,5 +521,28 @@ function group:CreateDiffViewer(props: any?) return review.diffViewer(self, prop
 function group:CreateHistoryPanel(props: any?) return review.historyPanel(self, props or {}) end
 function group:CreateSnapshotCompare(props: any?) return review.snapshotCompare(self, props or {}) end
 
-factory.install(group)
+local internalRenderers = {
+    Grid = function(self, props: { [string]: any }?)
+        return stackContainer.newGrid(self, props or {})
+    end,
+    Segmented = function(self, props: { [string]: any }?)
+        local p = controlProps(self, props, "Segmented")
+        return self:_registerElement(segmented.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "segmented", p)
+    end,
+    Dual = function(self, props: { [string]: any }?)
+        local p = controlProps(self, props, "DualSlider")
+        return self:_registerElement(dualSlider.new(self, p), p.Flag or p.flag, p.Title or p.title or p.Name or p.name, "dual", p)
+    end,
+    RadioGroup = function(self, props: { [string]: any }?)
+        return radioGroup.new(self, props or {})
+    end,
+    CheckboxGroup = function(self, props: { [string]: any }?)
+        return checkboxGroup.new(self, props or {})
+    end,
+    Autocomplete = function(self, props: { [string]: any }?)
+        return autocomplete.new(self, props or {})
+    end,
+}
+
+factory.install(group, internalRenderers)
 return group

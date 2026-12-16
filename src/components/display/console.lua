@@ -12,14 +12,8 @@ local console = {}
 console.__index = console
 
 local function resolveClipboard(): ((string) -> ())?
-    local ok, fn = pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" and typeof(env["setclipboard"]) == "function" then
-            return env["setclipboard"]
-        end
-        return nil
-    end)
-    return if ok and typeof(fn) == "function" then fn else nil
+    local fn = runtime.getHostCapability("setclipboard") or runtime.getHostCapability("toclipboard")
+    return if typeof(fn) == "function" then fn else nil
 end
 
 local function formatTimestamp(): string
@@ -135,8 +129,9 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 0,
-        ScrollBarImageTransparency = 1,
+        ScrollBarThickness = 2,
+        ScrollBarImageTransparency = 0.65,
+        ScrollBarImageColor3 = tb:get("muted"),
         TopImage = "",
         MidImage = "",
         BottomImage = "",
@@ -207,9 +202,36 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         return string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
     end
 
+    local ringCap = math.max(1, maxLines)
+    local ringLines: { { raw: string, level: string } } = table.create(ringCap)
+    local ringRaw: { string } = table.create(ringCap)
+    local ringHead = 1
+    local ringCount = 0
+
+    local function pushLine(lineStr: string, level: string)
+        local textOut = if self._timestamps then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
+        local writeIdx
+        if ringCount < ringCap then
+            writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
+            ringCount += 1
+        else
+            writeIdx = ringHead
+            ringHead = (ringHead % ringCap) + 1
+        end
+        ringLines[writeIdx] = { raw = textOut, level = level }
+        ringRaw[writeIdx] = textOut
+    end
+
     local function render()
-        local formatted = table.create(#lines)
-        for i, entry in ipairs(lines) do
+        if not row.Parent then return end
+        local formatted = table.create(ringCount)
+        table.clear(lines)
+        table.clear(rawLines)
+        for i = 1, ringCount do
+            local idx = ((ringHead - 1 + (i - 1)) % ringCap) + 1
+            local entry = ringLines[idx]
+            lines[i] = entry
+            rawLines[i] = ringRaw[idx]
             local escaped = runtime.escapeRichText(entry.raw)
             if entry.level ~= "plain" and LEVEL_PREFIX[entry.level] then
                 local hex = colorHexForLevel(entry.level)
@@ -226,30 +248,32 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-    local function pushLine(lineStr: string, level: string)
-        local textOut = if self._timestamps then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
-        if #lines >= self._maxLines then
-            table.remove(lines, 1)
-            table.remove(rawLines, 1)
-        end
-        table.insert(lines, { raw = textOut, level = level })
-        table.insert(rawLines, textOut)
-    end
+    local renderThrottled, renderCtrl = runtime.frameThrottle(render)
+    instance.own(row, renderCtrl.cancel)
 
     function self:Set(text: string)
+        ringHead = 1
+        ringCount = 0
+        table.clear(ringLines)
+        table.clear(ringRaw)
         table.clear(lines)
         table.clear(rawLines)
         local str = tostring(text or "")
         if str ~= "" then
             for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
-                if #lines >= self._maxLines then
-                    table.remove(lines, 1)
-                    table.remove(rawLines, 1)
+                local writeIdx
+                if ringCount < ringCap then
+                    writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
+                    ringCount += 1
+                else
+                    writeIdx = ringHead
+                    ringHead = (ringHead % ringCap) + 1
                 end
-                table.insert(lines, { raw = seg, level = "plain" })
-                table.insert(rawLines, seg)
+                ringLines[writeIdx] = { raw = seg, level = "plain" }
+                ringRaw[writeIdx] = seg
             end
         end
+        renderCtrl.cancel()
         render()
     end
 
@@ -259,7 +283,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
             pushLine(seg, lvl)
         end
-        render()
+        renderThrottled()
     end
 
     function self:Log(text: string) self:Append(text, "log") end
@@ -269,8 +293,13 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     function self:Success(text: string) self:Append(text, "success") end
 
     function self:Clear()
+        ringHead = 1
+        ringCount = 0
+        table.clear(ringLines)
+        table.clear(ringRaw)
         table.clear(lines)
         table.clear(rawLines)
+        renderCtrl.cancel()
         bodyLbl.Text = ""
     end
 

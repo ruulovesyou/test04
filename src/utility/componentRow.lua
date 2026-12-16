@@ -119,7 +119,11 @@ function componentRow.create(
     local padV = if p.Compact == true then 2 else style.Layout.RowPadV
     local ctrlH = o.controlHeight or 0
     local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
-    local minH = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+    local function effectiveMinH(): number
+        local h = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
+        return if window._touch then math.max(44, h) else h
+    end
+    local minH = effectiveMinH()
     local innerMinH = math.max(22, minH - padV * 2, ctrlH)
 
     local row = instance.create("Frame", {
@@ -131,6 +135,10 @@ function componentRow.create(
         BorderSizePixel = 0,
         Parent = parentContainer,
     }) :: Frame
+    instance.own(row, window._layoutSignal:Connect(function()
+        local nextH = effectiveMinH()
+        row.Size = UDim2.new(1, 0, 0, nextH)
+    end))
     instance.corner(row, style.Radii.Control)
     instance.padding(row, padV, padH, padV, padH)
     instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })

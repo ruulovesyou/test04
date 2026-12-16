@@ -1043,11 +1043,8 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
     end
 
     local copied = false
-    local okClip, setClipFn = pcall(function()
-        local env = getfenv() :: any
-        return if typeof(env) == "table" and typeof(env["setclipboard"]) == "function" then env["setclipboard"] else nil
-    end)
-    if okClip and typeof(setClipFn) == "function" then
+    local setClipFn = runtime.getHostCapability("setclipboard") or runtime.getHostCapability("toclipboard")
+    if typeof(setClipFn) == "function" then
         copied = pcall(setClipFn, encoded)
     end
 
@@ -1265,7 +1262,7 @@ function configManager:ResetDefaults(): (boolean, string?)
     win:SetScale(nil)
     win:SetCollapsed(false)
     win:SetTouch(false)
-    if win._setMotion then win:_setMotion(true) else win._animations = true end
+    if win.SetAnimations then win:SetAnimations(true) elseif win._setMotion then win:_setMotion(true) else win._animations = true end
     local defW = win._defaultW or 980
     local defH = win._defaultH or 640
     win._baseW = defW

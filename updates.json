@@ -7,6 +7,36 @@
       "Summary": "Pure Component API V2, Unified Always-On UI Security, getcustomasset() Support & Smart Updates UI",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "API",
+          "Title": "Complete Exports, Uniform ReviewTools Handles & Callback Diagnostics",
+          "Description": "Exported all 32 component modules on SubUI.Components, sealed internal variant renderers on Group behind factory.install, added uniform Show/Hide/IsVisible/GetType/Destroy handles on ReviewTools, extended Refresh() alias to all option/suggestion controls, and added xpcall traceback diagnostics via Window:GetDiagnostics()."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Mobile & Motion",
+          "Title": "Touch Targets, Floating Panel Chrome & Motion Accuracy",
+          "Description": "Added 44px touch row/hitbox density via inputModality, disabled accidental touch hold-detach and added visible Dock headers on detached panels, fixed FocusNavigator UIScale alignment and CAS unbind, isolated multi-touch ColorPicker drags, wrapped filter chips, added virtual-keyboard scroll compensation, refreshed MotionEngine resting opacity, and fixed Hold keybind/NotificationHolder edge cases."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Runtime",
+          "Title": "Core Performance, Slot Isolation & Host Capabilities",
+          "Description": "Gated idle RenderStepped FPS sampling to visible windows, pooled Dropdown search rows, converted Console to a frame-throttled ring buffer, deduplicated ThemeBinder cleanup, unified getgenv/getfenv capability probing, persisted ColorPicker alpha, and removed global session-kill in favor of SingletonKey slots."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "API",
+          "Title": "Responsive Two-Column Reflow & Handle Role Updates",
+          "Description": "Restored responsive two-column section reflow at >=620px width and registered missing DOM roles on Display and Paragraph rows."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Library",
+          "Title": "Resize Grip, Updates Modal & Motion Fixes",
+          "Description": "Anchored SE resize grip inside clipped WindowFrame, fixed Updates modal toggle-close signal leak and light-theme version menu, synced Window:SetAnimations(), animated Indeterminate progress bars, and completed notification action roles."
+        },
+        {
           "Type": "Added",
           "Scope": "Library",
           "Title": "getcustomasset() & Local Lucide PNG Lookup",

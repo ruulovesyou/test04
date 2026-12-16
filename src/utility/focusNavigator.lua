@@ -48,7 +48,7 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
     }, focusNavigator)
 
     -- Create one reusable focus ring in overlay layer if available
-    local overlayHost = if window then (window._overlayLayer or window._mainFrame) else nil
+    local overlayHost = if window then (window._overlayRoot or window._overlayLayer or window._mainFrame) else nil
     if overlayHost then
         local ring = instance.create("Frame", {
             Name = "SubUIFocusRing",
@@ -127,6 +127,12 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
         end))
     end
 
+    if window and window._mainFrame and scope and typeof(scope.add) == "function" then
+        pcall(function()
+            scope:add(window._mainFrame:GetPropertyChangedSignal("Visible"):Connect(syncGamepadSink))
+        end)
+    end
+
     if scope and typeof(scope.add) == "function" then
         scope:add(function()
             if self._casBound then
@@ -164,8 +170,9 @@ function focusNavigator:_syncRingBounds()
     local sz = target.AbsoluteSize
     local host = self._ring.Parent :: GuiObject?
     local hostPos = if host then host.AbsolutePosition else Vector2.zero
-    self._ring.Position = UDim2.fromOffset(pos.X - hostPos.X - 2, pos.Y - hostPos.Y - 2)
-    self._ring.Size = UDim2.fromOffset(sz.X + 4, sz.Y + 4)
+    local divScale = if self._window and host == self._window._mainFrame then math.max(0.5, self._window._scale or 1) else 1
+    self._ring.Position = UDim2.fromOffset((pos.X - hostPos.X) / divScale - 2, (pos.Y - hostPos.Y) / divScale - 2)
+    self._ring.Size = UDim2.fromOffset(sz.X / divScale + 4, sz.Y / divScale + 4)
     self._ring.Visible = self._ringVisible
 end
 

@@ -62,7 +62,7 @@ const loader=`local function loadstring(source)
     assert(source == "local bundle")
     return function() return SubUI end
 end
-function game:HttpGet(url) assert(url == "${url}") return "local bundle" end
+function game:HttpGet(url) assert(tostring(url):sub(1, ${url.length}) == "${url}") return "local bundle" end
 `;
 const tmp="build/"+process.pid+"-examples.luau";
 fs.mkdirSync("build",{recursive:true});

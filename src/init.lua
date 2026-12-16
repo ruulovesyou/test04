@@ -45,8 +45,7 @@ local function killPreviousSession()
     pcall(function() env[SESSION_KEY] = nil end)
 end
 
--- Kill any previously executed SubUI instance before initializing a new one
-pcall(killPreviousSession)
+-- Session ownership is managed per SingletonKey via security.prepareSlot / commitSlot in window.new.
 
 local SubUI: any
 SubUI = {
@@ -77,12 +76,21 @@ SubUI = {
     Components = {
         Window = window,
         Tab = require(script.components.navigation.tab),
+        FavoritesView = require(script.components.navigation.favoritesView),
+        SearchPortal = require(script.components.navigation.searchPortal),
         Group = require(script.components.layout.group),
+        Container = require(script.components.layout.container),
         Toggle = require(script.components.selection.toggle),
         Checkbox = require(script.components.selection.checkbox),
+        CheckboxGroup = require(script.components.selection.checkboxGroup),
+        RadioGroup = require(script.components.selection.radioGroup),
         Segmented = require(script.components.selection.segmented),
         Input = require(script.components.inputs.input),
+        Autocomplete = require(script.components.inputs.autocomplete),
+        TagInput = require(script.components.inputs.tagInput),
         Display = require(script.components.display.display),
+        ImageViewer = require(script.components.display.imageViewer),
+        ReviewTools = require(script.components.display.reviewTools),
         Slider = require(script.components.numeric.slider),
         DualSlider = require(script.components.numeric.dualSlider),
         Dropdown = require(script.components.selection.dropdown),
@@ -94,6 +102,10 @@ SubUI = {
         Popover = require(script.components.feedback.popover),
         Tooltip = require(script.components.feedback.tooltip),
         Notification = require(script.components.feedback.notification),
+        ComponentSettings = require(script.components.settings.componentSettings),
+        SettingsModal = require(script.components.settings.settingsModal),
+        ThemeStudio = require(script.components.settings.themeStudio),
+        UpdatesModal = require(script.components.settings.updatesModal),
     },
     _activeWindow = nil :: any,
     _windows = {} :: { any },
@@ -161,7 +173,6 @@ function SubUI:CreateWindow(props: { [string]: any }?)
     local win = window.new(self, opts)
     table.insert(self._windows, win)
     self._activeWindow = win
-    registerSessionHandle()
     return win
 end
 

@@ -31,10 +31,10 @@ local function copyProps(source: any): { [string]: any }
 end
 
 local function rounded(gui: Instance, radius: number)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = gui
-	return corner
+	return instance.create("UICorner", {
+		CornerRadius = UDim.new(0, radius),
+		Parent = gui,
+	})
 end
 
 function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (() -> boolean)?): NotificationStack
@@ -49,6 +49,20 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 		_holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
 		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {},
 	}, notification)
+	local function syncHolderSize()
+		if self._destroyed or not holder.Parent then return end
+		local w = math.min(300, math.max(240, runtime.getViewportSize().X - 40))
+		holder.Size = UDim2.new(0, w, 1, -40)
+	end
+	local ws = runtime.Workspace
+	if ws then
+		local cam = (ws :: any).CurrentCamera
+		if cam and typeof(cam.GetPropertyChangedSignal) == "function" then
+			pcall(function()
+				self._scope:add(cam:GetPropertyChangedSignal("ViewportSize"):Connect(syncHolderSize))
+			end)
+		end
+	end
 	return (self :: any) :: NotificationStack
 end
 
@@ -141,21 +155,26 @@ function notification:_makeToast(props: any)
 	local buttons = {}
 	if #actions > 0 then
 		actionRow = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 8 + mainHeight + 6), Size = UDim2.new(1, -20, 0, hitHeight), ZIndex = 104, Parent = contentRoot })
-		local list = Instance.new("UIListLayout")
-		list.FillDirection = Enum.FillDirection.Horizontal; list.HorizontalAlignment = Enum.HorizontalAlignment.Left; list.VerticalAlignment = Enum.VerticalAlignment.Center; list.Padding = UDim.new(0, 5); list.Parent = actionRow
+		instance.list(actionRow, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Left,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 5),
+		})
 		for i, action in ipairs(actions) do
 			local textValue = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
 			local textWidth = math.ceil(runtime.getTextSize(textValue, 10, Enum.Font.GothamMedium, Vector2.new(240, 30)).X)
 			local width = textWidth + 20
 			local button = instance.create("TextButton", { Name = "Action" .. i, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(width, hitHeight), ZIndex = 105, Parent = actionRow })
 			local visual = instance.create("Frame", { Name = "Visual", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = self._themeBinder:get(if action.Primary then "notificationActionPrimary" else "notificationAction"), BorderSizePixel = 0, ZIndex = 105, Parent = button })
+			instance.setRole(visual, "Visual", visual)
 			rounded(visual, 3)
 			local labelToken = if action.Primary then "notificationActionPrimaryText" else "notificationActionText"
 			local label = instance.create("TextLabel", { Name = "Label", Text = textValue, TextColor3 = self._themeBinder:get(labelToken), Font = Enum.Font.GothamMedium, TextSize = 10, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), ZIndex = 106, Parent = visual })
 			local baseToken = if action.Primary then "notificationActionPrimary" else "notificationAction"
 			self._themeBinder:bind(visual, "BackgroundColor3", baseToken)
 			self._themeBinder:bind(label, "TextColor3", labelToken)
-			local scale = Instance.new("UIScale"); scale.Scale = 1; scale.Parent = visual
+			local scale = instance.create("UIScale", { Scale = 1, Parent = visual }) :: UIScale
 			local hovering = false
 			button.MouseEnter:Connect(function()
 				hovering = true
@@ -178,7 +197,7 @@ function notification:_show(props: any)
 	local rendered = self:_makeToast(props)
 	local record: any = { props = props, slot = rendered.slot, toast = rendered.toast, root = rendered.root, height = rendered.height, closed = false, generation = 0 }
 	local enabled = self:_animationsEnabled(props)
-	local scale = Instance.new("UIScale"); scale.Scale = if enabled then 0.97 else 1; scale.Parent = rendered.toast
+	local scale = instance.create("UIScale", { Scale = if enabled then 0.97 else 1, Parent = rendered.toast }) :: UIScale
 	record.scale = scale
 	table.insert(self._records, record)
 	self:_reflow(true)
@@ -188,14 +207,14 @@ function notification:_show(props: any)
 		for _, child in ipairs(rendered.root:GetDescendants()) do
 			if child:IsA("TextLabel") then child.TextTransparency = 1
 			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then child.ImageTransparency = 1
-			elseif child:IsA("Frame") and child.Name == "Visual" then child.BackgroundTransparency = 1 end
+			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then child.BackgroundTransparency = 1 end
 		end
 		runtime.tween(rendered.toast, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
 		runtime.tween(scale, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Scale = 1 }, true)
 		for _, child in ipairs(rendered.root:GetDescendants()) do
 			if child:IsA("TextLabel") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { TextTransparency = 0 }, true)
 			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { ImageTransparency = 0 }, true)
-			elseif child:IsA("Frame") and child.Name == "Visual" then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { BackgroundTransparency = 0 }, true) end
+			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { BackgroundTransparency = 0 }, true) end
 		end
 	end
 	local handle = {}
@@ -267,7 +286,7 @@ function notification:_show(props: any)
 					local target = child.ImageTransparency
 					child.ImageTransparency = 1
 					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { ImageTransparency = target }, true)
-				elseif child:IsA("Frame") and child.Name == "Visual" then
+				elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
 					local target = child.BackgroundTransparency
 					child.BackgroundTransparency = 1
 					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { BackgroundTransparency = target }, true)
@@ -286,7 +305,16 @@ function notification:_show(props: any)
 	function handle.Update(_, newProps) return update(newProps) end
 	function handle.Dismiss() dismiss("programmatic") end
 	function handle.IsActive() return not record.closed and not self._destroyed end
-	function handle.SetProgress(_, _) end
+	function handle.SetProgress(_, fraction)
+		if record.closed or self._destroyed then return end
+		local clamped = math.clamp(tonumber(fraction) or 0, 0, 1)
+		record.progress = clamped
+		if record.rendering and record.rendering.progressFill then
+			runtime.tween(record.rendering.progressFill, runtime.makeTweenInfo(0.14, "Quad", "Out"), {
+				Size = UDim2.fromScale(clamped, 1),
+			}, self:_animationsEnabled(record.props))
+		end
+	end
 	function handle.Complete() dismiss("complete") end
 	record.dismiss = dismiss
 	record.spinnerTween = rendered.spinnerTween

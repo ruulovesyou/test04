@@ -177,6 +177,7 @@ function instance.stroke(parent: Instance, color: Color3?, thickness: number?, t
 end
 
 function instance.list(parent: Instance, props: { [string]: any }?): UIListLayout
+    local wrapsVal: boolean? = nil
     local p = {
         SortOrder = Enum.SortOrder.LayoutOrder,
         FillDirection = Enum.FillDirection.Vertical,
@@ -185,10 +186,18 @@ function instance.list(parent: Instance, props: { [string]: any }?): UIListLayou
     }
     if props then
         for k, v in pairs(props) do
-            p[k] = v
+            if k == "Wraps" then
+                wrapsVal = v == true
+            else
+                p[k] = v
+            end
         end
     end
-    return instance.create("UIListLayout", p) :: UIListLayout
+    local layout = instance.create("UIListLayout", p) :: UIListLayout
+    if wrapsVal ~= nil then
+        pcall(function() (layout :: any).Wraps = wrapsVal end)
+    end
+    return layout
 end
 
 local HOVER_TWEEN: TweenInfo? = nil
@@ -338,34 +347,23 @@ function instance.attachRowHover(
     return paint
 end
 
-function instance.shadow(parent: GuiObject, _sizeOffset: number?, _transparency: number?, hostOverride: Instance?): Frame
-    local targetHost = hostOverride or parent
-    local shadow = instance.create("Frame", {
-        Name = parent.Name .. "_Shadow",
-        Size = UDim2.fromOffset(0, 0),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Visible = false,
-        ZIndex = math.max(1, (parent.ZIndex or 2) - 1),
-        Parent = targetHost,
-    }) :: Frame
-    if targetHost ~= parent then
-        parent.Destroying:Connect(function()
-            if shadow and shadow.Parent then
-                shadow:Destroy()
-            end
-        end)
-    end
-    return shadow
+function instance.shadow(_parent: GuiObject, _sizeOffset: number?, _transparency: number?, _hostOverride: Instance?): Frame?
+    return nil
 end
+
+local pressRestingColors: { [GuiObject]: Color3 } = setmetatable({}, { __mode = "k" }) :: any
+local pressActive: { [GuiObject]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: (() -> boolean)?)
     if not runtimeMod then return end
-    local baseColor: Color3? = nil
     btn.InputBegan:Connect(function(input)
         if not instance.isInteractive(btn) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            baseColor = btn.BackgroundColor3
+            if not pressActive[btn] then
+                pressRestingColors[btn] = btn.BackgroundColor3
+            end
+            pressActive[btn] = true
+            local baseColor = pressRestingColors[btn]
             if animatedFn and not animatedFn() then return end
             local darkened = baseColor:Lerp(Color3.new(0, 0, 0), 0.12)
             runtimeMod.tween(btn, getPressDownTween(), {
@@ -374,9 +372,11 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
         end
     end)
     btn.InputEnded:Connect(function(input)
-        if baseColor and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            local restore = baseColor
-            baseColor = nil
+        if pressActive[btn] and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            local restore = pressRestingColors[btn]
+            pressActive[btn] = nil
+            pressRestingColors[btn] = nil
+            if not restore then return end
             if animatedFn and not animatedFn() then
                 btn.BackgroundColor3 = restore
                 return

@@ -121,29 +121,39 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         results.Size = UDim2.new(1, 0, 0, #matches * 26)
         paint()
     end
+    local keyConn: RBXScriptConnection? = nil
+    local function disconnectKey()
+        if keyConn then keyConn:Disconnect(); keyConn = nil end
+    end
     box:GetPropertyChangedSignal("Text"):Connect(refresh)
-    box.Focused:Connect(function() editing = true; refresh() end)
+    box.Focused:Connect(function()
+        editing = true
+        refresh()
+        if not keyConn and runtime.UserInputService then
+            keyConn = runtime.UserInputService.InputBegan:Connect(function(inp)
+                if not editing or runtime.focusedBox() ~= box or not instance.isInteractive(box) then return end
+                local k = inp.KeyCode
+                if k == Enum.KeyCode.Escape then disconnectKey(); finish(reg:get(flag) or "",true)
+                elseif k == Enum.KeyCode.Return or k == Enum.KeyCode.KeypadEnter then disconnectKey(); finish(matches[selected] or box.Text)
+                elseif #matches > 0 and (k == Enum.KeyCode.Up or k == Enum.KeyCode.Down) then
+                    selected = (selected - 1 + (if k == Enum.KeyCode.Up then -1 else 1)) % #matches + 1
+                    paint()
+                end
+            end)
+        end
+    end)
     box.FocusLost:Connect(function(enter)
-        if not editing then return end
-        if enter then finish(matches[selected] or box.Text); return end
+        if not editing then disconnectKey(); return end
+        if enter then disconnectKey(); finish(matches[selected] or box.Text); return end
         local ticket = gen
         task.defer(function()
-            if box.Parent and editing and not pressing and ticket == gen and runtime.focusedBox() ~= box then finish(box.Text) end
+            if box.Parent and editing and not pressing and ticket == gen and runtime.focusedBox() ~= box then
+                disconnectKey()
+                finish(box.Text)
+            end
         end)
     end)
-    if runtime.UserInputService then
-        instance.own(rowMeta.row, runtime.UserInputService.InputBegan:Connect(function(inp)
-            if not editing or runtime.focusedBox() ~= box or not instance.isInteractive(box) then return end
-            local k = inp.KeyCode
-            if k == Enum.KeyCode.Escape then finish(reg:get(flag) or "",true)
-            elseif k == Enum.KeyCode.Return or k == Enum.KeyCode.KeypadEnter then finish(matches[selected] or box.Text)
-            elseif #matches > 0 and (k == Enum.KeyCode.Up or k == Enum.KeyCode.Down) then
-                selected = (selected - 1 + (if k == Enum.KeyCode.Up then -1 else 1)) % #matches + 1
-                paint()
-            end
-        end))
-    end
-    instance.own(rowMeta.row, function() gen += 1; editing = false end)
+    instance.own(rowMeta.row, function() gen += 1; editing = false; disconnectKey() end)
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         box.Text = tostring(val or "")

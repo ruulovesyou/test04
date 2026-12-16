@@ -28,6 +28,7 @@ function themeBinder.new(): ThemeBinder
     local self = setmetatable({
         _bindings = {} :: { Binding },
         _byInstance = setmetatable({}, {__mode = "k"}),
+        _instCleanups = setmetatable({}, {__mode = "k"}),
         _callbacks = {} :: { (palette: { [string]: any }) -> () },
         _currentPalette = nil :: { [string]: any }?,
     }, themeBinder)
@@ -65,23 +66,35 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
     }
     map[resolvedProp] = binding
     bindings[idx] = binding
-    binding.cleanup = inst.Destroying:Connect(function()
-        local pos = binding._idx
-        local n = #bindings
-        if pos and bindings[pos] == binding then
-            if pos ~= n then
-                local last = bindings[n]
-                bindings[pos] = last
-                last._idx = pos
+    if not self._instCleanups[inst] then
+        local conn: RBXScriptConnection? = nil
+        conn = inst.Destroying:Connect(function()
+            local instMap = self._byInstance[inst]
+            if instMap then
+                for _, b in pairs(instMap) do
+                    local pos = b._idx
+                    local n = #bindings
+                    if pos and bindings[pos] == b then
+                        if pos ~= n then
+                            local last = bindings[n]
+                            bindings[pos] = last
+                            last._idx = pos
+                        end
+                        bindings[n] = nil
+                    end
+                    b._idx = nil
+                end
+                self._byInstance[inst] = nil
             end
-            bindings[n] = nil
-        end
-        binding._idx = nil
-        if binding.cleanup then
-            binding.cleanup:Disconnect()
-            binding.cleanup = nil
-        end
-    end)
+            self._instCleanups[inst] = nil
+            if conn then
+                conn:Disconnect()
+                conn = nil
+            end
+        end)
+        self._instCleanups[inst] = conn
+        binding.cleanup = conn
+    end
     if self._currentPalette and self._currentPalette[token] then
         (inst :: any)[resolvedProp] = self._currentPalette[token]
     end

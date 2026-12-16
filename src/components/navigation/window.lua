@@ -79,7 +79,6 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local slotTx = security.prepareSlot(securityCtx)
     local initScope = lifecycle.new(securityCtx)
-    runtime.trackWindow(initScope)
     local screenGui: ScreenGui? = nil
     local buildOk, builtOrErr = xpcall(function()
     return security.withContext(securityCtx, function()
@@ -120,6 +119,7 @@ function window.new(framework: any, props: { [string]: any }?)
     })
     instance.corner(main, style.Radii.MainWindow)
     tb:bind(main, "BackgroundColor3", "main")
+    runtime.trackWindow(initScope, main)
 
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
@@ -786,8 +786,9 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "ResizeGrip",
         Text = "",
         BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 1),
         Size = UDim2.fromOffset(22, 22),
-        Position = UDim2.new(1, 5, 1, 5),
+        Position = UDim2.new(1, -2, 1, -2),
         ZIndex = 20,
         Parent = main,
     })
@@ -990,7 +991,9 @@ function window.new(framework: any, props: { [string]: any }?)
         _secureMode = secureMode,
         _zeroAsset = zeroAssetMode,
         _navOrderCounter = 1,
+        _diagnostics = {} :: { any },
     }, window)
+    runtime._setMotion(self._animations)
 
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
@@ -1102,15 +1105,25 @@ function window.new(framework: any, props: { [string]: any }?)
         }))
     end
     self._cleanupResize = bindCorner(resizeGrip, false, false)
+    local cornerGrips: { { btn: TextButton, left: boolean, top: boolean } } = {}
     for _, corner in ipairs({"NW", "NE", "SW"}) do
         local left, top = corner ~= "NE", corner ~= "SW"
+        local gSz = if self._touch then 40 else 22
         local grip = instance.create("TextButton", {
             Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(12, 12), ZIndex = 20, Parent = main,
-            Position = UDim2.new(if left then 0 else 1, if left then 0 else -12, if top then 0 else 1, if top then 0 else -12),
-        })
+            Size = UDim2.fromOffset(gSz, gSz), ZIndex = 20, Parent = main,
+            Position = UDim2.new(if left then 0 else 1, if left then 0 else -gSz, if top then 0 else 1, if top then 0 else -gSz),
+        }) :: TextButton
         bindCorner(grip, left, top)
+        table.insert(cornerGrips, { btn = grip, left = left, top = top })
     end
+    initScope:add(self._layoutSignal:Connect(function()
+        local gSz = if self._touch then 40 else 22
+        for _, g in ipairs(cornerGrips) do
+            g.btn.Size = UDim2.fromOffset(gSz, gSz)
+            g.btn.Position = UDim2.new(if g.left then 0 else 1, if g.left then 0 else -gSz, if g.top then 0 else 1, if g.top then 0 else -gSz)
+        end
+    end))
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
@@ -1270,14 +1283,50 @@ function window.new(framework: any, props: { [string]: any }?)
         table.clear(self._connections)
     end)
 
+    self._toggleKey = toggleKey
     self._toggleKeyConn = nil
-    if toggleKey and runtime.UserInputService then
+    if runtime.UserInputService then
         self._toggleKeyConn = initScope:add(runtime.UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed or runtime.focusedBox() or self._capturingKey then return end
-            if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == toggleKey then
+            if not self._toggleKey or gameProcessed or runtime.focusedBox() or self._capturingKey then return end
+            if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self._toggleKey then
                 self:SetVisible(not self._mainFrame.Visible)
             end
         end))
+
+        local modality = self:_ensureInputModality()
+        initScope:add(modality:OnChanged(function(mode)
+            if not self._touchExplicit then
+                self:SetTouch(mode == "Touch", true)
+            end
+        end))
+        if modality:Get() == "Touch" and not self._touchExplicit then
+            self:SetTouch(true, true)
+        end
+        local uis = runtime.UserInputService :: any
+        if typeof(uis.GetPropertyChangedSignal) == "function" then
+            pcall(function()
+                initScope:add(uis:GetPropertyChangedSignal("OnScreenKeyboardVisible"):Connect(function()
+                    if not uis.OnScreenKeyboardVisible then return end
+                    local box = runtime.focusedBox()
+                    if not box or not box:IsDescendantOf(self._gui) then return end
+                    local kbSize = uis.OnScreenKeyboardSize
+                    if not kbSize or kbSize.Y <= 0 then return end
+                    local kbTop = runtime.getViewportSize().Y - kbSize.Y
+                    local boxBottom = box.AbsolutePosition.Y + box.AbsoluteSize.Y + 12
+                    if boxBottom > kbTop then
+                        local cur: Instance? = box.Parent
+                        while cur and cur ~= self._gui do
+                            if cur:IsA("ScrollingFrame") then
+                                local sf = cur :: ScrollingFrame
+                                sf.CanvasPosition = Vector2.new(sf.CanvasPosition.X, math.max(0, sf.CanvasPosition.Y + (boxBottom - kbTop)))
+                                break
+                            end
+                            cur = cur.Parent
+                        end
+                    end
+                end))
+            end)
+        end
     end
 
     if screenGui and typeof((screenGui :: any).Destroying) ~= "nil" then
@@ -1587,33 +1636,62 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         local hasExplicitMenu = (typeof(customActions) == "table" and #customActions > 0) or (p and p.ContextMenu == true)
         if hasExplicitMenu then
             local menuStyle = cs.resolve(self, "contextmenu", p)
-            row.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton2 then
-                    if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
-                    local items: { any } = {}
-                    if typeof(customActions) == "table" then
-                        for _, act in ipairs(customActions) do
-                            if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
-                                table.insert(items, {
-                                    label = act.label or act.Label,
-                                    icon = act.icon or act.Icon,
-                                    disabled = act.disabled or act.Disabled,
-                                    destructive = act.destructive or act.Destructive,
-                                    confirm = act.confirm or act.Confirm,
-                                    onClick = act.onClick or act.OnClick or act.Callback,
-                                })
-                            end
+            local function openRowContextMenu()
+                if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
+                local items: { any } = {}
+                if typeof(customActions) == "table" then
+                    for _, act in ipairs(customActions) do
+                        if typeof(act) == "table" and typeof(act.label or act.Label) == "string" and typeof(act.onClick or act.OnClick or act.Callback) == "function" then
+                            table.insert(items, {
+                                label = act.label or act.Label,
+                                icon = act.icon or act.Icon,
+                                disabled = act.disabled or act.Disabled,
+                                destructive = act.destructive or act.Destructive,
+                                confirm = act.confirm or act.Confirm,
+                                onClick = act.onClick or act.OnClick or act.Callback,
+                            })
                         end
                     end
-                    if #items > 0 then
-                        self._popover:OpenContextMenu(row, items, {
-                            width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
-                            elementMenu = true,
-                            noBackdrop = true,
-                            gap = 0,
-                            placement = "right_aligned",
-                        })
+                end
+                if #items > 0 then
+                    self._popover:OpenContextMenu(row, items, {
+                        width = if typeof(menuStyle.width) == "number" then menuStyle.width else 165,
+                        elementMenu = true,
+                        noBackdrop = true,
+                        gap = 0,
+                        placement = "right_aligned",
+                    })
+                end
+            end
+            local touchPressToken = 0
+            local touchStart: Vector3? = nil
+            row.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                    openRowContextMenu()
+                elseif input.UserInputType == Enum.UserInputType.Touch then
+                    touchPressToken += 1
+                    local tok = touchPressToken
+                    touchStart = input.Position
+                    task.delay(0.5, function()
+                        if touchPressToken == tok and touchStart and row.Parent and not self._destroyed then
+                            touchStart = nil
+                            openRowContextMenu()
+                        end
+                    end)
+                end
+            end)
+            row.InputChanged:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.Touch and touchStart then
+                    if (input.Position - touchStart).Magnitude > 8 then
+                        touchPressToken += 1
+                        touchStart = nil
                     end
+                end
+            end)
+            row.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.Touch then
+                    touchPressToken += 1
+                    touchStart = nil
                 end
             end)
         end
@@ -1744,7 +1822,7 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         self:SetDensity(ws.density)
     end
     if typeof(ws.animations) == "boolean" then
-        self._animations = ws.animations
+        self:SetAnimations(ws.animations)
     end
     if typeof(ws.touch) == "boolean" then
         self:SetTouch(ws.touch)
@@ -2099,7 +2177,7 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         end
     end)
 
-    tb:onChange(function() updateCatVisual(false) end)
+    self._scope:add(tb:onChange(function() updateCatVisual(false) end))
 
     table.insert(self._categories, catObj)
     if self._pendingCategories and typeof(self._pendingCategories[name]) == "boolean" then
@@ -2187,11 +2265,42 @@ function window:SetDensity(density: string)
     if self._configManager then self._configManager:MarkDirty() end
 end
 
-function window:SetTouch(enabled: boolean)
+function window:SetTouch(enabled: boolean, fromModality: boolean?)
+    if not fromModality then
+        self._touchExplicit = true
+    end
     self._touch = enabled == true
     self._layoutSignal:Fire()
+    if self._configManager and not fromModality then self._configManager:MarkDirty() end
+end
+
+function window:_recordDiagnostic(entry: { [string]: any })
+    if not self._diagnostics then self._diagnostics = {} end
+    if #self._diagnostics >= 64 then
+        table.remove(self._diagnostics, 1)
+    end
+    table.insert(self._diagnostics, entry)
+end
+
+function window:GetDiagnostics(): { any }
+    return table.clone(self._diagnostics or {})
+end
+
+function window:ClearDiagnostics()
+    if self._diagnostics then table.clear(self._diagnostics) end
+end
+
+function window:SetToggleKey(keyCode: Enum.KeyCode?)
+    self._toggleKey = keyCode
     if self._configManager then self._configManager:MarkDirty() end
 end
+
+function window:SetAnimations(enabled: boolean)
+    self._animations = enabled == true
+    runtime._setMotion(self._animations)
+    if self._configManager then self._configManager:MarkDirty() end
+end
+window._setMotion = window.SetAnimations
 
 function window:SetScale(scale: number?)
     if scale == nil then

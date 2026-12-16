@@ -63,6 +63,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
+    if leadIcon then instance.setRole(row, "RowIcon", leadIcon) end
     local textLeft = if leadIcon then 22 else 0
 
     local label = instance.create("TextLabel", {
@@ -78,6 +79,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         Parent = row,
     })
     tb:bind(label, "TextColor3", "text")
+    instance.setRole(row, "Label", label)
 
     local pctLabel = instance.create("TextLabel", {
         Name = "PctLabel",
@@ -156,12 +158,47 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         progress = 0,
     }, display)
 
+    local indeterminateGen = 0
+    local function stopIndeterminate()
+        indeterminateGen += 1
+        runtime.cancelTweens(fill, { Position = true })
+    end
+    local function startIndeterminate()
+        stopIndeterminate()
+        local gen = indeterminateGen
+        fill.Visible = true
+        fill.Size = UDim2.fromScale(0.35, 1)
+        if not window._animations then
+            fill.Position = UDim2.fromScale(0.325, 0)
+            return
+        end
+        fill.Position = UDim2.fromScale(0, 0)
+        local forward = true
+        local function step()
+            if gen ~= indeterminateGen or not self._indeterminate or not row.Parent or window._destroyed then
+                return
+            end
+            if not window._animations then
+                fill.Position = UDim2.fromScale(0.325, 0)
+                return
+            end
+            local targetX = if forward then 0.65 else 0
+            forward = not forward
+            runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut"), { Position = UDim2.fromScale(targetX, 0) }, true)
+            task.delay(0.78, step)
+        end
+        task.defer(step)
+    end
+    instance.own(row, stopIndeterminate)
+
     local function formatReadout(val: number, pct: number): string
         if self._customText ~= nil then
             return tostring(self._customText)
         elseif typeof(self._formatter) == "function" then
             local ok, res = pcall(self._formatter, val, self._min, self._max)
             if ok and res ~= nil then return tostring(res) end
+        elseif self._indeterminate then
+            return ""
         elseif self._steps >= 2 then
             return tostring(math.round(val)) .. "/" .. tostring(self._steps)
         end
@@ -178,16 +215,16 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
 
         local anim = if animated ~= nil then (animated and window._animations) else window._animations
         if self._steps >= 2 then
+            stopIndeterminate()
             local activeCount = math.round(pct * self._steps)
             for i, seg in ipairs(stepBars) do
                 local col = if i <= activeCount then tb:get("accent") else tb:get("rail")
                 runtime.tween(seg, runtime.Presets.Fast, { BackgroundColor3 = col }, anim)
             end
         elseif self._indeterminate then
-            fill.Visible = true
-            fill.Position = UDim2.fromScale(0.15, 0)
-            fill.Size = UDim2.fromScale(0.35, 1)
+            startIndeterminate()
         else
+            stopIndeterminate()
             fill.Visible = true
             fill.Position = UDim2.fromScale(0, 0)
             runtime.tween(fill, runtime.Presets.Fast, { Size = UDim2.fromScale(pct, 1) }, anim)
@@ -279,6 +316,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
+    if leadIcon then instance.setRole(row, "RowIcon", leadIcon) end
     local textLeft = if leadIcon then 22 else 0
 
     local label = instance.create("TextLabel", {
@@ -293,6 +331,7 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.new(1, -(textLeft + 110), 1, 0),
         Parent = row,
     })
+    instance.setRole(row, "Label", label)
     tb:bind(label, "TextColor3", "text")
 
     local statusHolder = instance.create("Frame", {
@@ -408,6 +447,7 @@ function display.newStat(parentGroup: any, props: { [string]: any }?)
     if leadIcon and not isCustomIcon then
         tb:bind(leadIcon, "ImageColor3", "muted")
     end
+    if leadIcon then instance.setRole(row, "RowIcon", leadIcon) end
     local textLeft = if leadIcon then 22 else 0
 
     local label = instance.create("TextLabel", {
@@ -423,6 +463,7 @@ function display.newStat(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.new(1, -(textLeft + 110), 1, 0),
         Parent = row,
     })
+    instance.setRole(row, "Label", label)
     tb:bind(label, "TextColor3", "text")
 
     local valLabel = instance.create("TextLabel", {

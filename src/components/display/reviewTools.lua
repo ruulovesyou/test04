@@ -14,17 +14,20 @@ local function describe(value: any, depth: number?): string
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
-local function view(group, p, title)
+local function view(group, p, title, typeName)
     local ui = group:CreateParagraph({ Title = p.Title or title, Text = " ", Persist = false })
     function ui:Display(text)
         self:SetText(text)
         if p.Callback then pcall(p.Callback, self:Get()) end
     end
+    if typeName then
+        function ui:GetType() return typeName end
+    end
     return ui
 end
 
 function review.livePreview(group, p)
-    local ui = view(group, p, "Preview")
+    local ui = view(group, p, "Preview", "LivePreview")
     local win, flags = group._window, p.Flags or {}
     local current
     function ui:Get() return current end
@@ -40,7 +43,7 @@ function review.livePreview(group, p)
 end
 
 function review.historyPanel(group, p)
-    local ui = view(group, p, "History")
+    local ui = view(group, p, "History", "HistoryPanel")
     local items = {}
     function ui:Get() return table.clone(items) end
     function ui:Clear()
@@ -59,7 +62,7 @@ function review.historyPanel(group, p)
 end
 
 function review.diffViewer(group, p)
-    local ui = view(group, p, "Changes")
+    local ui = view(group, p, "Changes", "DiffViewer")
     local changes = {}
     function ui:Get() return table.clone(changes) end
     function ui:Set(before, after)
@@ -84,6 +87,7 @@ end
 function review.snapshotCompare(group, p)
     local baseline = p.Before or group._window:Snapshot()
     local ui = review.diffViewer(group, p)
+    function ui:GetType() return "SnapshotCompare" end
     function ui:Capture(reset)
         local now = group._window:Snapshot()
         if reset then baseline = now end
@@ -101,6 +105,7 @@ end
 function review.badge(group, p)
     local value = p.Text or "New"
     local ui = group:CreateParagraph({Title = p.Title or "Status", Badge = value, Text = p.Description or ""})
+    function ui:GetType() return "Badge" end
     function ui:Get() return value end
     function ui:Set(nextValue, silent)
         value = tostring(nextValue)
@@ -124,7 +129,17 @@ local function actionRow(group, items, navigation)
         })
         table.insert(buttons, button)
     end
-    return { Buttons = buttons, Destroy = function() stack._container:Destroy() end }
+    local typeName = if navigation then "Breadcrumbs" else "Hotbar"
+    local handle: any = { Buttons = buttons }
+    function handle:Show() stack:Show() end
+    function handle:Hide() stack:Hide() end
+    function handle:SetVisible(vis: boolean) stack:SetVisible(vis) end
+    function handle:IsVisible(): boolean return stack:IsVisible() end
+    function handle:GetType(): string return typeName end
+    function handle:On(eventName: string, fn: any) return stack:On(eventName, fn) end
+    function handle:Destroy() stack:Destroy() end
+    handle.Remove = handle.Destroy
+    return handle
 end
 
 function review.hotbar(group, p) return actionRow(group, p.Actions, false) end

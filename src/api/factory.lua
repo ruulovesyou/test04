@@ -20,8 +20,13 @@ local function settingsFlags(p)
     return flags
 end
 
-function factory.install(group)
+function factory.install(group, extraRenderers: { [string]: any }?)
     local renderers = {}
+    if typeof(extraRenderers) == "table" then
+        for name, render in pairs(extraRenderers) do
+            renderers[name] = render
+        end
+    end
     for name, render in pairs(group) do
         if name:match("^Create") then renderers[name:sub(7)] = render end
     end

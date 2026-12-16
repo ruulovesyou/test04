@@ -770,7 +770,7 @@ function popover:Open(
         else
             self:Close()
         end
-        return
+        return false
     end
 
     if not isNested then
@@ -1021,6 +1021,7 @@ function popover:Open(
         owner.open=true
         owner.emit("Opened",owner.source or "User")
     end
+    return true
 end
 
 function popover:OpenContextMenu(

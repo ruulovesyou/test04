@@ -72,12 +72,24 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
     local tweenInfo = cs.makeTweenInfo(resolved)
 
+    local alphaFlag = flag .. "__alpha"
     registry:register({
         persist = props.Persist ~= false and props.persist ~= false,
         flag = flag,
         type = "color",
         default = defaultColor,
     })
+    if opacityEnabled then
+        registry:register({
+            persist = props.Persist ~= false and props.persist ~= false,
+            flag = alphaFlag,
+            type = "number",
+            min = 0,
+            max = 1,
+            step = 0.01,
+            default = defaultAlpha,
+        })
+    end
 
     if settingsSpec ~= nil and settingsSpec ~= false then
         componentSettings.registerItems(registry, flag, settingsSpec)
@@ -243,11 +255,17 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    local syncingAlphaReg = false
     local function setAlphaInternal(nextAlpha: number, notify: boolean)
         local clamped = math.clamp(nextAlpha, 0, 1)
         if clamped==currentAlpha then return end
         currentAlpha = clamped
         self._alpha = clamped
+        if opacityEnabled and not syncingAlphaReg then
+            syncingAlphaReg = true
+            registry:set(alphaFlag, clamped, { source = "internal", silentCallback = true })
+            syncingAlphaReg = false
+        end
         syncClosedVisuals(toColor3(registry:get(flag)))
         local api=props._api
         if api and not api.changingAlpha then
@@ -332,11 +350,26 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
+    if opacityEnabled then
+        instance.own(row, registry:on(alphaFlag, function(val)
+            if syncingAlphaReg then return end
+            syncingAlphaReg = true
+            setAlphaInternal(tonumber(val) or defaultAlpha, false)
+            syncingAlphaReg = false
+        end))
+        instance.own(row, function()
+            registry:unregister(alphaFlag)
+        end)
+    end
+
     swatch.MouseButton1Click:Connect(function()
         if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
 
         local dragConns: { RBXScriptConnection } = {}
+        local activeCancelFns: { () -> () } = {}
         local function clearDrags()
+            for _, cancelFn in ipairs(activeCancelFns) do cancelFn() end
+            table.clear(activeCancelFns)
             for _, c in ipairs(dragConns) do c:Disconnect() end
             table.clear(dragConns)
             local finalCol = toColor3(registry:get(flag))
@@ -414,18 +447,28 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             instance.corner(svKnob, 7)
             instance.stroke(svKnob, Color3.fromRGB(255, 255, 255), 2, 0)
 
-            -- 2. 9px Horizontal Hue Slider with circular ring thumb
-            local hueBar = instance.create("TextButton", {
-                Name = "HueBar",
+            -- 2. 9px Horizontal Hue Slider with generous hit container
+            local barHitH = if window._touch then 44 else 24
+            local hueHit = instance.create("TextButton", {
+                Name = "HueHit",
                 Text = "",
                 AutoButtonColor = false,
-                Size = UDim2.new(1, 0, 0, 9),
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-                BorderSizePixel = 0,
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, barHitH),
                 LayoutOrder = 2,
                 ZIndex = 65,
                 Parent = body,
             }) :: TextButton
+            local hueBar = instance.create("Frame", {
+                Name = "HueBar",
+                AnchorPoint = Vector2.new(0, 0.5),
+                Position = UDim2.new(0, 0, 0.5, 0),
+                Size = UDim2.new(1, 0, 0, 9),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                ZIndex = 65,
+                Parent = hueHit,
+            }) :: Frame
             instance.corner(hueBar, 5)
             instance.create("UIGradient", {
                 Color = ColorSequence.new({
@@ -453,24 +496,34 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             instance.corner(hueKnob, 7)
             instance.stroke(hueKnob, Color3.fromRGB(255, 255, 255), 2, 0)
 
-            -- 3. 9px Opacity Slider below Hue with checkerboard
-            local alphaBar: TextButton? = nil
+            -- 3. 9px Opacity Slider below Hue with checkerboard & generous hit container
+            local alphaHit: TextButton? = nil
+            local alphaBar: Frame? = nil
             local alphaFill: Frame? = nil
             local alphaKnob: Frame? = nil
             if opacityEnabled then
-                alphaBar = instance.create("TextButton", {
-                    Name = "OpacityBar",
+                alphaHit = instance.create("TextButton", {
+                    Name = "OpacityHit",
                     Text = "",
                     AutoButtonColor = false,
-                    Size = UDim2.new(1, 0, 0, 9),
                     BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
+                    Size = UDim2.new(1, 0, 0, barHitH),
                     LayoutOrder = 3,
                     ZIndex = 65,
                     Parent = body,
                 }) :: TextButton
-                instance.corner(alphaBar :: TextButton, 5)
-                local chk = cs.createCheckerboard(alphaBar :: TextButton, 18, 2, 65)
+                alphaBar = instance.create("Frame", {
+                    Name = "OpacityBar",
+                    AnchorPoint = Vector2.new(0, 0.5),
+                    Position = UDim2.new(0, 0, 0.5, 0),
+                    Size = UDim2.new(1, 0, 0, 9),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    ZIndex = 65,
+                    Parent = alphaHit,
+                }) :: Frame
+                instance.corner(alphaBar :: Frame, 5)
+                local chk = cs.createCheckerboard(alphaBar :: Frame, 18, 2, 65)
                 instance.corner(chk, 5)
 
                 alphaFill = instance.create("Frame", {
@@ -804,52 +857,64 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             end
 
             local dragMode: string? = nil
-            local updateSV = runtime.frameThrottle(function(x: number, y: number)
+            local activeInput: InputObject? = nil
+            local updateSV, updateSVCtrl = runtime.frameThrottle(function(x: number, y: number)
                 s = math.clamp((x - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
                 v = 1 - math.clamp((y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
                 local col = Color3.fromHSV(h, s, v)
                 registry:set(flag, col)
                 syncInputs(col)
             end)
-            local updateHue = runtime.frameThrottle(function(x: number)
+            local updateHue, updateHueCtrl = runtime.frameThrottle(function(x: number)
                 h = math.clamp((x - hueBar.AbsolutePosition.X) / math.max(1, hueBar.AbsoluteSize.X), 0, 0.9999)
                 local col = Color3.fromHSV(h, s, v)
                 registry:set(flag, col)
                 syncInputs(col)
             end)
-            local updateAlpha = runtime.frameThrottle(function(x: number)
+            local updateAlpha, updateAlphaCtrl = runtime.frameThrottle(function(x: number)
                 if not alphaBar then return end
                 local a = math.clamp((x - alphaBar.AbsolutePosition.X) / math.max(1, alphaBar.AbsoluteSize.X), 0, 1)
                 setAlphaInternal(a, true)
                 syncInputs(toColor3(registry:get(flag)))
             end)
+            table.insert(activeCancelFns, updateSVCtrl.cancel)
+            table.insert(activeCancelFns, updateHueCtrl.cancel)
+            table.insert(activeCancelFns, updateAlphaCtrl.cancel)
 
             svBox.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if not activeInput and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                    activeInput = inp
                     dragMode = "sv"; updateSV(inp.Position.X, inp.Position.Y)
                 end
             end)
-            hueBar.InputBegan:Connect(function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            hueHit.InputBegan:Connect(function(inp)
+                if not activeInput and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                    activeInput = inp
                     dragMode = "hue"; updateHue(inp.Position.X)
                 end
             end)
-            if alphaBar then
-                alphaBar.InputBegan:Connect(function(inp)
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            if alphaHit then
+                alphaHit.InputBegan:Connect(function(inp)
+                    if not activeInput and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                        activeInput = inp
                         dragMode = "alpha"; updateAlpha(inp.Position.X)
                     end
                 end)
             end
 
             if runtime.UserInputService then
-                table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(inp)
-                    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                local uis = runtime.UserInputService
+                table.insert(dragConns, uis.InputEnded:Connect(function(inp)
+                    if inp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1) then
+                        activeInput = nil
                         dragMode = nil
                     end
                 end))
-                table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(inp)
-                    if dragMode and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                table.insert(dragConns, uis.InputChanged:Connect(function(inp)
+                    if not dragMode or not activeInput then return end
+                    local isSameTouch = (inp == activeInput)
+                    local isMouseMove = (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)
+                    if isSameTouch or isMouseMove then
                         if dragMode == "sv" then
                             updateSV(inp.Position.X, inp.Position.Y)
                         elseif dragMode == "hue" then
@@ -859,6 +924,12 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                         end
                     end
                 end))
+                if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
+                    table.insert(dragConns, uis.WindowFocusReleased:Connect(function()
+                        activeInput = nil
+                        dragMode = nil
+                    end))
+                end
             end
         end, clearDrags, {
             hideHeader = true,

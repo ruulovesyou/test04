@@ -4,6 +4,7 @@
 
 local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")
 
+local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
 local storage = {}
 
 export type StorageAdapter = {
@@ -56,17 +57,16 @@ local fsCaps: {
 } = {}
 
 do
-    pcall(function()
-        local env = getfenv() :: any
-        if typeof(env) == "table" then
-            if typeof(env["readfile"]) == "function" then fsCaps.readfile = env["readfile"] end
-            if typeof(env["writefile"]) == "function" then fsCaps.writefile = env["writefile"] end
-            if typeof(env["isfile"]) == "function" then fsCaps.isfile = env["isfile"] end
-            if typeof(env["delfile"]) == "function" then fsCaps.delfile = env["delfile"] end
-            if typeof(env["isfolder"]) == "function" then fsCaps.isfolder = env["isfolder"] end
-            if typeof(env["makefolder"]) == "function" then fsCaps.makefolder = env["makefolder"] end
-        end
-    end)
+    local function probe(name: string): any
+        local fn = runtime.getHostCapability(name)
+        return if typeof(fn) == "function" then fn else nil
+    end
+    fsCaps.readfile = probe("readfile")
+    fsCaps.writefile = probe("writefile")
+    fsCaps.isfile = probe("isfile")
+    fsCaps.delfile = probe("delfile")
+    fsCaps.isfolder = probe("isfolder")
+    fsCaps.makefolder = probe("makefolder")
 end
 
 -- Shared in-memory session store preserves state across same-session window re-creation when disk I/O is absent.

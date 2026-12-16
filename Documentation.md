@@ -144,18 +144,19 @@ local run = Group:CreateButton({Title = "Start", Callback = function() Window:No
 run:SetText("Begin")
 ```
 
-### CreateInlineConfirm
+### Inline Confirm Button (`InlineConfirm = true`)
 
-`Group:CreateInlineConfirm(props: table?)` · Button with the second click enabled.
+`Group:CreateButton({ InlineConfirm = true, ... })` · Button with two-step click confirmation.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
-| `InlineConfirm` | boolean | forced true | No |
+| `InlineConfirm` | boolean | false | No |
+| `ConfirmText` | string | Confirm? | No |
 
-**Returns** the same button handle and other options as CreateButton.
+**Returns** the same button handle and options as `CreateButton`.
 
 ```luau
-Group:CreateInlineConfirm({Title = "Clear selection", Callback = function() focus:Set(false) end})
+Group:CreateButton({Title = "Clear selection", InlineConfirm = true, Callback = function() focus:Set(false) end})
 ```
 
 ### CreateToggle
@@ -217,9 +218,9 @@ local volume = Group:CreateSlider({Title = "Volume", Flag = "volume", Default = 
 volume:Set(60)
 ```
 
-### CreateDual
+### Range Slider (`Mode = "Range"`)
 
-`Group:CreateDual(props: table?)` · Select both ends of an interval.
+`Group:CreateSlider({ Mode = "Range", ... })` · Select both ends of an interval.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -233,7 +234,7 @@ volume:Set(60)
 **Returns** a value row for an ordered pair.
 
 ```luau
-local span = Group:CreateDual({Title = "Pages", Flag = "pages", Min = 1, Max = 80})
+local span = Group:CreateSlider({Title = "Pages", Flag = "pages", Mode = "Range", Min = 1, Max = 80})
 span:Set({10, 30})
 ```
 
@@ -265,10 +266,10 @@ span:Set({10, 30})
 ```luau
 local count = Group:CreateInput({Title = "Minutes", Flag = "minutes", Mode = "stepper", Min = 1, Max = 60})
 count:Set(20)
-Group:CreateTextbox({Title = "Note", Flag = "note", Validate = function(s) return #s <= 80, "Too long" end})
+Group:CreateInput({Title = "Note", Flag = "note", Mode = "Text", Validate = function(s) return #s <= 80, "Too long" end})
 ```
 
-`CreateTextbox(props?)` aliases `CreateInput` with the same options, defaults and methods.
+`CreateInput` supports `Mode = "Text" | "Number" | "Stepper" | "Autocomplete"`.
 
 ### CreateDropdown
 
@@ -291,14 +292,14 @@ local menu = Group:CreateDropdown({Flag = "sort", Options = {"Title", "Date"}})
 menu:Refresh({"Title", "Author"})
 menu:Set("Author")
 local genres = {"Art", "Science", "History"}
-Group:CreateMulti({Flag = "genres", Options = genres}) -- Multi = true
-Group:CreateMultiSelectDropdown({Flag = "pinned", Options = genres}) -- Multi = true
-Group:CreateSearchableDropdown({Flag = "browse", Options = genres}) -- Search = true
+Group:CreateDropdown({Flag = "genres", Mode = "Multi", Options = genres})
+Group:CreateDropdown({Flag = "pinned", Mode = "Multi", Options = genres})
+Group:CreateDropdown({Flag = "browse", Mode = "Single", Search = true, Options = genres})
 ```
 
-### CreateSegmented
+### Segmented Selection (`Mode = "Segmented"`)
 
-`Group:CreateSegmented(props: table?)` · Choose one segment.
+`Group:CreateSelection({ Mode = "Segmented", ... })` · Choose one segment.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -309,14 +310,14 @@ Group:CreateSearchableDropdown({Flag = "browse", Options = genres}) -- Search = 
 **Returns** a string value row.
 
 ```luau
-Group:CreateSegmented({Flag = "period", Options = {"Day", "Week"}}):Set("Week")
+Group:CreateSelection({Flag = "period", Mode = "Segmented", Options = {"Day", "Week"}}):Set("Week")
 ```
 
-For radio groups and checkbox groups, an **option** is a string or `{Id = "key", Title = "Label"}`. Values and callbacks use IDs. These two widgets, filter chips and autocomplete also support `:SetVisible(boolean)`.
+For radio groups and checkbox groups, an **option** is a string or `{Id = "key", Title = "Label"}`. Values and callbacks use IDs. Selection, checkbox, and autocomplete controls also support `:SetVisible(boolean)`.
 
-### CreateRadioGroup
+### Radio Group (`Mode = "Radio"`)
 
-`Group:CreateRadioGroup(props: table?)` · Choose one ID.
+`Group:CreateSelection({ Mode = "Radio", ... })` · Choose one ID.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -329,12 +330,12 @@ For radio groups and checkbox groups, an **option** is a string or `{Id = "key",
 **Returns** a value row for one ID or nil.
 
 ```luau
-Group:CreateRadioGroup({Flag = "direction", Options = {"Up", "Down"}}):Set("Down")
+Group:CreateSelection({Flag = "direction", Mode = "Radio", Options = {"Up", "Down"}}):Set("Down")
 ```
 
-### CreateCheckboxGroup
+### Checkbox Group & Filter Chips (`Mode = "Group"`)
 
-`Group:CreateCheckboxGroup(props: table?)` · Choose multiple IDs.
+`Group:CreateCheckbox({ Mode = "Group", ... })` · Choose multiple IDs.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -346,11 +347,11 @@ Group:CreateRadioGroup({Flag = "direction", Options = {"Up", "Down"}}):Set("Down
 **Returns** a value row for an array of IDs.
 
 ```luau
-Group:CreateCheckboxGroup({Flag = "days", Options = {"Sat", "Sun"}}):Set({"Sat"})
-Group:CreateFilterChips({Flag = "filters", Options = {"New", "Read"}})
+Group:CreateCheckbox({Flag = "days", Mode = "Group", Options = {"Sat", "Sun"}}):Set({"Sat"})
+Group:CreateCheckbox({Flag = "filters", Mode = "Group", Chips = true, Options = {"New", "Read"}})
 ```
 
-`CreateFilterChips(props?)` uses the checkbox group API with `Chips = true`.
+Setting `Chips = true` renders the checkbox group as wrapping filter chips.
 
 ### Priority Dropdown
 
@@ -360,9 +361,9 @@ Set `Priority = true` on CreateDropdown to select ordered strings. Click to appe
 Group:CreateDropdown({Flag = "order", Priority = true, Options = {"First", "Second"}, Default = {"Second"}}):Set({"Second", "First"})
 ```
 
-### CreateAutocomplete
+### Autocomplete Input (`Mode = "Autocomplete"`)
 
-`Group:CreateAutocomplete(props: table?)` · Filter suggestions while typing.
+`Group:CreateInput({ Mode = "Autocomplete", ... })` · Filter suggestions while typing.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -375,7 +376,7 @@ Group:CreateDropdown({Flag = "order", Priority = true, Options = {"First", "Seco
 **Returns** a string value row with `:GetSuggestions(query: string)`.
 
 ```luau
-local lookup = Group:CreateAutocomplete({Flag = "book", Suggestions = {"Atlas", "Memoir"}})
+local lookup = Group:CreateInput({Flag = "book", Mode = "Autocomplete", Suggestions = {"Atlas", "Memoir"}})
 lookup:GetSuggestions("at")
 ```
 
@@ -453,19 +454,19 @@ bind:Set({key = "F7", mode = "Press"}, true)
 | `Badge` | string | none | No |
 | `Icon` | icon | none | No |
 
-**Returns** a row with `:SetTitle(text)`, `:SetText(text)`, `:SetBadge(text)` and `:SetExpanded(boolean)`. `CreateLabel` and `CreateText` share this contract. `Group:CreateNote(text: string)` fixes the title to Note.
+**Returns** a row with `:SetTitle(text)`, `:SetText(text)`, `:SetBadge(text)` and `:SetExpanded(boolean)`. `Mode = "Text"` shares this contract. `Group:CreateNote(text: string)` fixes the title to Note.
 
 ```luau
 local help = Group:CreateParagraph({Title = "Help", Text = "Choose your pace."})
 help:SetBadge("Tip")
-Group:CreateText({Title = "Reading", Text = "Chapter 1"})
-Group:CreateLabel({Title = "Notes"})
+Group:CreateParagraph({Title = "Reading", Mode = "Text", Text = "Chapter 1"})
+Group:CreateParagraph({Title = "Notes", Mode = "Text", Text = "Notes"})
 Group:CreateNote("All changes stay local.")
 ```
 
 ### CreateProgress
 
-`Group:CreateProgress(props: table?)` · Display completion. `CreateProgressBar` is an alias.
+`Group:CreateProgress(props: table?)` · Display completion (`Mode = "Determinate"` or `"Indeterminate"`).
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -487,7 +488,7 @@ Group:CreateNote("All changes stay local.")
 local progress = Group:CreateProgress({Flag = "progress", Title = "Chapter"})
 progress:SetRange(0, 12)
 progress:Set(3)
-Group:CreateProgressBar({Flag = "pending", Indeterminate = true})
+Group:CreateProgress({Flag = "pending", Mode = "Indeterminate"})
 ```
 
 ### CreateStatus
@@ -599,7 +600,7 @@ All accept `(title: string, icon?: string or number)` or an options table.
 `Window:Navigate(tabOrTitleOrId)` returns success. Tabs support `:Select(noAnimation?)`, `:Deselect(noAnimation?)`, `:GetBreakpoint()`, `:Reflow()`, `:Detach(options?)`, `:IsDetached()` and `:Remove()`. Groups support `:GetColumn()`, `:SetColumn("Left" | "Right" | "Full")`, `:SetFolded(boolean)`, `:Detach(options?)` and `:ResetControls({IncludeNested = false, Confirm = false, ConfirmText = "…"})`. Reset returns the count or zero when awaiting confirmation. It skips display rows.
 
 ```luau
-local extras = Window:CreateSection("Extras", "list")
+local extras = Window:CreateCategory("Extras", "list")
 local pages = extras:CreateTab("Pages")
 pages:CreateSection({Title = "Index", Column = "Full"}):CreateButton({Title = "Back", Callback = function()
     Window:Navigate(Tab)
@@ -649,9 +650,9 @@ row:CreateButton({Title = "A"})
 row:CreateButton({Title = "B"})
 ```
 
-### CreateGrid
+### Grid Container (`Mode = "Grid"`)
 
-`Group:CreateGrid(props: table?)` · Fit columns to available width.
+`Group:CreateContainer({ Mode = "Grid", ... })` · Fit columns to available width.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -662,10 +663,10 @@ row:CreateButton({Title = "B"})
 | `Gap` | pixels | 6 | No |
 | `Overflow` | Clip or Scroll | Clip | No |
 
-**Returns** a group proxy like CreateContainer.
+**Returns** a group proxy like `CreateContainer`.
 
 ```luau
-Group:CreateGrid({MaxColumns = 2}):CreateButton({Title = "Tile"})
+Group:CreateContainer({Mode = "Grid", MaxColumns = 2}):CreateButton({Title = "Tile"})
 ```
 
 ### CreateDivider
@@ -903,8 +904,8 @@ These wrappers forward to the table factories. Use nil to skip a positional opti
 | AddRadio, AddCheckboxGroup | flag, label, default, options, callback |
 
 ```luau
-Group:AddSlider("brightness", "Brightness", 50, 0, 100, 1, function(value) print(value) end, "%")
-Group:AddNumber("goal", "Goal", 5, 1, 10, 1)
+Group:CreateSlider({Flag = "brightness", Title = "Brightness", Default = 50, Min = 0, Max = 100, Step = 1, Unit = "%", Callback = function(value) print(value) end})
+Group:CreateInput({Flag = "goal", Title = "Goal", Mode = "Number", Default = 5, Min = 1, Max = 10, Step = 1})
 ```
 
 ## Configuration
@@ -999,13 +1000,13 @@ Use `Style` (a name or table) and `StyleOverrides` (a table) on styled rows to o
 
 There is no guarantee that a client UI is undetectable. This library does not grant permission to run scripts or protect secrets. Use it only in environments where you are authorized. Role labels and PrivacyMode are presentation settings.
 
-The profile names are Standard, Balanced and Strict. Configure before window construction with `SubUI:SetSecurityProfile(profile?)`, `:SetSecureMode(booleanOrProfile?)` or `:SetZeroAsset(boolean?)`. The window also accepts SecurityProfile, SecureMode and ZeroAsset. Lifecycle options include RespawnPersist (boolean, true) and ReexecutionPolicy (replace or allow, subject to host policy). See [policy resolution](src/utility/security.lua) for FailClosed and AllowPlayerGui defaults by profile. Effective settings depend on the host and policy. Asset restrictions may replace an image with a placeholder. Check `:GetSecurityProfile()`, `:IsSecureMode()`, `:IsZeroAsset()` and `:ProbeSecurityCapabilities(forceRefresh?)` on SubUI.
+SubUI uses a unified always-on `"Protected"` UI security layer (isolated mount, randomized DOM names, weak-table role registry, zero `SubUI*` attributes, and Studio-only `PlayerGui` fallback). Configure asset policy with `SubUI:SetZeroAsset(boolean?)` or window props `ZeroAsset`, `AllowRobloxAssets`, `SingletonKey`, and `ReexecutionPolicy`.
 
 `SubUI:GetSecurityDiagnostics(window?)`, `Window:GetSecurityDiagnostics()`, `:AuditAssets()`, `:GetResourceCounts()`, `:CollectUIDiagnostics(options?)` and `:ExportIssueBundle(options?)` support troubleshooting. Review diagnostic output before sharing.
 
 ```luau
 local counts = Window:GetResourceCounts()
-print(SubUI:GetSecurityProfile(), counts.connections)
+print(SubUI:IsZeroAsset(), counts.connections)
 Window:GetSecurityDiagnostics()
 ```
 

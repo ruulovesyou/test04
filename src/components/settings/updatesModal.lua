@@ -143,7 +143,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local refreshFeed: (() -> ())? = nil
     if onRead then pcall(onRead) end
 
-    popMgr:Open("Updates", anchor, "update", 430, 430, function(body: Frame)
+    local opened = popMgr:Open("Updates", anchor, "update", 430, 430, function(body: Frame)
         local bodyLayout = body:FindFirstChildOfClass("UIListLayout")
         if bodyLayout then bodyLayout:Destroy() end
         local header = instance.create("Frame", { Name = "UpdatesHeader", Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, ZIndex = 64, Parent = body })
@@ -371,7 +371,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 Name = "VersionHistory",
                 Position = UDim2.fromOffset(math.round(x), math.round(y)),
                 Size = UDim2.fromOffset(menuWidth, menuHeight),
-                BackgroundColor3 = Color3.fromRGB(48, 48, 48),
+                BackgroundColor3 = tb:get("pop"),
                 BackgroundTransparency = 0.12,
                 BorderSizePixel = 0,
                 ScrollBarThickness = 3,
@@ -385,14 +385,17 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             instance.corner(versionMenu, 7)
             instance.padding(versionMenu, 4, 4, 4, 4)
             instance.list(versionMenu, { Padding = UDim.new(0, 2) })
+            tb:bind(versionMenu, "BackgroundColor3", "pop")
             tb:bind(versionMenu, "ScrollBarImageColor3", "muted")
             for index, release in ipairs(data.Releases) do
                 local selected = release.Version == selectedVersion
-                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = Color3.fromRGB(61, 61, 61), BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                local restingTrans = if selected then 0.55 else 1
+                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                tb:bind(item, "BackgroundColor3", "hover")
                 instance.corner(item, 4)
                 instance.padding(item, 0, 8, 0, 8)
-                item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.95 end)
-                item.MouseLeave:Connect(function() item.BackgroundTransparency = 1 end)
+                item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.35 end)
+                item.MouseLeave:Connect(function() item.BackgroundTransparency = restingTrans end)
                 if selected then
                     local check = instance.create("TextLabel", { Name = "SelectedCheck", Text = "✓", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = latestVersionColor, TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.fromOffset(16, 28), ZIndex = 82, Parent = item })
                     check.Active = false
@@ -433,8 +436,13 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         if stateConn then stateConn:Disconnect(); stateConn = nil end
     end, { rawBody = true, hideHeader = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, placement = "right_aligned", cornerRadius = 12, surfaceToken = "pop", padding = 16 })
 
+    if opened ~= true then
+        return
+    end
+
     if manager.onChanged and provided == nil then
         stateConn = manager.onChanged(function()
+            if generation ~= popMgr._updatesGeneration then if stateConn then stateConn:Disconnect(); stateConn = nil end; return end
             if refreshFeed then refreshFeed() end
         end)
     end

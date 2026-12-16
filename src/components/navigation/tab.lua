@@ -301,7 +301,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     navBtn.MouseEnter:Connect(function() self._hovered = true; applyNavVisual(true) end)
     navBtn.MouseLeave:Connect(function() self._hovered = false; applyNavVisual(true) end)
     navBtn.MouseButton1Click:Connect(function() self:Select() end)
-    tb:onChange(function() applyNavVisual(false) end)
+    instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
     page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Reflow() end)
 
     applyNavVisual(false)
@@ -392,10 +392,8 @@ function tab:Reflow()
         if grp._columnPref == "Full" then fullCount += 1 else nonFullCount += 1 end
     end
     local hasRight = nonFullCount >= 2
-    -- Modular workspace pages use one full-width card stack. Keep the existing
-    -- column metadata for compatibility and detached-panel bookkeeping, but do
-    -- not split cards into side-by-side columns in the main workspace.
-    local useTwoCols = false
+    local wantTwoCols = if self._props and self._props.Columns ~= nil then (self._props.Columns == 2) elseif self._props and self._props.SingleColumn == true then false else true
+    local useTwoCols = wantTwoCols and hasRight and contentW >= 620
     self._fullStack.Visible = fullCount > 0
     self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
@@ -504,6 +502,7 @@ function tab:CreateSection(propsOrTitle: any, optionalIcon: any)
     self:Reflow()
     return grp
 end
+tab.CreateGroup = tab.CreateSection
 
 function tab:_ensureTargetGroup()
     if self._activeSection then

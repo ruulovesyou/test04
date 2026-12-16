@@ -1984,7 +1984,13 @@ function icons._render(role: string?, icon: (string | number)?, props: { [string
         local anchor = rendered.AnchorPoint or Vector2.zero
         local dx = (slot.X.Offset - slotSize) * (0.5 - anchor.X)
         local dy = (slot.Y.Offset - slotSize) * (0.5 - anchor.Y)
-        rendered.Position = (rendered.Position or UDim2.fromOffset(0, 0)) + UDim2.fromOffset(math.round(dx), math.round(dy))
+        local basePos = rendered.Position or UDim2.fromOffset(0, 0)
+        rendered.Position = UDim2.new(
+            basePos.X.Scale,
+            basePos.X.Offset + math.round(dx),
+            basePos.Y.Scale,
+            basePos.Y.Offset + math.round(dy)
+        )
     end
     rendered.Role = role
     rendered.Size = UDim2.fromOffset(slotSize, slotSize)

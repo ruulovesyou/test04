@@ -224,18 +224,19 @@ function dropdown.openSingleMenu(
             end
         end
 
+        local optPool: { [number]: { btn: TextButton, opt: string, label: TextLabel, ringStroke: UIStroke?, dot: Frame?, vIdx: number } } = {}
+        local emptyLabel: TextLabel? = nil
+
         local function renderOpts()
             table.clear(visibleBtns)
             focusIdx = 0
-            for _, ch in ipairs(optsHolder:GetChildren()) do
-                if ch:IsA("GuiObject") then ch:Destroy() end
-            end
-
             local q = if filterBox then filterBox.Text:lower() else ""
             local current = getValue()
+            local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
 
             for idx, opt in ipairs(options) do
-                if q == "" or opt:lower():find(q, 1, true) then
+                local pooled = optPool[idx]
+                if not pooled then
                     local selected = (current == opt)
                     local optBtn = instance.create("TextButton", {
                         Name = "Opt_" .. tostring(idx),
@@ -251,7 +252,6 @@ function dropdown.openSingleMenu(
                     instance.corner(optBtn, 6)
                     instance.padding(optBtn, 0, 8, 0, 8)
 
-                    local showRadio = (resolved.indicator ~= "none" and resolved.indicator ~= false)
                     local ringStroke: UIStroke? = nil
                     local dot: Frame? = nil
                     if showRadio then
@@ -275,15 +275,17 @@ function dropdown.openSingleMenu(
                         Parent = optBtn,
                     }) :: TextLabel
 
-                    table.insert(visibleBtns, { btn = optBtn, opt = opt, label = oLbl, ringStroke = ringStroke, dot = dot })
-                    local myVIdx = #visibleBtns
+                    pooled = { btn = optBtn, opt = opt, label = oLbl, ringStroke = ringStroke, dot = dot, vIdx = 0 }
+                    optPool[idx] = pooled
 
                     optBtn.MouseEnter:Connect(function()
-                        focusIdx = myVIdx
-                        paintRows()
+                        if pooled.vIdx > 0 then
+                            focusIdx = pooled.vIdx
+                            paintRows()
+                        end
                     end)
                     optBtn.MouseLeave:Connect(function()
-                        if focusIdx == myVIdx then
+                        if pooled.vIdx > 0 and focusIdx == pooled.vIdx then
                             focusIdx = 0
                             paintRows()
                         end
@@ -301,22 +303,38 @@ function dropdown.openSingleMenu(
                         end
                     end)
                 end
+
+                local matched = (q == "" or opt:lower():find(q, 1, true) ~= nil)
+                pooled.btn.Visible = matched
+                if matched then
+                    table.insert(visibleBtns, pooled)
+                    pooled.vIdx = #visibleBtns
+                else
+                    pooled.vIdx = 0
+                end
             end
+            paintRows()
 
             if #visibleBtns == 0 then
-                local empty = instance.create("TextLabel", {
-                    Name = "EmptyState",
-                    Text = "No matching options",
-                    Font = Enum.Font.Gotham,
-                    TextSize = 11,
-                    TextColor3 = tb:get("muted"),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, 0, 0, rowH),
-                    ZIndex = 66,
-                    Parent = optsHolder,
-                })
-                instance.padding(empty, 0, 8, 0, 8)
+                if not emptyLabel then
+                    emptyLabel = instance.create("TextLabel", {
+                        Name = "EmptyState",
+                        Text = "No matching options",
+                        Font = Enum.Font.Gotham,
+                        TextSize = 11,
+                        TextColor3 = tb:get("muted"),
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(1, 0, 0, rowH),
+                        LayoutOrder = #options + 1,
+                        ZIndex = 66,
+                        Parent = optsHolder,
+                    }) :: TextLabel
+                    instance.padding(emptyLabel, 0, 8, 0, 8)
+                end
+                emptyLabel.Visible = true
+            elseif emptyLabel then
+                emptyLabel.Visible = false
             end
         end
 
