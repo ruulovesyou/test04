@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "787c6e5f9688e1e96534683358ffaed5724ca1c43f9fce519bd05479214f5202",
+  "showcaseSha256": "d86d78b82682cae903ef002397b444ef641564f7cf56ceade736f1fd607c48a4",
   "version": "20.3",
-  "bundleSha256": "c8a939c628fcf0cbba676fb7654e9b05324ca89f30acc84ccb4c73d25e10ba5d",
+  "bundleSha256": "3c883d2ba8b9018005962d65054033249546af49767da083daa7740848b6aa90",
   "modules": [
     {
       "id": "src/api/factory",
@@ -263,7 +263,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "713db3024645fc89200384e817c4a8f6c35b47f44f0f7228bbfa0fd3cde389c7",
+      "sha256": "f2dc8cb10f928038bbb1b3feded4fce615a462b3511d9a18b0babf073d43b5ec",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -765,7 +765,7 @@
     },
     {
       "id": "src/utility/updateManager",
-      "sha256": "d45ce2acdf483e059b1f14175398f1c9140297b94eb0112de6744e2dac4f80ea",
+      "sha256": "2dd882afe235c4a4d117b09b3b21d0e18c1550fc9f00ffb3ef83676cb11707e5",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",

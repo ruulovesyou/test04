@@ -114,7 +114,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundColor3 = initialPalette.main,
         BackgroundTransparency = style.Alpha.Window,
         BorderSizePixel = 0,
-        ClipsDescendants = false,
+        ClipsDescendants = true,
         ZIndex = 2,
         Parent = screenGui,
     })

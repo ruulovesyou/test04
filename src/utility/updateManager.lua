@@ -507,7 +507,7 @@ function updateManager.refreshStructured(opts: { force: boolean?, url: string? }
     _structuredToken += 1
     local token = _structuredToken
     task.spawn(function()
-        local okFetch, response = networkGuardian.fetch(url, defaultHttpFetch, 1, { requireRedirectVerification = (_customFetcher == nil) })
+        local okFetch, response = networkGuardian.fetch(url, defaultHttpFetch, 1, { requireRedirectVerification = false })
         if token ~= _structuredToken or not okFetch then return end
         local http = security.getService("HttpService")
         if not http or typeof((http :: any).JSONDecode) ~= "function" then return end
@@ -593,7 +593,7 @@ function updateManager.checkUpdates(opts: { force: boolean?, timeoutSec: number?
 
     task.spawn(function()
         local okFetch, bodyOrErr = networkGuardian.fetch(targetUrl, defaultHttpFetch, 1, {
-            requireRedirectVerification = (_customFetcher == nil),
+            requireRedirectVerification = false,
         })
         if completed or myToken ~= _requestToken then
             return
