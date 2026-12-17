@@ -465,7 +465,7 @@ function group:CreateCustom(kind: string, props: { [string]: any }?)
     return handle
 end
 
-function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): number
+function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): (number, string?)
     local o = opts or {}
     local flagsToReset: { string } = {}
     local function collect(grp: any)
@@ -488,7 +488,7 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
         return 0
     end
     local function doReset()
-        self._window:Transaction(function(tx)
+        return self._window:Transaction(function(tx)
             for _, f in ipairs(flagsToReset) do
                 tx:Reset(f)
             end
@@ -498,8 +498,8 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
         self._window._popover:Confirm("Reset Controls", o.ConfirmText or "Reset all controls in this group to their defaults?", doReset)
         return 0
     end
-    doReset()
-    return #flagsToReset
+    local ok, err = doReset()
+    return if ok then #flagsToReset else 0, err
 end
 
 function group:_widgetFlag(kind: string, props: any): string

@@ -119,7 +119,7 @@ Give each saved control a unique, stable `Flag`. Classic controls use `Name` as 
 
 ### Settings and units
 
-Use `Settings = {Title = "Options", Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}}`. Title defaults to the parent title plus “ settings”. Controls defaults to a mode, adjustment and checkbox. `ResetPrimary` defaults to false. The [settings builder](src/components/componentSettings.lua) defines the supported child types. Numeric `Units` entries contain a string Suffix and positive numeric Factor, for example `{{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}`.
+Use `Settings = {Title = "Options", Controls = {{type = "slider", flag = "shade", title = "Shade", min = 0, max = 100, default = 35}}}`. Title defaults to the parent title plus “ settings”. Controls defaults to a mode, adjustment and checkbox. `ResetPrimary` defaults to false. The [settings builder](src/components/componentSettings.lua) defines the supported child types. Numeric `Units` entries contain a string Suffix and positive finite Factor (the first valid entry is the default if none has Factor 1), for example `{{Suffix = "min", Factor = 1}, {Suffix = "h", Factor = 60}}`.
 
 ### CreateButton
 
@@ -872,8 +872,10 @@ custom:Destroy()
 | `Snapshot()`, `Restore(data)` | Capture or restore a map of flags. |
 | `On(flag,fn)` | Connect a listener for value, old value and optional metadata. Disconnect the returned connection. |
 | `Subscribe(flags,fn)` | Receive a values map and the changed flags. Returns an unsubscribe function. |
-| `Transaction(fn)` | Stage tx:Set(flag,value) and tx:Reset(flag). Returns success and optional error. |
+| `Transaction(fn)` | Stage tx:Set(flag,value) and tx:Reset(flag). Use only the transaction object for writes inside this non-yielding function. Returns success and optional error. |
 | `Computed(deps,fn)` | Derive a value from the dependency map. Handle has Get, OnChanged and Destroy. |
+
+Writes from change callbacks run after the current notification cycle in FIFO order. Subscribers cannot write back to the flags currently being delivered. Each observer receives its own mutable values. Failed group resets return zero and an error.
 
 `SubUI:GetFlag(flag)` and `SubUI:SetFlag(flag,value)` target the active window. In a multi-window project use the specific window.
 

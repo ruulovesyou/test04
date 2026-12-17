@@ -1,6 +1,7 @@
 --!strict
 -- Read-only views over registry snapshots, using the standard text and button surfaces.
 local instance = require(script.Parent.Parent.Parent.utility.instance)
+local copyValue = require(script.Parent.Parent.Parent.utility.registry).copyValue
 local review = {}
 
 local function describe(value: any, depth: number?): string
@@ -64,7 +65,7 @@ end
 function review.diffViewer(group, p)
     local ui = view(group, p, "Changes", "DiffViewer")
     local changes = {}
-    function ui:Get() return table.clone(changes) end
+    function ui:Get() return copyValue(changes) end
     function ui:Set(before, after)
         local keys, lines = {}, {}
         for key in pairs(before) do table.insert(keys, key) end
@@ -74,7 +75,7 @@ function review.diffViewer(group, p)
         for _, key in ipairs(keys) do
             local a, b = describe(before[key]), describe(after[key])
             if a ~= b then
-                table.insert(changes, {Flag = key, Before = before[key], After = after[key]})
+                table.insert(changes, {Flag = key, Before = copyValue(before[key]), After = copyValue(after[key])})
                 table.insert(lines, key .. "  " .. a .. " → " .. b)
             end
         end
@@ -85,7 +86,7 @@ function review.diffViewer(group, p)
 end
 
 function review.snapshotCompare(group, p)
-    local baseline = p.Before or group._window:Snapshot()
+    local baseline = copyValue(p.Before or group._window:Snapshot())
     local ui = review.diffViewer(group, p)
     function ui:GetType() return "SnapshotCompare" end
     function ui:Capture(reset)

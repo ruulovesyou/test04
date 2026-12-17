@@ -7,6 +7,7 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Transactional state and unit conversion:** Failed transactions leave registered values unchanged. Listeners receive separate snapshots and group resets report failures. Numeric inputs reject overflowing unit conversions.
 - **Fixed — Resource cleanup and notification limits:** Completed tasks, disconnected observers, toast handlers and image watchers release their references. A failed cleanup step no longer stops other windows from closing.
 - **Fixed — Module and issue report checks:** The loader detects recursive initialization. Diagnostic exports now list the fields actually included and flag partial results.
 - **Improved — Lower navigation and console overhead:** Tab changes animate only affected navigation items. Hidden consoles buffer output until shown, multiline shortcuts listen only during focus, and disconnected component listeners release their callbacks.

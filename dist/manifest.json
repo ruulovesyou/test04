@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "3ab0f2f04c45b766633a755e7820931d9342879a652293b1e452603ceb453065",
+  "showcaseSha256": "8daec67b1607d2cb8c9ec39bc3b931b0c3318d422e7383f2089b8af2f68cc56e",
   "version": "20.3",
-  "bundleSha256": "9a34f6668fee4476f7466d4c5316d1da3ab3fe6f86af23e86e31120364651063",
+  "bundleSha256": "9bc17ce0eb4cbfe2ab674844348ae390e0af8e5162e6415ec86c8675b2647889",
   "modules": [
     {
       "id": "src/api/factory",
@@ -82,9 +82,10 @@
     },
     {
       "id": "src/components/display/reviewTools",
-      "sha256": "8d1ab779c4147ce5ef7e3f1f33e9a2c71d270144387016c2dfa278c206bf9bf2",
+      "sha256": "bf21c6cfd21622e60bad305cb5b0019baec785f37aaf2814630d9b3194dfac42",
       "requires": [
-        "src/utility/instance"
+        "src/utility/instance",
+        "src/utility/registry"
       ]
     },
     {
@@ -196,7 +197,7 @@
     },
     {
       "id": "src/components/layout/group",
-      "sha256": "7fae48073a016916072b2f20c16b0bf41ba13ca918f20aa2fdc9aaebe9d326b8",
+      "sha256": "f95d33837a8d87146e3d3744b5da739d6781ad50b32d9648bd2251ec7700638b",
       "requires": [
         "src/api/factory",
         "src/components/actions/button",
@@ -692,7 +693,7 @@
     },
     {
       "id": "src/utility/registry",
-      "sha256": "1ee1a8e4ac7d096047dd1a9d15c82916048afcbbf462e1e195845e746603c29f",
+      "sha256": "e54e9e3e3fc16b2282fca95591e64d4026e1099b2e80a5de6445e37a72ebfd29",
       "requires": [
         "src/utility/runtime",
         "src/utility/signal"
@@ -774,7 +775,7 @@
     },
     {
       "id": "src/utility/units",
-      "sha256": "d1e90c919ca5199e55c70587010314c363511d3aa772b7d5bd9d3ac22be91286",
+      "sha256": "4f8aa61598b5ee481c83030907ea15eed449ce9e819754b6cbbbb3b70d0e4627",
       "requires": []
     },
     {

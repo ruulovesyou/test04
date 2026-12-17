@@ -14,10 +14,10 @@ local tab = win:CreateTab("State")
 local g1 = tab:CreateGroup("Group 1")
 local g2 = tab:CreateGroup("Group 2")
 
-local t1 = g1:AddToggle("p2_t1", "T1", false)
-local s1 = g1:AddSlider("p2_s1", "S1", 10, 0, 100, 1)
-local p1 = g1:AddParagraph("p2_para", "Para", "Display only")
-local t2 = g2:AddToggle("p2_t2", "T2", true)
+local t1 = g1:CreateToggle({Flag="p2_t1", Title="T1", Default=false})
+local s1 = g1:CreateSlider({Flag="p2_s1", Title="S1", Default=10, Min=0, Max=100, Step=1})
+local p1 = g1:CreateParagraph({Title="Para", Text="Display only"})
+local t2 = g2:CreateToggle({Flag="p2_t2", Title="T2", Default=true})
 
 -- 1. Transactions (#10): atomic rejection on invalid write
 local okBad, errBad = win:Transaction(function(tx)
@@ -72,7 +72,7 @@ assertEq(s1:Get(), 10, "s1 reset to default")
 assertEq(t2:Get(), true, "g2 untouched")
 
 win:Destroy()
-print("ALL P2 VERIFICATION CHECKS PASSED!")
+-- Self-writes from a subscriber must not recursively retrigger it.
 
 local w = SubUI:CreateWindow({Name="Reactive"})
 local toggle = w:CreateTab("Demo"):CreateToggle({Flag="react",Default=false})
@@ -85,3 +85,4 @@ assertEq(derived:Get(),false,"ordinary Set refreshes computed value")
 off()
 derived:Destroy()
 w:Destroy()
+print("ALL P2 VERIFICATION CHECKS PASSED!")

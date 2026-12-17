@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Transactional state and unit conversion",
+          "Description": "Failed transactions leave registered values unchanged. Listeners receive separate snapshots and group resets report failures. Numeric inputs reject overflowing unit conversions."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Resource cleanup and notification limits",
           "Description": "Completed tasks, disconnected observers, toast handlers and image watchers release their references. A failed cleanup step no longer stops other windows from closing."
         },
