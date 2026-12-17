@@ -2526,6 +2526,7 @@ function window:DockPanel(panel: any, edge: string, size: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if self._mainFrame.Visible == visible and self._reopenBtn.Visible == not visible then return end
     if self._stopGesture then self._stopGesture() end
     if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)

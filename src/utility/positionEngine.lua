@@ -292,17 +292,28 @@ function positionEngine.bindAnchorLifecycle(
     local conns: { RBXScriptConnection } = {}
     local active = true
 
+    local visibility = {}
+    local function disconnect(list)
+        for _, c in ipairs(list) do c:Disconnect() end
+        table.clear(list)
+    end
+    local function cleanup()
+        active = false
+        disconnect(visibility)
+        disconnect(conns)
+    end
     local function safeReposition()
         if not active then return end
         if not anchor or not anchor.Parent then
-            active = false
+            cleanup()
             onInvalid()
             return
         end
         local ancestor: Instance? = anchor
         while ancestor do
-            if ancestor:IsA("GuiObject") and not ancestor.Visible then
-                active = false
+            if (ancestor:IsA("GuiObject") and not ancestor.Visible)
+                or (ancestor:IsA("ScreenGui") and ancestor.Enabled == false) then
+                cleanup()
                 onInvalid()
                 return
             end
@@ -313,13 +324,18 @@ function positionEngine.bindAnchorLifecycle(
 
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
-    local ancestor: Instance? = anchor
-    while ancestor do
-        if ancestor:IsA("GuiObject") then
-            table.insert(conns, ancestor:GetPropertyChangedSignal("Visible"):Connect(safeReposition))
+    local function bindVisibility()
+        disconnect(visibility)
+        local ancestor: Instance? = anchor
+        while ancestor do
+            local key = if ancestor:IsA("GuiObject") then "Visible" elseif ancestor:IsA("ScreenGui") then "Enabled" else nil
+            if key then
+                table.insert(visibility, ancestor:GetPropertyChangedSignal(key):Connect(safeReposition))
+            end
+            ancestor = ancestor.Parent
         end
-        ancestor = ancestor.Parent
     end
+    bindVisibility()
     if root then
         table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
         table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
@@ -332,21 +348,14 @@ function positionEngine.bindAnchorLifecycle(
         table.insert(conns, scaleObj:GetPropertyChangedSignal("Scale"):Connect(safeReposition))
     end
     if typeof((anchor :: any).AncestryChanged) ~= "nil" then
-        table.insert(conns, (anchor :: any).AncestryChanged:Connect(function(_, parent)
-            if not parent and active then
-                active = false
-                onInvalid()
-            end
+        table.insert(conns, (anchor :: any).AncestryChanged:Connect(function()
+            if not active then return end
+            bindVisibility()
+            safeReposition()
         end))
     end
 
-    return function()
-        active = false
-        for _, c in ipairs(conns) do
-            pcall(function() c:Disconnect() end)
-        end
-        table.clear(conns)
-    end
+    return cleanup
 end
 
 return positionEngine

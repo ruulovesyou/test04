@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Modal cleanup and repeat submissions",
+          "Description": "Replacing or closing a dialog reliably releases its mask. Validation ignores duplicate submissions and anchored overlays track parent changes."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Independent window motion",
           "Description": "Animation settings stay with their window. Interrupted fades restore the intended opacity and adaptive timing preserves repeat and delay settings."
         },

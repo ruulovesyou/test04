@@ -7,6 +7,7 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Modal cleanup and repeat submissions:** Replacing or closing a dialog reliably releases its mask. Validation ignores duplicate submissions and anchored overlays track parent changes.
 - **Fixed — Independent window motion:** Animation settings stay with their window. Interrupted fades restore the intended opacity and adaptive timing preserves repeat and delay settings.
 - **Fixed — Profile saving and recovery:** A write in progress preserves newer edits. Backups must succeed before replacing a valid profile. Reload reports read failures, and saved status and restore-button positions survive reopening.
 - **Fixed — Sensitive input privacy:** Default snapshots and review views exclude private inputs. Issue reports redact fields before encoding, and local error histories have bounded sizes.

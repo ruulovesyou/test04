@@ -3380,6 +3380,7 @@ function popover.new(window: any)
         _menuToken = 0,
         _menuOpts = nil :: any,
         _activeModal = nil :: any,
+        _closingModals = {} :: { [any]: boolean },
         _modalToken = 0,
         _dialogMask = dialogMask,
         _boundsConns = boundsConns,
@@ -3600,9 +3601,10 @@ function popover:_closeInvalidEntry(target: any)
     if not targetIndex then return end
 
     self._token += 1
+    local removed = {}
     for i = #self._stack, targetIndex, -1 do
         local entry = table.remove(self._stack, i)
-        if entry then self:_destroyEntry(entry) end
+        if entry then table.insert(removed, entry) end
     end
     local top = self._stack[#self._stack]
     self._pop = if top then top.panel else nil
@@ -3610,6 +3612,7 @@ function popover:_closeInvalidEntry(target: any)
     self._anchor = if top then top.anchor else nil
     self._kind = if top then top.kind else ""
     self:_refreshDimmer()
+    for _, entry in ipairs(removed) do self:_destroyEntry(entry) end
 end
 
 local function notifyClosed(entry)
@@ -3617,7 +3620,7 @@ local function notifyClosed(entry)
     if owner then
         entry.apiOwner=nil
         owner.open=false
-        owner.emit("Closed",owner.source or "User")
+        pcall(owner.emit, "Closed", owner.source or "User")
     end
 end
 
@@ -3650,14 +3653,13 @@ function popover:CloseTop()
         self._menu.Visible = false
         clearChildren(self._menu)
         self._menuAnchor = nil
-        notifyClosed(self)
         if #self._closing == 0 then self._zCursor = 62 end
         self:_refreshDimmer()
+        notifyClosed(self)
         return
     end
 
     local top = table.remove(self._stack, count)
-    notifyClosed(top)
     if count > 1 then
         local parentEntry = self._stack[count - 1]
         self._pop = parentEntry.panel
@@ -3675,7 +3677,8 @@ function popover:CloseTop()
     top.token = (top.token or 0) + 1
     local myToken = top.token
     if top.cleanupAnchor then top.cleanupAnchor(); top.cleanupAnchor = nil end
-    if top.onClose then local fn = top.onClose; top.onClose = nil; pcall(fn) end
+    local onClose = top.onClose
+    top.onClose = nil
     table.insert(self._closing, top)
     self:_refreshDimmer()
 
@@ -3717,6 +3720,8 @@ function popover:CloseTop()
             top.easingDirection
         )
     end
+    notifyClosed(top)
+    if onClose then pcall(onClose) end
 end
 
 function popover:CloseContextMenu(animated: boolean?)
@@ -3732,7 +3737,6 @@ function popover:CloseContextMenu(animated: boolean?)
     end
     local prevAnchor = self._menuAnchor
     self._menuAnchor = nil
-    notifyClosed(self)
     local opts = self._menuOpts
     self._menuOpts = nil
 
@@ -3742,6 +3746,7 @@ function popover:CloseContextMenu(animated: boolean?)
         self._menuScale.Scale = 1
         self._menu.BackgroundTransparency = 0
         self:_refreshDimmer()
+        notifyClosed(self)
         return
     end
 
@@ -3771,6 +3776,7 @@ function popover:CloseContextMenu(animated: boolean?)
         self._menu.BackgroundTransparency = 0
         self:_refreshDimmer()
     end
+    notifyClosed(self)
     if prevAnchor and opts and opts.onClose then
         pcall(opts.onClose)
     end
@@ -3783,25 +3789,21 @@ function popover:Close()
         self._activeModal:Destroy()
         self._activeModal = nil
     end
+    for closing in pairs(self._closingModals) do closing:Destroy() end
     self:_closeDialog()
-    for i = #self._stack, 1, -1 do
-        local entry = self._stack[i]
-        self._stack[i] = nil
-        self:_destroyEntry(entry)
-    end
-    for i = #self._closing, 1, -1 do
-        self:_destroyEntry(self._closing[i])
-        self._closing[i] = nil
-    end
+    local stack, closing = self._stack, self._closing
+    self._stack, self._closing = {}, {}
     self._pop = nil
     self._popBody = nil
     self._anchor = nil
     self._kind = ""
-    self:CloseContextMenu(false)
     self._externalDimTrans = nil
     self._externalOnOutside = nil
     self._zCursor = 62
+    self:CloseContextMenu(false)
     self:_refreshDimmer()
+    for i = #stack, 1, -1 do self:_destroyEntry(stack[i]) end
+    for i = #closing, 1, -1 do self:_destroyEntry(closing[i]) end
 end
 
 function popover:IsOpen(kind: string, anchor: GuiObject?): boolean
@@ -4410,6 +4412,47 @@ function popover:OpenContextMenu(
     end
 end
 
+-- A closing modal owns its mask until its own animation or parent teardown ends.
+local function bindModalLifecycle(owner, state, cardScale, themeConn, inputBox, onCancel, info, duration, styleEnum, direction)
+    local mask, card = state._mask, state._card
+    local function detach()
+        if state._closed then return end
+        state._closed = true
+        mask.Active = false
+        if owner._activeModal == state then owner._activeModal = nil end
+        owner:_refreshDimmer()
+        if themeConn then
+            if typeof(themeConn) == "function" then themeConn() else themeConn:Disconnect() end
+            themeConn = nil
+        end
+        if inputBox and inputBox.Parent then pcall(function() inputBox:ReleaseFocus() end) end
+    end
+
+    function state:Destroy()
+        if self._disposed then return end
+        self._disposed = true
+        owner._closingModals[self] = nil
+        detach()
+        motionEngine.cancel(card)
+        runtime.cancelTweensRecursive(mask)
+        mask:Destroy()
+    end
+
+    function state:Close(invokeCancel: boolean?)
+        if self._closed then return end
+        owner._closingModals[self] = true
+        detach()
+        if not self._disposed then
+            local animated = owner._window._animations ~= false
+            runtime.tween(mask, info, { BackgroundTransparency = 1 }, animated)
+            motionEngine.closeScaleFade(card, cardScale, animated, function()
+                self:Destroy()
+            end, 1, function() return if self._disposed then 0 else 1 end, duration, styleEnum, direction)
+        end
+        if invokeCancel and typeof(onCancel) == "function" then pcall(onCancel) end
+    end
+end
+
 function popover:CreateModal(options: { [string]: any })
     options = options or {}
     if self._menu.Visible then
@@ -4710,26 +4753,6 @@ function popover:CreateModal(options: { [string]: any })
         end
     end
 
-    function modalState:Destroy()
-        if self._closed then return end
-        self._closed = true
-        if themeConn then
-            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
-            themeConn = nil
-        end
-        if inputBox and inputBox.Parent and typeof((inputBox :: any).ReleaseFocus) == "function" then
-            pcall(function() inputBox:ReleaseFocus() end)
-        end
-        runtime.cancelTweens(mask)
-        runtime.cancelTweens(card)
-        runtime.cancelTweens(cardScale)
-        if mask.Parent then
-            mask:Destroy()
-        end
-        if self._popoverRef and self._popoverRef._activeModal == self then
-            self._popoverRef._activeModal = nil
-        end
-    end
     modalState._popoverRef = self
 
     local modalDur = if typeof(options.Duration) == "number" then options.Duration else motionEngine.MODAL_DURATION
@@ -4739,44 +4762,15 @@ function popover:CreateModal(options: { [string]: any })
         then runtime.makeTweenInfo(modalDur, tostring(if modalEaseStyle then modalEaseStyle.Name else "Sine"), tostring(if modalEaseDir then modalEaseDir.Name else "InOut"))
         else runtime.Presets.Modal
 
-    function modalState:Close(invokeCancel: boolean?)
-        if self._closed then return end
-        self._closed = true
-        if themeConn then
-            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
-            themeConn = nil
-        end
-        if inputBox and inputBox.Parent and typeof((inputBox :: any).ReleaseFocus) == "function" then
-            pcall(function() inputBox:ReleaseFocus() end)
-        end
-        mask.Active = false
-        if self._popoverRef._activeModal == self then
-            self._popoverRef._activeModal = nil
-        end
-        self._popoverRef:_refreshDimmer()
+    bindModalLifecycle(self, modalState, cardScale, themeConn, inputBox, options.OnCancel,
+        modalTweenInfo, modalDur, modalEaseStyle, modalEaseDir)
 
-        local animated = self._popoverRef._window._animations ~= false
-        if animated then
-            runtime.tween(mask, modalTweenInfo, { BackgroundTransparency = 1 }, true)
-        else
-            mask.BackgroundTransparency = 1
-        end
-        motionEngine.closeScaleFade(card, cardScale, animated, function()
-            if mask.Parent then
-                mask:Destroy()
-            end
-        end, myToken, function() return self._popoverRef._modalToken end, modalDur, modalEaseStyle, modalEaseDir)
-
-        if invokeCancel and typeof(options.OnCancel) == "function" then
-            pcall(options.OnCancel)
-        end
-    end
-
-    local function submitModal()
+    local function runSubmit()
         if modalState._closed then return end
         local val: string? = if inputBox then inputBox.Text else nil
         if inputBox and typeof(options.Input) == "table" and typeof(options.Input.Validate) == "function" then
             local called, okVal, errOrNorm = pcall(options.Input.Validate, val or "")
+            if modalState._closed or self._activeModal ~= modalState then return end
             if not called then modalState:SetError("Validation failed") return end
             if not okVal then
                 modalState:SetError(tostring(errOrNorm or "Invalid input"))
@@ -4788,7 +4782,7 @@ function popover:CreateModal(options: { [string]: any })
         if typeof(options.OnConfirm) == "function" then
             local okCall, res = pcall(options.OnConfirm, val)
             if not okCall then
-                runtime.warn("[SubUI Modal Error]: " .. tostring(res), self._root)
+                modalState:SetError("Confirmation failed")
                 return
             end
             if res == false then
@@ -4798,6 +4792,14 @@ function popover:CreateModal(options: { [string]: any })
         if self._activeModal == modalState then
             modalState:Close(false)
         end
+    end
+
+    local function submitModal()
+        if modalState._closed or modalState._submitting then return end
+        modalState._submitting = true
+        local ok = pcall(runSubmit)
+        modalState._submitting = false
+        if not ok and not modalState._closed then modalState:SetError("Confirmation failed") end
     end
 
     cancelBtnModal.MouseButton1Click:Connect(function()
@@ -5031,47 +5033,8 @@ function popover:ConfirmTextOnly(
         _popoverRef = self,
     }
 
-    function modalState:Destroy()
-        if self._closed then return end
-        self._closed = true
-        if themeConn then
-            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
-            themeConn = nil
-        end
-        runtime.cancelTweens(mask)
-        runtime.cancelTweens(card)
-        runtime.cancelTweens(cardScale)
-        if mask.Parent then mask:Destroy() end
-        if self._popoverRef and self._popoverRef._activeModal == self then
-            self._popoverRef._activeModal = nil
-        end
-    end
-
-    function modalState:Close(invokeCancel: boolean?)
-        if self._closed then return end
-        self._closed = true
-        if themeConn then
-            if typeof(themeConn) == "function" then themeConn() else (themeConn :: any):Disconnect() end
-            themeConn = nil
-        end
-        mask.Active = false
-        if self._popoverRef._activeModal == self then
-            self._popoverRef._activeModal = nil
-        end
-        self._popoverRef:_refreshDimmer()
-        local animated = self._popoverRef._window._animations ~= false
-        if animated then
-            runtime.tween(mask, runtime.Presets.Modal, { BackgroundTransparency = 1 }, true)
-        else
-            mask.BackgroundTransparency = 1
-        end
-        motionEngine.closeScaleFade(card, cardScale, animated, function()
-            if mask.Parent then mask:Destroy() end
-        end, myToken, function() return self._popoverRef._modalToken end, motionEngine.MODAL_DURATION)
-        if invokeCancel and onCancel then
-            pcall(onCancel)
-        end
-    end
+    bindModalLifecycle(self, modalState, cardScale, themeConn, nil, onCancel,
+        runtime.Presets.Modal, motionEngine.MODAL_DURATION, nil, nil)
 
     cancelBtn.MouseButton1Click:Connect(function()
         modalState:Close(true)
@@ -5080,6 +5043,7 @@ function popover:ConfirmTextOnly(
         modalState:Close(true)
     end)
     resetBtn.MouseButton1Click:Connect(function()
+        if modalState._closed then return end
         modalState:Close(false)
         if onConfirm then
             pcall(onConfirm)
@@ -12714,6 +12678,7 @@ function window:DockPanel(panel: any, edge: string, size: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if self._mainFrame.Visible == visible and self._reopenBtn.Visible == not visible then return end
     if self._stopGesture then self._stopGesture() end
     if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)
@@ -28387,17 +28352,28 @@ function positionEngine.bindAnchorLifecycle(
     local conns: { RBXScriptConnection } = {}
     local active = true
 
+    local visibility = {}
+    local function disconnect(list)
+        for _, c in ipairs(list) do c:Disconnect() end
+        table.clear(list)
+    end
+    local function cleanup()
+        active = false
+        disconnect(visibility)
+        disconnect(conns)
+    end
     local function safeReposition()
         if not active then return end
         if not anchor or not anchor.Parent then
-            active = false
+            cleanup()
             onInvalid()
             return
         end
         local ancestor: Instance? = anchor
         while ancestor do
-            if ancestor:IsA("GuiObject") and not ancestor.Visible then
-                active = false
+            if (ancestor:IsA("GuiObject") and not ancestor.Visible)
+                or (ancestor:IsA("ScreenGui") and ancestor.Enabled == false) then
+                cleanup()
                 onInvalid()
                 return
             end
@@ -28408,13 +28384,18 @@ function positionEngine.bindAnchorLifecycle(
 
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
     table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
-    local ancestor: Instance? = anchor
-    while ancestor do
-        if ancestor:IsA("GuiObject") then
-            table.insert(conns, ancestor:GetPropertyChangedSignal("Visible"):Connect(safeReposition))
+    local function bindVisibility()
+        disconnect(visibility)
+        local ancestor: Instance? = anchor
+        while ancestor do
+            local key = if ancestor:IsA("GuiObject") then "Visible" elseif ancestor:IsA("ScreenGui") then "Enabled" else nil
+            if key then
+                table.insert(visibility, ancestor:GetPropertyChangedSignal(key):Connect(safeReposition))
+            end
+            ancestor = ancestor.Parent
         end
-        ancestor = ancestor.Parent
     end
+    bindVisibility()
     if root then
         table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
         table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
@@ -28427,21 +28408,14 @@ function positionEngine.bindAnchorLifecycle(
         table.insert(conns, scaleObj:GetPropertyChangedSignal("Scale"):Connect(safeReposition))
     end
     if typeof((anchor :: any).AncestryChanged) ~= "nil" then
-        table.insert(conns, (anchor :: any).AncestryChanged:Connect(function(_, parent)
-            if not parent and active then
-                active = false
-                onInvalid()
-            end
+        table.insert(conns, (anchor :: any).AncestryChanged:Connect(function()
+            if not active then return end
+            bindVisibility()
+            safeReposition()
         end))
     end
 
-    return function()
-        active = false
-        for _, c in ipairs(conns) do
-            pcall(function() c:Disconnect() end)
-        end
-        table.clear(conns)
-    end
+    return cleanup
 end
 
 return positionEngine
