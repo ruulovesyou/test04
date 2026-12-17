@@ -255,7 +255,7 @@ local function makeInstance(className)
     }
     local children, attrs, propSignals, attrSignals, destroyed, obj = {}, {}, {}, {}, false, nil
     local events = {
-        Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
+        Activated = makeSignal(), MouseButton1Down = makeSignal(), MouseButton1Up = makeSignal(), Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
         MouseLeave = makeSignal(), MouseButton1Click = makeSignal(), InputBegan = makeSignal(),
         InputEnded = makeSignal(), InputChanged = makeSignal(), Focused = makeSignal(),
         FocusLost = makeSignal(), ChildAdded = makeSignal(), ChildRemoved = makeSignal(),
@@ -433,32 +433,50 @@ local function buildSampleWindow(title)
     local tab3 = cat2:CreateTab("Prefs")
 
     local g1 = tab1:CreateGroup("Controls")
-    g1:AddToggle("autofarm", "Autofarm", false, function() callbackCounts.toggle += 1 end, nil, { Settings = true })
-    g1:AddCheckbox("chk", "Show HUD", false)
-    g1:AddSlider("speed", "Speed", 10, 0, 100, 1, function() callbackCounts.slider += 1 end)
-    g1:AddDual("range", "Range", { 10, 90 }, 0, 100, 1)
-    g1:AddDropdown("mode", "Mode", "A", { "A", "B", "C" })
-    g1:AddMulti("tags", "Tags", { "X" }, { "X", "Y", "Z" })
-    g1:AddColor("col", "Accent", "#ffffff")
-    g1:AddKeybind("hk", "Bind", { key = "F8", mode = "Toggle" }, nil, nil)
-    g1:AddInput("note_tmp", "Session Note", "", function() callbackCounts.input += 1 end)
-    g1:AddInput("note_keep", "Saved Note", "", nil, nil, { Persist = true })
-    g1:AddInput("secret", "API Token", "", nil, nil, { Persist = true, Sensitive = true })
-    g1:AddButton("act", "Run Action", "Run", function() callbackCounts.button += 1 end)
-    g1:AddProgress("prog", "Progress", 0, 0, 100)
-    g1:AddStatus("stat", "Status", "Idle")
+    g1:CreateToggle({Flag="autofarm", Title="Autofarm", Default=false, Callback=function() callbackCounts.toggle += 1 end, Settings = true})
+    g1:CreateCheckbox({Flag="chk", Title="Show HUD", Default=false})
+    g1:CreateSlider({Flag="speed", Title="Speed", Default=10, Min=0, Max=100, Step=1, Callback=function() callbackCounts.slider += 1 end})
+    g1:CreateSlider({Mode="Range", Flag="range", Title="Range", Default={ 10, 90 }, Min=0, Max=100, Step=1})
+    g1:CreateDropdown({Flag="mode", Title="Mode", Default="A", Options={ "A", "B", "C" }})
+    g1:CreateDropdown({Mode="Multi", Flag="tags", Title="Tags", Default={ "X" }, Options={ "X", "Y", "Z" }})
+    g1:CreateColorPicker({Flag="col", Title="Accent", Default="#ffffff"})
+    g1:CreateKeybind({Flag="hk", Title="Bind", Default={ key = "F8", mode = "Toggle" }})
+    g1:CreateInput({Flag="note_tmp", Title="Session Note", Default="", Callback=function() callbackCounts.input += 1 end})
+    g1:CreateInput({Flag="note_keep", Title="Saved Note", Default="", Persist = true})
+    g1:CreateInput({Flag="secret", Title="API Token", Default="", Persist = true, Sensitive = true})
+    g1:CreateButton({Flag="act", Title="Run Action", ButtonText="Run", Callback=function() callbackCounts.button += 1 end})
+    g1:CreateProgress({Flag="prog", Title="Progress", Default=0, Min=0, Max=100})
+    g1:CreateStatus({Flag="stat", Title="Status", Default="Idle"})
 
     local g2 = tab2:CreateGroup("Adv")
-    g2:AddToggle("adv_t", "Adv Toggle", false)
+    g2:CreateToggle({Flag="adv_t", Title="Adv Toggle", Default=false})
 
     local g3 = tab3:CreateGroup("P")
-    g3:AddToggle("p_t", "Player Toggle", false)
+    g3:CreateToggle({Flag="p_t", Title="Player Toggle", Default=false})
 
     w:LoadConfiguration()
     pumpTasks(0.05)
     return w, { cat1 = cat1, cat2 = cat2, tab1 = tab1, tab2 = tab2, tab3 = tab3 }
 end
 
+-- The test observer records logical construction names without exposing them
+-- on live instances or changing the production role registry.
+local logicalNames = setmetatable({}, {__mode="k"})
+local instanceFixture = fixtureRequire("src/utility/instance")
+local createFixture = instanceFixture.create
+instanceFixture.create = function(cls, props, children)
+    local obj = createFixture(cls, props, children)
+    logicalNames[obj] = props and props.Name
+    return obj
+end
+local function childRole(parent, name)
+    local child = instanceFixture.getRole(parent, name)
+    if child and child.Parent == parent then return child end
+    for _, obj in ipairs(parent:GetChildren()) do
+        if logicalNames[obj] == name then return obj end
+    end
+    return nil
+end
 print("[1/7] Testing session close/reopen & debounced auto-save...")
 local w1, refs1 = buildSampleWindow()
 disk:resetWrites()
@@ -549,21 +567,21 @@ local w3, refs3 = buildSampleWindow()
 w3:Set("speed", 42)
 w3._configManager:SaveNow(true)
 local lateGrp = refs3.tab3:CreateGroup("LateGroup")
-local lateTog = lateGrp:AddToggle("late_toggle", "Late Toggle", false)
+local lateTog = lateGrp:CreateToggle({Flag="late_toggle", Title="Late Toggle", Default=false})
 assertEq(lateTog:Get(), true, "Late-registered control must receive saved value even after intermediate SaveNow")
 
 print("[4/7] Testing Configs UI workflow (Create, Overwrite, Load, alias compatibility)...")
 w3._popover:OpenSettings(w3._mainFrame, "Save Configs")
-local cfgPage = w3._popover._popBody:FindFirstChild("Page_Configs")
+local cfgPage = childRole(w3._popover._popBody, "Page_Configs")
 assertEq(cfgPage ~= nil and cfgPage.Visible == true, true, "Save Configs alias opens Page_Configs")
-local createBtn = cfgPage:FindFirstChild("ConfigsToolbar"):FindFirstChild("ToolbarActions"):FindFirstChild("CreateBtn")
+local createBtn = childRole(childRole(childRole(cfgPage, "ConfigsToolbar"), "ToolbarActions"), "CreateBtn")
 assertEq(createBtn ~= nil, true, "CreateBtn found in ConfigsToolbar")
 createBtn.MouseButton1Click:Fire()
 local modalMask = w3._popover._activeModal and w3._popover._activeModal._mask
 assertEq(modalMask ~= nil, true, "Create Config modal opened")
-local modalCard = modalMask:FindFirstChild("ModalCard")
-local modalInput = modalCard:FindFirstChild("ModalInput")
-local modalConfirm = modalCard:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn")
+local modalCard = childRole(modalMask, "ModalCard")
+local modalInput = childRole(modalCard, "ModalInput")
+local modalConfirm = childRole(childRole(modalCard, "ModalFoot"), "ConfirmBtn")
 modalInput.Text = "Custom 1"
 modalConfirm.MouseButton1Click:Fire()
 pumpTasks(0.50)
@@ -571,22 +589,22 @@ assertEq(w3._configManager:HasConfig("Custom 1"), true, "Custom 1 created via Cr
 
 w3:Set("speed", 11)
 w3:SetTheme("Obsidian")
-local customRow = cfgPage:FindFirstChild("ConfigListWrap"):FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Custom 1")
+local customRow = childRole(childRole(childRole(cfgPage, "ConfigListWrap"), "ConfigScroll"), "ConfigRow_Custom 1")
 assertEq(customRow ~= nil, true, "Custom 1 row rendered in ConfigScroll")
-customRow:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
+childRole(customRow, "MoreBtn").MouseButton1Click:Fire()
 local ctxMenu = w3._popover._menu
 assertEq(ctxMenu.Visible, true, "ContextMenu opened beside row")
 -- Item 2 = Overwrite
-ctxMenu:FindFirstChild("MenuItem_2").MouseButton1Click:Fire()
-local owCard = w3._popover._activeModal._mask:FindFirstChild("ModalCard")
-owCard:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn").MouseButton1Click:Fire()
+childRole(ctxMenu, "MenuItem_2").MouseButton1Click:Fire()
+local owCard = childRole(w3._popover._activeModal._mask, "ModalCard")
+childRole(childRole(owCard, "ModalFoot"), "ConfirmBtn").MouseButton1Click:Fire()
 pumpTasks(0.50)
 
 -- Load Default via context menu Item 1 (Load)
-local defRow = cfgPage:FindFirstChild("ConfigListWrap"):FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Default")
+local defRow = childRole(childRole(childRole(cfgPage, "ConfigListWrap"), "ConfigScroll"), "ConfigRow_Default")
 assertEq(defRow ~= nil, true, "Default row rendered")
-defRow:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
-w3._popover._menu:FindFirstChild("MenuItem_1").MouseButton1Click:Fire()
+childRole(defRow, "MoreBtn").MouseButton1Click:Fire()
+childRole(w3._popover._menu, "MenuItem_1").MouseButton1Click:Fire()
 assertEq(w3:Get("speed"), 42, "Loading Default restores Default control value")
 assertEq(w3._themeName, "Porcelain", "Loading Default restores Default theme")
 w3._configManager:SaveNow(true) -- Ensure .bak.json also holds Default (42) after subsequent save
@@ -634,7 +652,7 @@ do
     d1:resetWrites()
     SubUI:SetStorageAdapter(d1)
     local w = SubUI:CreateWindow({ Title = "V01", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v01" } })
-    w:CreateTab("T"):CreateGroup("G"):AddToggle("f1", "F1", false)
+    w:CreateTab("T"):CreateGroup("G"):CreateToggle({Flag="f1", Title="F1", Default=false})
     w:LoadConfiguration()
     w:SetVisible(false)
     assertEq(d1:getWrites(), 0, "V-01: Flush must not overwrite corrupt config when not dirty")
@@ -646,14 +664,14 @@ do
     local d2 = createMockDisk()
     SubUI:SetStorageAdapter(d2)
     local w = SubUI:CreateWindow({ Title = "V02", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v02" } })
-    w:CreateTab("T"):CreateGroup("G"):AddSlider("spd", "Speed", 10, 0, 100, 1)
+    w:CreateTab("T"):CreateGroup("G"):CreateSlider({Flag="spd", Title="Speed", Default=10, Min=0, Max=100, Step=1})
     w:LoadConfiguration()
     w:Set("spd", 77)
     w._configManager:SaveNow(true)
     w._configManager:ApplyProfile("Custom 1", true)
     w:Destroy()
     local w2 = SubUI:CreateWindow({ Title = "V02", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v02" } })
-    w2:CreateTab("T"):CreateGroup("G"):AddSlider("spd", "Speed", 10, 0, 100, 1)
+    w2:CreateTab("T"):CreateGroup("G"):CreateSlider({Flag="spd", Title="Speed", Default=10, Min=0, Max=100, Step=1})
     w2:LoadConfiguration()
     assertEq(w2:Get("spd"), 77, "V-02: Unsaved profile switch falls back to saved profile")
     w2:Destroy()
@@ -665,8 +683,8 @@ do
     SubUI:SetStorageAdapter(d4)
     local w = SubUI:CreateWindow({ Title = "V04", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v04" } })
     local g = w:CreateTab("T"):CreateGroup("G")
-    g:AddColor("col", "Color", "#ffffff")
-    g:AddKeybind("kb", "Key", { key = "Insert", mode = "Toggle" })
+    g:CreateColorPicker({Flag="col", Title="Color", Default="#ffffff"})
+    g:CreateKeybind({Flag="kb", Title="Key", Default={ key = "Insert", mode = "Toggle" }})
     w:LoadConfiguration()
     w:Set("col", Color3.fromRGB(16, 185, 129))
     w:Set("kb", { key = "F9", mode = "Hold" })
@@ -675,8 +693,8 @@ do
 
     local w2 = SubUI:CreateWindow({ Title = "V04", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v04" } })
     local g2 = w2:CreateTab("T"):CreateGroup("G")
-    local cp = g2:AddColor("col", "Color", "#ffffff")
-    local kb = g2:AddKeybind("kb", "Key", { key = "Insert", mode = "Toggle" })
+    local cp = g2:CreateColorPicker({Flag="col", Title="Color", Default="#ffffff"})
+    local kb = g2:CreateKeybind({Flag="kb", Title="Key", Default={ key = "Insert", mode = "Toggle" }})
     w2:LoadConfiguration()
     assertEq(cp._swatch.BackgroundColor3 == Color3.fromRGB(16, 185, 129), true, "V-04: Swatch synced on init")
     assertEq(kb._keyDisplay.Text, "F9", "V-04: Keybind text synced on init")
@@ -701,8 +719,8 @@ do
     SubUI:SetStorageAdapter(d6)
     local w_b = SubUI:CreateWindow({ Title = "V06", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v06" } })
     local g6 = w_b:CreateTab("T"):CreateGroup("G")
-    g6:AddToggle("a", "A", false)
-    g6:AddToggle("b", "B", false)
+    g6:CreateToggle({Flag="a", Title="A", Default=false})
+    g6:CreateToggle({Flag="b", Title="B", Default=false})
     w_b:LoadConfiguration()
     w_b:Set("a", true); w_b:Set("b", true)
     w_b._configManager:SaveNow(true)
@@ -731,7 +749,7 @@ do
         ensureFolder = function() return true, nil end,
     })
     local w12 = SubUI:CreateWindow({ Title = "V12", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "v12" } })
-    w12:CreateTab("T"):CreateGroup("G"):AddToggle("x", "X", false)
+    w12:CreateTab("T"):CreateGroup("G"):CreateToggle({Flag="x", Title="X", Default=false})
     w12:LoadConfiguration()
     w12:Set("x", true)
     w12._configManager:SaveNow(true)
@@ -774,27 +792,28 @@ do
     SubUI:SetStorageAdapter(d9)
     local w9 = SubUI:CreateWindow({ Title = "R6R7", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "r6r7" } })
     local g9 = w9:CreateTab("T"):CreateGroup("G")
-    local st = g9:AddStatus("st9", "State", "Idle")
+    local st = g9:CreateStatus({Flag="st9", Title="State", Default="Idle"})
     w9:Set("st9", "Active")
-    assertEq(st._row:FindFirstChild("StatusRight"):FindFirstChild("StatusText").Text, "Active", "R7: Status updates via window:Set()")
+    assertEq(childRole(childRole(st._row, "StatusRight"), "StatusText").Text, "Active", "R7: Status updates via window:Set()")
 
     local cbFired = false
-    local tog = g9:AddToggle("t_ep", "EP", false, nil, nil, { Callback = function() cbFired = true end })
+    local tog = g9:CreateToggle({Flag="t_ep", Title="EP", Default=false, Callback = function() cbFired = true end})
     tog:Set(true)
-    assertEq(cbFired, true, "R7: extraProps.Callback preserved when positional callback is nil")
+    assertEq(cbFired, true, "R7: V2 Callback preserved")
 
     local okNil = pcall(function() g9:CreateToggle(nil) end)
     local okBad = pcall(function()
-        g9:AddNumber("bad_n", "Bad", nil, 100, 10, 0)
+        g9:CreateInput({Mode="Number", Flag="bad_n", Title="Bad", Min=100, Max=10, Step=0})
         g9:CreateSlider({ Flag = "bad_s", Min = 100, Max = 10, Step = 0 })
     end)
-    assertEq(okNil and okBad, true, "R7: nil props and min>max/step=0 do not crash")
+    assertEq(okNil, false, "V2 rejects missing manual flags")
+    assertEq(okBad, true, "R7: reversed range and zero step normalize")
 
     w9:SetCollapsed(true)
     w9._configManager:SaveNow(true)
     w9._popover:OpenSettings(w9._mainFrame, "Save Configs")
-    local uiPage = w9._popover._popBody:FindFirstChild("SettingsScroll"):FindFirstChild("Page_UI Settings")
-    local colSwitch = uiPage:FindFirstChild("Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton")
+    local uiPage = childRole(childRole(w9._popover._popBody, "SettingsScroll"), "Page_UI Settings")
+    local colSwitch = childRole(uiPage, "Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton")
     assertEq(colSwitch.Position.X.Offset ~= 0, true, "R6: Settings switch present")
     local swKnob = colSwitch:FindFirstChildOfClass("Frame")
     assertEq(swKnob.Position.X.Offset, 19, "R6: Collapse switch reflects true initially")
@@ -802,8 +821,8 @@ do
     -- Reopen or check existing knob after ResetDefaults via UI
     w9._popover:Close()
     w9._popover:OpenSettings(w9._mainFrame, "Save Configs")
-    local uiPage2 = w9._popover._popBody:FindFirstChild("SettingsScroll"):FindFirstChild("Page_UI Settings")
-    local swKnob2 = uiPage2:FindFirstChild("Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton"):FindFirstChildOfClass("Frame")
+    local uiPage2 = childRole(childRole(w9._popover._popBody, "SettingsScroll"), "Page_UI Settings")
+    local swKnob2 = childRole(uiPage2, "Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton"):FindFirstChildOfClass("Frame")
     assertEq(swKnob2.Position.X.Offset, 3, "R6: Collapse switch reflects false after ResetDefaults")
     w9:Destroy()
 end
@@ -814,21 +833,21 @@ do
     SubUI:SetStorageAdapter(d10)
     local w10 = SubUI:CreateWindow({ Title = "RedesignTest", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "redesign10" } })
     local g10 = w10:CreateTab("T"):CreateGroup("G")
-    g10:AddSlider("spd10", "Speed", 10, 0, 100, 1)
-    g10:AddColor("col10", "Color", "#ffffff")
-    g10:AddKeybind("kb10", "Key", { key = "Insert", mode = "Toggle" })
+    g10:CreateSlider({Flag="spd10", Title="Speed", Default=10, Min=0, Max=100, Step=1})
+    g10:CreateColorPicker({Flag="col10", Title="Color", Default="#ffffff"})
+    g10:CreateKeybind({Flag="kb10", Title="Key", Default={ key = "Insert", mode = "Toggle" }})
     w10:LoadConfiguration()
     pumpTasks(0.05)
 
     -- Empty state on fresh install
     assertEq(#w10._configManager:ListConfigs(), 0, "Fresh install has 0 saved configs (no hardcoded dummies)")
     w10._popover:OpenSettings(w10._mainFrame, "Configs")
-    local page = w10._popover._popBody:FindFirstChild("Page_Configs")
-    local listWrap = page:FindFirstChild("ConfigListWrap")
-    local emptyState = listWrap:FindFirstChild("EmptyState")
-    local alSection = page:FindFirstChild("AutoloadSection")
-    local alSwitch = alSection:FindFirstChild("AutoloadRow"):FindFirstChild("AutoloadSwitch")
-    local alDrop = alSection:FindFirstChild("AutoloadDropdown")
+    local page = childRole(w10._popover._popBody, "Page_Configs")
+    local listWrap = childRole(page, "ConfigListWrap")
+    local emptyState = childRole(listWrap, "EmptyState")
+    local alSection = childRole(page, "AutoloadSection")
+    local alSwitch = childRole(childRole(alSection, "AutoloadRow"), "AutoloadSwitch")
+    local alDrop = childRole(alSection, "AutoloadDropdown")
     assertEq(emptyState.Visible, true, "Empty state visible when 0 configs exist")
     assertEq(alSwitch.Active, false, "Autoload switch disabled when 0 configs exist")
     assertEq(alDrop.Active, false, "Autoload dropdown disabled when 0 configs exist")
@@ -844,9 +863,9 @@ do
         OnConfirm = function() canceled = true end,
     })
     assertEq(m ~= nil, true, "SubUI:CreateModal returns modal handle")
-    m._card:FindFirstChild("ModalFoot"):FindFirstChild("ConfirmBtn").MouseButton1Click:Fire()
-    assertEq(m._card:FindFirstChild("ErrorLabel").Visible, true, "Empty name shows inline validation error")
-    m._card:FindFirstChild("ModalFoot"):FindFirstChild("CancelBtn").MouseButton1Click:Fire()
+    childRole(childRole(m._card, "ModalFoot"), "ConfirmBtn").MouseButton1Click:Fire()
+    assertEq(childRole(m._card, "ErrorLabel").Visible, true, "Empty name shows inline validation error")
+    childRole(childRole(m._card, "ModalFoot"), "CancelBtn").MouseButton1Click:Fire()
     pumpTasks(0.50)
     assertEq(canceled, false, "Cancel dismissal never executes OnConfirm")
 
@@ -865,24 +884,24 @@ do
     assertEq(dupErr, "already_exists", "Duplicate error reported")
 
     -- Refresh UI and verify context menu order
-    page:FindFirstChild("ConfigsToolbar"):FindFirstChild("ToolbarActions"):FindFirstChild("RefreshBtn").MouseButton1Click:Fire()
+    childRole(childRole(childRole(page, "ConfigsToolbar"), "ToolbarActions"), "RefreshBtn").MouseButton1Click:Fire()
     assertEq(emptyState.Visible, false, "Empty state hidden after creating configs")
-    local rowA = listWrap:FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Alpha")
-    local rowB = listWrap:FindFirstChild("ConfigScroll"):FindFirstChild("ConfigRow_Beta")
+    local rowA = childRole(childRole(listWrap, "ConfigScroll"), "ConfigRow_Alpha")
+    local rowB = childRole(childRole(listWrap, "ConfigScroll"), "ConfigRow_Beta")
     assertEq(rowA ~= nil and rowB ~= nil, true, "Alpha and Beta rows rendered")
     -- Selecting rowA must not load Alpha (spd10 stays 88)
     rowA.MouseButton1Click:Fire()
     assertEq(w10:Get("spd10"), 88, "Selecting row does not load config")
 
     -- Open context menu on rowB (non-selected row)
-    rowB:FindFirstChild("MoreBtn").MouseButton1Click:Fire()
+    childRole(rowB, "MoreBtn").MouseButton1Click:Fire()
     local menu = w10._popover._menu
     assertEq(menu.Visible, true, "Context menu opens on non-selected row")
     local labels = {}
     for i = 1, 6 do
-        local mi = menu:FindFirstChild("MenuItem_" .. tostring(i))
+        local mi = childRole(menu, "MenuItem_" .. tostring(i))
         for _, ch in ipairs(mi:GetChildren()) do
-            if ch.ClassName == "TextLabel" then table.insert(labels, ch.Text) end
+            if ch.ClassName == "TextLabel" and ch.TextXAlignment == Enum.TextXAlignment.Left then table.insert(labels, ch.Text) end
         end
     end
     assertEq(table.concat(labels, ","), "Load,Overwrite,Rename,Import,Export,Delete", "Context menu items in exact order")
@@ -929,9 +948,9 @@ do
     -- New window startup applies Autoload (Gamma: spd10 = 88, col10 = (12,34,56), kb10 = F8)
     local w11 = SubUI:CreateWindow({ Title = "RedesignTest", Scale = 1, ConfigurationSaving = { Enabled = true, FileName = "redesign10" } })
     local g11 = w11:CreateTab("T"):CreateGroup("G")
-    g11:AddSlider("spd10", "Speed", 10, 0, 100, 1)
-    g11:AddColor("col10", "Color", "#ffffff")
-    g11:AddKeybind("kb10", "Key", { key = "Insert", mode = "Toggle" })
+    g11:CreateSlider({Flag="spd10", Title="Speed", Default=10, Min=0, Max=100, Step=1})
+    g11:CreateColorPicker({Flag="col10", Title="Color", Default="#ffffff"})
+    g11:CreateKeybind({Flag="kb10", Title="Key", Default={ key = "Insert", mode = "Toggle" }})
     w11:LoadConfiguration()
     pumpTasks(0.05)
     assertEq(w11:Get("spd10"), 88, "Startup autoload applies saved slider value after registration")

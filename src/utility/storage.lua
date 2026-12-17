@@ -34,13 +34,27 @@ function storage.sanitizeKey(rawKey: any): string
     return str
 end
 
+-- Preserve existing safe names. Distinguish lossy transformations and long
+-- prefixes with two independent, exact-in-double rolling checksums.
+function storage.fileKey(raw: string): string
+    local key = storage.sanitizeKey(raw)
+    if key == raw and not key:lower():match("%.bak$") then return key end
+    local a, b = 0, 0
+    for i = 1, #raw do
+        local byte = string.byte(raw, i)
+        a = (a * 257 + byte) % 4294967291
+        b = (b * 65599 + byte) % 4294967279
+    end
+    return key:sub(1, 46) .. string.format("~%08x%08x", a, b)
+end
+
 function storage.sanitizePath(folder: string?, filename: string?): (string?, string?)
-    local cleanName = storage.sanitizeKey(filename or "config")
+    local cleanName = storage.fileKey((filename or "config"):gsub("%.json$", ""))
     if not cleanName:match("%.json$") then
         cleanName = cleanName .. ".json"
     end
     if folder and folder ~= "" then
-        local cleanFolder = storage.sanitizeKey(folder)
+        local cleanFolder = storage.fileKey(folder)
         return cleanFolder .. "/" .. cleanName, cleanFolder
     end
     return cleanName, nil
@@ -56,7 +70,7 @@ local fsCaps: {
     makefolder: ((string) -> ())?,
 } = {}
 
-do
+function storage.refreshCapabilities()
     local function probe(name: string): any
         local fn = runtime.getHostCapability(name)
         return if typeof(fn) == "function" then fn else nil
@@ -68,9 +82,12 @@ do
     fsCaps.isfolder = probe("isfolder")
     fsCaps.makefolder = probe("makefolder")
 end
+storage.refreshCapabilities()
 
 -- Shared in-memory session store preserves state across same-session window re-creation when disk I/O is absent.
 local sessionStore: { [string]: string } = {}
+local sessionBytes, sessionFiles = 0, 0
+local MAX_BYTES, MAX_FILES = 4 * 1024 * 1024, 256
 
 function storage.createSessionAdapter(): StorageAdapter
     local adapter: any = { name = "session" }
@@ -111,6 +128,13 @@ function storage.createSessionAdapter(): StorageAdapter
         if not okSize then
             return false, sErr
         end
+        local previous = sessionStore[path]
+        local bytes = sessionBytes - (if previous then #previous else 0) + #content
+        if bytes > MAX_BYTES or (not previous and sessionFiles >= MAX_FILES) or #path > 1024 then
+            return false, "session_capacity"
+        end
+        if not previous then sessionFiles += 1 end
+        sessionBytes = bytes
         sessionStore[path] = content
         return true, nil
     end
@@ -119,7 +143,11 @@ function storage.createSessionAdapter(): StorageAdapter
         if not okPath then
             return false, pErr
         end
-        sessionStore[path] = nil
+        if sessionStore[path] then
+            sessionBytes -= #sessionStore[path]
+            sessionFiles -= 1
+            sessionStore[path] = nil
+        end
         return true, nil
     end
     return adapter :: StorageAdapter
@@ -146,9 +174,14 @@ function storage.createHostAdapter(): StorageAdapter?
         end
         if fsCaps.makefolder then
             local okMake, err = pcall(fsCaps.makefolder, folder)
-            if not okMake then return false, tostring(err) end
+            if not okMake or err == false then return false, "folder_creation_failed" end
+            if fsCaps.isfolder then
+                local checked, exists = pcall(fsCaps.isfolder, folder)
+                if not checked or not exists then return false, "folder_creation_failed" end
+            end
+            return true, nil
         end
-        return true, nil
+        return false, "folder_unsupported"
     end
     function adapter:exists(path: string): boolean
         local okPath = storageGuardian.validateRelativePath(path)
@@ -167,7 +200,8 @@ function storage.createHostAdapter(): StorageAdapter?
         end
         if fsCaps.isfile then
             local okIs, exists = pcall(fsCaps.isfile, path)
-            if not okIs or not exists then
+            if not okIs then return false, nil, "read_failed" end
+            if not exists then
                 return false, nil, "not_found"
             end
         end
@@ -192,10 +226,11 @@ function storage.createHostAdapter(): StorageAdapter?
         end
         local folder = path:match("^([^/]+)/[^/]+$")
         if folder then
-            self:ensureFolder(folder)
+            local ready, err = self:ensureFolder(folder)
+            if not ready then return false, err end
         end
         local ok, err = pcall(fsCaps.writefile :: any, path, content)
-        if not ok then
+        if not ok or err == false then
             return false, tostring(err or "write_failed")
         end
         return true, nil
@@ -218,6 +253,7 @@ function storage.createHostAdapter(): StorageAdapter?
 end
 
 local function invokeCustom(fn: (...any) -> ...any, custom: any, plainArgCount: number, ...: any): (boolean, ...any)
+    if custom._useSelf == false then return pcall(fn, ...) end
     if custom._useSelf == true or getmetatable(custom) ~= nil then
         return pcall(fn, custom, ...)
     end
@@ -284,7 +320,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         elseif typeof(a) == "string" then
             okRead, content, readErr = true, a, nil
         end
-        if okRead and typeof(content) == "string" then
+        if okRead then
             local okSize, sErr = storageGuardian.validatePayloadSize(content)
             if not okSize then return false, nil, sErr end
         end
@@ -311,7 +347,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
             if typeof(a) == "boolean" then return a, b end
             return true, nil
         end
-        return true, nil
+        return false, "remove_unsupported"
     end
     return adapter :: StorageAdapter
 end

@@ -1264,9 +1264,17 @@ function window.new(framework: any, props: { [string]: any }?)
         local pillDragging = false
         local pillUis = runtime.UserInputService
         local pillActiveConns: { RBXScriptConnection } = {}
-        local function stopPillDrag()
+        local function stopPillDrag(completed: boolean?)
             if not pillDragging then return end
             pillDragging = false
+            if pillMoved then
+                if completed then
+                    if self._configManager then self._configManager:MarkDirty() end
+                else
+                    reopen.Position = pillStartPos
+                    clampRestore()
+                end
+            end
             for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
             table.clear(pillActiveConns)
         end
@@ -1292,9 +1300,10 @@ function window.new(framework: any, props: { [string]: any }?)
                             end
                         end
                     end))
+                    if pillUis.WindowFocusReleased then table.insert(pillActiveConns, pillUis.WindowFocusReleased:Connect(function() stopPillDrag(false) end)) end
                     table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
                         if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
-                            stopPillDrag()
+                            stopPillDrag(eInp.UserInputState ~= Enum.UserInputState.Cancel)
                         end
                     end))
                 end
@@ -1901,6 +1910,12 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local cm = self._configManager
     local prevInit = if cm then cm._initializing else true
     if cm then cm._initializing = true end
+    local ok, reason = pcall(self._applyProfileValues, self, profileData, opts)
+    if cm then cm._initializing = prevInit end
+    if not ok then error(reason, 0) end
+end
+
+function window:_applyProfileValues(profileData, opts)
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
@@ -1996,7 +2011,10 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         })
     end
 
-    if cm then cm._initializing = prevInit end
+    if ws.restorePosition and self._reopenBtn then
+        self._reopenBtn.Position = UDim2.fromOffset(ws.restorePosition[1], ws.restorePosition[2])
+        self._clampRestore()
+    end
 end
 
 function window:CreateModal(options: { [string]: any })

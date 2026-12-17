@@ -448,7 +448,7 @@ instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
-    self:Set(tostring(defaultText), if props.Active ~= nil then props.Active else props.active)
+    applyStatusVisual(registry:get(flag), if props.Active ~= nil then props.Active else props.active)
     return self
 end
 

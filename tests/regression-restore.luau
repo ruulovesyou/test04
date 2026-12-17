@@ -33,5 +33,16 @@ check("drag and shrink viewport",function()
     assert(btn.Position.X.Offset+btn.Size.X.Offset/2<=320)
     assert(btn.Position.Y.Offset+btn.Size.Y.Offset<=180)
 end)
+check("cancel restores button, without committing movement",function()
+    local btn = win._reopenBtn
+    local start = btn.Position
+    local input = {UserInputType=Enum.UserInputType.Touch,Position=Vector2.new(200,80)}
+    btn.InputBegan:Fire(input)
+    input.Position=Vector2.new(95,22)
+    uisChanged:Fire(input)
+    assert(btn.Position.X.Offset~=start.X.Offset)
+    services.UserInputService.WindowFocusReleased:Fire()
+    assert(btn.Position.X.Offset==start.X.Offset and btn.Position.Y.Offset==start.Y.Offset)
+end)
 win:Destroy()
 assert(failures==0,tostring(failures).." failed probes")

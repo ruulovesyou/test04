@@ -51,6 +51,7 @@ local function validateSchemaNode(node: any, depth: number, state: { count: numb
     if depth > storageGuardian.MAX_SCHEMA_DEPTH then
         return false, "schema_max_depth_exceeded@" .. path
     end
+    local count, highest, hasStrings = 0, 0, false
     for k, v in pairs(node) do
         state.count += 1
         if state.count > storageGuardian.MAX_SCHEMA_ENTRIES then
@@ -60,6 +61,13 @@ local function validateSchemaNode(node: any, depth: number, state: { count: numb
         if kt ~= "string" and kt ~= "number" then
             return false, "invalid_schema_key_type:" .. kt .. "@" .. path
         end
+        if kt == "number" then
+            if k < 1 or k % 1 ~= 0 then return false, "invalid_array_key" end
+            count += 1
+            highest = math.max(highest, k)
+        else
+            hasStrings = true
+        end
         local childPath = path .. "." .. tostring(k)
         local vt = typeof(v)
         if vt == "table" then
@@ -67,10 +75,13 @@ local function validateSchemaNode(node: any, depth: number, state: { count: numb
             if not okSub then
                 return false, errSub
             end
+        elseif vt == "number" and not (v > -math.huge and v < math.huge) then
+            return false, "non_finite_number"
         elseif vt ~= "string" and vt ~= "number" and vt ~= "boolean" then
             return false, "invalid_schema_value_type:" .. vt .. "@" .. childPath
         end
     end
+    if count > 0 and (hasStrings or highest ~= count) then return false, "invalid_array_shape" end
     return true, nil
 end
 

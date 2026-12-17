@@ -956,7 +956,11 @@ assert(cm:SaveNow(true))
 
 ### Import and export
 
-`cm:ExportConfigJson(name)` returns success, JSON and destination or error. It can copy to the clipboard and write an export file when those features are available. `cm:ValidateConfigJson(raw)` returns success, profile and error. `cm:ImportConfigJson(targetName,raw)` can replace the target. Importing the active name also applies the values. `cm:ExportToFile(filename)` and `cm:ImportFromFile(filename)` use storage paths.
+The session adapter shares a 4 MiB and 256 file limit. An over-budget write returns `session_capacity` and preserves current files. Custom adapters may set `_useSelf = true` for methods or `false` for plain functions. Successful reads must return a string. A missing remove method returns `remove_unsupported`. Use `SubUI.Utility.Storage.refreshCapabilities()` after host storage becomes available, before creating another window.
+
+Names changed by sanitizing or truncation get a deterministic suffix. When no new file exists, old names are tried for reading. Legacy collisions cannot be disambiguated from old data alone. Check the selected profile before saving. The old file stays in place. A failed backup blocks replacement of a valid primary file.
+
+`cm:ExportConfigJson(name)` returns success, JSON and destination or error. Pass `{Clipboard = false, File = false}` as the second argument for JSON only. A pending profile save still flushes before export. It can copy to the clipboard and write an export file when those features are available. `cm:ValidateConfigJson(raw)` returns success, profile and error. `cm:ImportConfigJson(targetName,raw)` can replace the target. Importing the active name also applies the values. `cm:ExportToFile(filename)` and `cm:ImportFromFile(filename)` use storage paths.
 
 ```luau
 local cm = Window:GetConfigManager()

@@ -1971,7 +1971,7 @@ instance.own(row, window._layoutSignal:Connect(function()
         row.Size = UDim2.new(1, 0, 0, window:_rowHeight(style.Layout.RowHeight))
     end))
 
-    self:Set(tostring(defaultText), if props.Active ~= nil then props.Active else props.active)
+    applyStatusVisual(registry:get(flag), if props.Active ~= nil then props.Active else props.active)
     return self
 end
 
@@ -11452,9 +11452,17 @@ function window.new(framework: any, props: { [string]: any }?)
         local pillDragging = false
         local pillUis = runtime.UserInputService
         local pillActiveConns: { RBXScriptConnection } = {}
-        local function stopPillDrag()
+        local function stopPillDrag(completed: boolean?)
             if not pillDragging then return end
             pillDragging = false
+            if pillMoved then
+                if completed then
+                    if self._configManager then self._configManager:MarkDirty() end
+                else
+                    reopen.Position = pillStartPos
+                    clampRestore()
+                end
+            end
             for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
             table.clear(pillActiveConns)
         end
@@ -11480,9 +11488,10 @@ function window.new(framework: any, props: { [string]: any }?)
                             end
                         end
                     end))
+                    if pillUis.WindowFocusReleased then table.insert(pillActiveConns, pillUis.WindowFocusReleased:Connect(function() stopPillDrag(false) end)) end
                     table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
                         if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
-                            stopPillDrag()
+                            stopPillDrag(eInp.UserInputState ~= Enum.UserInputState.Cancel)
                         end
                     end))
                 end
@@ -12089,6 +12098,12 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     local cm = self._configManager
     local prevInit = if cm then cm._initializing else true
     if cm then cm._initializing = true end
+    local ok, reason = pcall(self._applyProfileValues, self, profileData, opts)
+    if cm then cm._initializing = prevInit end
+    if not ok then error(reason, 0) end
+end
+
+function window:_applyProfileValues(profileData, opts)
     local silentCb = if opts and opts.silentCallback ~= nil then opts.silentCallback else true
 
     local ws = if typeof(profileData.workspace) == "table" then profileData.workspace else {}
@@ -12184,7 +12199,10 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         })
     end
 
-    if cm then cm._initializing = prevInit end
+    if ws.restorePosition and self._reopenBtn then
+        self._reopenBtn.Position = UDim2.fromOffset(ws.restorePosition[1], ws.restorePosition[2])
+        self._clampRestore()
+    end
 end
 
 function window:CreateModal(options: { [string]: any })
@@ -21507,6 +21525,9 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.collapsed) == "boolean" then
         ws.collapsed = raw.collapsed
     end
+    if typeof(raw.restorePosition) == "table" and typeof(raw.restorePosition[1]) == "number" and typeof(raw.restorePosition[2]) == "number" then
+        ws.restorePosition = { math.round(raw.restorePosition[1]), math.round(raw.restorePosition[2]) }
+    end
     if typeof(raw.position) == "table" and typeof(raw.position[1]) == "number" and typeof(raw.position[2]) == "number" then
         local px, py = raw.position[1], raw.position[2]
         if px == px and py == py then
@@ -21562,6 +21583,17 @@ local function validateWorkspace(raw: any): { [string]: any }
     return ws
 end
 
+local function chooseProfile(doc: any): string?
+    local profiles = doc.profiles
+    if doc.activeProfile and profiles[doc.activeProfile] then return doc.activeProfile end
+    if profiles.Default then return "Default" end
+    local first
+    for name in pairs(profiles) do
+        if not first or name < first then first = name end
+    end
+    return first
+end
+
 local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: any }?
     if typeof(rawDoc) ~= "table" then
         return nil
@@ -21575,6 +21607,7 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
         local profiles: { [string]: any } = {}
         for name, entry in pairs(rawDoc.profiles) do
             if typeof(name) == "string" and name ~= "" and typeof(entry) == "table" then
+                if entry.controls ~= nil and typeof(entry.controls) ~= "table" then return nil end
                 local rawControls = if typeof(entry.controls) == "table" then entry.controls else {}
                 local controls = {}
                 for flag, val in pairs(rawControls) do
@@ -21600,6 +21633,7 @@ local function migrateDocument(rawDoc: any, workspaceId: string): { [string]: an
         return {
             schemaVersion = SCHEMA_VERSION,
             workspaceId = tostring(rawDoc.workspaceId or workspaceId),
+            storageKey = rawDoc.storageKey,
             activeProfile = active,
             autoload = {
                 enabled = autoloadEnabled,
@@ -21666,9 +21700,11 @@ function configManager.new(window: any, props: { [string]: any }?)
         end
     end)
 
-    local folderName = storage.sanitizeKey(cfgSpec.FolderName or cfgSpec.folderName or props.ConfigFolder or "SubUI")
+    local rawFolder = tostring(cfgSpec.FolderName or cfgSpec.folderName or props.ConfigFolder or "SubUI")
+    local folderName = storage.fileKey(rawFolder)
     local rawId = cfgSpec.FileName or cfgSpec.fileName or props.ConfigName or props.AppId or (winTitle .. "_" .. tostring(placeId))
-    local workspaceId = storage.sanitizeKey(rawId)
+    local workspaceId = storage.fileKey(tostring(rawId))
+    local legacyBase = storage.sanitizeKey(rawFolder) .. "/" .. storage.sanitizeKey(rawId)
     local primaryPath = folderName .. "/" .. workspaceId .. ".json"
     local backupPath = folderName .. "/" .. workspaceId .. ".bak.json"
     local debounceSec = math.max(0.05, tonumber(cfgSpec.Debounce or cfgSpec.debounce) or 0.40)
@@ -21681,6 +21717,8 @@ function configManager.new(window: any, props: { [string]: any }?)
         _adapter = adapter,
         _enabled = enabled,
         _folderName = folderName,
+        _rawFolder = rawFolder,
+        _legacyBase = if legacyBase ~= folderName .. "/" .. workspaceId then legacyBase else nil,
         _workspaceId = workspaceId,
         _primaryPath = primaryPath,
         _backupPath = backupPath,
@@ -21689,6 +21727,7 @@ function configManager.new(window: any, props: { [string]: any }?)
         _initializing = true,
         _dirty = false,
         _writeSeq = 0,
+        _revision = 0,
         _isWriting = false,
         _queuedSave = false,
         _lastSavedJson = nil :: string?,
@@ -21842,14 +21881,14 @@ local function encodeDedupJson(doc: { [string]: any }): (boolean, string?)
         for name, entry in pairs(doc.profiles) do
             if typeof(entry) == "table" then
                 canonicalProfiles[name] = {
-                    controls = entry.controls,
+                    controls = serializeValue(entry.controls),
                     workspace = entry.workspace,
                 }
             end
         end
     end
     return encodeJson({
-        schemaVersion = doc.schemaVersion,
+        schemaVersion = doc.schemaVersion, -- timestamps intentionally omitted
         workspaceId = doc.workspaceId,
         activeProfile = doc.activeProfile,
         autoload = doc.autoload,
@@ -21871,6 +21910,13 @@ function configManager:LoadInitial(): { [string]: any }?
         elseif self._adapter:exists(self._primaryPath) then
             self._lastError = "corrupted_config"
             return nil
+        elseif self._legacyBase then
+            local found, legacy = self:_readDocumentFromPath(self._legacyBase .. ".json")
+            if not found then found, legacy = self:_readDocumentFromPath(self._legacyBase .. ".bak.json") end
+            if not found or not legacy or legacy.storageKey ~= nil then return nil end
+            doc = legacy
+            doc.workspaceId = self._workspaceId
+            self._lastError = "legacy_path_loaded"
         else
             return nil
         end
@@ -21889,21 +21935,12 @@ function configManager:LoadInitial(): { [string]: any }?
         return nil
     end
 
-    local active = self._doc.activeProfile
-    local profileData = if typeof(active) == "string" then self._doc.profiles[active] else nil
-    if not profileData then
-        if self._doc.profiles["Default"] then
-            self._doc.activeProfile = "Default"
-            profileData = self._doc.profiles["Default"]
-        elseif typeof(self._doc.workspace) == "table" and next(self._doc.workspace) ~= nil then
-            profileData = { workspace = self._doc.workspace }
-        else
-            for name, entry in pairs(self._doc.profiles) do
-                self._doc.activeProfile = name
-                profileData = entry
-                break
-            end
-        end
+    local active = chooseProfile(self._doc)
+    local profileData = if active then self._doc.profiles[active] else nil
+    if active then
+        self._doc.activeProfile = active
+    elseif typeof(self._doc.workspace) == "table" and next(self._doc.workspace) ~= nil then
+        profileData = { workspace = self._doc.workspace }
     end
     if not profileData then
         return nil
@@ -21971,6 +22008,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = win._pendingSelectedTab
     end
 
+    local restorePos = win._reopenBtn and win._reopenBtn.Position
     local mainPos = win._restingPosition or win._mainFrame.Position
     local mainSize = win._mainFrame.Size
     return {
@@ -21982,6 +22020,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         animations = win._animations ~= false,
         touch = win._touch == true,
         collapsed = win._collapsed == true,
+        restorePosition = if restorePos then { math.round(restorePos.X.Offset), math.round(restorePos.Y.Offset) } else nil,
         position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
         size = { math.max(380, math.round(win._baseW or mainSize.X.Offset)), math.max(280, math.round(win._baseH or mainSize.Y.Offset)) },
         selectedTab = selectedTab,
@@ -22020,100 +22059,88 @@ function configManager:_syncWindowProfileCache()
     end
 end
 
-function configManager:_writeDocument(force: boolean?): (boolean, string?)
-    if not self._enabled then
-        return false, "disabled"
+function configManager:_writeSnapshot(encoded: string): (boolean, string?)
+    local ready, folderErr = self._adapter:ensureFolder(self._folderName)
+    if not ready then return false, folderErr or "folder_creation_failed" end
+    local prevOk, prevRaw, readErr = self._adapter:read(self._primaryPath)
+    if prevOk and prevRaw and prevRaw ~= "" then
+        local decoded, parsed = decodeJson(prevRaw)
+        if decoded and migrateDocument(parsed, self._workspaceId) then
+            local backed, err = self._adapter:write(self._backupPath, prevRaw)
+            if not backed then return false, err or "backup_failed" end
+        elseif decoded and parsed.schemaVersion ~= nil then
+            return false, "unsupported_schema"
+        end
+    elseif not prevOk and readErr ~= "not_found" and readErr ~= nil then
+        return false, readErr
     end
+    return self._adapter:write(self._primaryPath, encoded)
+end
+
+function configManager:_writeDocument(force: boolean?): (boolean, string?)
+    if not self._enabled then return false, "disabled" end
     if self._isWriting then
         self._queuedSave = true
-        return true, nil
+        return true, "queued"
     end
-
-    local currentForce = force == true
-    if typeof(self._doc) == "table" and typeof(self._doc.profiles) == "table" then
-        for _, profile in pairs(self._doc.profiles) do
-            if typeof(profile) == "table" and typeof(profile.controls) == "table" then
-                for k, v in pairs(profile.controls) do
-                    if typeof(v) == "Color3" or typeof(v) == "EnumItem" then
-                        profile.controls[k] = serializeValue(v)
-                    end
-                end
+    for pass = 1, 2 do
+        local revision = self._revision
+        local doc = serializeValue(self._doc)
+        doc.storageKey = self._primaryPath
+        for _, profile in pairs(doc.profiles) do
+            for flag in pairs(profile.controls) do
+                local spec = self._window._registry:getSpec(flag)
+                if spec and spec.sensitive then profile.controls[flag] = nil end
             end
         end
-    end
-    local passes = 0
-    while passes < 2 do
-        passes += 1
-        local okEnc, encoded = encodeJson(self._doc)
+        local okEnc, encoded = encodeJson(doc)
         if not okEnc or not encoded then
-            local errReason = if not okEnc and typeof(encoded) == "string" then encoded else "json_encode_failed"
-            self._lastError = errReason
-            self._queuedSave = false
-            return false, errReason
-        end
-
-        local okDedup, dedupJson = encodeDedupJson(self._doc)
-        local dedupKey = if okDedup and dedupJson then dedupJson else encoded
-
-        if not currentForce and dedupKey == self._lastSavedJson then
-            self._dirty = false
-            self._queuedSave = false
-            return true, nil
-        end
-
-        self._isWriting = true
-        self._writeSeq += 1
-        local seq = self._writeSeq
-
-        self._adapter:ensureFolder(self._folderName)
-        -- Back up existing valid config before overwriting primary (never poison backup with corrupt JSON)
-        local prevOk, prevRaw = self._adapter:read(self._primaryPath)
-        if prevOk and typeof(prevRaw) == "string" and prevRaw ~= "" then
-            local prevDecOk, prevParsed = decodeJson(prevRaw)
-            if prevDecOk and migrateDocument(prevParsed, self._workspaceId) ~= nil then
-                self._adapter:write(self._backupPath, prevRaw)
-            end
-        end
-
-        local okWrite, writeErr = self._adapter:write(self._primaryPath, encoded)
-        self._isWriting = false
-
-        if not okWrite then
+            self._lastError = encoded or "json_encode_failed"
             self._dirty = true
-            self._queuedSave = false
-            self._lastError = writeErr or "write_failed"
             return false, self._lastError
         end
-
-        if seq == self._writeSeq then
-            self._lastSavedJson = dedupKey
-            self._dirty = false
-            self._lastError = nil
-            for _, cb in ipairs(table.clone(self._onSaved)) do
-                pcall(cb)
+        local okDedup, dedupJson = encodeDedupJson(doc)
+        local dedupKey = if okDedup and dedupJson then dedupJson else encoded
+        self._queuedSave = false
+        if (pass == 1 and force) or dedupKey ~= self._lastSavedJson then
+            self._isWriting = true
+            self._writeSeq += 1
+            local ran, written, err = pcall(self._writeSnapshot, self, encoded)
+            self._isWriting = false
+            if not ran or not written then
+                self._dirty = true
+                self._lastError = err or "write_failed"
+                return false, self._lastError
             end
+            self._lastSavedJson = dedupKey
+            self._lastError = nil
+            self._dirty = revision ~= self._revision
+            for _, cb in ipairs(table.clone(self._onSaved)) do pcall(cb) end
         end
-
-        if not self._queuedSave then
+        if revision ~= self._revision then
+            self._dirty = true
+            if pass == 1 then self:_captureActive() end
+        elseif not self._queuedSave then
+            self._dirty = false
             return true, nil
         end
-        self._queuedSave = false
-        currentForce = false
     end
-
-    return true, nil
+    -- A second yielding adapter may have accepted another mutation.
+    self:MarkDirty()
+    return true, "queued"
 end
 
 function configManager:MarkDirty()
     if not self._enabled or self._initializing or self._window._destroyed then
         return
     end
+    self._revision += 1
     self._dirty = true
     if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
         pcall((task :: any).cancel, self._debounceHandle)
         self._debounceHandle = nil
     end
-    local myToken = self._writeSeq
+    local myToken = self._revision
     self._debounceHandle = task.delay(self._debounceSec, function()
         self._debounceHandle = nil
         if self._dirty and not self._window._destroyed then
@@ -22126,19 +22153,23 @@ function configManager:SaveNow(force: boolean?, expectedSeq: number?): (boolean,
     if not self._enabled then
         return false, "disabled"
     end
-    if expectedSeq ~= nil and expectedSeq ~= self._writeSeq then
+    if expectedSeq ~= nil and expectedSeq ~= self._revision then
         return true, nil
     end
     if self._debounceHandle and task and typeof((task :: any).cancel) == "function" then
         pcall((task :: any).cancel, self._debounceHandle)
         self._debounceHandle = nil
     end
+    self:_captureActive()
+    return self:_writeDocument(force)
+end
+
+function configManager:_captureActive()
     self._doc.workspace = self:_captureWorkspaceState()
     local active = self:GetActiveProfile()
     self._doc.activeProfile = active
     self._doc.profiles[active] = self:_buildActiveProfilePayload()
     self:_syncWindowProfileCache()
-    return self:_writeDocument(force)
 end
 
 function configManager:SetAutoloadEnabled(enabled: boolean): (boolean, string?)
@@ -22357,7 +22388,7 @@ function configManager:LoadConfigByName(name: string, opts: { silentCallback: bo
     return true, nil
 end
 
-function configManager:ExportConfigJson(name: string): (boolean, string?, string?)
+function configManager:ExportConfigJson(name: string, options: { Clipboard: boolean?, File: boolean? }?): (boolean, string?, string?)
     if self._enabled and self._dirty then
         local saved, err = self:Flush()
         if not saved then return false, nil, err end
@@ -22371,9 +22402,13 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
         workspaceId = self._workspaceId,
         activeProfile = name,
         profiles = {
-            [name] = cloneTable(profileData),
+            [name] = serializeValue(profileData),
         },
     }
+    for flag in pairs(doc.profiles[name].controls) do
+        local spec = self._window._registry:getSpec(flag)
+        if spec and spec.sensitive then doc.profiles[name].controls[flag] = nil end
+    end
     local okEnc, encoded = encodeJson(doc)
     if not okEnc or not encoded then
         return false, nil, "json_encode_failed"
@@ -22381,18 +22416,17 @@ function configManager:ExportConfigJson(name: string): (boolean, string?, string
 
     local copied = false
     local setClipFn = runtime.getHostCapability("setclipboard") or runtime.getHostCapability("toclipboard")
-    if typeof(setClipFn) == "function" then
+    if (not options or options.Clipboard ~= false) and typeof(setClipFn) == "function" then
         copied = pcall(setClipFn, encoded)
     end
 
-    local cleanPath, cleanFolder = storage.sanitizePath(self._folderName, name .. "_export")
+    local cleanPath, cleanFolder = storage.sanitizePath(self._rawFolder, name .. "_export")
     local wroteFile = false
-    if cleanPath and self:IsPersistent() then
-        if cleanFolder then
-            self._adapter:ensureFolder(cleanFolder)
+    if (not options or options.File ~= false) and cleanPath and self:IsPersistent() then
+        if not cleanFolder or self._adapter:ensureFolder(cleanFolder) then
+            local okWrite = self._adapter:write(cleanPath, encoded)
+            wroteFile = okWrite == true
         end
-        local okWrite = self._adapter:write(cleanPath, encoded)
-        wroteFile = okWrite == true
     end
 
     local targetInfo = if copied and wroteFile
@@ -22418,21 +22452,13 @@ function configManager:ValidateConfigJson(rawJson: any): (boolean, any?, string?
     if not okDec or typeof(decoded) ~= "table" then
         return false, nil, "Invalid JSON syntax"
     end
-    if typeof(decoded.profiles) == "table" then
-        local active = if typeof(decoded.activeProfile) == "string" then decoded.activeProfile else nil
-        local prof = if active and typeof(decoded.profiles[active]) == "table" then decoded.profiles[active] else nil
-        if not prof then
-            for _, v in pairs(decoded.profiles) do
-                if typeof(v) == "table" then
-                    prof = v
-                    break
-                end
-            end
-        end
-        if typeof(prof) ~= "table" then
-            return false, nil, "JSON contains no valid config profile"
-        end
-        decoded = prof
+    if decoded.schemaVersion ~= nil or typeof(decoded.profiles) == "table" then
+        if decoded.schemaVersion == nil then decoded.schemaVersion = 1 end
+        local doc = migrateDocument(decoded, self._workspaceId)
+        if not doc then return false, nil, "Invalid configuration schema" end
+        local active = chooseProfile(doc)
+        if not active then return false, nil, "JSON contains no valid config profile" end
+        return true, doc.profiles[active], nil
     end
     local controls = decoded.controls or decoded.flags
     if controls == nil and typeof(decoded.ui) == "table" then controls = {} end
@@ -22563,16 +22589,17 @@ end
 function configManager:ReloadProfile(profileName: string?): (boolean, string?)
     local target = profileName or self:GetActiveProfile()
     local ok, doc = self:_readDocumentFromPath(self._primaryPath)
-    if ok and doc then
-        self._doc = doc :: any
-    end
-    local profileData = self._doc.profiles[target]
+    if not ok or not doc then self._lastError = "reload_failed"; return false, self._lastError end
+    self._lastError = nil
+    local profileData = doc.profiles[target]
     if not profileData then
         return false, "profile_not_found"
     end
+    self._doc = doc
     self._doc.activeProfile = target
     self:_syncWindowProfileCache()
     self._window:_applyLoadedProfile(profileData, { silentCallback = false })
+    self._lastSavedJson = nil
     self._dirty = false
     return true, nil
 end
@@ -22583,9 +22610,17 @@ function configManager:DeleteProfile(profileName: string?): (boolean, string?)
 end
 
 function configManager:ResetDefaults(): (boolean, string?)
-    local win = self._window
     local wasInit = self._initializing
     self._initializing = true
+    local ok, err = pcall(self._resetWorkspace, self)
+    self._initializing = wasInit
+    if not ok then return false, "reset_failed" end
+    self:MarkDirty()
+    return self:SaveNow(true)
+end
+
+function configManager:_resetWorkspace()
+    local win = self._window
     win._registry:resetAll({ silentCallback = true, source = "reset" })
     win._pins = {}
     for _, entry in ipairs(win._controlEntries or {}) do
@@ -22615,18 +22650,16 @@ function configManager:ResetDefaults(): (boolean, string?)
     if win._tabs and win._tabs[1] then
         win._tabs[1]:Select()
     end
-    self._initializing = wasInit
-    self:MarkDirty()
-    return self:SaveNow(true)
 end
 
 function configManager:ExportToFile(filename: string): (boolean, string?)
-    local cleanPath, cleanFolder = storage.sanitizePath(self._folderName, filename)
+    local cleanPath, cleanFolder = storage.sanitizePath(self._rawFolder, filename)
     if not cleanPath then
         return false, "invalid_filename"
     end
     if cleanFolder then
-        self._adapter:ensureFolder(cleanFolder)
+        local ready, err = self._adapter:ensureFolder(cleanFolder)
+        if not ready then return false, err end
     end
     local payload = self:_buildActiveProfilePayload()
     local doc = {
@@ -22649,7 +22682,7 @@ function configManager:ExportToFile(filename: string): (boolean, string?)
 end
 
 function configManager:ImportFromFile(filename: string): (boolean, string?)
-    local cleanPath = storage.sanitizePath(self._folderName, filename)
+    local cleanPath = storage.sanitizePath(self._rawFolder, filename)
     local legacyPath = storage.sanitizeKey(filename)
     local ok, doc = self:_readDocumentFromPath(cleanPath :: string)
     if not ok then
@@ -22658,7 +22691,7 @@ function configManager:ImportFromFile(filename: string): (boolean, string?)
     if not ok or not doc then
         return false, "load_failed"
     end
-    local active = doc.activeProfile or "Default"
+    local active = chooseProfile(doc) or "Default"
     local profileData = doc.profiles and (doc.profiles[active] or doc.profiles.Default)
     if not profileData then
         return false, "empty_profile"
@@ -31470,13 +31503,27 @@ function storage.sanitizeKey(rawKey: any): string
     return str
 end
 
+-- Preserve existing safe names. Distinguish lossy transformations and long
+-- prefixes with two independent, exact-in-double rolling checksums.
+function storage.fileKey(raw: string): string
+    local key = storage.sanitizeKey(raw)
+    if key == raw and not key:lower():match("%.bak$") then return key end
+    local a, b = 0, 0
+    for i = 1, #raw do
+        local byte = string.byte(raw, i)
+        a = (a * 257 + byte) % 4294967291
+        b = (b * 65599 + byte) % 4294967279
+    end
+    return key:sub(1, 46) .. string.format("~%08x%08x", a, b)
+end
+
 function storage.sanitizePath(folder: string?, filename: string?): (string?, string?)
-    local cleanName = storage.sanitizeKey(filename or "config")
+    local cleanName = storage.fileKey((filename or "config"):gsub("%.json$", ""))
     if not cleanName:match("%.json$") then
         cleanName = cleanName .. ".json"
     end
     if folder and folder ~= "" then
-        local cleanFolder = storage.sanitizeKey(folder)
+        local cleanFolder = storage.fileKey(folder)
         return cleanFolder .. "/" .. cleanName, cleanFolder
     end
     return cleanName, nil
@@ -31492,7 +31539,7 @@ local fsCaps: {
     makefolder: ((string) -> ())?,
 } = {}
 
-do
+function storage.refreshCapabilities()
     local function probe(name: string): any
         local fn = runtime.getHostCapability(name)
         return if typeof(fn) == "function" then fn else nil
@@ -31504,9 +31551,12 @@ do
     fsCaps.isfolder = probe("isfolder")
     fsCaps.makefolder = probe("makefolder")
 end
+storage.refreshCapabilities()
 
 -- Shared in-memory session store preserves state across same-session window re-creation when disk I/O is absent.
 local sessionStore: { [string]: string } = {}
+local sessionBytes, sessionFiles = 0, 0
+local MAX_BYTES, MAX_FILES = 4 * 1024 * 1024, 256
 
 function storage.createSessionAdapter(): StorageAdapter
     local adapter: any = { name = "session" }
@@ -31547,6 +31597,13 @@ function storage.createSessionAdapter(): StorageAdapter
         if not okSize then
             return false, sErr
         end
+        local previous = sessionStore[path]
+        local bytes = sessionBytes - (if previous then #previous else 0) + #content
+        if bytes > MAX_BYTES or (not previous and sessionFiles >= MAX_FILES) or #path > 1024 then
+            return false, "session_capacity"
+        end
+        if not previous then sessionFiles += 1 end
+        sessionBytes = bytes
         sessionStore[path] = content
         return true, nil
     end
@@ -31555,7 +31612,11 @@ function storage.createSessionAdapter(): StorageAdapter
         if not okPath then
             return false, pErr
         end
-        sessionStore[path] = nil
+        if sessionStore[path] then
+            sessionBytes -= #sessionStore[path]
+            sessionFiles -= 1
+            sessionStore[path] = nil
+        end
         return true, nil
     end
     return adapter :: StorageAdapter
@@ -31582,9 +31643,14 @@ function storage.createHostAdapter(): StorageAdapter?
         end
         if fsCaps.makefolder then
             local okMake, err = pcall(fsCaps.makefolder, folder)
-            if not okMake then return false, tostring(err) end
+            if not okMake or err == false then return false, "folder_creation_failed" end
+            if fsCaps.isfolder then
+                local checked, exists = pcall(fsCaps.isfolder, folder)
+                if not checked or not exists then return false, "folder_creation_failed" end
+            end
+            return true, nil
         end
-        return true, nil
+        return false, "folder_unsupported"
     end
     function adapter:exists(path: string): boolean
         local okPath = storageGuardian.validateRelativePath(path)
@@ -31603,7 +31669,8 @@ function storage.createHostAdapter(): StorageAdapter?
         end
         if fsCaps.isfile then
             local okIs, exists = pcall(fsCaps.isfile, path)
-            if not okIs or not exists then
+            if not okIs then return false, nil, "read_failed" end
+            if not exists then
                 return false, nil, "not_found"
             end
         end
@@ -31628,10 +31695,11 @@ function storage.createHostAdapter(): StorageAdapter?
         end
         local folder = path:match("^([^/]+)/[^/]+$")
         if folder then
-            self:ensureFolder(folder)
+            local ready, err = self:ensureFolder(folder)
+            if not ready then return false, err end
         end
         local ok, err = pcall(fsCaps.writefile :: any, path, content)
-        if not ok then
+        if not ok or err == false then
             return false, tostring(err or "write_failed")
         end
         return true, nil
@@ -31654,6 +31722,7 @@ function storage.createHostAdapter(): StorageAdapter?
 end
 
 local function invokeCustom(fn: (...any) -> ...any, custom: any, plainArgCount: number, ...: any): (boolean, ...any)
+    if custom._useSelf == false then return pcall(fn, ...) end
     if custom._useSelf == true or getmetatable(custom) ~= nil then
         return pcall(fn, custom, ...)
     end
@@ -31720,7 +31789,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
         elseif typeof(a) == "string" then
             okRead, content, readErr = true, a, nil
         end
-        if okRead and typeof(content) == "string" then
+        if okRead then
             local okSize, sErr = storageGuardian.validatePayloadSize(content)
             if not okSize then return false, nil, sErr end
         end
@@ -31747,7 +31816,7 @@ function storage.wrapCustomAdapter(custom: any): StorageAdapter?
             if typeof(a) == "boolean" then return a, b end
             return true, nil
         end
-        return true, nil
+        return false, "remove_unsupported"
     end
     return adapter :: StorageAdapter
 end
@@ -31821,6 +31890,7 @@ local function validateSchemaNode(node: any, depth: number, state: { count: numb
     if depth > storageGuardian.MAX_SCHEMA_DEPTH then
         return false, "schema_max_depth_exceeded@" .. path
     end
+    local count, highest, hasStrings = 0, 0, false
     for k, v in pairs(node) do
         state.count += 1
         if state.count > storageGuardian.MAX_SCHEMA_ENTRIES then
@@ -31830,6 +31900,13 @@ local function validateSchemaNode(node: any, depth: number, state: { count: numb
         if kt ~= "string" and kt ~= "number" then
             return false, "invalid_schema_key_type:" .. kt .. "@" .. path
         end
+        if kt == "number" then
+            if k < 1 or k % 1 ~= 0 then return false, "invalid_array_key" end
+            count += 1
+            highest = math.max(highest, k)
+        else
+            hasStrings = true
+        end
         local childPath = path .. "." .. tostring(k)
         local vt = typeof(v)
         if vt == "table" then
@@ -31837,10 +31914,13 @@ local function validateSchemaNode(node: any, depth: number, state: { count: numb
             if not okSub then
                 return false, errSub
             end
+        elseif vt == "number" and not (v > -math.huge and v < math.huge) then
+            return false, "non_finite_number"
         elseif vt ~= "string" and vt ~= "number" and vt ~= "boolean" then
             return false, "invalid_schema_value_type:" .. vt .. "@" .. childPath
         end
     end
+    if count > 0 and (hasStrings or highest ~= count) then return false, "invalid_array_shape" end
     return true, nil
 end
 

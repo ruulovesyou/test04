@@ -19,7 +19,7 @@ const defaultLuau = [
 ].find((p) => fs.existsSync(p)) || "luau";
 const luauBin = process.env.LUAU_BIN || (fs.existsSync(defaultLuau) ? defaultLuau : "luau");
 
-const bundleSource = fs.readFileSync(bundlePath, "utf8");
+const bundleSource = fs.readFileSync(bundlePath, "utf8").replace("return __require(__getNode('src'))", "return __require(__getNode('src')), __require");
 const testSource = fs.readFileSync(testPath, "utf8");
 
 const needle = 'local SubUI = require("./dist/SubUI")';
@@ -30,7 +30,7 @@ if (!testSource.includes(needle)) {
 
 const combined = testSource.replace(
   needle,
-  () => `local SubUI = (function()\n${bundleSource}\nend)()`
+  () => `local SubUI, fixtureRequire = (function()\n${bundleSource}\nend)()`
 );
 
 const tmpFile = path.join(os.tmpdir(), `subui-persist-${process.pid}-${Date.now()}.luau`);
