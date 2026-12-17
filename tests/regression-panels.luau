@@ -27,7 +27,7 @@ uisEnded:Fire(touch)
 local owner=mgr._groupPanels[a]
 assert(owner and owner:IsDetached())
 assertEq(a:Detach(),owner,"repeated detach is idempotent")
-local body=owner._frame:FindFirstChild("Body")
+local body=childRole(owner._frame,"Body")
 assert(a._panel.Parent==body and a._header:IsDescendantOf(body))
 tab._page.AbsoluteSize=Vector2.new(448,320)
 tab:Reflow()

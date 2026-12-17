@@ -17,7 +17,7 @@ assert(tab:GetBreakpoint() == "sm")
 tab:Select()
 local floating = tab:Detach()
 other:Select()
-assert(floating:IsDetached() and tab._page.Visible and tab._page.Parent == floating._frame:FindFirstChild("Body"))
+assert(floating:IsDetached() and tab._page.Visible and tab._page.Parent == childRole(floating._frame,"Body"))
 floating:Reattach()
 assert(not tab._page.Visible)
 local x = win._mainFrame.Position.X.Offset

@@ -106,7 +106,7 @@ return function(source)
     end)
     test("favorites do not accumulate observers", function(win)
         local g = win:CreateTab("Controls"):CreateGroup("Values")
-        g:AddToggle("fav", "Favorite", false)
+        g:CreateToggle({Flag="fav", Title="Favorite", Default=false})
         local base = #win._registry._signals.fav._listeners
         win._pins.fav = true
         for i=1,6 do win:_renderFavorites(); task.wait() end
@@ -114,8 +114,8 @@ return function(source)
     end)
     test("depends notEquals survives rapid changes", function(win)
         local g = win:CreateTab("Controls"):CreateGroup("Values")
-        g:AddToggle("dep", "Dependency", false)
-        local t = g:AddToggle("target", "Target", false, nil, nil, {Depends={flag="dep",notEquals=true}})
+        g:CreateToggle({Flag="dep", Title="Dependency", Default=false})
+        local t = g:CreateToggle({Flag="target", Title="Target", Default=false, Depends={flag="dep",notEquals=true}})
         win:Set("dep",true); win:Set("dep",false); task.wait(0.25)
         assert(t._row.Visible and t._row.Size.Y.Offset > 0, "Stale dependency hide won")
     end)
@@ -125,6 +125,37 @@ return function(source)
         task.wait(0.4)
         assert(win._mainFrame.Visible and not win._reopenBtn.Visible, "Restore ended in wrong state")
         assert(#pm._stack==0 and #pm._closing==0 and not pm._backdrop.Visible, "Minimize retained modal state")
+    end)
+    test("logical list and grid measurements", function(win)
+        local group = win:CreateTab("Geometry"):CreateGroup("Measured")
+        local grid = group:CreateContainer({Mode="Grid", MinCellWidth=120, CellHeight=32, Gap=6, MaxColumns=3})
+        for i=1,5 do grid:CreateToggle({Flag="measured"..i}) end
+        local host = grid._container
+        local layout = assert(host:FindFirstChildOfClass("UIGridLayout"))
+        local sample = Instance.new("Frame")
+        sample.Size = UDim2.fromOffset(140,120)
+        sample.Parent = win._mainFrame
+        local list = Instance.new("UIListLayout")
+        list.Padding = UDim.new(0,6)
+        list.Parent = sample
+        for i=1,2 do
+            local child = Instance.new("Frame")
+            child.Size = UDim2.fromOffset(100,32)
+            child.Parent = sample
+        end
+        local errors = {}
+        for _,scale in ipairs({0.5,1,1.5}) do
+            win:SetScale(scale)
+            task.wait(0.4)
+            local cols = math.clamp(math.floor((host.AbsoluteSize.X / scale + 6) / 126),1,3)
+            local height = math.ceil(5 / cols) * 38 - 6
+            local observation = string.format("scale %.2f, list %.2f, grid %.2f, host %.2f, expected logical %d",scale,
+                list.AbsoluteContentSize.Y,layout.AbsoluteContentSize.Y,host.AbsoluteSize.Y,height)
+            print(observation)
+            if math.abs(list.AbsoluteContentSize.Y - 70) > 2 or math.abs(host.AbsoluteSize.Y / scale - height) > 2
+                or layout.FillDirectionMaxCells ~= cols then table.insert(errors,observation) end
+        end
+        assert(#errors == 0, table.concat(errors," / "))
     end)
     local failed=0
     for _,r in ipairs(results) do if not r.passed then failed+=1 end end

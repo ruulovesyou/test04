@@ -2573,11 +2573,16 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     local expanded = false
     local needsExpand = false
 
+    local function contentWidth(): number
+        local w = row.AbsoluteSize.X
+        return if w > 0 then math.max(1, w / math.max(runtime.MIN_SCALE, window._scale or 1) - 16) else 160
+    end
+
     local function measureFullHeight(txt: string): number
         if txt == "" then
             return 0
         end
-        local availW = math.max(160, row.AbsoluteSize.X - 16)
+        local availW = contentWidth()
         local plain = if richEnabled then stripRichTags(txt) else txt
         local bounds = runtime.getTextSize(plain, bodySizePx, cs.resolveFont(resolved.paragraphWeight), Vector2.new(availW, 10000))
         -- Account for LineHeight 1.5 scaling over single-line TextService measurement
@@ -2613,9 +2618,9 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     -- The clip's own height animation also changes the row's AbsoluteSize.
-    local measuredWidth = math.max(160, row.AbsoluteSize.X - 16)
+    local measuredWidth = contentWidth()
     instance.own(row, row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        local width = math.max(160, row.AbsoluteSize.X - 16)
+        local width = contentWidth()
         if width == measuredWidth then return end
         measuredWidth = width
         syncBodyHeight(false)
@@ -2874,6 +2879,7 @@ notification.__index = notification
 export type NotifyInput = { [string]: any } | string
 export type NotificationStack = {
 	Notify: (self: NotificationStack, props: NotifyInput) -> any,
+	ReflowViewport: (self: NotificationStack) -> (),
 	Destroy: (self: NotificationStack) -> (),
 }
 
@@ -2909,31 +2915,31 @@ end
 
 function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (() -> boolean)?): NotificationStack
 	local secCtx = security.getContextFor(parentGui, nil)
-	local holder = instance.create("Frame", {
+	local holder = instance.create("ScrollingFrame", {
 		Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
 		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -20),
-		Size = UDim2.new(0, math.min(300, math.max(240, runtime.getViewportSize().X - 40)), 1, -40),
+		Size = UDim2.fromOffset(math.min(300, math.max(1, runtime.getViewportSize().X - 40)), 0),
+		BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 2,
+		ScrollingEnabled = false, ScrollingDirection = Enum.ScrollingDirection.Y,
 		BackgroundTransparency = 1, ZIndex = 100, ClipsDescendants = false, Parent = parentGui,
 	})
 	local self = setmetatable({
 		_holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
 		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {}, _closing = 0,
 	}, notification)
-	local function syncHolderSize()
-		if self._destroyed or not holder.Parent then return end
-		local w = math.min(300, math.max(240, runtime.getViewportSize().X - 40))
-		holder.Size = UDim2.new(0, w, 1, -40)
-	end
-	local ws = runtime.Workspace
-	if ws then
-		local cam = (ws :: any).CurrentCamera
-		if cam and typeof(cam.GetPropertyChangedSignal) == "function" then
-			pcall(function()
-				self._scope:add(cam:GetPropertyChangedSignal("ViewportSize"):Connect(syncHolderSize))
-			end)
+	return (self :: any) :: NotificationStack
+end
+
+function notification:ReflowViewport()
+	if self._destroyed or not self._holder.Parent then return end
+	local width = math.min(300, math.max(1, runtime.getViewportSize().X - 40))
+	if self._holder.Size.X.Offset ~= width then
+		self._holder.Size = UDim2.fromOffset(width, self._holder.Size.Y.Offset)
+		for _, record in ipairs(self._records) do
+			if record.remeasure then record.remeasure() end
 		end
 	end
-	return (self :: any) :: NotificationStack
+	self:_reflow(false)
 end
 
 function notification:_animationsEnabled(props: any): boolean
@@ -2942,14 +2948,27 @@ function notification:_animationsEnabled(props: any): boolean
 end
 
 function notification:_reflow(animate: boolean?)
+	local total = 0
+	for _, record in ipairs(self._records) do total += record.height + 6 end
+	total = math.max(0, total - 6)
+	local visible = math.min(total, math.max(1, runtime.getViewportSize().Y - 40))
+	local holder = self._holder
+	local overflow = total > visible
+	holder.Size = UDim2.fromOffset(holder.Size.X.Offset, visible)
+	holder.ClipsDescendants, holder.ScrollingEnabled = overflow, overflow
+	holder.CanvasSize = UDim2.fromOffset(0, total)
+	holder.CanvasPosition = Vector2.new(0, total - visible)
 	local bottom = 0
 	for index = #self._records, 1, -1 do
 		local record = self._records[index]
 		if not record.closed and record.slot.Parent then
-			local target = UDim2.new(0, 0, 1, -bottom - record.height)
+			local target = UDim2.fromOffset(0, total - bottom - record.height)
 			if animate then
 				runtime.tween(record.slot, runtime.makeTweenInfo(0.18, "Quad", "Out"), { Position = target }, true)
-			else record.slot.Position = target end
+			else
+				runtime.cancelTweens(record.slot)
+				record.slot.Position = target
+			end
 			bottom += record.height + 6
 		end
 	end
@@ -2973,22 +2992,34 @@ function notification:_drain()
 end
 
 function notification:_makeToast(props: any)
-	local holderWidth = self._holder.AbsoluteSize.X
-	if holderWidth <= 0 then holderWidth = math.min(300, math.max(240, runtime.getViewportSize().X - 40)) end
+	local holderWidth = self._holder.Size.X.Offset
 	local isTouch = runtime.UserInputService and runtime.UserInputService.TouchEnabled == true
-	local hitHeight = 18
+	local hitHeight = 28
 	local actions = if typeof(props.Actions) == "table" then props.Actions else {}
 	local titleValue = props.Title or props.title
 	local contentValue = props.Content or props.content or props.Message or props.message or ""
 	local title = if titleValue ~= nil then tostring(titleValue) else ""
 	local content = tostring(contentValue)
-	local messageWidth = math.max(80, holderWidth - 84)
+	local messageWidth = math.max(1, holderWidth - 84)
+	local positions = {}
+	local x, y = 0, 0
+	local available = math.max(1, holderWidth - 20)
+	for i, action in ipairs(actions) do
+		local value = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
+		local width = math.min(available, 20 + math.ceil(runtime.getTextSize(value, 10, Enum.Font.GothamMedium, Vector2.new(available, 30)).X))
+		if x > 0 and x + width > available then
+			x, y = 0, y + hitHeight
+		end
+		positions[i] = { x = x, y = y, width = width, text = value }
+		x += width + 5
+	end
+	local actionHeight = if #actions > 0 then y + hitHeight else 0
 	local titleBounds = if title ~= "" then runtime.getTextSize(title, 12, Enum.Font.GothamMedium, Vector2.new(messageWidth, 1000)) else Vector2.zero
 	local bodyBounds = if content ~= "" then runtime.getTextSize(content, 11, Enum.Font.Gotham, Vector2.new(messageWidth, 1000)) else Vector2.zero
 	local textHeight = math.ceil((if title ~= "" then math.max(15, titleBounds.Y) else 0) + (if content ~= "" then (if title ~= "" then 2 else 0) + math.max(14, bodyBounds.Y) else 0))
 	local mainHeight = math.max(26, textHeight)
 	local progress = props.ProgressBar == true or props.Progress ~= nil or tostring(props.Type or props.Variant):lower() == "progress"
-	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0) + (if progress then 6 else 0)
+	local height = 16 + mainHeight + (if #actions > 0 then 6 + actionHeight else 0) + (if progress then 6 else 0)
 	local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, height), Position = UDim2.new(0, 0, 1, -height), BackgroundTransparency = 1, ZIndex = 100, Parent = self._holder })
 	local toast = instance.create("Frame", { Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 0), BackgroundColor3 = self._themeBinder:get("panel"), BackgroundTransparency = 0, BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 101, Parent = slot })
 	rounded(toast, 6)
@@ -3010,7 +3041,6 @@ function notification:_makeToast(props: any)
 		end
 	end
 	local textX = 46
-	local labelWidth = math.max(50, holderWidth - textX - 38)
 	local titleLabel
 	local contentY = 8
 	if title ~= "" then
@@ -3029,23 +3059,16 @@ function notification:_makeToast(props: any)
 	local actionRow
 	local buttons = {}
 	if #actions > 0 then
-		actionRow = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 8 + mainHeight + 6), Size = UDim2.new(1, -20, 0, hitHeight), ZIndex = 104, Parent = contentRoot })
-		instance.list(actionRow, {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Left,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 5),
-		})
+		actionRow = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 8 + mainHeight + 6), Size = UDim2.new(1, -20, 0, actionHeight), ZIndex = 104, Parent = contentRoot })
 		for i, action in ipairs(actions) do
-			local textValue = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
-			local textWidth = math.ceil(runtime.getTextSize(textValue, 10, Enum.Font.GothamMedium, Vector2.new(240, 30)).X)
-			local width = textWidth + 20
-			local button = instance.create("TextButton", { Name = "Action" .. i, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(width, hitHeight), ZIndex = 105, Parent = actionRow })
+			local cell = positions[i]
+			local textValue = cell.text
+			local button = instance.create("TextButton", { Name = "Action" .. i, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(cell.x, cell.y), Size = UDim2.fromOffset(cell.width, hitHeight), ZIndex = 105, Parent = actionRow })
 			local visual = instance.create("Frame", { Name = "Visual", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = self._themeBinder:get(if action.Primary then "notificationActionPrimary" else "notificationAction"), BorderSizePixel = 0, ZIndex = 105, Parent = button })
 			instance.setRole(visual, "Visual", visual)
 			rounded(visual, 3)
 			local labelToken = if action.Primary then "notificationActionPrimaryText" else "notificationActionText"
-			local label = instance.create("TextLabel", { Name = "Label", Text = textValue, TextColor3 = self._themeBinder:get(labelToken), Font = Enum.Font.GothamMedium, TextSize = 10, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), ZIndex = 106, Parent = visual })
+			local label = instance.create("TextLabel", { Name = "Label", Text = textValue, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = self._themeBinder:get(labelToken), Font = Enum.Font.GothamMedium, TextSize = 10, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), ZIndex = 106, Parent = visual })
 			local baseToken = if action.Primary then "notificationActionPrimary" else "notificationAction"
 			self._themeBinder:bind(visual, "BackgroundColor3", baseToken)
 			self._themeBinder:bind(label, "TextColor3", labelToken)
@@ -3142,7 +3165,7 @@ function notification:_show(props: any)
 		else finish() end
 		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
 	end
-	local function update(newProps: any)
+	local function update(newProps: any, remeasure: boolean?)
 		if record.closed or self._destroyed then return handle end
 		local merged = copyProps(record.props)
 		if newProps and newProps.Value ~= nil and newProps.Progress == nil then merged.Progress=nil end
@@ -3164,8 +3187,8 @@ function notification:_show(props: any)
 		record.generation += 1
 		record.slot.Size = UDim2.new(1, 0, 0, record.height)
 		bindInteractions(replacement)
-		self:_reflow(true)
-		local animate = self:_animationsEnabled(merged)
+		if not remeasure then self:_reflow(true) end
+		local animate = not remeasure and self:_animationsEnabled(merged)
 		if animate then
 			for _, child in ipairs(record.root:GetDescendants()) do
 				if child:IsA("TextLabel") then
@@ -3185,6 +3208,7 @@ function notification:_show(props: any)
 		end
 		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
 		if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end
+		if remeasure then return handle end
 		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
 		local typ = tostring(merged.Type or merged.Variant or ""):lower()
 		local interactive = typ == "loading" or (typeof(merged.Actions) == "table" and #merged.Actions > 0)
@@ -3207,6 +3231,7 @@ function notification:_show(props: any)
 		end
 	end
 	function handle.Complete() dismiss("complete") end
+	record.remeasure = function() update({}, true) end
 	record.dismiss = dismiss
 	record.spinnerTween = rendered.spinnerTween
 	record.rendering = rendered
@@ -8470,6 +8495,26 @@ local function createProxyGroup(parentGroup: any, frame: Frame)
     return proxy
 end
 
+local function host(parentGroup, p, name, overflow)
+    local scroll = overflow == "Scroll"
+    local height = if scroll then math.max(1, tonumber(p.Height) or (p.MaxSize and p.MaxSize.Y) or 160) else 0
+    local frame = instance.create(if scroll then "ScrollingFrame" else "Frame", {
+        Name = p.Name or name,
+        Size = UDim2.new(1, 0, 0, height),
+        AutomaticSize = if scroll then Enum.AutomaticSize.None else Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or scroll),
+        Parent = parentGroup._container,
+    })
+    if scroll then
+        frame.ScrollBarThickness = 2
+        frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        frame.CanvasSize = UDim2.fromOffset(0, 0)
+    end
+    return frame
+end
+
 function container.newStack(parentGroup: any, props: { [string]: any }?)
     local p = props or {}
     local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
@@ -8477,25 +8522,8 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
     local align = p.Align or "Start"
     local overflow = p.Overflow or "Clip"
 
-    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
-    local frame = instance.create(hostClass, {
-        Name = p.Name or "SubUIStack",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
-        Parent = parentGroup._container,
-    }) :: Frame
-
-    if overflow == "Scroll" then
-        pcall(function()
-            local sf: any = frame
-            sf.ScrollBarThickness = 2
-            sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
-            sf.CanvasSize = UDim2.fromOffset(0, 0)
-        end)
-    end
+    local frame = host(parentGroup, p, "SubUIStack", overflow)
+    local proxy = createProxyGroup(parentGroup, frame)
 
     local hAlign = Enum.HorizontalAlignment.Left
     local vAlign = Enum.VerticalAlignment.Top
@@ -8515,24 +8543,41 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         VerticalAlignment = vAlign,
     })
     if dir == Enum.FillDirection.Horizontal then
+        local preferences = {}
         local function distribute()
-            local rows = {}
+            local rows, reserved, flexible = {}, 0, 0
             for _, child in ipairs(frame:GetChildren()) do
-                if child:IsA("GuiObject") and child.Visible then table.insert(rows, child) end
+                if child:IsA("GuiObject") and child.Visible then
+                    table.insert(rows, child)
+                    if preferences[child] then reserved += preferences[child] else flexible += 1 end
+                end
             end
-            local count = #rows
+            local gaps = gap * (#rows - 1)
             for _, row in ipairs(rows) do
-                row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
+                local width = preferences[row]
+                local scale = if width then 0 else 1 / flexible
+                local offset = width or -(reserved + gaps) / flexible
+                local size = row.Size
+                if size.X.Scale ~= scale or size.X.Offset ~= offset then
+                    row.Size = UDim2.new(scale, offset, size.Y.Scale, size.Y.Offset)
+                end
+            end
+        end
+        function proxy._preferWidth(child, width)
+            if typeof(width) == "number" and width > 0 and width < math.huge and child.Parent == frame then
+                preferences[child] = width
+                distribute()
             end
         end
         local watchers = {}
         local function forget(child)
             if watchers[child] then watchers[child]:Disconnect() end
-            watchers[child] = nil
+            watchers[child], preferences[child] = nil, nil
         end
         instance.own(frame, frame.ChildAdded:Connect(function(child)
             if not child:IsA("GuiObject") then return end
             forget(child)
+            if child.Size.X.Scale == 0 and child.Size.X.Offset > 0 then preferences[child] = child.Size.X.Offset end
             watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
             distribute()
         end))
@@ -8544,13 +8589,13 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
             for child in pairs(watchers) do forget(child) end
         end)
     end
-    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, listLayout)
     if p.Wrap == true then
         pcall(function()
             (listLayout :: any).Wraps = true
         end)
     end
-    syncFrameHeight()
+    if syncFrameHeight then syncFrameHeight() end
 
     layoutEngine.applyConstraints(frame, {
         MinSize = p.MinSize,
@@ -8558,7 +8603,7 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         AspectRatio = p.AspectRatio,
     })
 
-    return createProxyGroup(parentGroup, frame)
+    return proxy
 end
 
 function container.newGrid(parentGroup: any, props: { [string]: any }?)
@@ -8569,16 +8614,8 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
     local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
     local overflow = p.Overflow or "Clip"
 
-    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
-    local frame = instance.create(hostClass, {
-        Name = p.Name or "SubUIGrid",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
-        Parent = parentGroup._container,
-    }) :: Frame
+    local frame = host(parentGroup, p, "SubUIGrid", overflow)
+    layoutEngine.applyConstraints(frame, p)
 
     local gridLayout = instance.create("UIGridLayout", {
         CellSize = UDim2.fromOffset(minCellW, cellH),
@@ -8586,12 +8623,16 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = frame,
     }) :: UIGridLayout
-    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, gridLayout :: any)
 
     local function reflowGrid()
-        local w = frame.AbsoluteSize.X
+        local w = frame.AbsoluteSize.X / math.max(0.5, parentGroup._window._scale or 1)
         if w <= 0 then return end
         local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
+        if gridLayout.FillDirectionMaxCells ~= cols then
+            gridLayout.FillDirectionMaxCells = cols
+            if syncFrameHeight then syncFrameHeight() end
+        end
         local cellW = math.floor((w - gap * (cols - 1)) / cols)
         local nextCellSize = UDim2.fromOffset(math.max(1, cellW), cellH)
         if gridLayout.CellSize ~= nextCellSize then
@@ -8603,7 +8644,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         instance.own(frame, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid))
     end
     reflowGrid()
-    syncFrameHeight()
+    if syncFrameHeight then syncFrameHeight() end
 
     return createProxyGroup(parentGroup, frame)
 end
@@ -8824,6 +8865,7 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
     table.insert(self._elements, elem)
     if elem and elem._row then
         elem._row.LayoutOrder = #self._elements
+        if self._preferWidth and props then self._preferWidth(elem._row, props.Width) end
         self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
     end
     if typeof(elem) == "table" then
@@ -10206,6 +10248,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     local self = setmetatable({
         _window = window,
+        _props = { Columns = props.Columns or props.columns, SingleColumn = props.SingleColumn == true or props.singleColumn == true },
         _category = categoryParent,
         _isSubTab = isSubTab,
         _nestedHost = isNestedLayout,
@@ -10264,7 +10307,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         if not page.Visible or not window._mainFrame.Visible then return end
         local width = page.AbsoluteSize.X / math.max(0.5, window._uiScale.Scale)
-        if self._wideLayout ~= (width >= 620) then self:Reflow() end
+        if self._wideLayout ~= layoutEngine.atBreakpoint(width, 620, self._wideLayout) then self:Reflow() end
     end)
 
     applyNavVisual(false)
@@ -10337,7 +10380,8 @@ function tab:Detach(opts: any?)
 end
 
 function tab:Reflow()
-    self._wideLayout = self._page.AbsoluteSize.X / math.max(0.5, self._window._uiScale.Scale) >= 620
+    local width = self._page.AbsoluteSize.X / math.max(runtime.MIN_SCALE, self._window._uiScale.Scale)
+    self._wideLayout = layoutEngine.atBreakpoint(width, 620, self._wideLayout)
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
@@ -10580,7 +10624,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
     local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
     local autoScale = typeof(explicitScale) ~= "number"
-    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
+    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, runtime.MIN_SCALE, runtime.MAX_SCALE)
 
     local vp = getViewportSize()
     local startX = math.max(0, math.round(((vp.X / startScale) - baseW) * 0.5))
@@ -11633,6 +11677,7 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._stopGesture then self._stopGesture() end
         self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._panelManager:Reflow()
+        self._notification:ReflowViewport()
         self._popover:Reflow()
     end
     local function bindCamera(cam: Camera?)
@@ -12391,7 +12436,9 @@ function window:_revealEntry(entry)
     end
     if entry.tab._category then self:_expandCategory(entry.tab._category) end
     entry.tab:Select()
-    local page = entry.tab._page
+    local page = entry.row.Parent
+    while page and not page:IsA("ScrollingFrame") do page = page.Parent end
+    page = page or entry.tab._page
     if page and entry.row.Parent then
         local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
         page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
@@ -12955,7 +13002,7 @@ end
 -- constrain the rendered size without overwriting the user's preferred size.
 function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boolean?)
     local nextScale = if scale == nil then computeAutoScale(self._baseW, self._baseH)
-        else math.clamp(scale, 0.5, 1.5)
+        else math.clamp(scale, runtime.MIN_SCALE, runtime.MAX_SCALE)
     local modeChanged = self._autoScale ~= (scale == nil)
     local changed = math.abs(self._scale - nextScale) > 0.0001
     runtime.cancelTweens(self._uiScale)
@@ -12985,6 +13032,7 @@ end
 function window:SetScale(scale: number?)
     if self._stopGesture then self._stopGesture() end
     if self:_applyScale(scale) then
+        self._panelManager:Reflow()
         self._popover:Reflow()
         if self._configManager then self._configManager:MarkDirty() end
     end
@@ -14682,6 +14730,13 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         end
     end
     buildOptions()
+    instance.own(rowMeta.row, win._layoutSignal:Connect(function()
+        local height = if win._touch then 34 else 26
+        for _, button in pairs(buttons) do
+            local size = button.Size
+            if size.Y.Offset ~= height then button.Size = UDim2.new(size.X.Scale, size.X.Offset, 0, height) end
+        end
+    end))
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         paint(val)
@@ -15688,16 +15743,17 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         manualLayout = true
                                     end
                                     local top = optsHolder.AbsolutePosition.Y
-                                    local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
-                                    local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
-                                    optBtn.Position = UDim2.fromOffset(0, clampedY - top)
+                                    local scale = math.max(runtime.MIN_SCALE, window._scale or 1)
+                                    local bottom = math.max(0, optsHolder.AbsoluteSize.Y / scale - rowH)
+                                    local clampedY = math.clamp((y - top) / scale - rowH * 0.5, 0, bottom)
+                                    optBtn.Position = UDim2.fromOffset(0, clampedY)
 
                                     local visibleSelected, visibleRows = {}, {}
                                     for _, item in ipairs(rowItems) do visibleRows[item.opt] = item end
                                     for _, option in ipairs(workingOrder) do
                                         if visibleRows[option] then table.insert(visibleSelected, option) end
                                     end
-                                    local target = math.clamp(1 + math.round((clampedY - top) / (rowH + 2)), 1, #visibleSelected)
+                                    local target = math.clamp(1 + math.round(clampedY / (rowH + 2)), 1, #visibleSelected)
                                     local currentIndex = table.find(visibleSelected, opt)
                                     if currentIndex and target ~= currentIndex then
                                         table.remove(visibleSelected, currentIndex)
@@ -16016,7 +16072,7 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
         for _, opt in ipairs(options) do
             local btn = instance.create("TextButton", {
                 Name = "Radio_" .. opt.Id,
-                Size = UDim2.new(1, 0, 0, 26),
+                Size = UDim2.new(1, 0, 0, if win._touch then 34 else 26),
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
                 AutoButtonColor = false,
@@ -16037,6 +16093,13 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
         end
     end
     buildOptions()
+    instance.own(rowMeta.row, win._layoutSignal:Connect(function()
+        local height = if win._touch then 34 else 26
+        for _, button in pairs(buttons) do
+            local size = button.Size
+            if size.Y.Offset ~= height then button.Size = UDim2.new(size.X.Scale, size.X.Offset, 0, height) end
+        end
+    end))
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         paint(val)
@@ -16830,7 +16893,14 @@ function componentSettings.open(
     local footerH = 22
     local contentGap = 4
     local estContentH = math.max(32, #items * 34)
-    local maxAvailH = math.max(160, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
+    local chromeH = padVal * 2 + headerH + footerH + contentGap * 2
+    local function maxHeight()
+        local viewportH = runtime.getViewportSize().Y
+        local rootH = window._overlayRoot.AbsoluteSize.Y
+        local h = if rootH > 0 then math.min(rootH, viewportH) else viewportH
+        return math.max(chromeH + 1, h / math.max(runtime.MIN_SCALE, window._scale or 1) - 80)
+    end
+    local maxAvailH = maxHeight()
     local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
 
     local function onPopupClosed()
@@ -16858,7 +16928,7 @@ function componentSettings.open(
         tb:bind(headerLbl, "TextColor3", "text")
 
         -- 2. Scrolling content area (stays inside title + footer)
-        local scrollH = math.max(36, totalH - (padVal * 2 + headerH + footerH + contentGap * 2))
+        local scrollH = math.max(1, totalH - chromeH)
         local scrollContent = instance.create("ScrollingFrame", {
             Name = "SettingsScroll",
             Size = UDim2.new(1, 0, 0, scrollH),
@@ -17013,14 +17083,18 @@ function componentSettings.open(
 
         -- Sync scroll frame height to measured content when AutomaticSize updates
         local function syncMeasuredHeight()
-            local cH = scrollList.AbsoluteContentSize.Y
-            if cH > 0 then
-                local nextScrollH = math.min(maxAvailH - (padVal * 2 + headerH + footerH + contentGap * 2), math.max(36, cH))
+            if window._popover._anchor ~= anchor or not scrollContent.Parent then return end
+            local contentSize = scrollList.AbsoluteContentSize
+            local measured = if contentSize then contentSize.Y else 0
+            local nextScrollH = math.min(maxHeight() - chromeH, if measured > 0 then math.max(36, measured) else estContentH)
+            if scrollContent.Size.Y.Offset ~= nextScrollH then
                 scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)
-                window._popover:ResizeHeight(padVal * 2 + headerH + footerH + contentGap * 2 + nextScrollH)
+                window._popover:ResizeHeight(chromeH + nextScrollH)
             end
         end
         instance.own(scrollContent, scrollList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncMeasuredHeight))
+        instance.own(scrollContent, window._overlayRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncMeasuredHeight))
+        instance.own(scrollContent, window._uiScale:GetPropertyChangedSignal("Scale"):Connect(syncMeasuredHeight))
     end, onPopupClosed, {
         hideHeader = true,
         hideScrollbar = true,
@@ -17390,18 +17464,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.corner(scaleHandle, 4)
         tb:bind(scaleHandle, "BackgroundColor3", "accent")
 
-        local MIN_SCALE = 0.60
-        local MAX_SCALE = 1.40
+        local MIN_SCALE, MAX_SCALE = runtime.MIN_SCALE, runtime.MAX_SCALE
+        local lastScale, lastAuto, lastBg, lastText
         local STEP_SCALE = 0.01
 
         local function syncScaleVisual(animated: boolean)
             local s = math.clamp(win._scale, MIN_SCALE, MAX_SCALE)
             local pct = (s - MIN_SCALE) / (MAX_SCALE - MIN_SCALE)
             local isAuto = win._autoScale == true
-
-            scaleReadout.Text = string.format("%.2fx", win._scale)
-            autoPill.BackgroundColor3 = if isAuto then tb:get("accent") else tb:get("hover")
-            autoPill.TextColor3 = if isAuto then tb:get("ink") else tb:get("muted")
+            local bg = if isAuto then tb:get("accent") else tb:get("hover")
+            local fg = if isAuto then tb:get("ink") else tb:get("muted")
+            if s == lastScale and isAuto == lastAuto and bg == lastBg and fg == lastText then return end
+            lastScale, lastAuto, lastBg, lastText = s, isAuto, bg, fg
+            scaleReadout.Text = string.format("%.2fx", s)
+            autoPill.BackgroundColor3 = bg
+            autoPill.TextColor3 = fg
 
             scaleTrack.Active = not isAuto
             scaleFill.BackgroundTransparency = if isAuto then 0.55 else 0
@@ -17440,7 +17517,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             win._stopGesture = nil
             cleanupSettingsDrags()
             if dirty and not win._destroyed then
-                if not closing then popMgr:Reflow() end
+                if not closing then
+                    win._panelManager:Reflow()
+                    popMgr:Reflow()
+                end
                 if win._configManager then win._configManager:MarkDirty() end
             end
             dirty = false
@@ -20075,7 +20155,8 @@ function componentRow.create(
     local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
     local function effectiveMinH(): number
         local h = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
-        return if window._touch then math.max(44, h) else h
+        if not window._touch and (p.Compact or p.SettingsField) then return h end
+        return window:_rowHeight(h)
     end
     local minH = effectiveMinH()
     local innerMinH = math.max(22, minH - padV * 2, ctrlH)
@@ -20089,10 +20170,6 @@ function componentRow.create(
         BorderSizePixel = 0,
         Parent = parentContainer,
     }) :: Frame
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = effectiveMinH()
-        row.Size = UDim2.new(1, 0, 0, nextH)
-    end))
     instance.corner(row, style.Radii.Control)
     instance.padding(row, padV, padH, padV, padH)
     instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
@@ -20345,7 +20422,12 @@ function componentRow.create(
         lastRightW = rightW
 
         if not forceStacked then
-            local shouldStack = (not disableStack) and (availW < style.Layout.ResponsiveBreakpoint)
+            local accessoryW = (extraHeaderOrder - 1) * 20
+                + (if hasSettings then style.Layout.AccessoryHit + style.Layout.AccessoryToControlGap else 0)
+            local inlineW = if adaptiveField then (if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW))
+                else (savedInlineSize or controlSlot.Size).X.Offset
+            local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
+            local shouldStack = not disableStack and (availW < style.Layout.ResponsiveBreakpoint or remaining < style.Layout.FieldMinWidth)
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then
@@ -20372,9 +20454,8 @@ function componentRow.create(
             end
 
             if not currentlyStacked and adaptiveField then
-                local targetW = if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
-                controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
+                controlSlot.Size = UDim2.fromOffset(inlineW, innerMinH)
             elseif currentlyStacked and adaptiveField then
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
@@ -20487,6 +20568,25 @@ function componentRow.create(
         end))
     end
 
+    instance.own(row, window._layoutSignal:Connect(function()
+        local height = effectiveMinH()
+        if minH == height then return end
+        minH = height
+        innerMinH = math.max(22, height - padV * 2, ctrlH)
+        local function resizeY(node, h)
+            local current = node.Size
+            if current.Y.Offset ~= h then node.Size = UDim2.new(current.X.Scale, current.X.Offset, 0, h) end
+        end
+        resizeY(row, height)
+        resizeY(topRow, innerMinH)
+        resizeY(rightCluster, innerMinH)
+        if not forceStacked then resizeY(controlSlot, innerMinH) end
+        if savedInlineSize then
+            savedInlineSize = UDim2.new(savedInlineSize.X.Scale, savedInlineSize.X.Offset, 0, innerMinH)
+        end
+        lastAvailW = -1
+        recalcLayout()
+    end))
     instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
     instance.own(row, rightCluster:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
     instance.own(row, tb:onChange(function()
@@ -20568,6 +20668,8 @@ function componentRow.create(
         end
         instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
         b.MouseButton1Click:Connect(onClick)
+        lastAvailW = -1
+        recalcLayout()
         return b
     end
 
@@ -21744,7 +21846,7 @@ local function validateWorkspace(raw: any): { [string]: any }
         ws.autoScale = raw.autoScale
     end
     if typeof(raw.scale) == "number" and raw.scale == raw.scale then
-        ws.scale = math.clamp(raw.scale, 0.5, 1.5)
+        ws.scale = math.clamp(raw.scale, runtime.MIN_SCALE, runtime.MAX_SCALE)
     end
     if raw.density == "Standard" or raw.density == "Compact" then
         ws.density = raw.density
@@ -26495,6 +26597,11 @@ local instance = require(script.Parent.instance)
 local layoutEngine = {}
 
 local HYSTERESIS_PX = 8
+function layoutEngine.atBreakpoint(width: number, threshold: number, previous: boolean?): boolean
+    if previous == nil then return width >= threshold end
+    return width >= threshold + (if previous then -HYSTERESIS_PX else HYSTERESIS_PX)
+end
+
 
 local function isGuiObject(value: any): boolean
     local ok, result = pcall(function() return value and value:IsA("GuiObject") end)
@@ -26550,7 +26657,11 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
                     count += 1
                 end
             end
-            if count > 1 and not horizontal and listLayout:IsA("UIListLayout") then
+            if listLayout:IsA("UIGridLayout") then
+                local cols = math.max(1, listLayout.FillDirectionMaxCells or 1)
+                local rows = math.ceil(count / cols)
+                total = rows * listLayout.CellSize.Y.Offset + math.max(0, rows - 1) * listLayout.CellPadding.Y.Offset
+            elseif count > 1 and not horizontal and listLayout:IsA("UIListLayout") then
                 total += (count - 1) * (listLayout.Padding.Offset or 0)
             end
             content = total + pad
@@ -27791,7 +27902,8 @@ function panelManager:BindGroup(group: any, header: GuiObject)
 
     local function detachFromHeader(point: Vector2, fromHold: boolean)
         if not pending then return end
-        local size = Vector2.new(group._panel.AbsoluteSize.X, group._panel.AbsoluteSize.Y)
+        local scale = math.max(0.5, win._scale or 1)
+        local size = Vector2.new(group._panel.AbsoluteSize.X / scale, group._panel.AbsoluteSize.Y / scale)
         local panel = self:DetachGroup(group, {
             Title = group._title,
             Size = Vector2.new(math.max(MIN_FLOAT_SIZE.X, size.X), math.max(MIN_FLOAT_SIZE.Y, size.Y)),
@@ -27829,6 +27941,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         group._suppressNextHeaderClick = false
         local point = readPoint(input)
         local existing = self._groupPanels[group]
+        if existing then existing._cancelSnap() end
         local originPos = if existing and existing._frame then existing._frame.AbsolutePosition else group._panel.AbsolutePosition
         pending = {
             input = input,
@@ -27952,8 +28065,10 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     local origOrder = if viewFrame then viewFrame.LayoutOrder else 0
     local origBgTrans = if viewFrame and viewFrame:IsA("GuiObject") then viewFrame.BackgroundTransparency else nil
     local origAbsPos = if viewFrame then viewFrame.AbsolutePosition else Vector2.zero
-    local originalOffset = origAbsPos - win._mainFrame.AbsolutePosition
-    local origAbsSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X, viewFrame.AbsoluteSize.Y) else Vector2.new(380, 280)
+    local initialScale = math.max(0.5, win._scale or 1)
+    local delta = origAbsPos - win._mainFrame.AbsolutePosition
+    local originalOffset = Vector2.new(delta.X/initialScale, delta.Y/initialScale)
+    local originalSize = if viewFrame then Vector2.new(viewFrame.AbsoluteSize.X/initialScale, viewFrame.AbsoluteSize.Y/initialScale) else MIN_FLOAT_SIZE
 
     local hostLayer = win._overlayRoot or win._mainFrame
     local tb = win._themeBinder
@@ -28072,7 +28187,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     local dropZone = instance.create("Frame", {
         Name = "DockDropZone_" .. panelId,
         Position = UDim2.fromOffset(mgr:_overlayPoint(origAbsPos).X, mgr:_overlayPoint(origAbsPos).Y),
-        Size = UDim2.fromOffset(math.max(160, origAbsSize.X / math.max(0.5, win._scale or 1)), math.max(120, origAbsSize.Y / math.max(0.5, win._scale or 1))),
+        Size = UDim2.fromOffset(math.max(160, originalSize.X), math.max(120, originalSize.Y)),
         BackgroundTransparency = 0.78,
         BorderSizePixel = 0,
         Visible = false,
@@ -28120,12 +28235,24 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         local originDy = originCenter.Y - targetCenter.Y
         return currentDx * currentDx + currentDy * currentDy < originDx * originDx + originDy * originDy
     end
+    local detached, edge, startEdge = true, "Float", "Float"
+    local snapRevision, cancelDelay = 0, nil
+    local function cancelSnap()
+        if not panelObj._snapPending then return end
+        panelObj._snapPending = false
+        snapRevision += 1
+        if cancelDelay then cancelDelay(); cancelDelay = nil end
+        runtime.cancelTweens(floatWin, {Position=true,Size=true})
+        if detached then panelObj._reflow() end
+    end
+    panelObj._cancelSnap = cancelSnap
     local stopDrag = drag.makeDraggable(header, floatWin, {
         scaleFn = function() return win._scale or 1 end,
         onStart = function()
+            cancelSnap()
+            startEdge = edge
             dragOrigin = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
             dragMoved = false
-            panelObj._snapPending = false
             mgr:_setDropPreview(panelObj, false)
         end,
         onMove = function()
@@ -28138,9 +28265,18 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
             end
             updateFloatingPreview()
         end,
+        onCancel = function()
+            edge, dragMoved = startEdge, false
+            mgr:_setDropPreview(panelObj, false)
+            panelObj._reflow()
+        end,
         onEnd = function()
+            if not dragMoved then panelObj._reflow(); return end
             floatPosition = Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset)
-            floatSize = Vector2.new(floatWin.Size.X.Offset, floatWin.Size.Y.Offset)
+            panelObj._reflow()
+            if startEdge ~= "Float" and win._configManager then
+                win._configManager:SetDockPreference(panelId,"Float",panelObj._dockSize)
+            end
             updateFloatingPreview()
             if dragMoved and panelObj._dropTargeted and movedTowardDockTarget()
                 and (math.abs(floatWin.Position.X.Offset - dragOrigin.X) > 1
@@ -28153,28 +28289,29 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         end,
     })
 
-    local detached = true
-    local edge = "Float"
-
     function panelObj:IsDetached(): boolean
         return detached
     end
 
     function panelObj:SetPosition(p: Vector2)
-        p = mgr:_clampPosition(p, floatSize)
-        floatWin.Position = UDim2.fromOffset(p.X, p.Y)
+        if not detached then return end
+        cancelSnap()
+        if edge ~= "Float" then self:Undock() end
         floatPosition = p
+        self._reflow()
     end
 
     function panelObj:SetSize(s: Vector2)
-        floatSize = Vector2.new(math.clamp(s.X, 380, 640), math.clamp(s.Y, 280, 560))
-        floatWin.Size = UDim2.fromOffset(floatSize.X, floatSize.Y)
+        if not detached then return end
+        cancelSnap()
+        floatSize = Vector2.new(math.clamp(s.X, MIN_FLOAT_SIZE.X, 640), math.clamp(s.Y, MIN_FLOAT_SIZE.Y, 560))
+        self._reflow()
     end
 
     function panelObj:Reattach()
         if not detached then return end
         detached = false
-        self._snapPending = false
+        cancelSnap()
         self._dropTargeted = false
         if dropZone then dropZone.Visible = false end
         if stopDrag then pcall(stopDrag) end
@@ -28205,14 +28342,16 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         if not detached or self._snapPending then return end
         self._snapPending = true
         mgr:_setDropPreview(self, false)
-        local targetPos = mgr:_overlayPoint(origAbsPos)
-        local scale = math.max(0.5, win._scale or 1)
+        snapRevision += 1
+        local ticket = snapRevision
+        local targetPos = Vector2.new(dropZone.Position.X.Offset, dropZone.Position.Y.Offset)
         runtime.tween(floatWin, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             Position = UDim2.fromOffset(targetPos.X, targetPos.Y),
-            Size = UDim2.fromOffset(math.max(MIN_FLOAT_SIZE.X, origAbsSize.X / scale), math.max(MIN_FLOAT_SIZE.Y, origAbsSize.Y / scale)),
-        }, true)
-        win._scope:delay(0.24, function()
-            if detached then self:Reattach() end
+            Size = UDim2.fromOffset(math.max(MIN_FLOAT_SIZE.X, originalSize.X), math.max(MIN_FLOAT_SIZE.Y, originalSize.Y)),
+        }, win._animations)
+        cancelDelay = win._scope:delay(if win._animations then runtime.adaptDuration(0.24) else 0, function()
+            cancelDelay = nil
+            if detached and ticket == snapRevision and self._snapPending then self:Reattach() end
         end)
     end
 
@@ -28232,19 +28371,25 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     panelObj._dropZone = dropZone
     panelObj._reflow = function()
         if not detached then return end
-        local _, hostSize, scale = mgr:_hostMetrics()
-        if edge ~= "Float" then return end
-        local currentSize = Vector2.new(math.min(floatSize.X,hostSize.X), math.min(floatSize.Y,hostSize.Y))
-        floatWin.Size = UDim2.fromOffset(currentSize.X,currentSize.Y)
-        local clamped = mgr:_clampPosition(Vector2.new(floatWin.Position.X.Offset, floatWin.Position.Y.Offset), currentSize)
-        floatWin.Position = UDim2.fromOffset(clamped.X, clamped.Y)
-        if dropZone then
-            local mainPos = win._mainFrame.AbsolutePosition
-            local slotOffset = originalOffset
-            local slotPos = mgr:_overlayPoint(mainPos + slotOffset)
-            local slotSize = Vector2.new(math.max(160, origAbsSize.X / scale), math.max(120, origAbsSize.Y / scale))
+        if panelObj._snapPending then return end
+        local _, hostSize = mgr:_hostMetrics()
+        local w,h = math.min(floatSize.X,hostSize.X), math.min(floatSize.Y,hostSize.Y)
+        local p = mgr:_clampPosition(floatPosition, Vector2.new(w,h))
+        local x,y = p.X,p.Y
+        -- Keep the preferred dock while a narrow viewport temporarily requires a floating fit.
+        local dock = panelObj._dockSize or 280
+        if (edge == "Left" or edge == "Right") and hostSize.X >= dock + 180 then
+            w,h = dock,hostSize.Y
+            x,y = if edge == "Right" then hostSize.X-w else 0, 0
+        elseif (edge == "Top" or edge == "Bottom") and hostSize.Y >= dock + 140 then
+            w,h = hostSize.X,dock
+            x,y = 0, if edge == "Bottom" then hostSize.Y-h else 0
+        end
+        if floatWin.Size.X.Offset ~= w or floatWin.Size.Y.Offset ~= h then floatWin.Size = UDim2.fromOffset(w,h) end
+        if floatWin.Position.X.Offset ~= x or floatWin.Position.Y.Offset ~= y then floatWin.Position = UDim2.fromOffset(x,y) end
+        local slotPos = mgr:_overlayPoint(win._mainFrame.AbsolutePosition) + originalOffset
+        if dropZone.Position.X.Offset ~= slotPos.X or dropZone.Position.Y.Offset ~= slotPos.Y then
             dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)
-            dropZone.Size = UDim2.fromOffset(slotSize.X, slotSize.Y)
         end
     end
     panelObj._getEdge = function() return edge end
@@ -28254,9 +28399,7 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
     panelObj._reflow()
     local savedDock = win._docks and win._docks[panelId]
     if savedDock then
-        panelObj._suppressFloatCapture = true
         self:DockPanel(panelObj, savedDock.edge, savedDock.size)
-        panelObj._suppressFloatCapture = false
     end
     return panelObj
 end
@@ -28274,19 +28417,6 @@ end
 function panelManager:Reflow()
     for _, panel in pairs(self._panels) do
         if panel._reflow then panel._reflow() end
-        local frame = panel._frame
-        if frame and panel._getEdge() ~= "Float" then
-            local host = self._window._overlayRoot or self._window._mainFrame
-            if panel._getEdge() == "Left" then
-                frame.Position = UDim2.fromOffset(0, 0)
-            elseif panel._getEdge() == "Right" then
-                frame.Position = UDim2.new(1, -frame.Size.X.Offset, 0, 0)
-            elseif panel._getEdge() == "Top" then
-                frame.Position = UDim2.fromOffset(0, 0)
-            elseif panel._getEdge() == "Bottom" then
-                frame.Position = UDim2.new(0, 0, 1, -frame.Size.Y.Offset)
-            end
-        end
     end
 end
 
@@ -28305,52 +28435,18 @@ function panelManager:DockPanel(panelOrId: any, targetEdge: string, sizePx: numb
         return false
     end
     local panel = if typeof(panelOrId) == "string" then self._panels[panelOrId] else panelOrId
-    if not panel or not panel._frame or not panel:IsDetached() then
+    if typeof(panel) ~= "table" or self._panels[panel.Id] ~= panel or not panel._frame or not panel:IsDetached() then
         return false
     end
     local win = self._window
-    local scale = math.max(0.5, win._scale or 1)
-    local _, hostSize = self:_hostMetrics()
-    local hostW = hostSize.X
-    local hostH = hostSize.Y
+    if sizePx ~= nil and (typeof(sizePx) ~= "number" or not (math.abs(sizePx) < math.huge)) then return false end
+    panel._cancelSnap()
     local clampedSize = math.clamp(sizePx or 280, 160, 640)
-
-    local f = panel._frame :: Frame
-    if panel._getEdge() == "Float" and not panel._suppressFloatCapture then
-        panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
-        panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
-    elseif panel._getEdge() ~= "Float" and targetEdge ~= "Float" and panel._floatPosition == nil then
-        panel._floatPosition = Vector2.new(f.Position.X.Offset, f.Position.Y.Offset)
-        panel._floatSize = Vector2.new(f.Size.X.Offset, f.Size.Y.Offset)
-    end
-    local finalEdge = targetEdge
-    if (finalEdge == "Left" or finalEdge == "Right") and hostW < clampedSize + 180 then
-        finalEdge = "Float"
-    elseif (finalEdge == "Top" or finalEdge == "Bottom") and hostH < clampedSize + 140 then
-        finalEdge = "Float"
-    end
-
-    if finalEdge == "Left" then
-        f.Position = UDim2.fromOffset(0, 0)
-        f.Size = UDim2.new(0, clampedSize, 1, 0)
-    elseif finalEdge == "Right" then
-        f.Position = UDim2.new(1, -clampedSize, 0, 0)
-        f.Size = UDim2.new(0, clampedSize, 1, 0)
-    elseif finalEdge == "Top" then
-        f.Position = UDim2.fromOffset(0, 0)
-        f.Size = UDim2.new(1, 0, 0, clampedSize)
-    elseif finalEdge == "Bottom" then
-        f.Position = UDim2.new(0, 0, 1, -clampedSize)
-        f.Size = UDim2.new(1, 0, 0, clampedSize)
-    else
-        f.Position = UDim2.fromOffset(panel._floatPosition and panel._floatPosition.X or f.Position.X.Offset, panel._floatPosition and panel._floatPosition.Y or f.Position.Y.Offset)
-        f.Size = UDim2.fromOffset(panel._floatSize and panel._floatSize.X or MIN_FLOAT_SIZE.X, panel._floatSize and panel._floatSize.Y or MIN_FLOAT_SIZE.Y)
-    end
-
-    panel._setEdge(finalEdge)
+    panel._setEdge(targetEdge)
     panel._dockSize = clampedSize
+    panel._reflow()
     if win._configManager and win._configManager.SetDockPreference then
-        win._configManager:SetDockPreference(panel.Id, finalEdge, clampedSize)
+        win._configManager:SetDockPreference(panel.Id, targetEdge, clampedSize)
     end
     return true
 end
@@ -28396,6 +28492,16 @@ local function getGuiInsetTop(): number
     return 0
 end
 
+local function fitVertical(top, bottom, floor, limit, gap, height, preferAbove): (number, number, "above" | "below")
+    local above = math.max(0, top - gap - floor)
+    local below = math.max(0, limit - bottom - gap)
+    local useAbove = if preferAbove then above >= height or (below < height and above >= below)
+        else below < height and (above >= height or above > below)
+    local h = math.max(1, math.min(height, if useAbove then above else below))
+    local y = if useAbove then top - gap - h else bottom + gap
+    return math.clamp(y, floor, math.max(floor, limit - h)), h, if useAbove then "above" else "below"
+end
+
 function positionEngine.compute(
     overlayRoot: GuiObject,
     anchor: GuiObject,
@@ -28426,8 +28532,8 @@ function positionEngine.compute(
     local relTop = (aPos.Y - rootPos.Y) / s
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
 
-    local pad = 10
-    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local pad = math.min(10, math.max(0, (math.min(rootW, rootH) - 1) / 2))
+    local topFloor = math.clamp((getGuiInsetTop() - inset - rootPos.Y) / s, pad, math.max(pad, rootH - pad - 1))
     local maxW = math.max(1, rootW - pad * 2)
     local w = math.max(1, math.min(width, maxW))
     local availableHeight = math.max(1, rootH - topFloor - pad)
@@ -28441,42 +28547,19 @@ function positionEngine.compute(
 
     if placement == "right_aligned" then
         x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
-        if relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-        elseif relTop - g - h >= topFloor then
-            y = relTop - g - h
-        else
-            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
-        end
+        y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
     elseif placement == "below_left" then
         x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
-        if relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-        elseif relTop - g - h >= topFloor then
-            y = relTop - g - h
-        else
-            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
-        end
+        y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
     elseif placement == "adaptive_right" then
         y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
         if relRight + g + w <= rootW - pad then
             x = relRight + g
         elseif relLeft - g - w >= pad then
             x = relLeft - g - w
-        elseif relBottom + g + h <= rootH - pad then
-            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
-            y = relBottom + g
-        elseif relTop - g - h >= topFloor then
-            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
-            y = relTop - g - h
         else
-            local rightSpace = (rootW - pad) - (relRight + g)
-            local leftSpace = (relLeft - g) - pad
-            if rightSpace >= leftSpace then
-                x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
-            else
-                x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
-            end
+            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+            y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
         end
     else
         -- adaptive_below (prefer below -> above -> right -> left)
@@ -28492,15 +28575,7 @@ function positionEngine.compute(
             x = relLeft - math.max(8, g) - w
             y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
         else
-            local belowSpace = math.max(60, (rootH - pad) - (relBottom + g))
-            local aboveSpace = math.max(60, (relTop - g) - topFloor)
-            if belowSpace >= aboveSpace then
-                h = math.min(h, belowSpace)
-                y = relBottom + g
-            else
-                h = math.min(h, aboveSpace)
-                y = relTop - g - h
-            end
+            y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
         end
     end
 
@@ -28537,8 +28612,8 @@ function positionEngine.computeSide(
     local relTop = (aPos.Y - rootPos.Y) / s
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
 
-    local pad = 10
-    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local pad = math.min(10, math.max(0, (math.min(rootW, rootH) - 1) / 2))
+    local topFloor = math.clamp((getGuiInsetTop() - inset - rootPos.Y) / s, pad, math.max(pad, rootH - pad - 1))
     local w = math.max(1, math.min(width, math.max(1, rootW - pad * 2)))
     local h = math.max(1, math.min(height, math.max(1, rootH - topFloor - pad)))
     local g = gap or 6
@@ -28553,24 +28628,9 @@ function positionEngine.computeSide(
     elseif relLeft - g - w >= pad then
         x = relLeft - g - w
         side = "left"
-    elseif relBottom + g + h <= rootH - pad then
-        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
-        y = relBottom + g
-        side = "below"
-    elseif relTop - g - h >= topFloor then
-        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
-        y = relTop - g - h
-        side = "above"
     else
-        local rightSpace = (rootW - pad) - (relRight + g)
-        local leftSpace = (relLeft - g) - pad
-        if rightSpace >= leftSpace then
-            x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
-            side = "right"
-        else
-            x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
-            side = "left"
-        end
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        y, h, side = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
     end
 
     x = math.clamp(x, pad, math.max(pad, rootW - w - pad))
@@ -28606,8 +28666,8 @@ function positionEngine.computeAnchored(
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
     local anchorCenterX = (aPos.X + aSize.X * 0.5 - rootPos.X) / s
 
-    local pad = 10
-    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local pad = math.min(10, math.max(0, (math.min(rootW, rootH) - 1) / 2))
+    local topFloor = math.clamp((getGuiInsetTop() - inset - rootPos.Y) / s, pad, math.max(pad, rootH - pad - 1))
     local w = math.max(1, math.min(width, math.max(1, rootW - pad * 2)))
     local h = math.max(1, math.min(height, math.max(1, rootH - topFloor - pad)))
     local g = gap or 6
@@ -28616,27 +28676,7 @@ function positionEngine.computeAnchored(
     local side: "below" | "above" = preferred or "below"
     local y: number
 
-    if side == "above" then
-        if relTop - g - h >= topFloor then
-            y = relTop - g - h
-        elseif relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-            side = "below"
-        else
-            y = math.clamp(relTop - g - h, topFloor, math.max(topFloor, rootH - h - pad))
-        end
-    else
-        if relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-            side = "below"
-        elseif relTop - g - h >= topFloor then
-            y = relTop - g - h
-            side = "above"
-        else
-            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
-            side = "below"
-        end
-    end
+    y, h, side = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, side == "above")
 
     local arrowRelX = math.clamp(anchorCenterX - x, 10, math.max(10, w - 10))
     return math.round(x), math.round(y), math.round(w), math.round(h), side, math.round(arrowRelX)
@@ -29494,6 +29534,8 @@ local security = require(script.Parent.security)
 
 local trust = require(script.Parent.trustEngine)
 local runtime = {}
+runtime.MIN_SCALE = 0.5
+runtime.MAX_SCALE = 1.5
 runtime.Security = security
 
 function runtime.cloneRef<T>(inst: T): T

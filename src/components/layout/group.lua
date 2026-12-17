@@ -210,6 +210,7 @@ function group:_registerElement(elem: any, flag: string?, label: string?, kind: 
     table.insert(self._elements, elem)
     if elem and elem._row then
         elem._row.LayoutOrder = #self._elements
+        if self._preferWidth and props then self._preferWidth(elem._row, props.Width) end
         self._window:_registerControlRow(elem._row, flag, label or flag or "", self, elem, kind or "control", props)
     end
     if typeof(elem) == "table" then

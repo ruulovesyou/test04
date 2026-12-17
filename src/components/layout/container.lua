@@ -28,6 +28,26 @@ local function createProxyGroup(parentGroup: any, frame: Frame)
     return proxy
 end
 
+local function host(parentGroup, p, name, overflow)
+    local scroll = overflow == "Scroll"
+    local height = if scroll then math.max(1, tonumber(p.Height) or (p.MaxSize and p.MaxSize.Y) or 160) else 0
+    local frame = instance.create(if scroll then "ScrollingFrame" else "Frame", {
+        Name = p.Name or name,
+        Size = UDim2.new(1, 0, 0, height),
+        AutomaticSize = if scroll then Enum.AutomaticSize.None else Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = (overflow == "Clip" or scroll),
+        Parent = parentGroup._container,
+    })
+    if scroll then
+        frame.ScrollBarThickness = 2
+        frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        frame.CanvasSize = UDim2.fromOffset(0, 0)
+    end
+    return frame
+end
+
 function container.newStack(parentGroup: any, props: { [string]: any }?)
     local p = props or {}
     local dir = if p.Direction == "Horizontal" then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
@@ -35,25 +55,8 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
     local align = p.Align or "Start"
     local overflow = p.Overflow or "Clip"
 
-    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
-    local frame = instance.create(hostClass, {
-        Name = p.Name or "SubUIStack",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
-        Parent = parentGroup._container,
-    }) :: Frame
-
-    if overflow == "Scroll" then
-        pcall(function()
-            local sf: any = frame
-            sf.ScrollBarThickness = 2
-            sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
-            sf.CanvasSize = UDim2.fromOffset(0, 0)
-        end)
-    end
+    local frame = host(parentGroup, p, "SubUIStack", overflow)
+    local proxy = createProxyGroup(parentGroup, frame)
 
     local hAlign = Enum.HorizontalAlignment.Left
     local vAlign = Enum.VerticalAlignment.Top
@@ -73,24 +76,41 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         VerticalAlignment = vAlign,
     })
     if dir == Enum.FillDirection.Horizontal then
+        local preferences = {}
         local function distribute()
-            local rows = {}
+            local rows, reserved, flexible = {}, 0, 0
             for _, child in ipairs(frame:GetChildren()) do
-                if child:IsA("GuiObject") and child.Visible then table.insert(rows, child) end
+                if child:IsA("GuiObject") and child.Visible then
+                    table.insert(rows, child)
+                    if preferences[child] then reserved += preferences[child] else flexible += 1 end
+                end
             end
-            local count = #rows
+            local gaps = gap * (#rows - 1)
             for _, row in ipairs(rows) do
-                row.Size = UDim2.new(1 / count, -gap * (count - 1) / count, row.Size.Y.Scale, row.Size.Y.Offset)
+                local width = preferences[row]
+                local scale = if width then 0 else 1 / flexible
+                local offset = width or -(reserved + gaps) / flexible
+                local size = row.Size
+                if size.X.Scale ~= scale or size.X.Offset ~= offset then
+                    row.Size = UDim2.new(scale, offset, size.Y.Scale, size.Y.Offset)
+                end
+            end
+        end
+        function proxy._preferWidth(child, width)
+            if typeof(width) == "number" and width > 0 and width < math.huge and child.Parent == frame then
+                preferences[child] = width
+                distribute()
             end
         end
         local watchers = {}
         local function forget(child)
             if watchers[child] then watchers[child]:Disconnect() end
-            watchers[child] = nil
+            watchers[child], preferences[child] = nil, nil
         end
         instance.own(frame, frame.ChildAdded:Connect(function(child)
             if not child:IsA("GuiObject") then return end
             forget(child)
+            if child.Size.X.Scale == 0 and child.Size.X.Offset > 0 then preferences[child] = child.Size.X.Offset end
             watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
             distribute()
         end))
@@ -102,13 +122,13 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
             for child in pairs(watchers) do forget(child) end
         end)
     end
-    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, listLayout)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, listLayout)
     if p.Wrap == true then
         pcall(function()
             (listLayout :: any).Wraps = true
         end)
     end
-    syncFrameHeight()
+    if syncFrameHeight then syncFrameHeight() end
 
     layoutEngine.applyConstraints(frame, {
         MinSize = p.MinSize,
@@ -116,7 +136,7 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
         AspectRatio = p.AspectRatio,
     })
 
-    return createProxyGroup(parentGroup, frame)
+    return proxy
 end
 
 function container.newGrid(parentGroup: any, props: { [string]: any }?)
@@ -127,16 +147,8 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
     local gap = if typeof(p.Gap) == "number" then math.max(0, p.Gap) else 6
     local overflow = p.Overflow or "Clip"
 
-    local hostClass = if overflow == "Scroll" then "ScrollingFrame" else "Frame"
-    local frame = instance.create(hostClass, {
-        Name = p.Name or "SubUIGrid",
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ClipsDescendants = (overflow == "Clip" or overflow == "Scroll"),
-        Parent = parentGroup._container,
-    }) :: Frame
+    local frame = host(parentGroup, p, "SubUIGrid", overflow)
+    layoutEngine.applyConstraints(frame, p)
 
     local gridLayout = instance.create("UIGridLayout", {
         CellSize = UDim2.fromOffset(minCellW, cellH),
@@ -144,12 +156,16 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = frame,
     }) :: UIGridLayout
-    local syncFrameHeight = layoutEngine.bindVerticalContent(frame, gridLayout :: any)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, gridLayout :: any)
 
     local function reflowGrid()
-        local w = frame.AbsoluteSize.X
+        local w = frame.AbsoluteSize.X / math.max(0.5, parentGroup._window._scale or 1)
         if w <= 0 then return end
         local cols = math.clamp(math.floor((w + gap) / (minCellW + gap)), 1, maxCols)
+        if gridLayout.FillDirectionMaxCells ~= cols then
+            gridLayout.FillDirectionMaxCells = cols
+            if syncFrameHeight then syncFrameHeight() end
+        end
         local cellW = math.floor((w - gap * (cols - 1)) / cols)
         local nextCellSize = UDim2.fromOffset(math.max(1, cellW), cellH)
         if gridLayout.CellSize ~= nextCellSize then
@@ -161,7 +177,7 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         instance.own(frame, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflowGrid))
     end
     reflowGrid()
-    syncFrameHeight()
+    if syncFrameHeight then syncFrameHeight() end
 
     return createProxyGroup(parentGroup, frame)
 end

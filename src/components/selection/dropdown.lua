@@ -971,16 +971,17 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         manualLayout = true
                                     end
                                     local top = optsHolder.AbsolutePosition.Y
-                                    local bottom = top + math.max(0, optsHolder.AbsoluteSize.Y - rowH)
-                                    local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
-                                    optBtn.Position = UDim2.fromOffset(0, clampedY - top)
+                                    local scale = math.max(runtime.MIN_SCALE, window._scale or 1)
+                                    local bottom = math.max(0, optsHolder.AbsoluteSize.Y / scale - rowH)
+                                    local clampedY = math.clamp((y - top) / scale - rowH * 0.5, 0, bottom)
+                                    optBtn.Position = UDim2.fromOffset(0, clampedY)
 
                                     local visibleSelected, visibleRows = {}, {}
                                     for _, item in ipairs(rowItems) do visibleRows[item.opt] = item end
                                     for _, option in ipairs(workingOrder) do
                                         if visibleRows[option] then table.insert(visibleSelected, option) end
                                     end
-                                    local target = math.clamp(1 + math.round((clampedY - top) / (rowH + 2)), 1, #visibleSelected)
+                                    local target = math.clamp(1 + math.round(clampedY / (rowH + 2)), 1, #visibleSelected)
                                     local currentIndex = table.find(visibleSelected, opt)
                                     if currentIndex and target ~= currentIndex then
                                         table.remove(visibleSelected, currentIndex)

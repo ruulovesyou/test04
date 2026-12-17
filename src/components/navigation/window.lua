@@ -87,7 +87,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local baseW = math.max(380, if isSizeObj and initialSize.X then initialSize.X.Offset else 980)
     local baseH = math.max(280, if isSizeObj and initialSize.Y then initialSize.Y.Offset else 640)
     local autoScale = typeof(explicitScale) ~= "number"
-    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
+    local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, runtime.MIN_SCALE, runtime.MAX_SCALE)
 
     local vp = getViewportSize()
     local startX = math.max(0, math.round(((vp.X / startScale) - baseW) * 0.5))
@@ -1140,6 +1140,7 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._stopGesture then self._stopGesture() end
         self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._panelManager:Reflow()
+        self._notification:ReflowViewport()
         self._popover:Reflow()
     end
     local function bindCamera(cam: Camera?)
@@ -1898,7 +1899,9 @@ function window:_revealEntry(entry)
     end
     if entry.tab._category then self:_expandCategory(entry.tab._category) end
     entry.tab:Select()
-    local page = entry.tab._page
+    local page = entry.row.Parent
+    while page and not page:IsA("ScrollingFrame") do page = page.Parent end
+    page = page or entry.tab._page
     if page and entry.row.Parent then
         local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
         page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
@@ -2462,7 +2465,7 @@ end
 -- constrain the rendered size without overwriting the user's preferred size.
 function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boolean?)
     local nextScale = if scale == nil then computeAutoScale(self._baseW, self._baseH)
-        else math.clamp(scale, 0.5, 1.5)
+        else math.clamp(scale, runtime.MIN_SCALE, runtime.MAX_SCALE)
     local modeChanged = self._autoScale ~= (scale == nil)
     local changed = math.abs(self._scale - nextScale) > 0.0001
     runtime.cancelTweens(self._uiScale)
@@ -2492,6 +2495,7 @@ end
 function window:SetScale(scale: number?)
     if self._stopGesture then self._stopGesture() end
     if self:_applyScale(scale) then
+        self._panelManager:Reflow()
         self._popover:Reflow()
         if self._configManager then self._configManager:MarkDirty() end
     end

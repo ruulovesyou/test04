@@ -6,6 +6,8 @@ local security = if script and script.Parent then require(script.Parent.security
 
 local trust = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
 local runtime = {}
+runtime.MIN_SCALE = 0.5
+runtime.MAX_SCALE = 1.5
 runtime.Security = security
 
 function runtime.cloneRef<T>(inst: T): T

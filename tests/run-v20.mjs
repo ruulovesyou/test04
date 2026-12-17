@@ -50,7 +50,8 @@ for (let p = 1; p <= 8; p++) {
     // Resolve fixture imports through the actual bundled loader, including transitive dependencies.
     const fixtureBundle = bundleSource.replace("return __require(__getNode('src'))",
         "return __require(__getNode('src')), __require");
-    src = src.replace(needle, () => mockPreamble + "\nlocal SubUI, fixtureRequire = (function()\n" + fixtureBundle + "\nend)()")
+    src = src.replace(needle, () => mockPreamble + "\nlocal SubUI, fixtureRequire = (function()\n" + fixtureBundle + "\nend)()" +
+            (/(?:childRole|descRole)\(/.test(src) ? "\n"+fs.readFileSync("tests/fixture-roles.luau","utf8") : ""))
         .replace(/require\("\.\/src\/([^"]+)"\)/g, (_, rel) => 'fixtureRequire("src/'+rel+'")');
     const tmp = path.join(os.tmpdir(), `subui-v20-p${p}-${Date.now()}.luau`);
     fs.writeFileSync(tmp, src, "utf8");

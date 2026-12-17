@@ -114,6 +114,13 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         end
     end
     buildOptions()
+    instance.own(rowMeta.row, win._layoutSignal:Connect(function()
+        local height = if win._touch then 34 else 26
+        for _, button in pairs(buttons) do
+            local size = button.Size
+            if size.Y.Offset ~= height then button.Size = UDim2.new(size.X.Scale, size.X.Offset, 0, height) end
+        end
+    end))
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         paint(val)

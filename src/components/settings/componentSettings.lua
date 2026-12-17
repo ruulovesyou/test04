@@ -113,7 +113,14 @@ function componentSettings.open(
     local footerH = 22
     local contentGap = 4
     local estContentH = math.max(32, #items * 34)
-    local maxAvailH = math.max(160, (runtime.getViewportSize().Y / math.max(0.5, window._scale or 1)) - 80)
+    local chromeH = padVal * 2 + headerH + footerH + contentGap * 2
+    local function maxHeight()
+        local viewportH = runtime.getViewportSize().Y
+        local rootH = window._overlayRoot.AbsoluteSize.Y
+        local h = if rootH > 0 then math.min(rootH, viewportH) else viewportH
+        return math.max(chromeH + 1, h / math.max(runtime.MIN_SCALE, window._scale or 1) - 80)
+    end
+    local maxAvailH = maxHeight()
     local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
 
     local function onPopupClosed()
@@ -141,7 +148,7 @@ function componentSettings.open(
         tb:bind(headerLbl, "TextColor3", "text")
 
         -- 2. Scrolling content area (stays inside title + footer)
-        local scrollH = math.max(36, totalH - (padVal * 2 + headerH + footerH + contentGap * 2))
+        local scrollH = math.max(1, totalH - chromeH)
         local scrollContent = instance.create("ScrollingFrame", {
             Name = "SettingsScroll",
             Size = UDim2.new(1, 0, 0, scrollH),
@@ -296,14 +303,18 @@ function componentSettings.open(
 
         -- Sync scroll frame height to measured content when AutomaticSize updates
         local function syncMeasuredHeight()
-            local cH = scrollList.AbsoluteContentSize.Y
-            if cH > 0 then
-                local nextScrollH = math.min(maxAvailH - (padVal * 2 + headerH + footerH + contentGap * 2), math.max(36, cH))
+            if window._popover._anchor ~= anchor or not scrollContent.Parent then return end
+            local contentSize = scrollList.AbsoluteContentSize
+            local measured = if contentSize then contentSize.Y else 0
+            local nextScrollH = math.min(maxHeight() - chromeH, if measured > 0 then math.max(36, measured) else estContentH)
+            if scrollContent.Size.Y.Offset ~= nextScrollH then
                 scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)
-                window._popover:ResizeHeight(padVal * 2 + headerH + footerH + contentGap * 2 + nextScrollH)
+                window._popover:ResizeHeight(chromeH + nextScrollH)
             end
         end
         instance.own(scrollContent, scrollList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncMeasuredHeight))
+        instance.own(scrollContent, window._overlayRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncMeasuredHeight))
+        instance.own(scrollContent, window._uiScale:GetPropertyChangedSignal("Scale"):Connect(syncMeasuredHeight))
     end, onPopupClosed, {
         hideHeader = true,
         hideScrollbar = true,

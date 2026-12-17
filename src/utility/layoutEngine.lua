@@ -7,6 +7,11 @@ local instance = if script and script.Parent then require(script.Parent.instance
 local layoutEngine = {}
 
 local HYSTERESIS_PX = 8
+function layoutEngine.atBreakpoint(width: number, threshold: number, previous: boolean?): boolean
+    if previous == nil then return width >= threshold end
+    return width >= threshold + (if previous then -HYSTERESIS_PX else HYSTERESIS_PX)
+end
+
 
 local function isGuiObject(value: any): boolean
     local ok, result = pcall(function() return value and value:IsA("GuiObject") end)
@@ -62,7 +67,11 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
                     count += 1
                 end
             end
-            if count > 1 and not horizontal and listLayout:IsA("UIListLayout") then
+            if listLayout:IsA("UIGridLayout") then
+                local cols = math.max(1, listLayout.FillDirectionMaxCells or 1)
+                local rows = math.ceil(count / cols)
+                total = rows * listLayout.CellSize.Y.Offset + math.max(0, rows - 1) * listLayout.CellPadding.Y.Offset
+            elseif count > 1 and not horizontal and listLayout:IsA("UIListLayout") then
                 total += (count - 1) * (listLayout.Padding.Offset or 0)
             end
             content = total + pad

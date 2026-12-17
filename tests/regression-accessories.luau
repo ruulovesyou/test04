@@ -15,7 +15,7 @@ end
 check("reserved width and hidden hitbox",function()
     local t=group:CreateToggle({Flag="star"})
     local button=t._rowMeta.favBtn
-    local label=button.Parent:FindFirstChild("NameRegion")
+    local label=childRole(button.Parent,"NameRegion")
     assert(label.Position.X.Offset>=button.Size.X.Offset and not button.Interactable and not button.Visible)
     t._row.MouseEnter:Fire()
     assert(button.Visible and button.Interactable)

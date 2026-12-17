@@ -14,6 +14,7 @@ notification.__index = notification
 export type NotifyInput = { [string]: any } | string
 export type NotificationStack = {
 	Notify: (self: NotificationStack, props: NotifyInput) -> any,
+	ReflowViewport: (self: NotificationStack) -> (),
 	Destroy: (self: NotificationStack) -> (),
 }
 
@@ -49,31 +50,31 @@ end
 
 function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (() -> boolean)?): NotificationStack
 	local secCtx = security.getContextFor(parentGui, nil)
-	local holder = instance.create("Frame", {
+	local holder = instance.create("ScrollingFrame", {
 		Name = if secCtx and secCtx.randomizeNames then security.randomName(12) else "NotificationHolder",
 		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -20),
-		Size = UDim2.new(0, math.min(300, math.max(240, runtime.getViewportSize().X - 40)), 1, -40),
+		Size = UDim2.fromOffset(math.min(300, math.max(1, runtime.getViewportSize().X - 40)), 0),
+		BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 2,
+		ScrollingEnabled = false, ScrollingDirection = Enum.ScrollingDirection.Y,
 		BackgroundTransparency = 1, ZIndex = 100, ClipsDescendants = false, Parent = parentGui,
 	})
 	local self = setmetatable({
 		_holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
 		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {}, _closing = 0,
 	}, notification)
-	local function syncHolderSize()
-		if self._destroyed or not holder.Parent then return end
-		local w = math.min(300, math.max(240, runtime.getViewportSize().X - 40))
-		holder.Size = UDim2.new(0, w, 1, -40)
-	end
-	local ws = runtime.Workspace
-	if ws then
-		local cam = (ws :: any).CurrentCamera
-		if cam and typeof(cam.GetPropertyChangedSignal) == "function" then
-			pcall(function()
-				self._scope:add(cam:GetPropertyChangedSignal("ViewportSize"):Connect(syncHolderSize))
-			end)
+	return (self :: any) :: NotificationStack
+end
+
+function notification:ReflowViewport()
+	if self._destroyed or not self._holder.Parent then return end
+	local width = math.min(300, math.max(1, runtime.getViewportSize().X - 40))
+	if self._holder.Size.X.Offset ~= width then
+		self._holder.Size = UDim2.fromOffset(width, self._holder.Size.Y.Offset)
+		for _, record in ipairs(self._records) do
+			if record.remeasure then record.remeasure() end
 		end
 	end
-	return (self :: any) :: NotificationStack
+	self:_reflow(false)
 end
 
 function notification:_animationsEnabled(props: any): boolean
@@ -82,14 +83,27 @@ function notification:_animationsEnabled(props: any): boolean
 end
 
 function notification:_reflow(animate: boolean?)
+	local total = 0
+	for _, record in ipairs(self._records) do total += record.height + 6 end
+	total = math.max(0, total - 6)
+	local visible = math.min(total, math.max(1, runtime.getViewportSize().Y - 40))
+	local holder = self._holder
+	local overflow = total > visible
+	holder.Size = UDim2.fromOffset(holder.Size.X.Offset, visible)
+	holder.ClipsDescendants, holder.ScrollingEnabled = overflow, overflow
+	holder.CanvasSize = UDim2.fromOffset(0, total)
+	holder.CanvasPosition = Vector2.new(0, total - visible)
 	local bottom = 0
 	for index = #self._records, 1, -1 do
 		local record = self._records[index]
 		if not record.closed and record.slot.Parent then
-			local target = UDim2.new(0, 0, 1, -bottom - record.height)
+			local target = UDim2.fromOffset(0, total - bottom - record.height)
 			if animate then
 				runtime.tween(record.slot, runtime.makeTweenInfo(0.18, "Quad", "Out"), { Position = target }, true)
-			else record.slot.Position = target end
+			else
+				runtime.cancelTweens(record.slot)
+				record.slot.Position = target
+			end
 			bottom += record.height + 6
 		end
 	end
@@ -113,22 +127,34 @@ function notification:_drain()
 end
 
 function notification:_makeToast(props: any)
-	local holderWidth = self._holder.AbsoluteSize.X
-	if holderWidth <= 0 then holderWidth = math.min(300, math.max(240, runtime.getViewportSize().X - 40)) end
+	local holderWidth = self._holder.Size.X.Offset
 	local isTouch = runtime.UserInputService and runtime.UserInputService.TouchEnabled == true
-	local hitHeight = 18
+	local hitHeight = 28
 	local actions = if typeof(props.Actions) == "table" then props.Actions else {}
 	local titleValue = props.Title or props.title
 	local contentValue = props.Content or props.content or props.Message or props.message or ""
 	local title = if titleValue ~= nil then tostring(titleValue) else ""
 	local content = tostring(contentValue)
-	local messageWidth = math.max(80, holderWidth - 84)
+	local messageWidth = math.max(1, holderWidth - 84)
+	local positions = {}
+	local x, y = 0, 0
+	local available = math.max(1, holderWidth - 20)
+	for i, action in ipairs(actions) do
+		local value = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
+		local width = math.min(available, 20 + math.ceil(runtime.getTextSize(value, 10, Enum.Font.GothamMedium, Vector2.new(available, 30)).X))
+		if x > 0 and x + width > available then
+			x, y = 0, y + hitHeight
+		end
+		positions[i] = { x = x, y = y, width = width, text = value }
+		x += width + 5
+	end
+	local actionHeight = if #actions > 0 then y + hitHeight else 0
 	local titleBounds = if title ~= "" then runtime.getTextSize(title, 12, Enum.Font.GothamMedium, Vector2.new(messageWidth, 1000)) else Vector2.zero
 	local bodyBounds = if content ~= "" then runtime.getTextSize(content, 11, Enum.Font.Gotham, Vector2.new(messageWidth, 1000)) else Vector2.zero
 	local textHeight = math.ceil((if title ~= "" then math.max(15, titleBounds.Y) else 0) + (if content ~= "" then (if title ~= "" then 2 else 0) + math.max(14, bodyBounds.Y) else 0))
 	local mainHeight = math.max(26, textHeight)
 	local progress = props.ProgressBar == true or props.Progress ~= nil or tostring(props.Type or props.Variant):lower() == "progress"
-	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0) + (if progress then 6 else 0)
+	local height = 16 + mainHeight + (if #actions > 0 then 6 + actionHeight else 0) + (if progress then 6 else 0)
 	local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, height), Position = UDim2.new(0, 0, 1, -height), BackgroundTransparency = 1, ZIndex = 100, Parent = self._holder })
 	local toast = instance.create("Frame", { Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 0), BackgroundColor3 = self._themeBinder:get("panel"), BackgroundTransparency = 0, BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 101, Parent = slot })
 	rounded(toast, 6)
@@ -150,7 +176,6 @@ function notification:_makeToast(props: any)
 		end
 	end
 	local textX = 46
-	local labelWidth = math.max(50, holderWidth - textX - 38)
 	local titleLabel
 	local contentY = 8
 	if title ~= "" then
@@ -169,23 +194,16 @@ function notification:_makeToast(props: any)
 	local actionRow
 	local buttons = {}
 	if #actions > 0 then
-		actionRow = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 8 + mainHeight + 6), Size = UDim2.new(1, -20, 0, hitHeight), ZIndex = 104, Parent = contentRoot })
-		instance.list(actionRow, {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Left,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 5),
-		})
+		actionRow = instance.create("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.new(0, 10, 0, 8 + mainHeight + 6), Size = UDim2.new(1, -20, 0, actionHeight), ZIndex = 104, Parent = contentRoot })
 		for i, action in ipairs(actions) do
-			local textValue = tostring(action.Title or action.Text or action.Label or ("Action " .. i))
-			local textWidth = math.ceil(runtime.getTextSize(textValue, 10, Enum.Font.GothamMedium, Vector2.new(240, 30)).X)
-			local width = textWidth + 20
-			local button = instance.create("TextButton", { Name = "Action" .. i, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(width, hitHeight), ZIndex = 105, Parent = actionRow })
+			local cell = positions[i]
+			local textValue = cell.text
+			local button = instance.create("TextButton", { Name = "Action" .. i, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(cell.x, cell.y), Size = UDim2.fromOffset(cell.width, hitHeight), ZIndex = 105, Parent = actionRow })
 			local visual = instance.create("Frame", { Name = "Visual", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = self._themeBinder:get(if action.Primary then "notificationActionPrimary" else "notificationAction"), BorderSizePixel = 0, ZIndex = 105, Parent = button })
 			instance.setRole(visual, "Visual", visual)
 			rounded(visual, 3)
 			local labelToken = if action.Primary then "notificationActionPrimaryText" else "notificationActionText"
-			local label = instance.create("TextLabel", { Name = "Label", Text = textValue, TextColor3 = self._themeBinder:get(labelToken), Font = Enum.Font.GothamMedium, TextSize = 10, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), ZIndex = 106, Parent = visual })
+			local label = instance.create("TextLabel", { Name = "Label", Text = textValue, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = self._themeBinder:get(labelToken), Font = Enum.Font.GothamMedium, TextSize = 10, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), ZIndex = 106, Parent = visual })
 			local baseToken = if action.Primary then "notificationActionPrimary" else "notificationAction"
 			self._themeBinder:bind(visual, "BackgroundColor3", baseToken)
 			self._themeBinder:bind(label, "TextColor3", labelToken)
@@ -282,7 +300,7 @@ function notification:_show(props: any)
 		else finish() end
 		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
 	end
-	local function update(newProps: any)
+	local function update(newProps: any, remeasure: boolean?)
 		if record.closed or self._destroyed then return handle end
 		local merged = copyProps(record.props)
 		if newProps and newProps.Value ~= nil and newProps.Progress == nil then merged.Progress=nil end
@@ -304,8 +322,8 @@ function notification:_show(props: any)
 		record.generation += 1
 		record.slot.Size = UDim2.new(1, 0, 0, record.height)
 		bindInteractions(replacement)
-		self:_reflow(true)
-		local animate = self:_animationsEnabled(merged)
+		if not remeasure then self:_reflow(true) end
+		local animate = not remeasure and self:_animationsEnabled(merged)
 		if animate then
 			for _, child in ipairs(record.root:GetDescendants()) do
 				if child:IsA("TextLabel") then
@@ -325,6 +343,7 @@ function notification:_show(props: any)
 		end
 		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
 		if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end
+		if remeasure then return handle end
 		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
 		local typ = tostring(merged.Type or merged.Variant or ""):lower()
 		local interactive = typ == "loading" or (typeof(merged.Actions) == "table" and #merged.Actions > 0)
@@ -347,6 +366,7 @@ function notification:_show(props: any)
 		end
 	end
 	function handle.Complete() dismiss("complete") end
+	record.remeasure = function() update({}, true) end
 	record.dismiss = dismiss
 	record.spinnerTween = rendered.spinnerTween
 	record.rendering = rendered

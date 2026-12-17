@@ -345,18 +345,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.corner(scaleHandle, 4)
         tb:bind(scaleHandle, "BackgroundColor3", "accent")
 
-        local MIN_SCALE = 0.60
-        local MAX_SCALE = 1.40
+        local MIN_SCALE, MAX_SCALE = runtime.MIN_SCALE, runtime.MAX_SCALE
+        local lastScale, lastAuto, lastBg, lastText
         local STEP_SCALE = 0.01
 
         local function syncScaleVisual(animated: boolean)
             local s = math.clamp(win._scale, MIN_SCALE, MAX_SCALE)
             local pct = (s - MIN_SCALE) / (MAX_SCALE - MIN_SCALE)
             local isAuto = win._autoScale == true
-
-            scaleReadout.Text = string.format("%.2fx", win._scale)
-            autoPill.BackgroundColor3 = if isAuto then tb:get("accent") else tb:get("hover")
-            autoPill.TextColor3 = if isAuto then tb:get("ink") else tb:get("muted")
+            local bg = if isAuto then tb:get("accent") else tb:get("hover")
+            local fg = if isAuto then tb:get("ink") else tb:get("muted")
+            if s == lastScale and isAuto == lastAuto and bg == lastBg and fg == lastText then return end
+            lastScale, lastAuto, lastBg, lastText = s, isAuto, bg, fg
+            scaleReadout.Text = string.format("%.2fx", s)
+            autoPill.BackgroundColor3 = bg
+            autoPill.TextColor3 = fg
 
             scaleTrack.Active = not isAuto
             scaleFill.BackgroundTransparency = if isAuto then 0.55 else 0
@@ -395,7 +398,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             win._stopGesture = nil
             cleanupSettingsDrags()
             if dirty and not win._destroyed then
-                if not closing then popMgr:Reflow() end
+                if not closing then
+                    win._panelManager:Reflow()
+                    popMgr:Reflow()
+                end
                 if win._configManager then win._configManager:MarkDirty() end
             end
             dirty = false

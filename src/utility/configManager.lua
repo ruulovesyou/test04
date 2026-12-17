@@ -156,7 +156,7 @@ local function validateWorkspace(raw: any): { [string]: any }
         ws.autoScale = raw.autoScale
     end
     if typeof(raw.scale) == "number" and raw.scale == raw.scale then
-        ws.scale = math.clamp(raw.scale, 0.5, 1.5)
+        ws.scale = math.clamp(raw.scale, runtime.MIN_SCALE, runtime.MAX_SCALE)
     end
     if raw.density == "Standard" or raw.density == "Compact" then
         ws.density = raw.density

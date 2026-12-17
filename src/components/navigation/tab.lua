@@ -247,6 +247,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     local self = setmetatable({
         _window = window,
+        _props = { Columns = props.Columns or props.columns, SingleColumn = props.SingleColumn == true or props.singleColumn == true },
         _category = categoryParent,
         _isSubTab = isSubTab,
         _nestedHost = isNestedLayout,
@@ -305,7 +306,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         if not page.Visible or not window._mainFrame.Visible then return end
         local width = page.AbsoluteSize.X / math.max(0.5, window._uiScale.Scale)
-        if self._wideLayout ~= (width >= 620) then self:Reflow() end
+        if self._wideLayout ~= layoutEngine.atBreakpoint(width, 620, self._wideLayout) then self:Reflow() end
     end)
 
     applyNavVisual(false)
@@ -378,7 +379,8 @@ function tab:Detach(opts: any?)
 end
 
 function tab:Reflow()
-    self._wideLayout = self._page.AbsoluteSize.X / math.max(0.5, self._window._uiScale.Scale) >= 620
+    local width = self._page.AbsoluteSize.X / math.max(runtime.MIN_SCALE, self._window._uiScale.Scale)
+    self._wideLayout = layoutEngine.atBreakpoint(width, 620, self._wideLayout)
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"

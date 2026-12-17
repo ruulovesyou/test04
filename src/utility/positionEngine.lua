@@ -35,6 +35,16 @@ local function getGuiInsetTop(): number
     return 0
 end
 
+local function fitVertical(top, bottom, floor, limit, gap, height, preferAbove): (number, number, "above" | "below")
+    local above = math.max(0, top - gap - floor)
+    local below = math.max(0, limit - bottom - gap)
+    local useAbove = if preferAbove then above >= height or (below < height and above >= below)
+        else below < height and (above >= height or above > below)
+    local h = math.max(1, math.min(height, if useAbove then above else below))
+    local y = if useAbove then top - gap - h else bottom + gap
+    return math.clamp(y, floor, math.max(floor, limit - h)), h, if useAbove then "above" else "below"
+end
+
 function positionEngine.compute(
     overlayRoot: GuiObject,
     anchor: GuiObject,
@@ -65,8 +75,8 @@ function positionEngine.compute(
     local relTop = (aPos.Y - rootPos.Y) / s
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
 
-    local pad = 10
-    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local pad = math.min(10, math.max(0, (math.min(rootW, rootH) - 1) / 2))
+    local topFloor = math.clamp((getGuiInsetTop() - inset - rootPos.Y) / s, pad, math.max(pad, rootH - pad - 1))
     local maxW = math.max(1, rootW - pad * 2)
     local w = math.max(1, math.min(width, maxW))
     local availableHeight = math.max(1, rootH - topFloor - pad)
@@ -80,42 +90,19 @@ function positionEngine.compute(
 
     if placement == "right_aligned" then
         x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
-        if relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-        elseif relTop - g - h >= topFloor then
-            y = relTop - g - h
-        else
-            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
-        end
+        y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
     elseif placement == "below_left" then
         x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
-        if relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-        elseif relTop - g - h >= topFloor then
-            y = relTop - g - h
-        else
-            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
-        end
+        y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
     elseif placement == "adaptive_right" then
         y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
         if relRight + g + w <= rootW - pad then
             x = relRight + g
         elseif relLeft - g - w >= pad then
             x = relLeft - g - w
-        elseif relBottom + g + h <= rootH - pad then
-            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
-            y = relBottom + g
-        elseif relTop - g - h >= topFloor then
-            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
-            y = relTop - g - h
         else
-            local rightSpace = (rootW - pad) - (relRight + g)
-            local leftSpace = (relLeft - g) - pad
-            if rightSpace >= leftSpace then
-                x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
-            else
-                x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
-            end
+            x = math.clamp(relLeft, pad, math.max(pad, rootW - w - pad))
+            y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
         end
     else
         -- adaptive_below (prefer below -> above -> right -> left)
@@ -131,15 +118,7 @@ function positionEngine.compute(
             x = relLeft - math.max(8, g) - w
             y = math.clamp(relTop, topFloor, math.max(topFloor, rootH - h - pad))
         else
-            local belowSpace = math.max(60, (rootH - pad) - (relBottom + g))
-            local aboveSpace = math.max(60, (relTop - g) - topFloor)
-            if belowSpace >= aboveSpace then
-                h = math.min(h, belowSpace)
-                y = relBottom + g
-            else
-                h = math.min(h, aboveSpace)
-                y = relTop - g - h
-            end
+            y, h = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
         end
     end
 
@@ -176,8 +155,8 @@ function positionEngine.computeSide(
     local relTop = (aPos.Y - rootPos.Y) / s
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
 
-    local pad = 10
-    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local pad = math.min(10, math.max(0, (math.min(rootW, rootH) - 1) / 2))
+    local topFloor = math.clamp((getGuiInsetTop() - inset - rootPos.Y) / s, pad, math.max(pad, rootH - pad - 1))
     local w = math.max(1, math.min(width, math.max(1, rootW - pad * 2)))
     local h = math.max(1, math.min(height, math.max(1, rootH - topFloor - pad)))
     local g = gap or 6
@@ -192,24 +171,9 @@ function positionEngine.computeSide(
     elseif relLeft - g - w >= pad then
         x = relLeft - g - w
         side = "left"
-    elseif relBottom + g + h <= rootH - pad then
-        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
-        y = relBottom + g
-        side = "below"
-    elseif relTop - g - h >= topFloor then
-        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
-        y = relTop - g - h
-        side = "above"
     else
-        local rightSpace = (rootW - pad) - (relRight + g)
-        local leftSpace = (relLeft - g) - pad
-        if rightSpace >= leftSpace then
-            x = math.clamp(relRight + g, pad, math.max(pad, rootW - w - pad))
-            side = "right"
-        else
-            x = math.clamp(relLeft - g - w, pad, math.max(pad, rootW - w - pad))
-            side = "left"
-        end
+        x = math.clamp(relRight - w, pad, math.max(pad, rootW - w - pad))
+        y, h, side = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, false)
     end
 
     x = math.clamp(x, pad, math.max(pad, rootW - w - pad))
@@ -245,8 +209,8 @@ function positionEngine.computeAnchored(
     local relBottom = (aPos.Y + aSize.Y - rootPos.Y) / s
     local anchorCenterX = (aPos.X + aSize.X * 0.5 - rootPos.X) / s
 
-    local pad = 10
-    local topFloor = math.max(pad, (getGuiInsetTop() - inset - rootPos.Y) / s)
+    local pad = math.min(10, math.max(0, (math.min(rootW, rootH) - 1) / 2))
+    local topFloor = math.clamp((getGuiInsetTop() - inset - rootPos.Y) / s, pad, math.max(pad, rootH - pad - 1))
     local w = math.max(1, math.min(width, math.max(1, rootW - pad * 2)))
     local h = math.max(1, math.min(height, math.max(1, rootH - topFloor - pad)))
     local g = gap or 6
@@ -255,27 +219,7 @@ function positionEngine.computeAnchored(
     local side: "below" | "above" = preferred or "below"
     local y: number
 
-    if side == "above" then
-        if relTop - g - h >= topFloor then
-            y = relTop - g - h
-        elseif relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-            side = "below"
-        else
-            y = math.clamp(relTop - g - h, topFloor, math.max(topFloor, rootH - h - pad))
-        end
-    else
-        if relBottom + g + h <= rootH - pad then
-            y = relBottom + g
-            side = "below"
-        elseif relTop - g - h >= topFloor then
-            y = relTop - g - h
-            side = "above"
-        else
-            y = math.clamp(relBottom + g, topFloor, math.max(topFloor, rootH - h - pad))
-            side = "below"
-        end
-    end
+    y, h, side = fitVertical(relTop, relBottom, topFloor, rootH - pad, g, h, side == "above")
 
     local arrowRelX = math.clamp(anchorCenterX - x, 10, math.max(10, w - 10))
     return math.round(x), math.round(y), math.round(w), math.round(h), side, math.round(arrowRelX)

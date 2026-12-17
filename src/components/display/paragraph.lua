@@ -226,11 +226,16 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     local expanded = false
     local needsExpand = false
 
+    local function contentWidth(): number
+        local w = row.AbsoluteSize.X
+        return if w > 0 then math.max(1, w / math.max(runtime.MIN_SCALE, window._scale or 1) - 16) else 160
+    end
+
     local function measureFullHeight(txt: string): number
         if txt == "" then
             return 0
         end
-        local availW = math.max(160, row.AbsoluteSize.X - 16)
+        local availW = contentWidth()
         local plain = if richEnabled then stripRichTags(txt) else txt
         local bounds = runtime.getTextSize(plain, bodySizePx, cs.resolveFont(resolved.paragraphWeight), Vector2.new(availW, 10000))
         -- Account for LineHeight 1.5 scaling over single-line TextService measurement
@@ -266,9 +271,9 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     -- The clip's own height animation also changes the row's AbsoluteSize.
-    local measuredWidth = math.max(160, row.AbsoluteSize.X - 16)
+    local measuredWidth = contentWidth()
     instance.own(row, row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        local width = math.max(160, row.AbsoluteSize.X - 16)
+        local width = contentWidth()
         if width == measuredWidth then return end
         measuredWidth = width
         syncBodyHeight(false)

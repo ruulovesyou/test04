@@ -121,7 +121,8 @@ function componentRow.create(
     local baseMinH = if p.Compact == true then 28 else (o.minHeight or style.Layout.RowHeight)
     local function effectiveMinH(): number
         local h = if p.SettingsField then style.Layout.SettingsRowHeight else math.max(baseMinH, if ctrlH > 0 then (ctrlH + padV * 2) else 0)
-        return if window._touch then math.max(44, h) else h
+        if not window._touch and (p.Compact or p.SettingsField) then return h end
+        return window:_rowHeight(h)
     end
     local minH = effectiveMinH()
     local innerMinH = math.max(22, minH - padV * 2, ctrlH)
@@ -135,10 +136,6 @@ function componentRow.create(
         BorderSizePixel = 0,
         Parent = parentContainer,
     }) :: Frame
-    instance.own(row, window._layoutSignal:Connect(function()
-        local nextH = effectiveMinH()
-        row.Size = UDim2.new(1, 0, 0, nextH)
-    end))
     instance.corner(row, style.Radii.Control)
     instance.padding(row, padV, padH, padV, padH)
     instance.list(row, { Padding = UDim.new(0, style.Layout.RowSpacing) })
@@ -391,7 +388,12 @@ function componentRow.create(
         lastRightW = rightW
 
         if not forceStacked then
-            local shouldStack = (not disableStack) and (availW < style.Layout.ResponsiveBreakpoint)
+            local accessoryW = (extraHeaderOrder - 1) * 20
+                + (if hasSettings then style.Layout.AccessoryHit + style.Layout.AccessoryToControlGap else 0)
+            local inlineW = if adaptiveField then (if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW))
+                else (savedInlineSize or controlSlot.Size).X.Offset
+            local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
+            local shouldStack = not disableStack and (availW < style.Layout.ResponsiveBreakpoint or remaining < style.Layout.FieldMinWidth)
             if shouldStack ~= currentlyStacked then
                 currentlyStacked = shouldStack
                 if shouldStack then
@@ -418,9 +420,8 @@ function componentRow.create(
             end
 
             if not currentlyStacked and adaptiveField then
-                local targetW = if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW)
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
-                controlSlot.Size = UDim2.fromOffset(targetW, innerMinH)
+                controlSlot.Size = UDim2.fromOffset(inlineW, innerMinH)
             elseif currentlyStacked and adaptiveField then
                 controlSlot.AutomaticSize = Enum.AutomaticSize.None
                 controlSlot.Size = UDim2.new(1, 0, 0, innerMinH)
@@ -533,6 +534,25 @@ function componentRow.create(
         end))
     end
 
+    instance.own(row, window._layoutSignal:Connect(function()
+        local height = effectiveMinH()
+        if minH == height then return end
+        minH = height
+        innerMinH = math.max(22, height - padV * 2, ctrlH)
+        local function resizeY(node, h)
+            local current = node.Size
+            if current.Y.Offset ~= h then node.Size = UDim2.new(current.X.Scale, current.X.Offset, 0, h) end
+        end
+        resizeY(row, height)
+        resizeY(topRow, innerMinH)
+        resizeY(rightCluster, innerMinH)
+        if not forceStacked then resizeY(controlSlot, innerMinH) end
+        if savedInlineSize then
+            savedInlineSize = UDim2.new(savedInlineSize.X.Scale, savedInlineSize.X.Offset, 0, innerMinH)
+        end
+        lastAvailW = -1
+        recalcLayout()
+    end))
     instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
     instance.own(row, rightCluster:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
     instance.own(row, tb:onChange(function()
@@ -614,6 +634,8 @@ function componentRow.create(
         end
         instance.attachHover(b, tb, "transparent", "hover", nil, runtime, function() return window._animations end)
         b.MouseButton1Click:Connect(onClick)
+        lastAvailW = -1
+        recalcLayout()
         return b
     end
 

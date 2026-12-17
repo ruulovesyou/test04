@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Scaled layouts, panels and notifications",
+          "Description": "Panels retain their preferred size, rows honor width and density, and popups and notification actions fit smaller viewports."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Widget feedback and editor state",
           "Description": "Progress survives notification updates and queuing. Color editing preserves hue, invalid entries stay recoverable, and image and confirmation controls reflect their current state."
         },

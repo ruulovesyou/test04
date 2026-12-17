@@ -82,7 +82,7 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
         for _, opt in ipairs(options) do
             local btn = instance.create("TextButton", {
                 Name = "Radio_" .. opt.Id,
-                Size = UDim2.new(1, 0, 0, 26),
+                Size = UDim2.new(1, 0, 0, if win._touch then 34 else 26),
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
                 AutoButtonColor = false,
@@ -103,6 +103,13 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
         end
     end
     buildOptions()
+    instance.own(rowMeta.row, win._layoutSignal:Connect(function()
+        local height = if win._touch then 34 else 26
+        for _, button in pairs(buttons) do
+            local size = button.Size
+            if size.Y.Offset ~= height then button.Size = UDim2.new(size.X.Scale, size.X.Offset, 0, height) end
+        end
+    end))
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         paint(val)
