@@ -1996,8 +1996,8 @@ function icons._render(role: string?, icon: (string | number)?, props: { [string
     rendered.Size = UDim2.fromOffset(slotSize, slotSize)
     return icons.create(icon, rendered)
 end
-icons.assets = assets
-icons.glyphs = glyphs
+icons.assets = table.freeze(assets)
+icons.glyphs = table.freeze(glyphs)
 
 local function isLocalAssetInput(icon: (string | number)?): boolean
     if typeof(icon) ~= "string" or icon == "" then

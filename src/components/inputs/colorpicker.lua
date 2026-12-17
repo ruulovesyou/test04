@@ -357,9 +357,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             setAlphaInternal(tonumber(val) or defaultAlpha, false)
             syncingAlphaReg = false
         end))
-        instance.own(row, function()
-            registry:unregister(alphaFlag)
-        end)
+        if not props._api and not props._mirror and not parentGroup._isSettingsPopup then
+            instance.own(row, function() registry:unregister(alphaFlag) end)
+        end
     end
 
     swatch.MouseButton1Click:Connect(function()

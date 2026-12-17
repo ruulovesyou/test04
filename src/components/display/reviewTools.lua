@@ -1,7 +1,8 @@
 --!strict
 -- Read-only views over registry snapshots, using the standard text and button surfaces.
 local instance = require(script.Parent.Parent.Parent.utility.instance)
-local copyValue = require(script.Parent.Parent.Parent.utility.registry).copyValue
+local registry = require(script.Parent.Parent.Parent.utility.registry)
+local copyValue = registry.copyValue
 local review = {}
 
 local function sensitive(win, key)
@@ -32,9 +33,16 @@ local function view(group, p, title, typeName)
     return ui
 end
 
+local function dependencies(flags)
+    assert(typeof(flags)=="table" and #flags>0,"Expected non-empty Flags")
+    for _, flag in ipairs(flags) do assert(typeof(flag)=="string" and flag~="", "Invalid flag") end
+    return table.clone(flags)
+end
+
 function review.livePreview(group, p)
+    local flags = dependencies(p.Flags)
     local ui = view(group, p, "Preview", "LivePreview")
-    local win, flags = group._window, p.Flags or {}
+    local win = group._window
     local current
     function ui:Get() return current end
     local function update()
@@ -42,7 +50,13 @@ function review.livePreview(group, p)
         for _, flag in ipairs(flags) do
             if not sensitive(win, flag) then values[flag] = win:Get(flag) end
         end
-        current = if p.Format then tostring(p.Format(values)) else describe(values)
+        if p.Format then
+            local ok, text = pcall(function() return tostring(p.Format(values)) end)
+            current = if ok then text else "Preview unavailable"
+            if not ok then win:_recordDiagnostic({family="LivePreview", mode="Format", error="Formatter failed"}) end
+        else
+            current = describe(values)
+        end
         ui:Display(current)
     end
     instance.own(ui._row, win:Subscribe(flags, update))
@@ -51,6 +65,7 @@ function review.livePreview(group, p)
 end
 
 function review.historyPanel(group, p)
+    local flags = dependencies(p.Flags)
     local ui = view(group, p, "History", "HistoryPanel")
     local items = {}
     function ui:Get() return table.clone(items) end
@@ -59,7 +74,7 @@ function review.historyPanel(group, p)
         ui:Display("No changes yet")
     end
     ui:Clear()
-    instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
+    instance.own(ui._row, group._window:Subscribe(flags, function(values, changed)
         for _, flag in ipairs(changed) do
             if sensitive(group._window, flag) then continue end
             table.insert(items, 1, flag .. " → " .. describe(values[flag]))
@@ -75,6 +90,7 @@ function review.diffViewer(group, p)
     local changes = {}
     function ui:Get() return copyValue(changes) end
     function ui:Set(before, after)
+        before, after = copyValue(before), copyValue(after)
         local keys, lines = {}, {}
         for key in pairs(before) do table.insert(keys, key) end
         for key in pairs(after) do if before[key] == nil then table.insert(keys, key) end end
@@ -82,8 +98,8 @@ function review.diffViewer(group, p)
         table.clear(changes)
         for _, key in ipairs(keys) do
             if sensitive(group._window, key) then continue end
-            local a, b = describe(before[key]), describe(after[key])
-            if a ~= b then
+            if not registry.valuesEqual(before[key], after[key]) then
+                local a, b = describe(before[key]), describe(after[key])
                 table.insert(changes, {Flag = key, Before = copyValue(before[key]), After = copyValue(after[key])})
                 table.insert(lines, key .. "  " .. a .. " → " .. b)
             end

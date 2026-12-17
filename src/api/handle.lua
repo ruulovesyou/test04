@@ -405,6 +405,9 @@ function handles.attach(item,owner,state)
         item[method]=function(self,value,...)
             assert(not state.dead,"Destroyed component")
             local result=original(self,value,...)
+            if key=="Zoom" then value=self:GetZoom()
+            elseif key=="Height" then value=self._panel.Size.Y.Offset
+            elseif key=="MaxLines" then value=self._maxLines end
             state.props[key]=copy(value)
             view[key]=copy(value)
             if key=="Title" and entry then entry.label=value end
@@ -444,11 +447,10 @@ function handles.attach(item,owner,state)
         if root.Parent then runtime.cancelTweensRecursive(root) end
         win._apiRows[root]=nil
         for id in pairs(state.claimed) do
-            win._apiFlags[id]=nil
             if win._entriesByFlag[id]==entry then win._entriesByFlag[id]=nil end
-            reg:unregister(id)
             win._pins[id]=nil
         end
+        reg:release(win,state.claimed)
         if entry then remove(win._controlEntries,entry) remove(win._recentSearches,entry) end
         remove(owner._elements,item)
         if family=="Section" then

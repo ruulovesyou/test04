@@ -345,11 +345,13 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:SetHeight(px: number)
+        assert(tonumber(px) and math.abs(tonumber(px))<math.huge, "Invalid Height")
         local h = math.max(48, math.round(tonumber(px) or 120))
         panel.Size = UDim2.new(1, 0, 0, h)
     end
 
     function self:SetMaxLines(limit: number)
+        assert(tonumber(limit) and math.abs(tonumber(limit))<math.huge, "Invalid MaxLines")
         local cap = math.max(10, math.floor(tonumber(limit) or 200))
         if cap == ringCap then return end
         local count = math.min(ringCount, cap)

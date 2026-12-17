@@ -475,7 +475,7 @@ Group:CreateNote("All changes stay local.")
 | `Range` | {min, max} | uses Min and Max | No |
 | `Min` | number | 0 | No |
 | `Max` | number | Steps if ≥2, otherwise 100 | No |
-| `Steps` | number | 0 | No |
+| `Steps` | finite number | 0, up to 128 visual segments. The readout and range use the full step count. | No |
 | `Value / Default` | number | Min | No |
 | `ShowReadout` | boolean | true | No |
 | `Indeterminate` | boolean | false | No |
@@ -593,7 +593,7 @@ All accept `(title: string, icon?: string or number)` or an options table.
 
 | Factory | Options with defaults | Result |
 |---|---|---|
-| `Window:CreateCategory`, `Window:CreateSection` | Title or Name = Category, Icon = folder | Category with `:CreateTab` |
+| `Window:CreateCategory` | Title or Name = Category, Icon = folder | Category with `:CreateTab` |
 | `Window:CreateTab`, `Category:CreateTab` | Title or Name = Tab, Icon optional, Id = qualified title, Layout = Legacy or opt into Nested | Tab |
 | `Tab:CreateGroup`, `Tab:CreateSection` | Title or Name = Group, Icon optional, Column = Legacy, Folded = false, PanelId or Id optional | Group |
 
@@ -843,6 +843,11 @@ unregister()
 | `normalize` | function(rawProps) → props | shallow copy | No |
 | `flagSpec` | function(props) → {flag, type, default, persist?} | unbound | No |
 | `props.Lazy` | boolean | false | No |
+| `searchText` | function(props) → string | title or kind | No |
+| `clone` | function(ctx, props) → view or `"navigate"` | navigate | No |
+| `resettable` | boolean | false | No |
+
+Parent the returned root under `ctx.parent` and register resources with `ctx.scope`. Lazy rows mount when their ancestor chain becomes visible. Custom flags have one owner. Group clear, ordering and destruction include custom rows. Failed views retry once and keep their visibility setting. A favorite clone receives the current state and subsequent changes.
 
 ```luau
 SubUI:RegisterComponent({
@@ -889,21 +894,11 @@ status:Destroy()
 stop()
 ```
 
-### Positional group shortcuts
+### Window ownership and component factories
 
-These wrappers forward to the table factories. Use nil to skip a positional optional argument. The [group declarations](docs/API-Index.md#srccomponentsgrouplua) include each argument type. An optional final extraProps table supplies additional factory options.
+The global flag, configuration, modal and notification helpers use the most recently created live window. Selecting a different window leaves that target unchanged. Call methods on a window directly when more than one is open.
 
-| Group method | Arguments before extraProps |
-|---|---|
-| AddButton | flag, label, buttonText, callback, icon |
-| AddToggle, AddCheckbox, AddInput, AddColor, AddKeybind | flag, label, default, callback, icon |
-| AddDropdown, AddMulti, AddSegment | flag, label, default, options, callback, icon |
-| AddNumber, AddStepper | flag, label, default, min, max, step, callback, icon |
-| AddSlider, AddDual | flag, label, default, min, max, step, callback, unit, icon |
-| AddParagraph | flag, title, text, icon |
-| AddProgress | flag, label, default, min, max, icon |
-| AddStatus | flag, label, defaultText, icon |
-| AddRadio, AddCheckboxGroup | flag, label, default, options, callback |
+Use the table factories with explicit flags for stateful components. For autocomplete, list suggestions filter immediately. Function providers run after a 120 ms pause in typing. Direct `:GetSuggestions(query)` calls are independent of the editor.
 
 ```luau
 Group:CreateSlider({Flag = "brightness", Title = "Brightness", Default = 50, Min = 0, Max = 100, Step = 1, Unit = "%", Callback = function(value) print(value) end})
@@ -974,6 +969,8 @@ if not cm:HasConfig("Preview") then assert(cm:ImportConfigJson("Preview", raw)) 
 ## Themes
 
 ### Icons
+
+The asset and glyph catalogs are read-only. An existing icon keeps the representation chosen at creation. Updating a glyph changes its text, and updating an image uses a permitted image source. Create a new icon to change representation.
 
 `SubUI.Icons.list()` returns names. `SubUI.Icons.has(name)`, `.get(name)` and `.getGlyph(name)` inspect availability, assets and text fallbacks. `.create(icon, props?)` builds an icon. `Role` is sizing metadata and explicit Size takes precedence. Use `.setColor(instance, color)` and `.setIcon(instance, icon)` with the returned object.
 

@@ -122,6 +122,8 @@ local function valuesEqual(a: any, b: any): boolean
     return false
 end
 
+registry.valuesEqual = valuesEqual
+
 local function toColor3Safe(val: any): any
     if typeof(val) == "Color3" then
         return val
@@ -259,6 +261,30 @@ function registry:validate(spec: ControlSpec, val: any): any
     return val
 end
 
+-- Validate the whole set before publishing a claim. Identity protects a
+-- replacement owner from delayed disposal and rollback of the old one.
+function registry:claim(win, flags)
+    local claimed = {}
+    for _, flag in ipairs(flags) do
+        assert(typeof(flag) == "string" and flag ~= "" and flag ~= "*" and not claimed[flag]
+            and not self._controls[flag] and not win._entriesByFlag[flag] and not win._apiFlags[flag],
+            "Duplicate or invalid Flag: " .. tostring(flag))
+        claimed[flag] = { pending = self._pendingValues[flag] }
+    end
+    for flag, token in pairs(claimed) do win._apiFlags[flag] = token end
+    return claimed
+end
+
+function registry:release(win, claimed, rollback)
+    for flag, token in pairs(claimed) do
+        if win._apiFlags[flag] == token then
+            win._apiFlags[flag] = nil
+            self:unregister(flag)
+            if rollback then self._pendingValues[flag] = token.pending end
+        end
+    end
+end
+
 function registry:register(spec: ControlSpec)
     local flag = spec.flag
     if typeof(flag) ~= "string" or flag == "" then
@@ -271,19 +297,16 @@ function registry:register(spec: ControlSpec)
     if normalized.persist == nil then
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
     end
-    self._controls[flag] = normalized
-    if normalized.persist == false then self._pendingValues[flag] = nil end
-
-    if normalized.persist ~= false and self._pendingValues[flag] ~= nil then
-        local rawPending = self._pendingValues[flag]
-        self._pendingValues[flag] = nil
-        self._values[flag] = self:validate(normalized, rawPending)
-    elseif self._values[flag] == nil then
-        self._values[flag] = self:validate(normalized, normalized.default)
-    else
-        -- Re-validate existing value against updated spec (e.g., dropdown:Refresh)
-        self._values[flag] = self:validate(normalized, self._values[flag])
+    local candidate = self._values[flag]
+    if normalized.persist and self._pendingValues[flag] ~= nil then
+        candidate = self._pendingValues[flag]
+    elseif candidate == nil then
+        candidate = normalized.default
     end
+    local validated = cloneValue(self:validate(normalized, candidate))
+    self._controls[flag] = normalized
+    self._pendingValues[flag] = nil
+    self._values[flag] = validated
 
     if not self._signals[flag] then
         self._signals[flag] = signal.new()

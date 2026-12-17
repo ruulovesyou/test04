@@ -7,44 +7,6 @@ local componentDescriptor = require(script.utility.componentDescriptor)
 local themes = require(script.themes)
 local window = require(script.components.navigation.window)
 
-local SESSION_KEY = "__s_sg_v2_4a8e"
-
-local function isWritableTable(tbl: any): boolean
-    if typeof(tbl) ~= "table" then
-        return false
-    end
-    local okFrozen, frozen = pcall(function()
-        return typeof(table.isfrozen) == "function" and table.isfrozen(tbl)
-    end)
-    return not (okFrozen and frozen == true)
-end
-
-local function getSharedSessionEnv(): { [any]: any }?
-    local okGenv, genv = pcall(function()
-        local g = (getgenv :: any)
-        return if typeof(g) == "function" then g() else nil
-    end)
-    if okGenv and isWritableTable(genv) then
-        return genv
-    end
-    if isWritableTable(_G) then
-        return _G
-    end
-    return nil
-end
-
-local function killPreviousSession()
-    local env = getSharedSessionEnv()
-    if not env then return end
-    local prev = env[SESSION_KEY]
-    if typeof(prev) == "table" and typeof(prev.destroy) == "function" then
-        pcall(prev.destroy)
-    elseif typeof(prev) == "function" then
-        pcall(prev)
-    end
-    pcall(function() env[SESSION_KEY] = nil end)
-end
-
 -- Session ownership is managed per SingletonKey via security.prepareSlot / commitSlot in window.new.
 
 local SubUI: any
@@ -133,28 +95,6 @@ function SubUI:GetSecurityDiagnostics(win: any?): { [string]: any }
     return utility.Security.getDiagnostics(nil)
 end
 
-local _sessionHandle: { destroy: () -> () }? = nil
-
-local function registerSessionHandle()
-    local env = getSharedSessionEnv()
-    if not env then return end
-    if not _sessionHandle then
-        _sessionHandle = {
-            destroy = function()
-                SubUI:Destroy()
-            end,
-        }
-    end
-    env[SESSION_KEY] = _sessionHandle
-end
-
-local function clearSessionHandle()
-    local env = getSharedSessionEnv()
-    if env and _sessionHandle and env[SESSION_KEY] == _sessionHandle then
-        env[SESSION_KEY] = nil
-    end
-end
-
 function SubUI:Destroy()
     local failures = {}
     for i, win in ipairs(table.clone(self._windows)) do
@@ -165,7 +105,6 @@ function SubUI:Destroy()
             self:_unregisterWindow(win)
         end
     end
-    if #self._windows == 0 then clearSessionHandle() end
     return #failures == 0, failures
 end
 
@@ -185,9 +124,6 @@ function SubUI:_unregisterWindow(win: any)
     end
     if self._activeWindow == win then
         self._activeWindow = self._windows[#self._windows]
-    end
-    if #self._windows == 0 then
-        clearSessionHandle()
     end
 end
 

@@ -113,6 +113,22 @@ function instance.hex(hexStr: string): Color3
     return Color3.fromRGB(r, g, b)
 end
 
+-- Record only roots created by this renderer on this thread. An error
+-- must never remove siblings added by another component or a yielding task.
+local builds = setmetatable({}, {__mode = "k"})
+function instance.beginConstruction(parent)
+    local thread = coroutine.running()
+    local previous = builds[thread]
+    local roots = {}
+    builds[thread] = {parent = parent, roots = roots}
+    return function(success)
+        builds[thread] = previous
+        if not success then
+            for i = #roots, 1, -1 do pcall(function() roots[i]:Destroy() end) end
+        end
+    end
+end
+
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
     if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
@@ -143,6 +159,8 @@ function instance.create(className: string, props: { [string]: any }?, children:
     end
 
     if deferredParent then
+        local build = builds[coroutine.running()]
+        if build and build.parent == deferredParent then table.insert(build.roots, inst) end
         inst.Parent = deferredParent
     end
 

@@ -339,8 +339,35 @@ local function renderClone(self, container: Frame, kind: string, props: { [strin
 end
 
 function group:_buildLiveClone(container,kind,props)
-    local clone=renderClone(self,container,kind,props)
     local api=props._api
+    local desc = componentDescriptor.get(kind)
+    if desc and not api then
+        if typeof(desc.clone) ~= "function" then return nil end
+        local scope = self._window._scope:child("favorite:"..kind)
+        local ok, view = pcall(desc.clone, {
+            window=self._window, group=self, parent=container, scope=scope,
+            theme=self._window._themeBinder, registry=self._window._registry, role="favorite",
+        }, table.clone(props))
+        if not ok or typeof(view)~="table" or not view.root or not view.root:IsDescendantOf(container) then
+            scope:clean()
+            return nil
+        end
+        if view.destroy then scope:add(view.destroy) end
+        instance.own(view.root, function() scope:clean() end)
+        local flag = props.Flag or props.flag
+        if flag and view.update then
+            scope:add(self._window._registry:on(flag, function(value) pcall(view.update, value) end))
+            pcall(view.update, self._window._registry:get(flag))
+        end
+        return {_row=view.root}
+    end
+    local current = if api then table.clone(api.view) else props
+    if api then
+        for k,v in pairs(api.props) do
+            if k ~= "Callback" and k ~= "Mode" then current[k] = v end
+        end
+    end
+    local clone=renderClone(self,container,kind,current)
     if clone and api then
         api.mirrors[clone]=true
         clone._row.Visible=api.props.Visible
@@ -443,26 +470,37 @@ function group:CreateCustom(kind: string, props: { [string]: any }?)
     end
     local win = self._window
     local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
-    local handle = componentDescriptor.mountWithBoundary(desc, function(vs)
-        return {
-            window = win,
-            group = self,
-            parent = self._container,
-            scope = vs,
-            theme = win._themeBinder,
-            registry = win._registry,
-            role = "primary",
-            inputModality = win._inputModality,
-            focusNavigator = win._focusNavigator,
-        }
-    end, props or {}, scope)
-    if typeof(handle) == "table" then
-        if not handle.GetType then handle.GetType = function() return "Custom" end end
-        if not handle.Destroy and handle._root then
-            handle.Destroy = function() if handle._root and handle._root.Parent then handle._root:Destroy() end end
+    assert(not self._disposed, "Cannot add to destroyed layout")
+    local row
+    local ok, result = pcall(function()
+        row = instance.create("Frame", {
+            Name = "CustomRow", BackgroundTransparency = 1, Size = UDim2.new(1,0,0,0),
+            AutomaticSize = Enum.AutomaticSize.Y, Parent = self._container,
+        })
+        local function context(vs)
+            return {
+                window = win, group = self, parent = row, scope = vs, theme = win._themeBinder,
+                registry = win._registry, role = "primary", inputModality = win._inputModality,
+                focusNavigator = win._focusNavigator,
+            }
         end
+        local handle = componentDescriptor.mountWithBoundary(desc, context, props or {}, scope)
+        local p = handle._props
+        local label = p.Title or p.title or kind
+        if desc.searchText then
+            local valid, text = pcall(desc.searchText, p)
+            if valid and typeof(text) == "string" then label = text end
+        end
+        return self:_registerElement(handle, handle._flag, label, kind, p)
+    end)
+    if not ok then
+        scope:clean()
+        if row then row:Destroy() end
+        local onError = props and (props.OnError or props.onError)
+        if typeof(onError) == "function" then pcall(onError,{source="internal", message="Invalid component"}) end
+        error(result, 2)
     end
-    return handle
+    return result
 end
 
 function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): (number, string?)
@@ -471,7 +509,7 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
     local function collect(grp: any)
         for _, item in ipairs(grp._elements or {}) do
             local f = item.flag or item._flag
-            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
+            if f and item._resettable ~= false and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
                 if self._window._registry:getSpec(f) then
                     table.insert(flagsToReset, f)
                 end

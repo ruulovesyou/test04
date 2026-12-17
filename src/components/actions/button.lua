@@ -281,8 +281,10 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                         confirm = act.Confirm or act.confirm,
                         onClick = function()
                             local cb = act.Callback or act.onClick
-                            if typeof(cb) == "function" then
-                                pcall(cb)
+                            if typeof(cb) ~= "function" then return end
+                            if not pcall(cb) then
+                                window:_recordDiagnostic({flag=props.Flag, family="Button", mode="Split", error="Secondary action failed"})
+                                return
                             end
                             if props._api then props._api.emit("Clicked","User") end
                         end,

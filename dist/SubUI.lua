@@ -45,6 +45,8 @@ __getNode("src/api/factory")
 __modules["src/api/factory"] = function(script, require)
 local schemas = require(script.Parent.schemas)
 local handles = require(script.Parent.handle)
+local instance = require(script.Parent.Parent.utility.instance)
+local styles = require(script.Parent.Parent.utility.componentStyle)
 local factory = {}
 local variants = {
     Checkbox={Group="CheckboxGroup"}, Slider={Range="Dual"},
@@ -59,7 +61,10 @@ local function settingsFlags(p)
     if not items then return {p.Flag.."_mode", p.Flag.."_adj", p.Flag.."_extra"} end
     local flags={}
     for _, item in ipairs(items) do
-        table.insert(flags,item.Flag or item.flag or (p.Flag.."_"..tostring(item.Title or item.title or "opt")))
+        local flag = item.Flag or item.flag or (p.Flag.."_"..tostring(item.Title or item.title or "opt"))
+        table.insert(flags,flag)
+        local kind = string.lower(tostring(item.type or item.Type))
+        if kind=="color" or kind=="colorpicker" then table.insert(flags,flag.."__alpha") end
     end
     return flags
 end
@@ -109,16 +114,12 @@ function factory.install(group, extraRenderers: { [string]: any }?)
         end
         view.Flag=p.Flag
         local children=if p.Flag and (schemas.state[family] or family=="Button") then settingsFlags(p) else {}
-        local claimed={}
-        local function reserve(flag)
-            assert(typeof(flag)=="string" and flag~="" and flag~="*" and not claimed[flag]
-                and not reg:getSpec(flag) and not win._entriesByFlag[flag] and not win._apiFlags[flag],
-                "Duplicate or invalid Flag: "..tostring(flag))
-            claimed[flag]=true
+        if p.Flag then table.insert(children, p.Flag) end
+        if family=="ColorPicker" then
+            local opacity = styles.resolve(win, "colorpicker", view).opacity
+            if opacity ~= "none" and opacity ~= false then table.insert(children,p.Flag.."__alpha") end
         end
-        if p.Flag then reserve(p.Flag) end
-        for _,flag in ipairs(children) do reserve(flag) end
-        for flag in pairs(claimed) do win._apiFlags[flag]=true end
+        local claimed=reg:claim(win,children)
         -- Native registry subscribers paint each representation. Only the owner notifies clients.
         if schemas.state[family] then view.Callback=nil end
         local state=handles.state(win,p,family,view,claimed)
@@ -126,14 +127,18 @@ function factory.install(group, extraRenderers: { [string]: any }?)
         if family=="Button" or family=="ImageViewer" then
             view.Callback=function(...) state.action(...) end
         end
+        local finish=instance.beginConstruction(owner._container)
         local ok,result=pcall(function()
             local item=render(owner,view)
             return handles.attach(item,owner,state)
         end)
+        finish(ok)
         if not ok then
-            for flag in pairs(claimed) do win._apiFlags[flag]=nil reg:unregister(flag) end
+            if state.root then win._apiRows[state.root]=nil end
+            reg:release(win,claimed,true)
             error(result,2)
         end
+        for _, token in pairs(claimed) do token.pending=nil end
         return result
     end
     for family in pairs(schemas.modes) do
@@ -583,6 +588,9 @@ function handles.attach(item,owner,state)
         item[method]=function(self,value,...)
             assert(not state.dead,"Destroyed component")
             local result=original(self,value,...)
+            if key=="Zoom" then value=self:GetZoom()
+            elseif key=="Height" then value=self._panel.Size.Y.Offset
+            elseif key=="MaxLines" then value=self._maxLines end
             state.props[key]=copy(value)
             view[key]=copy(value)
             if key=="Title" and entry then entry.label=value end
@@ -622,11 +630,10 @@ function handles.attach(item,owner,state)
         if root.Parent then runtime.cancelTweensRecursive(root) end
         win._apiRows[root]=nil
         for id in pairs(state.claimed) do
-            win._apiFlags[id]=nil
             if win._entriesByFlag[id]==entry then win._entriesByFlag[id]=nil end
-            reg:unregister(id)
             win._pins[id]=nil
         end
+        reg:release(win,state.claimed)
         if entry then remove(win._controlEntries,entry) remove(win._recentSearches,entry) end
         remove(owner._elements,item)
         if family=="Section" then
@@ -709,6 +716,28 @@ local function validateOptions(family, mode, options)
     end
 end
 
+local function dimensions(family,p)
+    local function number(key,low,high,integer)
+        if p[key]==nil then return end
+        local n=tonumber(p[key])
+        assert(n and math.abs(n)<math.huge, key.." must be finite")
+        p[key]=math.clamp(if integer then math.floor(n) else n,low,high)
+    end
+    if family=="ImageViewer" then
+        number("Height",60,420)
+        number("MinZoom",0.5,math.huge)
+        number("MaxZoom",p.MinZoom or 1,math.huge)
+        if p.MinZoom and p.MinZoom>4 and not p.MaxZoom then p.MaxZoom=p.MinZoom end
+    elseif family=="Console" then
+        number("Height",48,math.huge)
+        number("MaxLines",10,math.huge,true)
+    elseif family=="TagInput" then
+        number("MaxTags",1,math.huge,true)
+    elseif family=="Progress" then
+        number("Steps",0,math.huge,true)
+    end
+end
+
 local function validate(family, mode, p, patch)
     for k,v in pairs(p) do
         if v == schemas.Clear then
@@ -786,6 +815,7 @@ function schemas.normalize(family, input)
             names[name]=true
         end
     end
+    dimensions(family,p)
     validate(family,mode,p,false)
     if p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
     return p
@@ -797,6 +827,7 @@ function schemas.patch(family, current, changes, allowed)
         assert(key~="Mode" and key~="Type" and key~="Flag" and key~="Family", key.." is immutable")
         assert(allowed[key], "Unsupported "..family.." patch: "..key)
     end
+    dimensions(family,delta)
     validate(family,current.Mode,delta,true)
     local nextProps = copy(current)
     for k,v in pairs(delta) do nextProps[k]=if v==schemas.Clear then nil else v end
@@ -1095,8 +1126,10 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                         confirm = act.Confirm or act.confirm,
                         onClick = function()
                             local cb = act.Callback or act.onClick
-                            if typeof(cb) == "function" then
-                                pcall(cb)
+                            if typeof(cb) ~= "function" then return end
+                            if not pcall(cb) then
+                                window:_recordDiagnostic({flag=props.Flag, family="Button", mode="Split", error="Secondary action failed"})
+                                return
                             end
                             if props._api then props._api.emit("Clicked","User") end
                         end,
@@ -1487,11 +1520,13 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:SetHeight(px: number)
+        assert(tonumber(px) and math.abs(tonumber(px))<math.huge, "Invalid Height")
         local h = math.max(48, math.round(tonumber(px) or 120))
         panel.Size = UDim2.new(1, 0, 0, h)
     end
 
     function self:SetMaxLines(limit: number)
+        assert(tonumber(limit) and math.abs(tonumber(limit))<math.huge, "Invalid MaxLines")
         local cap = math.max(10, math.floor(tonumber(limit) or 200))
         if cap == ringCap then return end
         local count = math.min(ringCount, cap)
@@ -1540,12 +1575,14 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     local tb = window._themeBinder
     local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
-    local steps = math.floor(tonumber(props.Steps or props.steps) or 0)
+    local rawSteps = tonumber(props.Steps or props.steps) or 0
+    local totalSteps = if math.abs(rawSteps) < math.huge then math.max(0, math.floor(rawSteps)) else 0
+    local steps = math.min(128, totalSteps)
     local rangeTbl = props.Range or props.range
     local min = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[1]) then tonumber(rangeTbl[1]) :: number else (tonumber(props.Min or props.min) or 0)
     local max = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[2]) then tonumber(rangeTbl[2]) :: number
         elseif tonumber(props.Max or props.max) then tonumber(props.Max or props.max) :: number
-        elseif steps >= 2 then steps
+        elseif steps >= 2 then totalSteps
         else 100
     if min > max then min, max = max, min end
     local defaultVal = if props.Value ~= nil then props.Value elseif props.value ~= nil then props.value elseif props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
@@ -1645,14 +1682,15 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     local stepBars: { Frame } = {}
     if steps >= 2 then
         rail.BackgroundTransparency = 1
-        instance.list(rail, {
+        local gap = if steps > 32 then 0 else 3
+        local layout = instance.list(rail, {
             FillDirection = Enum.FillDirection.Horizontal,
-            Padding = UDim.new(0, 3),
+            Padding = UDim.new(0, gap),
         })
         for i = 1, steps do
             local seg = instance.create("Frame", {
                 Name = "Step_" .. i,
-                Size = UDim2.new(1 / steps, -3, 1, 0),
+                Size = UDim2.new(1 / steps, -gap, 1, 0),
                 BackgroundColor3 = tb:get("rail"),
                 BorderSizePixel = 0,
                 LayoutOrder = i,
@@ -1661,6 +1699,17 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
             instance.corner(seg, 3)
             stepBars[i] = seg
         end
+        local function fitGaps()
+            local width = rail.AbsoluteSize.X
+            if width <= 0 then return end
+            local nextGap = math.clamp(math.floor(width / steps) - 1, 0, 3)
+            if nextGap == gap then return end
+            gap = nextGap
+            layout.Padding = UDim.new(0, gap)
+            for _, bar in ipairs(stepBars) do bar.Size = UDim2.new(1 / steps, -gap, 1, 0) end
+        end
+        rail:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitGaps)
+        fitGaps()
     end
 
     local self = setmetatable({
@@ -1760,7 +1809,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         elseif self._indeterminate then
             return ""
         elseif self._steps >= 2 then
-            return tostring(math.round(val)) .. "/" .. tostring(self._steps)
+            return tostring(math.round(val)) .. "/" .. tostring(totalSteps)
         end
         return tostring(math.round(pct * 100)) .. "%"
     end
@@ -2213,6 +2262,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         _isPlaceholder = not okAsset,
     }, imageViewer)
     function self:SetZoom(z: number)
+        assert(typeof(z)=="number" and math.abs(z)<math.huge, "Invalid Zoom")
         if zoom==math.clamp(z,minZoom,maxZoom) then return end
         zoom = math.clamp(z, minZoom, maxZoom)
         runtime.tween(img, runtime.Presets.Component, {Size = UDim2.fromScale(zoom, zoom)}, win._animations)
@@ -2590,7 +2640,8 @@ __getNode("src/components/display/reviewTools")
 __modules["src/components/display/reviewTools"] = function(script, require)
 -- Read-only views over registry snapshots, using the standard text and button surfaces.
 local instance = require(script.Parent.Parent.Parent.utility.instance)
-local copyValue = require(script.Parent.Parent.Parent.utility.registry).copyValue
+local registry = require(script.Parent.Parent.Parent.utility.registry)
+local copyValue = registry.copyValue
 local review = {}
 
 local function sensitive(win, key)
@@ -2621,9 +2672,16 @@ local function view(group, p, title, typeName)
     return ui
 end
 
+local function dependencies(flags)
+    assert(typeof(flags)=="table" and #flags>0,"Expected non-empty Flags")
+    for _, flag in ipairs(flags) do assert(typeof(flag)=="string" and flag~="", "Invalid flag") end
+    return table.clone(flags)
+end
+
 function review.livePreview(group, p)
+    local flags = dependencies(p.Flags)
     local ui = view(group, p, "Preview", "LivePreview")
-    local win, flags = group._window, p.Flags or {}
+    local win = group._window
     local current
     function ui:Get() return current end
     local function update()
@@ -2631,7 +2689,13 @@ function review.livePreview(group, p)
         for _, flag in ipairs(flags) do
             if not sensitive(win, flag) then values[flag] = win:Get(flag) end
         end
-        current = if p.Format then tostring(p.Format(values)) else describe(values)
+        if p.Format then
+            local ok, text = pcall(function() return tostring(p.Format(values)) end)
+            current = if ok then text else "Preview unavailable"
+            if not ok then win:_recordDiagnostic({family="LivePreview", mode="Format", error="Formatter failed"}) end
+        else
+            current = describe(values)
+        end
         ui:Display(current)
     end
     instance.own(ui._row, win:Subscribe(flags, update))
@@ -2640,6 +2704,7 @@ function review.livePreview(group, p)
 end
 
 function review.historyPanel(group, p)
+    local flags = dependencies(p.Flags)
     local ui = view(group, p, "History", "HistoryPanel")
     local items = {}
     function ui:Get() return table.clone(items) end
@@ -2648,7 +2713,7 @@ function review.historyPanel(group, p)
         ui:Display("No changes yet")
     end
     ui:Clear()
-    instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
+    instance.own(ui._row, group._window:Subscribe(flags, function(values, changed)
         for _, flag in ipairs(changed) do
             if sensitive(group._window, flag) then continue end
             table.insert(items, 1, flag .. " → " .. describe(values[flag]))
@@ -2664,6 +2729,7 @@ function review.diffViewer(group, p)
     local changes = {}
     function ui:Get() return copyValue(changes) end
     function ui:Set(before, after)
+        before, after = copyValue(before), copyValue(after)
         local keys, lines = {}, {}
         for key in pairs(before) do table.insert(keys, key) end
         for key in pairs(after) do if before[key] == nil then table.insert(keys, key) end end
@@ -2671,8 +2737,8 @@ function review.diffViewer(group, p)
         table.clear(changes)
         for _, key in ipairs(keys) do
             if sensitive(group._window, key) then continue end
-            local a, b = describe(before[key]), describe(after[key])
-            if a ~= b then
+            if not registry.valuesEqual(before[key], after[key]) then
+                local a, b = describe(before[key]), describe(after[key])
                 table.insert(changes, {Flag = key, Before = copyValue(before[key]), After = copyValue(after[key])})
                 table.insert(lines, key .. "  " .. a .. " → " .. b)
             end
@@ -6130,9 +6196,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             setAlphaInternal(tonumber(val) or defaultAlpha, false)
             syncingAlphaReg = false
         end))
-        instance.own(row, function()
-            registry:unregister(alphaFlag)
-        end)
+        if not props._api and not props._mirror and not parentGroup._isSettingsPopup then
+            instance.own(row, function() registry:unregister(alphaFlag) end)
+        end
     end
 
     swatch.MouseButton1Click:Connect(function()
@@ -8754,8 +8820,35 @@ local function renderClone(self, container: Frame, kind: string, props: { [strin
 end
 
 function group:_buildLiveClone(container,kind,props)
-    local clone=renderClone(self,container,kind,props)
     local api=props._api
+    local desc = componentDescriptor.get(kind)
+    if desc and not api then
+        if typeof(desc.clone) ~= "function" then return nil end
+        local scope = self._window._scope:child("favorite:"..kind)
+        local ok, view = pcall(desc.clone, {
+            window=self._window, group=self, parent=container, scope=scope,
+            theme=self._window._themeBinder, registry=self._window._registry, role="favorite",
+        }, table.clone(props))
+        if not ok or typeof(view)~="table" or not view.root or not view.root:IsDescendantOf(container) then
+            scope:clean()
+            return nil
+        end
+        if view.destroy then scope:add(view.destroy) end
+        instance.own(view.root, function() scope:clean() end)
+        local flag = props.Flag or props.flag
+        if flag and view.update then
+            scope:add(self._window._registry:on(flag, function(value) pcall(view.update, value) end))
+            pcall(view.update, self._window._registry:get(flag))
+        end
+        return {_row=view.root}
+    end
+    local current = if api then table.clone(api.view) else props
+    if api then
+        for k,v in pairs(api.props) do
+            if k ~= "Callback" and k ~= "Mode" then current[k] = v end
+        end
+    end
+    local clone=renderClone(self,container,kind,current)
     if clone and api then
         api.mirrors[clone]=true
         clone._row.Visible=api.props.Visible
@@ -8858,26 +8951,37 @@ function group:CreateCustom(kind: string, props: { [string]: any }?)
     end
     local win = self._window
     local scope = if win and win._scope and win._scope.child then win._scope:child("custom:" .. kind) else lifecycle.new(nil, "custom:" .. kind)
-    local handle = componentDescriptor.mountWithBoundary(desc, function(vs)
-        return {
-            window = win,
-            group = self,
-            parent = self._container,
-            scope = vs,
-            theme = win._themeBinder,
-            registry = win._registry,
-            role = "primary",
-            inputModality = win._inputModality,
-            focusNavigator = win._focusNavigator,
-        }
-    end, props or {}, scope)
-    if typeof(handle) == "table" then
-        if not handle.GetType then handle.GetType = function() return "Custom" end end
-        if not handle.Destroy and handle._root then
-            handle.Destroy = function() if handle._root and handle._root.Parent then handle._root:Destroy() end end
+    assert(not self._disposed, "Cannot add to destroyed layout")
+    local row
+    local ok, result = pcall(function()
+        row = instance.create("Frame", {
+            Name = "CustomRow", BackgroundTransparency = 1, Size = UDim2.new(1,0,0,0),
+            AutomaticSize = Enum.AutomaticSize.Y, Parent = self._container,
+        })
+        local function context(vs)
+            return {
+                window = win, group = self, parent = row, scope = vs, theme = win._themeBinder,
+                registry = win._registry, role = "primary", inputModality = win._inputModality,
+                focusNavigator = win._focusNavigator,
+            }
         end
+        local handle = componentDescriptor.mountWithBoundary(desc, context, props or {}, scope)
+        local p = handle._props
+        local label = p.Title or p.title or kind
+        if desc.searchText then
+            local valid, text = pcall(desc.searchText, p)
+            if valid and typeof(text) == "string" then label = text end
+        end
+        return self:_registerElement(handle, handle._flag, label, kind, p)
+    end)
+    if not ok then
+        scope:clean()
+        if row then row:Destroy() end
+        local onError = props and (props.OnError or props.onError)
+        if typeof(onError) == "function" then pcall(onError,{source="internal", message="Invalid component"}) end
+        error(result, 2)
     end
-    return handle
+    return result
 end
 
 function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?, ConfirmText: string? }?): (number, string?)
@@ -8886,7 +8990,7 @@ function group:ResetControls(opts: { IncludeNested: boolean?, Confirm: boolean?,
     local function collect(grp: any)
         for _, item in ipairs(grp._elements or {}) do
             local f = item.flag or item._flag
-            if f and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
+            if f and item._resettable ~= false and not DISPLAY_TRANSIENT_KINDS[item.kind or item._kind or ""] then
                 if self._window._registry:getSpec(f) then
                     table.insert(flagsToReset, f)
                 end
@@ -16509,12 +16613,13 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
     for _, item in ipairs(subItems) do
         local subFlag = item.Flag or item.flag or (parentFlag .. "_" .. tostring(item.Title or item.title or "opt"))
         local kind = string.lower(tostring(item.type or item.Type or "toggle"))
-        if kind == "segmented" or kind == "dropdown" then
+        local default = if item.default ~= nil then item.default else item.Default
+        if kind == "segmented" or kind == "dropdown" or kind == "multi" then
             local opts = item.options or item.Options or { "Standard", "Fast" }
             registry:register({
                 flag = subFlag,
-                type = "select",
-                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
+                type = if kind == "multi" then "multi" else "select",
+                default = if default ~= nil then default elseif kind == "multi" then {} else opts[1],
                 options = opts,
                 persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
@@ -16554,7 +16659,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
             registry:register({
                 flag = subFlag,
                 type = if kind == "toggle" then "toggle" else "check",
-                default = (item.default == true or item.Default == true),
+                default = default == true,
                 persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         end
@@ -16661,7 +16766,8 @@ function componentSettings.open(
                 Flag = subFlag,
                 Title = item.Title or item.title or "Setting",
                 Default = if item.default ~= nil then item.default else item.Default,
-                Options = item.options or item.Options,
+                Options = item.options or item.Options or (if kind == "multi" or kind == "dropdown" or kind == "segmented" then {"Standard", "Fast"} else nil),
+                Persist = if item.Persist ~= nil then item.Persist else item.persist,
                 Min = item.min or item.Min,
                 Max = item.max or item.Max,
                 Step = item.step or item.Step,
@@ -18872,44 +18978,6 @@ local componentDescriptor = require(script.utility.componentDescriptor)
 local themes = require(script.themes)
 local window = require(script.components.navigation.window)
 
-local SESSION_KEY = "__s_sg_v2_4a8e"
-
-local function isWritableTable(tbl: any): boolean
-    if typeof(tbl) ~= "table" then
-        return false
-    end
-    local okFrozen, frozen = pcall(function()
-        return typeof(table.isfrozen) == "function" and table.isfrozen(tbl)
-    end)
-    return not (okFrozen and frozen == true)
-end
-
-local function getSharedSessionEnv(): { [any]: any }?
-    local okGenv, genv = pcall(function()
-        local g = (getgenv :: any)
-        return if typeof(g) == "function" then g() else nil
-    end)
-    if okGenv and isWritableTable(genv) then
-        return genv
-    end
-    if isWritableTable(_G) then
-        return _G
-    end
-    return nil
-end
-
-local function killPreviousSession()
-    local env = getSharedSessionEnv()
-    if not env then return end
-    local prev = env[SESSION_KEY]
-    if typeof(prev) == "table" and typeof(prev.destroy) == "function" then
-        pcall(prev.destroy)
-    elseif typeof(prev) == "function" then
-        pcall(prev)
-    end
-    pcall(function() env[SESSION_KEY] = nil end)
-end
-
 -- Session ownership is managed per SingletonKey via security.prepareSlot / commitSlot in window.new.
 
 local SubUI: any
@@ -18998,28 +19066,6 @@ function SubUI:GetSecurityDiagnostics(win: any?): { [string]: any }
     return utility.Security.getDiagnostics(nil)
 end
 
-local _sessionHandle: { destroy: () -> () }? = nil
-
-local function registerSessionHandle()
-    local env = getSharedSessionEnv()
-    if not env then return end
-    if not _sessionHandle then
-        _sessionHandle = {
-            destroy = function()
-                SubUI:Destroy()
-            end,
-        }
-    end
-    env[SESSION_KEY] = _sessionHandle
-end
-
-local function clearSessionHandle()
-    local env = getSharedSessionEnv()
-    if env and _sessionHandle and env[SESSION_KEY] == _sessionHandle then
-        env[SESSION_KEY] = nil
-    end
-end
-
 function SubUI:Destroy()
     local failures = {}
     for i, win in ipairs(table.clone(self._windows)) do
@@ -19030,7 +19076,6 @@ function SubUI:Destroy()
             self:_unregisterWindow(win)
         end
     end
-    if #self._windows == 0 then clearSessionHandle() end
     return #failures == 0, failures
 end
 
@@ -19050,9 +19095,6 @@ function SubUI:_unregisterWindow(win: any)
     end
     if self._activeWindow == win then
         self._activeWindow = self._windows[#self._windows]
-    end
-    if #self._windows == 0 then
-        clearSessionHandle()
     end
 end
 
@@ -19626,207 +19668,156 @@ function componentDescriptor.mountWithBoundary(
     rawProps: { [string]: any },
     logicalScope: any
 ): { [string]: any }
-    local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps or {})
+    local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps)
+    assert(typeof(props) == "table", "invalid_custom_properties")
+    local context = ctxFactory(logicalScope)
+    local row, win, reg = context.parent, context.window, context.registry
     local onError = props.OnError or props.onError
-    local lazy = props.Lazy == true or props.lazy == true
-    local flag = nil :: string?
-
+    local function report(source, reason)
+        if typeof(onError) == "function" then pcall(onError, {source=source, message=tostring(reason)}) end
+    end
     local spec = if desc.flagSpec then desc.flagSpec(props) else nil
-    local reg = nil :: any
-    local placeholderCtx = ctxFactory(logicalScope)
-    reg = placeholderCtx.registry
-
-    if spec and reg and typeof(reg.register) == "function" then
-        flag = spec.flag or props.Flag or props.flag
+    local flag = nil
+    local committed = false
+    if spec then
+        spec = table.clone(spec)
+        flag = assert(spec.flag or props.Flag or props.flag, "custom_flag_required")
         spec.flag = flag
+        local claims = reg:claim(win, {flag})
+        logicalScope:add(function() reg:release(win, claims, not committed) end)
         reg:register(spec)
-        logicalScope:add(function() reg:unregister(flag) end)
+        reg:getSpec(flag).apiOwner = claims[flag]
+        claims[flag].pending = nil
     end
-
-    local state = "Unmounted" -- "Unmounted" | "Mounted" | "Recovering" | "Failed"
-    local autoRecoveries = 0
-    local currentViewScope: any = nil
-    local currentView: MountedView? = nil
-    local placeholderInst: GuiObject? = nil
-    local destroyed = false
-
-    local function reportError(source: "internal" | "callback", msg: string)
-        if typeof(onError) == "function" then
-            pcall(onError, { source = source, message = tostring(msg) })
+    local state, retried, destroyed = "Unmounted", false, false
+    local view, viewScope, watches
+    local function unmount()
+        local old, scope = view, viewScope
+        view, viewScope = nil, nil
+        if old and old.destroy then pcall(old.destroy) end
+        if scope then scope:clean() end
+    end
+    local function update(value)
+        if not destroyed and view and view.update then
+            local ok, err = pcall(view.update, value)
+            if not ok then report("internal", err) end
         end
     end
+    if flag then logicalScope:add(reg:on(flag, update)) end
 
-    local function updateView(value)
-        if currentView and currentView.update then
-            local ok, err = pcall(currentView.update, value)
-            if not ok then reportError("internal", tostring(err)) end
-        end
-    end
-    if flag then logicalScope:add(reg:on(flag, updateView)) end
-
-    local function clearPlaceholder()
-        if placeholderInst then
-            pcall(function() placeholderInst:Destroy() end)
-            placeholderInst = nil
-        end
-    end
-
-    local function unmountView()
-        if currentView and typeof(currentView.destroy) == "function" then
-            pcall(currentView.destroy)
-        end
-        currentView = nil
-        if currentViewScope and typeof(currentViewScope.clean) == "function" then
-            currentViewScope:clean()
-        end
-        currentViewScope = nil
-    end
-
-    local mountNow: () -> boolean
-
-    local function showFailurePlaceholder(msg: string)
-        clearPlaceholder()
-        local ctx = ctxFactory(logicalScope)
-        placeholderInst = buildErrorPlaceholder(
-            ctx.parent,
-            ctx.theme,
-            "Component unavailable (" .. tostring(desc.kind) .. ")",
-            true,
-            function()
-                if not destroyed then
-                    mountNow()
-                end
+    local function mountNow(): boolean
+        if destroyed or state == "Mounting" then return false end
+        if state == "Mounted" then return true end
+        state = "Mounting"
+        if watches then watches:clean(); watches = nil end
+        unmount()
+        local scope = logicalScope:child("view:" .. desc.kind)
+        viewScope = scope
+        local ok, err = pcall(function()
+            local ctx = ctxFactory(scope)
+            local result = desc.mount(ctx, props)
+            assert(typeof(result) == "table" and result.root and result.root:IsA("GuiObject")
+                and result.root:IsDescendantOf(row), "invalid_custom_view")
+            if destroyed then
+                if result.destroy then pcall(result.destroy) end
+                result.root:Destroy()
+                return
             end
-        )
-        if currentViewScope then
-            currentViewScope:track("instance", placeholderInst)
-        end
-    end
-
-    mountNow = function(): boolean
-        if destroyed then
-            return false
-        end
-        if state == "Mounted" and currentView ~= nil then
-            return true
-        end
-        clearPlaceholder()
-        unmountView()
-
-        currentViewScope = logicalScope:child("view:" .. desc.kind)
-        local ctx = ctxFactory(currentViewScope)
-        local ok, viewOrErr = pcall(function()
-            return desc.mount(ctx, props)
+            view = result
+            scope:track("instance", result.root)
+            if ctx.focusNavigator and result.focusables and ctx.focusNavigator.RegisterGroup then
+                ctx.focusNavigator:RegisterGroup(scope, result.focusables)
+            end
         end)
-
-        if ok and typeof(viewOrErr) == "table" and (viewOrErr :: any).root then
-            currentView = viewOrErr :: MountedView
-            if currentView.root then
-                currentViewScope:track("instance", currentView.root)
-            end
+        if destroyed then return false end
+        if ok then
             state = "Mounted"
-            if flag then updateView(reg:get(flag)) end
-            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.RegisterGroup) == "function" then
-                ctx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
-            end
+            if flag then update(reg:get(flag)) end
             return true
         end
-
-        local errMsg = tostring(viewOrErr)
-        reportError("internal", errMsg)
-        unmountView()
-
-        if autoRecoveries < 1 then
-            autoRecoveries += 1
-            state = "Recovering"
-            currentViewScope = logicalScope:child("view:" .. desc.kind .. ":recover")
-            local rCtx = ctxFactory(currentViewScope)
-            local ok2, view2 = pcall(function()
-                return desc.mount(rCtx, props)
-            end)
-            if ok2 and typeof(view2) == "table" and (view2 :: any).root then
-                currentView = view2 :: MountedView
-                if currentView.root then
-                    currentViewScope:track("instance", currentView.root)
-                end
-                state = "Mounted"
-                if flag then updateView(reg:get(flag)) end
-                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.RegisterGroup) == "function" then
-                    rCtx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
-                end
-                return true
-            end
-            unmountView()
+        report("internal", err)
+        unmount()
+        if destroyed then return false end
+        -- Only this descriptor renders under its row. Remove any nodes left by a throwing mount.
+        for _, node in ipairs(row:GetChildren()) do node:Destroy() end
+        if not retried then
+            retried, state = true, "Recovering"
+            return mountNow()
         end
-
         state = "Failed"
-        currentViewScope = logicalScope:child("view:" .. desc.kind .. ":failed")
-        showFailurePlaceholder(errMsg)
+        viewScope = logicalScope:child("placeholder:" .. desc.kind)
+        viewScope:track("instance", buildErrorPlaceholder(row, context.theme,
+            "Component unavailable (" .. desc.kind .. ")", true, mountNow))
         return false
     end
 
-    if not lazy then
-        mountNow()
-    end
-
-    local handle: { [string]: any } = {
-        _kind = desc.kind,
-        _flag = flag,
-        _props = props,
-        _isLazy = lazy,
+    local lazy = props.Lazy == true or props.lazy == true
+    local handle = {
+        _kind = desc.kind, _row = row, _flag = flag, _props = props, _isLazy = lazy,
+        _resettable = desc.resettable == true, _ensureMounted = mountNow,
         _getState = function() return state end,
-        _ensureMounted = mountNow,
-        _reportCallbackError = function(msg: string)
-            reportError("callback", msg)
-        end,
+        _reportCallbackError = function(msg) report("callback", msg) end,
     }
-
-    function handle:Set(val: any)
-        if flag and reg then
-            reg:set(flag, val)
-        elseif currentView and currentView.update then
-            currentView.update(val)
+    function handle:GetType() return "Custom" end
+    function handle:Set(value)
+        assert(not destroyed, "Destroyed component")
+        if flag then
+            local ok, reason = pcall(reg.set, reg, flag, value)
+            if not ok then report("internal", reason) end
+        else
+            update(value)
         end
     end
-
-    function handle:Get(): any
-        if flag and reg then
-            return reg:get(flag)
-        end
+    function handle:Get()
+        if flag and not destroyed then return reg:get(flag) end
         return nil
     end
-
-    function handle:OnChanged(fn: (val: any, old: any, meta: any?) -> ())
-        if flag and reg then
-            return logicalScope:add(reg:on(flag, fn))
-        end
+    function handle:OnChanged(fn)
+        if flag and not destroyed then return logicalScope:add(reg:on(flag, fn)) end
         return function() end
     end
-
-    function handle:SetVisible(vis: boolean)
-        if not currentView and vis then
-            mountNow()
+    local function activate()
+        if destroyed or state ~= "Unmounted" then return end
+        local node = row
+        while node do
+            if node:IsA("GuiObject") and not node.Visible then return end
+            if node:IsA("ScreenGui") and node.Enabled == false then return end
+            node = node.Parent
         end
-        if currentView and currentView.root then
-            currentView.root.Visible = vis == true
-        end
+        mountNow()
     end
-
+    function handle:SetVisible(visible)
+        if destroyed then return end
+        row.Visible = visible == true
+        if visible then activate() end
+    end
+    local function dispose()
+        if destroyed then return end
+        destroyed, state = true, "Destroyed"
+        unmount()
+        logicalScope:clean()
+    end
     function handle:Destroy()
-        if destroyed then
-            return
-        end
-        destroyed = true
-        clearPlaceholder()
-        unmountView()
-        if logicalScope and typeof(logicalScope.clean) == "function" then
-            logicalScope:clean()
-        end
+        if destroyed then return end
+        dispose()
+        row:Destroy()
     end
-
-    if placeholderCtx.parent and placeholderCtx.parent.Destroying then
-        logicalScope:add(placeholderCtx.parent.Destroying:Connect(function() handle:Destroy() end))
+    logicalScope:add(row.Destroying:Connect(dispose))
+    logicalScope:add(dispose)
+    row.Visible = props.Visible ~= false and props.visible ~= false
+    if lazy then
+        watches = logicalScope:child("visibility")
+        local node = row
+        while node do
+            local key = if node:IsA("GuiObject") then "Visible" elseif node:IsA("ScreenGui") then "Enabled" else nil
+            if key then watches:connect(node:GetPropertyChangedSignal(key), activate) end
+            node = node.Parent
+        end
+        activate()
+    else
+        mountNow()
     end
+    committed = true
     return handle
 end
 
@@ -25431,8 +25422,8 @@ function icons._render(role: string?, icon: (string | number)?, props: { [string
     rendered.Size = UDim2.fromOffset(slotSize, slotSize)
     return icons.create(icon, rendered)
 end
-icons.assets = assets
-icons.glyphs = glyphs
+icons.assets = table.freeze(assets)
+icons.glyphs = table.freeze(glyphs)
 
 local function isLocalAssetInput(icon: (string | number)?): boolean
     if typeof(icon) ~= "string" or icon == "" then
@@ -25992,6 +25983,22 @@ function instance.hex(hexStr: string): Color3
     return Color3.fromRGB(r, g, b)
 end
 
+-- Record only roots created by this renderer on this thread. An error
+-- must never remove siblings added by another component or a yielding task.
+local builds = setmetatable({}, {__mode = "k"})
+function instance.beginConstruction(parent)
+    local thread = coroutine.running()
+    local previous = builds[thread]
+    local roots = {}
+    builds[thread] = {parent = parent, roots = roots}
+    return function(success)
+        builds[thread] = previous
+        if not success then
+            for i = #roots, 1, -1 do pcall(function() roots[i]:Destroy() end) end
+        end
+    end
+end
+
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
     if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
@@ -26022,6 +26029,8 @@ function instance.create(className: string, props: { [string]: any }?, children:
     end
 
     if deferredParent then
+        local build = builds[coroutine.running()]
+        if build and build.parent == deferredParent then table.insert(build.roots, inst) end
         inst.Parent = deferredParent
     end
 
@@ -28713,6 +28722,8 @@ local function valuesEqual(a: any, b: any): boolean
     return false
 end
 
+registry.valuesEqual = valuesEqual
+
 local function toColor3Safe(val: any): any
     if typeof(val) == "Color3" then
         return val
@@ -28850,6 +28861,30 @@ function registry:validate(spec: ControlSpec, val: any): any
     return val
 end
 
+-- Validate the whole set before publishing a claim. Identity protects a
+-- replacement owner from delayed disposal and rollback of the old one.
+function registry:claim(win, flags)
+    local claimed = {}
+    for _, flag in ipairs(flags) do
+        assert(typeof(flag) == "string" and flag ~= "" and flag ~= "*" and not claimed[flag]
+            and not self._controls[flag] and not win._entriesByFlag[flag] and not win._apiFlags[flag],
+            "Duplicate or invalid Flag: " .. tostring(flag))
+        claimed[flag] = { pending = self._pendingValues[flag] }
+    end
+    for flag, token in pairs(claimed) do win._apiFlags[flag] = token end
+    return claimed
+end
+
+function registry:release(win, claimed, rollback)
+    for flag, token in pairs(claimed) do
+        if win._apiFlags[flag] == token then
+            win._apiFlags[flag] = nil
+            self:unregister(flag)
+            if rollback then self._pendingValues[flag] = token.pending end
+        end
+    end
+end
+
 function registry:register(spec: ControlSpec)
     local flag = spec.flag
     if typeof(flag) ~= "string" or flag == "" then
@@ -28862,19 +28897,16 @@ function registry:register(spec: ControlSpec)
     if normalized.persist == nil then
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
     end
-    self._controls[flag] = normalized
-    if normalized.persist == false then self._pendingValues[flag] = nil end
-
-    if normalized.persist ~= false and self._pendingValues[flag] ~= nil then
-        local rawPending = self._pendingValues[flag]
-        self._pendingValues[flag] = nil
-        self._values[flag] = self:validate(normalized, rawPending)
-    elseif self._values[flag] == nil then
-        self._values[flag] = self:validate(normalized, normalized.default)
-    else
-        -- Re-validate existing value against updated spec (e.g., dropdown:Refresh)
-        self._values[flag] = self:validate(normalized, self._values[flag])
+    local candidate = self._values[flag]
+    if normalized.persist and self._pendingValues[flag] ~= nil then
+        candidate = self._pendingValues[flag]
+    elseif candidate == nil then
+        candidate = normalized.default
     end
+    local validated = cloneValue(self:validate(normalized, candidate))
+    self._controls[flag] = normalized
+    self._pendingValues[flag] = nil
+    self._values[flag] = validated
 
     if not self._signals[flag] then
         self._signals[flag] = signal.new()

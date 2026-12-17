@@ -9,15 +9,15 @@ local function assertEq(a, b, msg)
     end
 end
 
-assertEq(SubUI.Version, "20.2", "Version bumped to 20.2")
+assertEq(SubUI.Version, "20.3", "Version bumped to 20.3")
 
 local win = SubUI:CreateWindow({ Name = "V20 P8 Test", Theme = "Obsidian" })
 local tab = win:CreateTab("Dev")
 local grp = tab:CreateGroup("SDK")
 
--- 1. Gen2 Add* shorthands (#37)
-local r = grp:AddRadio("p8_r", "Radio", "a", { "a", "b" })
-assertEq(r:Get(), "a", "AddRadio works")
+-- 1. V2 radio selection (#37)
+local r = grp:CreateSelection({Mode="Radio", Flag="p8_r", Title="Radio", Default="a", Options={ "a", "b" }})
+assertEq(r:Get(), "a", "CreateSelection works")
 
 -- 2. Component SDK (#38)
 local okReg = SubUI:RegisterComponent({
@@ -69,8 +69,8 @@ for i = 1, 20 do
     local w = SubUI:CreateWindow({ Name = "V20Active " .. i, Theme = "Obsidian" })
     local t = w:CreateTab("Work")
     local g = t:CreateGroup({ Name = "G", PanelId = "p_" .. i })
-    g:CreateRadioGroup({ Flag = "r_" .. i, Options = { "a", "b" }, Default = "a" })
-    g:CreateCheckboxGroup({ Flag = "c_" .. i, Options = { "x", "y" }, Default = { "x" } })
+    g:CreateSelection({Mode="Radio", Flag = "r_" .. i, Options = { "a", "b" }, Default = "a" })
+    g:CreateCheckbox({Mode="Group", Flag = "c_" .. i, Options = { "x", "y" }, Default = { "x" } })
     w:Transaction(function(tx) tx:Set("r_" .. i, "b") end)
     local p = g:Detach()
     w:DockPanel(p, "Right", 240)

@@ -10,11 +10,11 @@ local function probe(name, test)
 end
 probe("window options and category",function(w)
     assert(not w._animations)
-    assert(w:CreateSection({Title="Reader"}):CreateTab("Page"))
+    assert(w:CreateCategory({Title="Reader"}):CreateTab("Page"))
 end)
-probe("independent inferred flags",function(w,g)
-    local one = g:CreateToggle({Title="First"})
-    local two = g:CreateToggle({Title="Second"})
+probe("independent manual flags",function(w,g)
+    local one = g:CreateToggle({Title="First",Flag="first"})
+    local two = g:CreateToggle({Title="Second",Flag="second"})
     one:Set(true)
     assert(not two:Get())
     one:Remove()
@@ -26,9 +26,9 @@ probe("callback silence",function(w,g)
     local list = {
         {g:CreateToggle({Flag="t",Callback=cb}),true},
         {g:CreateCheckbox({Flag="c",Callback=cb}),true},
-        {g:CreateSegmented({Flag="s",Options={"a","b"},Callback=cb}),"b"},
+        {g:CreateSelection({Mode="Segmented",Flag="s",Options={"a","b"},Callback=cb}),"b"},
         {g:CreateSlider({Flag="v",Callback=cb}),5},
-        {g:CreateDual({Flag="d",Callback=cb}),{3,15}},
+        {g:CreateSlider({Mode="Range",Flag="d",Callback=cb}),{3,15}},
         {g:CreateInput({Flag="i",Callback=cb}),"hello"},
         {g:CreateDropdown({Flag="o",Options={"a","b"},Callback=cb}),"b"},
         {g:CreateKeybind({Flag="k",Callback=cb}),"F7"},
@@ -45,7 +45,7 @@ probe("dynamic progress range and status",function(w,g)
     assert(g:CreateStatus({Text="Ready",Active=true}):Get()=="Ready")
 end)
 probe("option binding ownership",function(w,g)
-    local r=g:CreateRadioGroup({Flag="r",Options={"a","b"}})
+    local r=g:CreateSelection({Mode="Radio",Flag="r",Options={"a","b"}})
     local n=#w._themeBinder._bindings
     for i=1,20 do r:Set(if i%2==0 then "a" else "b") end
     assert(#w._themeBinder._bindings==n)
@@ -59,7 +59,7 @@ probe("transaction validation",function(w,g)
     assert(s:Get()==6)
 end)
 probe("live options",function(w,g)
-    local d=g:CreateMulti({Flag="fruit",Options={"a","b"},Default={"a"}})
+    local d=g:CreateDropdown({Mode="Multi",Flag="fruit",Options={"a","b"},Default={"a"}})
     local snapshot=d:Get()
     snapshot[1]="b"
     assert(d:Get()[1]=="a")
@@ -136,7 +136,8 @@ probe("settings pages",function(w)
     assert(w._popover._settingsTab=="Configs")
     w._popover:Close()
     w:OpenUpdates()
-    assert(w._popover._popBody:FindFirstChild("VersionBlock"))
+    assert(w._popover._popBody)
+    assert(descRole(w._popover._popBody,"VersionSelector"))
 end)
 probe("container ownership and lock state",function(w,g)
     local row = g:CreateContainer({Direction="Horizontal"})
@@ -166,19 +167,19 @@ probe("display row IDs stay independent",function(w,g)
     local first, second = g:CreateConsole(), g:CreateConsole()
     assert(first._flag ~= second._flag)
 end)
-probe("all positional group adapters",function(w,g)
+probe("table factory lifecycle",function(w,g)
     local opts={"A","B"}
     local handles={
-        g:AddParagraph("ap","Title","Body"),g:AddDropdown("ad","Select","A",opts),
-        g:AddMulti("am","Many",{"A"},opts),g:AddToggle("at","On",true),
-        g:AddCheckbox("ac","Check",true),g:AddSegment("as","Segment","A",opts),
-        g:AddInput("ai","Input","Hi"),g:AddNumber("an","Number",1,0,4,1),
-        g:AddStepper("astep","Stepper",2,1,4,1),g:AddProgress("apr","Progress",1,0,4),
-        g:AddStatus("ast","Status","Ready"),g:AddSlider("asl","Slide",1,0,4,1),
-        g:AddDual("adu","Pair",{1,2},0,4,1),g:AddColor("acl","Color","#778899"),
-        g:AddKeybind("ak","Shortcut","F7"),g:AddButton("ab","Button","Run",function() end),
-        g:AddRadio("ar","Radio","A",opts),g:AddCheckboxGroup("acg","Many",{"A"},opts),
-        g:CreateDropdown({Flag="apl",Priority=true,Options=opts}),
+        g:CreateParagraph({Title="Title",Text="Body"}),g:CreateDropdown({Flag="ad",Default="A",Options=opts}),
+    g:CreateDropdown({Flag="am",Mode="Multi",Default={"A"},Options=opts}),g:CreateToggle({Flag="at",Default=true}),
+    g:CreateCheckbox({Flag="ac",Default=true}),g:CreateSelection({Mode="Segmented",Flag="as",Default="A",Options=opts}),
+    g:CreateInput({Flag="ai",Default="Hi"}),g:CreateInput({Mode="Number",Flag="an",Default=1,Min=0,Max=4}),
+    g:CreateInput({Mode="Stepper",Flag="astep",Default=2,Min=1,Max=4}),g:CreateProgress({Flag="apr",Default=1,Max=4}),
+    g:CreateStatus({Flag="ast",Text="Ready"}),g:CreateSlider({Flag="asl",Default=1,Max=4}),
+    g:CreateSlider({Mode="Range",Flag="adu",Default={1,2},Max=4}),g:CreateColorPicker({Flag="acl",Default="#778899"}),
+    g:CreateKeybind({Flag="ak",Default="F7"}),g:CreateButton({Flag="ab",ButtonText="Run",Callback=function() end}),
+    g:CreateSelection({Mode="Radio",Flag="ar",Default="A",Options=opts}),g:CreateCheckbox({Mode="Group",Flag="acg",Default={"A"},Options=opts}),
+    g:CreateDropdown({Flag="apl",Priority=true,Options=opts}),
     }
     for i=1,19 do
         local handle = handles[i]

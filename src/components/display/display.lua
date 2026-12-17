@@ -17,12 +17,14 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     local tb = window._themeBinder
     local registry = window._registry
     local flag = props.Flag or props.flag or (props.Name or props.name or "Progress")
-    local steps = math.floor(tonumber(props.Steps or props.steps) or 0)
+    local rawSteps = tonumber(props.Steps or props.steps) or 0
+    local totalSteps = if math.abs(rawSteps) < math.huge then math.max(0, math.floor(rawSteps)) else 0
+    local steps = math.min(128, totalSteps)
     local rangeTbl = props.Range or props.range
     local min = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[1]) then tonumber(rangeTbl[1]) :: number else (tonumber(props.Min or props.min) or 0)
     local max = if typeof(rangeTbl) == "table" and tonumber(rangeTbl[2]) then tonumber(rangeTbl[2]) :: number
         elseif tonumber(props.Max or props.max) then tonumber(props.Max or props.max) :: number
-        elseif steps >= 2 then steps
+        elseif steps >= 2 then totalSteps
         else 100
     if min > max then min, max = max, min end
     local defaultVal = if props.Value ~= nil then props.Value elseif props.value ~= nil then props.value elseif props.Default ~= nil then props.Default elseif props.default ~= nil then props.default else min
@@ -122,14 +124,15 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     local stepBars: { Frame } = {}
     if steps >= 2 then
         rail.BackgroundTransparency = 1
-        instance.list(rail, {
+        local gap = if steps > 32 then 0 else 3
+        local layout = instance.list(rail, {
             FillDirection = Enum.FillDirection.Horizontal,
-            Padding = UDim.new(0, 3),
+            Padding = UDim.new(0, gap),
         })
         for i = 1, steps do
             local seg = instance.create("Frame", {
                 Name = "Step_" .. i,
-                Size = UDim2.new(1 / steps, -3, 1, 0),
+                Size = UDim2.new(1 / steps, -gap, 1, 0),
                 BackgroundColor3 = tb:get("rail"),
                 BorderSizePixel = 0,
                 LayoutOrder = i,
@@ -138,6 +141,17 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
             instance.corner(seg, 3)
             stepBars[i] = seg
         end
+        local function fitGaps()
+            local width = rail.AbsoluteSize.X
+            if width <= 0 then return end
+            local nextGap = math.clamp(math.floor(width / steps) - 1, 0, 3)
+            if nextGap == gap then return end
+            gap = nextGap
+            layout.Padding = UDim.new(0, gap)
+            for _, bar in ipairs(stepBars) do bar.Size = UDim2.new(1 / steps, -gap, 1, 0) end
+        end
+        rail:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitGaps)
+        fitGaps()
     end
 
     local self = setmetatable({
@@ -237,7 +251,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         elseif self._indeterminate then
             return ""
         elseif self._steps >= 2 then
-            return tostring(math.round(val)) .. "/" .. tostring(self._steps)
+            return tostring(math.round(val)) .. "/" .. tostring(totalSteps)
         end
         return tostring(math.round(pct * 100)) .. "%"
     end

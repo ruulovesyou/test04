@@ -1,6 +1,8 @@
 --!strict
 local schemas = require(script.Parent.schemas)
 local handles = require(script.Parent.handle)
+local instance = require(script.Parent.Parent.utility.instance)
+local styles = require(script.Parent.Parent.utility.componentStyle)
 local factory = {}
 local variants = {
     Checkbox={Group="CheckboxGroup"}, Slider={Range="Dual"},
@@ -15,7 +17,10 @@ local function settingsFlags(p)
     if not items then return {p.Flag.."_mode", p.Flag.."_adj", p.Flag.."_extra"} end
     local flags={}
     for _, item in ipairs(items) do
-        table.insert(flags,item.Flag or item.flag or (p.Flag.."_"..tostring(item.Title or item.title or "opt")))
+        local flag = item.Flag or item.flag or (p.Flag.."_"..tostring(item.Title or item.title or "opt"))
+        table.insert(flags,flag)
+        local kind = string.lower(tostring(item.type or item.Type))
+        if kind=="color" or kind=="colorpicker" then table.insert(flags,flag.."__alpha") end
     end
     return flags
 end
@@ -65,16 +70,12 @@ function factory.install(group, extraRenderers: { [string]: any }?)
         end
         view.Flag=p.Flag
         local children=if p.Flag and (schemas.state[family] or family=="Button") then settingsFlags(p) else {}
-        local claimed={}
-        local function reserve(flag)
-            assert(typeof(flag)=="string" and flag~="" and flag~="*" and not claimed[flag]
-                and not reg:getSpec(flag) and not win._entriesByFlag[flag] and not win._apiFlags[flag],
-                "Duplicate or invalid Flag: "..tostring(flag))
-            claimed[flag]=true
+        if p.Flag then table.insert(children, p.Flag) end
+        if family=="ColorPicker" then
+            local opacity = styles.resolve(win, "colorpicker", view).opacity
+            if opacity ~= "none" and opacity ~= false then table.insert(children,p.Flag.."__alpha") end
         end
-        if p.Flag then reserve(p.Flag) end
-        for _,flag in ipairs(children) do reserve(flag) end
-        for flag in pairs(claimed) do win._apiFlags[flag]=true end
+        local claimed=reg:claim(win,children)
         -- Native registry subscribers paint each representation. Only the owner notifies clients.
         if schemas.state[family] then view.Callback=nil end
         local state=handles.state(win,p,family,view,claimed)
@@ -82,14 +83,18 @@ function factory.install(group, extraRenderers: { [string]: any }?)
         if family=="Button" or family=="ImageViewer" then
             view.Callback=function(...) state.action(...) end
         end
+        local finish=instance.beginConstruction(owner._container)
         local ok,result=pcall(function()
             local item=render(owner,view)
             return handles.attach(item,owner,state)
         end)
+        finish(ok)
         if not ok then
-            for flag in pairs(claimed) do win._apiFlags[flag]=nil reg:unregister(flag) end
+            if state.root then win._apiRows[state.root]=nil end
+            reg:release(win,claimed,true)
             error(result,2)
         end
+        for _, token in pairs(claimed) do token.pending=nil end
         return result
     end
     for family in pairs(schemas.modes) do

@@ -146,207 +146,156 @@ function componentDescriptor.mountWithBoundary(
     rawProps: { [string]: any },
     logicalScope: any
 ): { [string]: any }
-    local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps or {})
+    local props = if desc.normalize then desc.normalize(rawProps) else table.clone(rawProps)
+    assert(typeof(props) == "table", "invalid_custom_properties")
+    local context = ctxFactory(logicalScope)
+    local row, win, reg = context.parent, context.window, context.registry
     local onError = props.OnError or props.onError
-    local lazy = props.Lazy == true or props.lazy == true
-    local flag = nil :: string?
-
+    local function report(source, reason)
+        if typeof(onError) == "function" then pcall(onError, {source=source, message=tostring(reason)}) end
+    end
     local spec = if desc.flagSpec then desc.flagSpec(props) else nil
-    local reg = nil :: any
-    local placeholderCtx = ctxFactory(logicalScope)
-    reg = placeholderCtx.registry
-
-    if spec and reg and typeof(reg.register) == "function" then
-        flag = spec.flag or props.Flag or props.flag
+    local flag = nil
+    local committed = false
+    if spec then
+        spec = table.clone(spec)
+        flag = assert(spec.flag or props.Flag or props.flag, "custom_flag_required")
         spec.flag = flag
+        local claims = reg:claim(win, {flag})
+        logicalScope:add(function() reg:release(win, claims, not committed) end)
         reg:register(spec)
-        logicalScope:add(function() reg:unregister(flag) end)
+        reg:getSpec(flag).apiOwner = claims[flag]
+        claims[flag].pending = nil
     end
-
-    local state = "Unmounted" -- "Unmounted" | "Mounted" | "Recovering" | "Failed"
-    local autoRecoveries = 0
-    local currentViewScope: any = nil
-    local currentView: MountedView? = nil
-    local placeholderInst: GuiObject? = nil
-    local destroyed = false
-
-    local function reportError(source: "internal" | "callback", msg: string)
-        if typeof(onError) == "function" then
-            pcall(onError, { source = source, message = tostring(msg) })
+    local state, retried, destroyed = "Unmounted", false, false
+    local view, viewScope, watches
+    local function unmount()
+        local old, scope = view, viewScope
+        view, viewScope = nil, nil
+        if old and old.destroy then pcall(old.destroy) end
+        if scope then scope:clean() end
+    end
+    local function update(value)
+        if not destroyed and view and view.update then
+            local ok, err = pcall(view.update, value)
+            if not ok then report("internal", err) end
         end
     end
+    if flag then logicalScope:add(reg:on(flag, update)) end
 
-    local function updateView(value)
-        if currentView and currentView.update then
-            local ok, err = pcall(currentView.update, value)
-            if not ok then reportError("internal", tostring(err)) end
-        end
-    end
-    if flag then logicalScope:add(reg:on(flag, updateView)) end
-
-    local function clearPlaceholder()
-        if placeholderInst then
-            pcall(function() placeholderInst:Destroy() end)
-            placeholderInst = nil
-        end
-    end
-
-    local function unmountView()
-        if currentView and typeof(currentView.destroy) == "function" then
-            pcall(currentView.destroy)
-        end
-        currentView = nil
-        if currentViewScope and typeof(currentViewScope.clean) == "function" then
-            currentViewScope:clean()
-        end
-        currentViewScope = nil
-    end
-
-    local mountNow: () -> boolean
-
-    local function showFailurePlaceholder(msg: string)
-        clearPlaceholder()
-        local ctx = ctxFactory(logicalScope)
-        placeholderInst = buildErrorPlaceholder(
-            ctx.parent,
-            ctx.theme,
-            "Component unavailable (" .. tostring(desc.kind) .. ")",
-            true,
-            function()
-                if not destroyed then
-                    mountNow()
-                end
+    local function mountNow(): boolean
+        if destroyed or state == "Mounting" then return false end
+        if state == "Mounted" then return true end
+        state = "Mounting"
+        if watches then watches:clean(); watches = nil end
+        unmount()
+        local scope = logicalScope:child("view:" .. desc.kind)
+        viewScope = scope
+        local ok, err = pcall(function()
+            local ctx = ctxFactory(scope)
+            local result = desc.mount(ctx, props)
+            assert(typeof(result) == "table" and result.root and result.root:IsA("GuiObject")
+                and result.root:IsDescendantOf(row), "invalid_custom_view")
+            if destroyed then
+                if result.destroy then pcall(result.destroy) end
+                result.root:Destroy()
+                return
             end
-        )
-        if currentViewScope then
-            currentViewScope:track("instance", placeholderInst)
-        end
-    end
-
-    mountNow = function(): boolean
-        if destroyed then
-            return false
-        end
-        if state == "Mounted" and currentView ~= nil then
-            return true
-        end
-        clearPlaceholder()
-        unmountView()
-
-        currentViewScope = logicalScope:child("view:" .. desc.kind)
-        local ctx = ctxFactory(currentViewScope)
-        local ok, viewOrErr = pcall(function()
-            return desc.mount(ctx, props)
+            view = result
+            scope:track("instance", result.root)
+            if ctx.focusNavigator and result.focusables and ctx.focusNavigator.RegisterGroup then
+                ctx.focusNavigator:RegisterGroup(scope, result.focusables)
+            end
         end)
-
-        if ok and typeof(viewOrErr) == "table" and (viewOrErr :: any).root then
-            currentView = viewOrErr :: MountedView
-            if currentView.root then
-                currentViewScope:track("instance", currentView.root)
-            end
+        if destroyed then return false end
+        if ok then
             state = "Mounted"
-            if flag then updateView(reg:get(flag)) end
-            if ctx.focusNavigator and currentView.focusables and typeof(ctx.focusNavigator.RegisterGroup) == "function" then
-                ctx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
-            end
+            if flag then update(reg:get(flag)) end
             return true
         end
-
-        local errMsg = tostring(viewOrErr)
-        reportError("internal", errMsg)
-        unmountView()
-
-        if autoRecoveries < 1 then
-            autoRecoveries += 1
-            state = "Recovering"
-            currentViewScope = logicalScope:child("view:" .. desc.kind .. ":recover")
-            local rCtx = ctxFactory(currentViewScope)
-            local ok2, view2 = pcall(function()
-                return desc.mount(rCtx, props)
-            end)
-            if ok2 and typeof(view2) == "table" and (view2 :: any).root then
-                currentView = view2 :: MountedView
-                if currentView.root then
-                    currentViewScope:track("instance", currentView.root)
-                end
-                state = "Mounted"
-                if flag then updateView(reg:get(flag)) end
-                if rCtx.focusNavigator and currentView.focusables and typeof(rCtx.focusNavigator.RegisterGroup) == "function" then
-                    rCtx.focusNavigator:RegisterGroup(currentViewScope, currentView.focusables)
-                end
-                return true
-            end
-            unmountView()
+        report("internal", err)
+        unmount()
+        if destroyed then return false end
+        -- Only this descriptor renders under its row. Remove any nodes left by a throwing mount.
+        for _, node in ipairs(row:GetChildren()) do node:Destroy() end
+        if not retried then
+            retried, state = true, "Recovering"
+            return mountNow()
         end
-
         state = "Failed"
-        currentViewScope = logicalScope:child("view:" .. desc.kind .. ":failed")
-        showFailurePlaceholder(errMsg)
+        viewScope = logicalScope:child("placeholder:" .. desc.kind)
+        viewScope:track("instance", buildErrorPlaceholder(row, context.theme,
+            "Component unavailable (" .. desc.kind .. ")", true, mountNow))
         return false
     end
 
-    if not lazy then
-        mountNow()
-    end
-
-    local handle: { [string]: any } = {
-        _kind = desc.kind,
-        _flag = flag,
-        _props = props,
-        _isLazy = lazy,
+    local lazy = props.Lazy == true or props.lazy == true
+    local handle = {
+        _kind = desc.kind, _row = row, _flag = flag, _props = props, _isLazy = lazy,
+        _resettable = desc.resettable == true, _ensureMounted = mountNow,
         _getState = function() return state end,
-        _ensureMounted = mountNow,
-        _reportCallbackError = function(msg: string)
-            reportError("callback", msg)
-        end,
+        _reportCallbackError = function(msg) report("callback", msg) end,
     }
-
-    function handle:Set(val: any)
-        if flag and reg then
-            reg:set(flag, val)
-        elseif currentView and currentView.update then
-            currentView.update(val)
+    function handle:GetType() return "Custom" end
+    function handle:Set(value)
+        assert(not destroyed, "Destroyed component")
+        if flag then
+            local ok, reason = pcall(reg.set, reg, flag, value)
+            if not ok then report("internal", reason) end
+        else
+            update(value)
         end
     end
-
-    function handle:Get(): any
-        if flag and reg then
-            return reg:get(flag)
-        end
+    function handle:Get()
+        if flag and not destroyed then return reg:get(flag) end
         return nil
     end
-
-    function handle:OnChanged(fn: (val: any, old: any, meta: any?) -> ())
-        if flag and reg then
-            return logicalScope:add(reg:on(flag, fn))
-        end
+    function handle:OnChanged(fn)
+        if flag and not destroyed then return logicalScope:add(reg:on(flag, fn)) end
         return function() end
     end
-
-    function handle:SetVisible(vis: boolean)
-        if not currentView and vis then
-            mountNow()
+    local function activate()
+        if destroyed or state ~= "Unmounted" then return end
+        local node = row
+        while node do
+            if node:IsA("GuiObject") and not node.Visible then return end
+            if node:IsA("ScreenGui") and node.Enabled == false then return end
+            node = node.Parent
         end
-        if currentView and currentView.root then
-            currentView.root.Visible = vis == true
-        end
+        mountNow()
     end
-
+    function handle:SetVisible(visible)
+        if destroyed then return end
+        row.Visible = visible == true
+        if visible then activate() end
+    end
+    local function dispose()
+        if destroyed then return end
+        destroyed, state = true, "Destroyed"
+        unmount()
+        logicalScope:clean()
+    end
     function handle:Destroy()
-        if destroyed then
-            return
-        end
-        destroyed = true
-        clearPlaceholder()
-        unmountView()
-        if logicalScope and typeof(logicalScope.clean) == "function" then
-            logicalScope:clean()
-        end
+        if destroyed then return end
+        dispose()
+        row:Destroy()
     end
-
-    if placeholderCtx.parent and placeholderCtx.parent.Destroying then
-        logicalScope:add(placeholderCtx.parent.Destroying:Connect(function() handle:Destroy() end))
+    logicalScope:add(row.Destroying:Connect(dispose))
+    logicalScope:add(dispose)
+    row.Visible = props.Visible ~= false and props.visible ~= false
+    if lazy then
+        watches = logicalScope:child("visibility")
+        local node = row
+        while node do
+            local key = if node:IsA("GuiObject") then "Visible" elseif node:IsA("ScreenGui") then "Enabled" else nil
+            if key then watches:connect(node:GetPropertyChangedSignal(key), activate) end
+            node = node.Parent
+        end
+        activate()
+    else
+        mountNow()
     end
+    committed = true
     return handle
 end
 

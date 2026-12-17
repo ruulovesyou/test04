@@ -55,6 +55,28 @@ local function validateOptions(family, mode, options)
     end
 end
 
+local function dimensions(family,p)
+    local function number(key,low,high,integer)
+        if p[key]==nil then return end
+        local n=tonumber(p[key])
+        assert(n and math.abs(n)<math.huge, key.." must be finite")
+        p[key]=math.clamp(if integer then math.floor(n) else n,low,high)
+    end
+    if family=="ImageViewer" then
+        number("Height",60,420)
+        number("MinZoom",0.5,math.huge)
+        number("MaxZoom",p.MinZoom or 1,math.huge)
+        if p.MinZoom and p.MinZoom>4 and not p.MaxZoom then p.MaxZoom=p.MinZoom end
+    elseif family=="Console" then
+        number("Height",48,math.huge)
+        number("MaxLines",10,math.huge,true)
+    elseif family=="TagInput" then
+        number("MaxTags",1,math.huge,true)
+    elseif family=="Progress" then
+        number("Steps",0,math.huge,true)
+    end
+end
+
 local function validate(family, mode, p, patch)
     for k,v in pairs(p) do
         if v == schemas.Clear then
@@ -132,6 +154,7 @@ function schemas.normalize(family, input)
             names[name]=true
         end
     end
+    dimensions(family,p)
     validate(family,mode,p,false)
     if p.Default~=nil then validate(family,mode,{Default=p.Default},true) end
     return p
@@ -143,6 +166,7 @@ function schemas.patch(family, current, changes, allowed)
         assert(key~="Mode" and key~="Type" and key~="Flag" and key~="Family", key.." is immutable")
         assert(allowed[key], "Unsupported "..family.." patch: "..key)
     end
+    dimensions(family,delta)
     validate(family,current.Mode,delta,true)
     local nextProps = copy(current)
     for k,v in pairs(delta) do nextProps[k]=if v==schemas.Clear then nil else v end

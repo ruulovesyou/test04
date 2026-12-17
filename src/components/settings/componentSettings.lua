@@ -23,12 +23,13 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
     for _, item in ipairs(subItems) do
         local subFlag = item.Flag or item.flag or (parentFlag .. "_" .. tostring(item.Title or item.title or "opt"))
         local kind = string.lower(tostring(item.type or item.Type or "toggle"))
-        if kind == "segmented" or kind == "dropdown" then
+        local default = if item.default ~= nil then item.default else item.Default
+        if kind == "segmented" or kind == "dropdown" or kind == "multi" then
             local opts = item.options or item.Options or { "Standard", "Fast" }
             registry:register({
                 flag = subFlag,
-                type = "select",
-                default = if item.default ~= nil then item.default elseif item.Default ~= nil then item.Default else opts[1],
+                type = if kind == "multi" then "multi" else "select",
+                default = if default ~= nil then default elseif kind == "multi" then {} else opts[1],
                 options = opts,
                 persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
@@ -68,7 +69,7 @@ function componentSettings.registerItems(registry: any, parentFlag: string, sett
             registry:register({
                 flag = subFlag,
                 type = if kind == "toggle" then "toggle" else "check",
-                default = (item.default == true or item.Default == true),
+                default = default == true,
                 persist = if item.Persist ~= nil then item.Persist else item.persist,
             })
         end
@@ -175,7 +176,8 @@ function componentSettings.open(
                 Flag = subFlag,
                 Title = item.Title or item.title or "Setting",
                 Default = if item.default ~= nil then item.default else item.Default,
-                Options = item.options or item.Options,
+                Options = item.options or item.Options or (if kind == "multi" or kind == "dropdown" or kind == "segmented" then {"Standard", "Fast"} else nil),
+                Persist = if item.Persist ~= nil then item.Persist else item.persist,
                 Min = item.min or item.Min,
                 Max = item.max or item.Max,
                 Step = item.step or item.Step,

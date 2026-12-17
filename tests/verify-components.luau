@@ -163,7 +163,7 @@ local function makeInstance(className)
         AnchorPoint = Vector2.zero, ZIndex = 1, LayoutOrder = 0, Scale = 1, TextSize = 12,
         AbsolutePosition = Vector2.new(20, 20), AbsoluteSize = Vector2.new(300, 30),
         CanvasPosition = Vector2.zero, IgnoreGuiInset = false, DisplayOrder = 0,
-        AutomaticSize = Enum.AutomaticSize.None, TextFits = true, ScrollBarThickness = 2,
+        AutomaticSize = Enum.AutomaticSize.None, TextFits = true, TextBounds = Vector2.zero, ScrollBarThickness = 2,
     }
     local children, attrs, propSignals, attrSignals, destroyed, obj = {}, {}, {}, {}, false, nil
     local events = {

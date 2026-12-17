@@ -86,6 +86,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         _isPlaceholder = not okAsset,
     }, imageViewer)
     function self:SetZoom(z: number)
+        assert(typeof(z)=="number" and math.abs(z)<math.huge, "Invalid Zoom")
         if zoom==math.clamp(z,minZoom,maxZoom) then return end
         zoom = math.clamp(z, minZoom, maxZoom)
         runtime.tween(img, runtime.Presets.Component, {Size = UDim2.fromScale(zoom, zoom)}, win._animations)
