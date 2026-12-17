@@ -496,6 +496,10 @@ function tab:Remove()
     if idx then
         table.remove(win._tabs, idx)
     end
+    for i = #win._recentSearches, 1, -1 do
+        if win._recentSearches[i].tab == self then table.remove(win._recentSearches, i) end
+    end
+    if win._searchPortal and not win._destroyed then win._searchPortal:Refresh() end
     if self._selected and win._tabs[1] then
         win._tabs[1]:Select(true)
     end

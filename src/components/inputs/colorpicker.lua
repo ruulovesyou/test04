@@ -906,8 +906,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                 local uis = runtime.UserInputService
                 table.insert(dragConns, uis.InputEnded:Connect(function(inp)
                     if inp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1) then
-                        activeInput = nil
-                        dragMode = nil
+                        local mode = dragMode
+                        activeInput, dragMode = nil, nil
+                        if mode == "sv" then updateSVCtrl.flush()
+                        elseif mode == "hue" then updateHueCtrl.flush()
+                        elseif mode == "alpha" then updateAlphaCtrl.flush() end
                     end
                 end))
                 table.insert(dragConns, uis.InputChanged:Connect(function(inp)
@@ -926,8 +929,10 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                 end))
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
                     table.insert(dragConns, uis.WindowFocusReleased:Connect(function()
-                        activeInput = nil
-                        dragMode = nil
+                        activeInput, dragMode = nil, nil
+                        updateSVCtrl.cancel()
+                        updateHueCtrl.cancel()
+                        updateAlphaCtrl.cancel()
                     end))
                 end
             end

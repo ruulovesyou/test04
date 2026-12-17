@@ -710,7 +710,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
             local focusIdx = 0
             local suppressClick = false
-            local dragStops: { () -> () } = {}
+            local gestureRevision = 0
             local rerender: (() -> ())? = nil
 
             local function syncRows()
@@ -771,7 +771,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
                 selAllBtn.MouseButton1Click:Connect(function()
-                    if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                    if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
                     for _, option in ipairs(self._options) do
                         if not table.find(nextList, option) then table.insert(nextList, option) end
@@ -796,7 +796,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 })
                 tb:bind(clrAllBtn, "TextColor3", "muted")
                 clrAllBtn.MouseButton1Click:Connect(function()
-                    if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                    if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     registry:set(flag, {})
                     if self._isPriority and rerender then rerender() else syncRows() end
                 end)
@@ -815,7 +815,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function toggleOption(opt: string)
-                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                 local cur = registry:get(flag)
                 local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
                 local existing = table.find(nextList, opt)
@@ -826,8 +826,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
             rerender = function()
                 if dragCleanup then dragCleanup(); dragCleanup = nil end
-                table.clear(dragStops)
-                table.clear(rowItems)
+                    table.clear(rowItems)
                 focusIdx = 0
                 for _, ch in ipairs(optsHolder:GetChildren()) do
                     if ch:IsA("GuiObject") then ch:Destroy() end
@@ -913,6 +912,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             local targetPositions: { [TextButton]: UDim2 } = {}
 
                             local function stopDrag()
+                                gestureRevision += 1
+                                dragCleanup = nil
                                 for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
                                 table.clear(dragConns)
                                 for _, item in ipairs(rowItems) do runtime.cancelTweens(item.btn, { Position = true }) end
@@ -930,10 +931,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             end
 
                             local function beginDrag(input: InputObject)
-                                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                                if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
+                                if dragCleanup then dragCleanup() end
                                 local current = registry:get(flag)
                                 workingOrder = normalizePriority(current, self._options)
                                 if not table.find(workingOrder, opt) then return end
+                                gestureRevision += 1
+                                local ticket = gestureRevision
+                                dragCleanup = stopDrag
                                 table.clear(targetPositions)
                                 dragging = false
                                 moved = false
@@ -955,7 +960,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                                 table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(changed)
                                     if not activeInput then return end
-                                    if changed.UserInputType ~= Enum.UserInputType.MouseMovement and changed ~= activeInput then return end
+                                    if changed ~= activeInput and (activeInput.UserInputType ~= Enum.UserInputType.MouseButton1 or changed.UserInputType ~= Enum.UserInputType.MouseMovement) then return end
                                     local y = changed.Position.Y
                                     if not dragging and math.abs(y - startY) < 6 then return end
                                     dragging = true
@@ -1018,7 +1023,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     end
                                 end))
                                 table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
-                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then
+                                    if ended == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and ended.UserInputType == Enum.UserInputType.MouseButton1) then
                                         local wasDragging = dragging
                                         if wasDragging then
                                             local finalIndex = 1
@@ -1041,20 +1046,34 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                             activeInput = nil
                                             runtime.cancelTweens(optBtn, { Position = true })
                                             local snap = runtime.tween(optBtn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = snapPosition }, window._animations)
-                                            local function finishLayout()
+                                            local function finishLayout(state)
+                                                if ticket ~= gestureRevision or not optsHolder.Parent then return end
+                                                dragCleanup = nil
                                                 optsLayout.Parent = optsHolder
                                                 manualLayout = false
-                                                if table.concat(committed, "\0") ~= table.concat(existing, "\0") then registry:set(flag, committed) end
+                                                if state ~= nil and state ~= Enum.PlaybackState.Completed then
+                                                    if rerender then rerender() end
+                                                    return
+                                                end
+                                                local latest = normalizePriority(registry:get(flag), self._options)
+                                                if table.concat(existing, "\0") == table.concat(latest, "\0")
+                                                    and table.concat(committed, "\0") ~= table.concat(existing, "\0") then
+                                                    registry:set(flag, committed)
+                                                end
                                             end
-                                            if snap then snap.Completed:Connect(finishLayout) else finishLayout() end
+                                            if snap and runtime.isTweenActive(optBtn, snap) then snap.Completed:Connect(finishLayout) else finishLayout() end
                                         else
                                             finish()
                                         end
                                     end
                                 end))
-                                table.insert(dragStops, stopDrag)
-                                dragCleanup = function()
-                                    for _, stop in ipairs(dragStops) do stop() end
+                                local focusLost = runtime.UserInputService.WindowFocusReleased
+                                if focusLost then
+                                    table.insert(dragConns, focusLost:Connect(function()
+                                        if ticket ~= gestureRevision then return end
+                                        stopDrag()
+                                        if rerender then rerender() end
+                                    end))
                                 end
                             end
 

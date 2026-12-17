@@ -41,14 +41,12 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
 
     local gen = 0
     local function querySuggestions(q: string): { string }
-        gen += 1
-        local myGen = gen
         local raw = suggestionsProp
         if typeof(raw) == "function" then
             local ok, result = pcall(raw, q)
             raw = if ok then result else {}
         end
-        if myGen ~= gen or typeof(raw) ~= "table" then
+        if typeof(raw) ~= "table" then
             return {}
         end
         local out = {}
@@ -79,18 +77,24 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             }, win._animations)
         end
     end
+    local pending
+    local function invalidate()
+        gen += 1
+        if pending and task.cancel then pcall(task.cancel, pending) end
+        pending = nil
+    end
     local function finish(value,cancelled)
         editing, pressing = false, false
-        gen += 1
+        invalidate()
         results.Visible = false
         box.Text = value
         reg:set(flag, value)
         if p._api and not cancelled then p._api.emit("Submitted","User",value) end
         if runtime.focusedBox() == box then box:ReleaseFocus(false) end
     end
-    local function refresh()
-        if not editing then return end
-        local ticket = gen + 1
+    local function populate(ticket)
+        if ticket ~= gen or not editing then return end
+        pending = nil
         local found = querySuggestions(box.Text)
         if gen ~= ticket or not editing then return end
         table.clear(matches)
@@ -120,6 +124,18 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         results.Visible = #matches > 0
         results.Size = UDim2.new(1, 0, 0, #matches * 26)
         paint()
+    end
+    local function refresh()
+        invalidate()
+        if not editing then return end
+        local ticket = gen
+        if typeof(suggestionsProp) == "function" then
+            table.clear(matches)
+            results.Visible = false
+            pending = task.delay(0.12, function() populate(ticket) end)
+        else
+            populate(ticket)
+        end
     end
     local keyConn: RBXScriptConnection? = nil
     local function disconnectKey()
@@ -153,7 +169,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             end
         end)
     end)
-    instance.own(rowMeta.row, function() gen += 1; editing = false; disconnectKey() end)
+    instance.own(rowMeta.row, function() invalidate(); editing = false; disconnectKey() end)
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         box.Text = tostring(val or "")
@@ -174,7 +190,6 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     function self:SetSuggestions(list)
         assert(typeof(list)=="table" or typeof(list)=="function","Expected suggestions or provider")
         suggestionsProp=if typeof(list)=="table" then table.clone(list) else list
-        gen+=1
         refresh()
     end
     local errorLabel=instance.create("TextLabel",{Name="ValidationError",Visible=false,

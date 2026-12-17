@@ -476,8 +476,11 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         return math.clamp(snapped, min, max)
     end
 
+    local gestureX, gestureWidth = 0, 1
+    local frame
     local function stopDrag()
         if not dragging then return end
+        frame.cancel()
         dragging = false
         activeInput = nil
         grabOffset = 0
@@ -489,18 +492,18 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         updateHoverAccessories(true)
     end
 
-    local setFromX = runtime.frameThrottle(function(x: number)
+    local setFromX
+    setFromX, frame = runtime.frameThrottle(function(x: number)
         if not dragging or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        local absX = rail.AbsolutePosition.X
-        local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - gestureX) / gestureWidth, 0, 1)
         registry:set(flag, snapVal(min + pct * (max - min)))
     end)
 
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            stopDrag()
+            if activeInput then return end
+            gestureX, gestureWidth = rail.AbsolutePosition.X, math.max(1, rail.AbsoluteSize.X)
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= halfThumb then (input.Position.X - handleCenterX) else 0
             dragging = true
@@ -511,12 +514,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             if uis then
                 table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopDrag()
+                        local finishing = activeInput
+                        frame.flush()
+                        if activeInput == finishing then stopDrag() end
                     end
                 end))
                 table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
                     if not dragging then return end
-                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                    if chgInp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and chgInp.UserInputType == Enum.UserInputType.MouseMovement) then
                         setFromX(chgInp.Position.X)
                     end
                 end))

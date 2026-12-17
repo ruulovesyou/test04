@@ -13,7 +13,7 @@ for (const file of files) {
   const base = file.includes("config") ? disk : harness;
   if (!base.includes(marker)) throw Error("Missing harness boundary");
   const example = file === "regression-showcase.luau" ? "local function launch(...)\n" + read("example.lua") + "\nend\n" : "";
-  const source = base.replace(marker, () => "local SubUI, fixtureRequire = (function()\n"+bundle+"\nend)()\n"+read("tests/controlled-time.luau")) + "\n" + example + read("tests/"+file);
+  const source = base.replace(marker, () => "local SubUI, fixtureRequire = (function()\n"+bundle+"\nend)()\n"+read("tests/controlled-time.luau")) + "\n" + (/(?:childRole|descRole)\(/.test(read("tests/"+file)) ? read("tests/fixture-roles.luau")+"\n" : "") + example + read("tests/"+file);
   const tmp = "build/"+process.pid+"-"+file;
   fs.mkdirSync("build",{recursive:true});
   fs.writeFileSync(tmp, source, {flag:"wx"});

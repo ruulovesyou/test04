@@ -5267,11 +5267,11 @@ function tooltip.new(window: any)
     local uis = runtime.UserInputService
     if uis then
         table.insert(self._globalConns, uis.InputBegan:Connect(function(inp)
-            if not self._frame.Visible then return end
+            if not self._frame.Visible and not self._pendingTarget then return end
             if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
                 self:Hide(true)
             elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                local target = self._activeTarget
+                local target = self._pendingTarget or self._activeTarget
                 if target and target.Parent and inp.Position then
                     local p, s = target.AbsolutePosition, target.AbsoluteSize
                     local inside = s.X > 0 and inp.Position.X >= p.X and inp.Position.X <= p.X + s.X
@@ -5375,7 +5375,14 @@ function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?
     )
 end
 
+function tooltip:_cancelPending()
+    self._pendingTarget = nil
+    if self._cancelShow then self._cancelShow(); self._cancelShow = nil end
+    if self._moveConn then self._moveConn:Disconnect(); self._moveConn = nil end
+end
+
 function tooltip:Hide(animated: boolean?)
+    self:_cancelPending()
     self._token += 1
     local myToken = self._token
     self._activeTarget = nil
@@ -5427,9 +5434,10 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     local triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
     local baseDelay = if opts and typeof(opts.delay) == "number" then opts.delay else 0.50
 
-    local function scheduleShow(overrideDelay: number?)
+    local function scheduleShow(overrideDelay: number?, touch: InputObject?)
+        self:_cancelPending()
         local isSwitching = self._frame.Visible and self._activeTarget ~= target
-        local waitSec = if isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
+        local waitSec = if not touch and isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
         self._token += 1
         local myToken = self._token
         if waitSec <= 0 then
@@ -5437,7 +5445,11 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 if data.text and data.text~="" then self:Show(target, data.text, opts) end
             end
         else
-            self._scope:delay(waitSec, function()
+            self._pendingTarget = target
+            self._cancelShow = self._scope:delay(waitSec, function()
+                if self._token ~= myToken or self._pendingTarget ~= target then return end
+                self._cancelShow = nil
+                self:_cancelPending()
                 if not self._destroyed and self._token == myToken and target.Parent then
                     if data.text and data.text~="" then self:Show(target, data.text, opts) end
                 end
@@ -5446,7 +5458,10 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     end
 
     -- Click activation (default) + Touch long-press
-    local longPressToken = 0
+    local touchInput
+    instance.own(target, function()
+        if self._pendingTarget == target then self:_cancelPending() end
+    end)
     instance.own(target, target.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 then
             if triggerMode == "click" or triggerMode == "both" then
@@ -5459,19 +5474,24 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 self:Hide(false)
             end
         elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
-            longPressToken += 1
-            local myLP = longPressToken
-            self._scope:delay(0.50, function()
-                if not self._destroyed and longPressToken == myLP and target.Parent then
-                    if data.text and data.text~="" then self:Show(target, data.text, opts) end
-                end
-            end)
+            touchInput = inp
+            scheduleShow(0.50, inp)
+            local start = inp.Position
+            local uis = runtime.UserInputService
+            if start and uis then
+                self._moveConn = uis.InputChanged:Connect(function(changed)
+                    if changed == inp and (math.abs(changed.Position.X-start.X) > 8 or math.abs(changed.Position.Y-start.Y) > 8) then
+                        self:_cancelPending()
+                    end
+                end)
+            end
         end
     end))
 
     instance.own(target, target.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.Touch then
-            longPressToken += 1
+        if inp == touchInput then
+            touchInput = nil
+            if self._pendingTarget == target then self:_cancelPending() end
         end
     end))
 
@@ -5579,14 +5599,12 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
 
     local gen = 0
     local function querySuggestions(q: string): { string }
-        gen += 1
-        local myGen = gen
         local raw = suggestionsProp
         if typeof(raw) == "function" then
             local ok, result = pcall(raw, q)
             raw = if ok then result else {}
         end
-        if myGen ~= gen or typeof(raw) ~= "table" then
+        if typeof(raw) ~= "table" then
             return {}
         end
         local out = {}
@@ -5617,18 +5635,24 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             }, win._animations)
         end
     end
+    local pending
+    local function invalidate()
+        gen += 1
+        if pending and task.cancel then pcall(task.cancel, pending) end
+        pending = nil
+    end
     local function finish(value,cancelled)
         editing, pressing = false, false
-        gen += 1
+        invalidate()
         results.Visible = false
         box.Text = value
         reg:set(flag, value)
         if p._api and not cancelled then p._api.emit("Submitted","User",value) end
         if runtime.focusedBox() == box then box:ReleaseFocus(false) end
     end
-    local function refresh()
-        if not editing then return end
-        local ticket = gen + 1
+    local function populate(ticket)
+        if ticket ~= gen or not editing then return end
+        pending = nil
         local found = querySuggestions(box.Text)
         if gen ~= ticket or not editing then return end
         table.clear(matches)
@@ -5658,6 +5682,18 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         results.Visible = #matches > 0
         results.Size = UDim2.new(1, 0, 0, #matches * 26)
         paint()
+    end
+    local function refresh()
+        invalidate()
+        if not editing then return end
+        local ticket = gen
+        if typeof(suggestionsProp) == "function" then
+            table.clear(matches)
+            results.Visible = false
+            pending = task.delay(0.12, function() populate(ticket) end)
+        else
+            populate(ticket)
+        end
     end
     local keyConn: RBXScriptConnection? = nil
     local function disconnectKey()
@@ -5691,7 +5727,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             end
         end)
     end)
-    instance.own(rowMeta.row, function() gen += 1; editing = false; disconnectKey() end)
+    instance.own(rowMeta.row, function() invalidate(); editing = false; disconnectKey() end)
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
         box.Text = tostring(val or "")
@@ -5712,7 +5748,6 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     function self:SetSuggestions(list)
         assert(typeof(list)=="table" or typeof(list)=="function","Expected suggestions or provider")
         suggestionsProp=if typeof(list)=="table" then table.clone(list) else list
-        gen+=1
         refresh()
     end
     local errorLabel=instance.create("TextLabel",{Name="ValidationError",Visible=false,
@@ -6644,8 +6679,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                 local uis = runtime.UserInputService
                 table.insert(dragConns, uis.InputEnded:Connect(function(inp)
                     if inp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1) then
-                        activeInput = nil
-                        dragMode = nil
+                        local mode = dragMode
+                        activeInput, dragMode = nil, nil
+                        if mode == "sv" then updateSVCtrl.flush()
+                        elseif mode == "hue" then updateHueCtrl.flush()
+                        elseif mode == "alpha" then updateAlphaCtrl.flush() end
                     end
                 end))
                 table.insert(dragConns, uis.InputChanged:Connect(function(inp)
@@ -6664,8 +6702,10 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                 end))
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
                     table.insert(dragConns, uis.WindowFocusReleased:Connect(function()
-                        activeInput = nil
-                        dragMode = nil
+                        activeInput, dragMode = nil, nil
+                        updateSVCtrl.cancel()
+                        updateHueCtrl.cancel()
+                        updateAlphaCtrl.cancel()
                     end))
                 end
             end
@@ -6743,6 +6783,37 @@ local componentSettings = require(script.Parent.Parent.settings.componentSetting
 
 local input = {}
 input.__index = input
+
+local bullet = "\u{2022}"
+-- TextBox cursor and selection are 1-based byte offsets in the masked text.
+-- Convert those offsets to character counts before splicing the UTF-8 buffer.
+local function editMasked(raw, shown, cursor, selection, forwardDelete)
+    local n, m = utf8.len(raw), utf8.len(shown)
+    if not n or not m then return raw, nil end
+    local function index(pos)
+        return if pos and pos >= 1 then math.clamp(math.floor((pos-1)/#bullet), 0, n) else n
+    end
+    local start, finish = index(cursor), index(cursor)
+    if selection and selection >= 1 then
+        start, finish = math.min(start,index(selection)), math.max(start,index(selection))
+    elseif m < n then
+        if forwardDelete then finish = math.min(n, start+n-m) else start = math.max(0, finish-(n-m)) end
+    end
+    local suffix = n - finish
+    -- A native edit can arrive before or after the caret update. Use the
+    -- unchanged bullets as boundaries when the stored selection no longer fits.
+    if start+suffix > m or shown:sub(1,start*#bullet) ~= string.rep(bullet,start)
+        or shown:sub(#shown-suffix*#bullet+1) ~= string.rep(bullet,suffix) then
+        start = 0
+        while start < math.min(n,m) and shown:sub(start*#bullet+1,(start+1)*#bullet) == bullet do start += 1 end
+        suffix = 0
+        while suffix < math.min(n,m)-start and shown:sub(#shown-(suffix+1)*#bullet+1,#shown-suffix*#bullet) == bullet do suffix += 1 end
+    end
+    local inserted = shown:sub(start*#bullet+1, #shown-suffix*#bullet)
+    local left = utf8.offset(raw, start+1) or #raw+1
+    local right = utf8.offset(raw, n-suffix+1) or #raw+1
+    return raw:sub(1,left-1)..inserted..raw:sub(right), (m-suffix)*#bullet+1
+end
 
 local function maskPassword(str: string): string
     local len = utf8.len(str) or #str
@@ -6859,6 +6930,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local fieldHovered = false
     local fieldFocused = false
     local lastSubmitted = false
+    local commitNumber: (number, boolean) -> ()
 
     if mode == "stepper" then
         boxFrame = instance.create("Frame", {
@@ -6929,12 +7001,12 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         minusBtn.MouseButton1Click:Connect(function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local cur = tonumber(registry:get(flag)) or min
-            registry:set(flag, snapNumber(cur - step))
+            commitNumber(cur - step, true)
         end)
         plusBtn.MouseButton1Click:Connect(function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local cur = tonumber(registry:get(flag)) or min
-            registry:set(flag, snapNumber(cur + step))
+            commitNumber(cur + step, true)
         end)
     else
         boxFrame = instance.create("Frame", {
@@ -7163,6 +7235,29 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local scrubSensitivity = tonumber(props.ScrubSensitivity or props.scrubSensitivity) or 1
     local scrubPrecision = tonumber(props.ScrubPrecision or props.scrubPrecision) or (if typeof(step) == "number" and step > 0 then step else 1)
 
+    commitNumber = function(num, submit)
+        local clamped = snapNumber(num)
+        if typeof(validator) == "function" then
+            local called, okVal, errMsg = pcall(validator, clamped)
+            if not called then setError("Validation failed") return end
+            if okVal == false then
+                setError(tostring(errMsg or "Invalid value"))
+                return
+            end
+        end
+        setError(nil)
+        local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
+            then units.format(clamped, unitDefs, defaultUnit)
+            else tostring(clamped)
+        if clamped == registry:get(flag) then
+            setDisplayText(disp)
+        else
+            registry:set(flag, clamped)
+        end
+
+        if submit and props._api then props._api.emit("Submitted","User",clamped) end
+    end
+
     local function commitValue(candidate: string)
         if isNumeric then
             local num: number? = nil
@@ -7180,25 +7275,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 num = tonumber((candidate:gsub("%s+", "")))
             end
             if num and num == num and num ~= math.huge and num ~= -math.huge then
-                local clamped = snapNumber(num)
-                if typeof(validator) == "function" then
-                    local called, okVal, errMsg = pcall(validator, clamped)
-                    if not called then setError("Validation failed") return end
-                    if okVal == false then
-                        setError(tostring(errMsg or "Invalid value"))
-                        return
-                    end
-                end
-                setError(nil)
-                local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
-                    then units.format(clamped, unitDefs, defaultUnit)
-                    else tostring(clamped)
-                if clamped == registry:get(flag) then
-                    setDisplayText(disp)
-                else
-                    registry:set(flag, clamped)
-                end
-                if props._api then props._api.emit("Submitted","User",clamped) end
+                commitNumber(num, true)
             else
                 setError("Enter a valid number")
                 setDisplayText(tostring(registry:get(flag)))
@@ -7219,23 +7296,31 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     end
 
     if isSensitive then
+        local cursor, selection, forwardDelete = -1, -1, false
+        local function rememberSelection()
+            if not syncingText and passwordHidden and textBox.Text == maskPassword(rawBuffer) then
+                cursor, selection = textBox.CursorPosition, textBox.SelectionStart
+            end
+        end
+        textBox:GetPropertyChangedSignal("CursorPosition"):Connect(rememberSelection)
+        textBox:GetPropertyChangedSignal("SelectionStart"):Connect(rememberSelection)
+        textBox.InputBegan:Connect(function(key)
+            forwardDelete = key.KeyCode == Enum.KeyCode.Delete
+        end)
         textBox:GetPropertyChangedSignal("Text"):Connect(function()
             if syncingText then return end
             if not passwordHidden then
                 rawBuffer = textBox.Text
                 syncPlaceholderAndClear()
             else
-                -- Keep real buffer in sync while displaying bullets
-                local shown = textBox.Text
-                local shownLen = utf8.len(shown) or #shown
-                local oldLen = utf8.len(rawBuffer) or #rawBuffer
-                if shownLen < oldLen then
-                    rawBuffer = rawBuffer:sub(1, math.max(0, #rawBuffer - (oldLen - shownLen)))
-                elseif shownLen > oldLen then
-                    local added = shown:gsub("\u{2022}", "")
-                    rawBuffer = rawBuffer .. added
+                local nextRaw, nextCursor = editMasked(rawBuffer, textBox.Text, cursor, selection, forwardDelete)
+                forwardDelete = false
+                setDisplayText(nextRaw)
+                if nextCursor and fieldFocused then
+                    textBox.SelectionStart = -1
+                    textBox.CursorPosition = nextCursor
+                    rememberSelection()
                 end
-                setDisplayText(rawBuffer)
             end
         end)
     else
@@ -7284,7 +7369,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         local scrubStartVal = 0
         local throttledScrub, scrubCtrl = runtime.frameThrottle(function(dx: number)
             local nextVal = snapNumber(scrubStartVal + (dx * 0.25 * scrubSensitivity * scrubPrecision))
-            registry:set(flag, nextVal)
+            commitNumber(nextVal, false)
         end, { flushOnCancel = false })
         instance.own(row, scrubCtrl.cancel)
 
@@ -7332,16 +7417,21 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                         end
                     end
                 end))
-                table.insert(scrubConns, uis.InputBegan:Connect(function(keyInp)
-                    if scrubbing and keyInp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
-                        scrubbing = false
-                        scrubMoved = false
-                        pointer = nil
-                        disconnectScrub()
-                        scrubCtrl.cancel()
-                        registry:set(flag, scrubStartVal)
-                    end
-                end))
+                local function abortScrub()
+                if not scrubbing then return end
+                scrubbing, scrubMoved, pointer = false, false, nil
+                disconnectScrub()
+                scrubCtrl.cancel()
+                registry:set(flag, scrubStartVal)
+            end
+            if uis.WindowFocusReleased then
+                table.insert(scrubConns, uis.WindowFocusReleased:Connect(abortScrub))
+            end
+            table.insert(scrubConns, uis.InputBegan:Connect(function(keyInp)
+                if keyInp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
+                    abortScrub()
+                end
+            end))
             end
         end)
     end
@@ -7358,7 +7448,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         paintField(true)
         if not isMultiline or not runtime.UserInputService or shortcut then return end
         shortcut = runtime.UserInputService.InputBegan:Connect(function(inp)
-            if not fieldFocused or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if not fieldFocused or runtime.focusedBox() ~= textBox or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if inp.KeyCode == Enum.KeyCode.Return then
                 local uis = runtime.UserInputService
                 if uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl) then
@@ -8021,10 +8111,11 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             if not held then return end
             local cur = registry:get(flag)
             if cur and cur.mode == "Hold" and typeof(cur.key) == "string" then
-                local _, primary = splitCombo(cur.key)
-                if keyName == primary or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary) then
-                    held = false
-                    if onActivated then pcall(onActivated, false) end
+                local mods, primary = splitCombo(cur.key)
+                local released = SHORT_NAMES[keyName] or keyName
+                if keyName == primary or released == primary
+                    or (table.find(mods, released) and not modifierHeld(runtime.UserInputService, released)) then
+                    releaseHold()
                 end
             end
         end,
@@ -8032,6 +8123,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     if window._keybinds then
         table.insert(window._keybinds, kbEntry)
         instance.own(row, function()
+            kbEntry.removed = true
             local idx = table.find(window._keybinds, kbEntry)
             if idx then table.remove(window._keybinds, idx) end
         end)
@@ -9083,12 +9175,7 @@ function favoritesView.render(win: any)
             tb:bind(tabLbl, "TextColor3", "muted")
 
             jumpRow.MouseButton1Click:Connect(function()
-                local ancestor = entry.group
-                while ancestor do
-                    ancestor:SetFolded(false)
-                    ancestor = ancestor._parentGroup
-                end
-                entry.tab:Select()
+                win:_revealEntry(entry)
             end)
         end
     end
@@ -9169,7 +9256,8 @@ function searchPortal.attach(win: any, initScope: any)
     local uiScale = win._uiScale
     local main = win._mainFrame
 
-    local searchHeader = instance.create("Frame", {
+    local searchHeader = instance.create("TextButton", {
+        Text = "", AutoButtonColor = false,
         Name = "SearchHeader",
         Size = UDim2.new(1, 0, 0, 20),
         BackgroundTransparency = 1,
@@ -9233,6 +9321,7 @@ function searchPortal.attach(win: any, initScope: any)
         targetEntry: any,
     }
     local searchPool: { SearchSlot } = {}
+    local matches, offset, q = {}, 0, ""
     local activeSearchIdx = 1
     local currentMatchCount = 0
     local cancelBlur: (() -> ())? = nil
@@ -9257,6 +9346,7 @@ function searchPortal.attach(win: any, initScope: any)
     local dismiss
     local function setSearchVisible(visible: boolean)
         if not visible then
+            table.clear(matches)
             currentMatchCount, activeSearchIdx = 0, 1
             for _, slot in ipairs(searchPool) do slot.targetEntry = nil end
         end
@@ -9314,11 +9404,14 @@ function searchPortal.attach(win: any, initScope: any)
         if not entry or not searchPop.Visible or not main.Visible then return end
         dismiss(true)
         if entry.kind == "command" then
-            if entry.callback then entry.callback() end
+            if entry.callback and not pcall(entry.callback) then
+                win:_recordDiagnostic({family="Search", mode="Command", error="Command callback failed"})
+            end
             return
         end
+        if not table.find(win._tabs, entry.tab) or (entry.row and not entry.row.Parent) then return end
         for i = #win._recentSearches, 1, -1 do
-            if win._recentSearches[i] == entry then
+            if win._recentSearches[i] == entry or (entry.kind == "tab" and win._recentSearches[i].kind == "tab" and win._recentSearches[i].tab == entry.tab) then
                 table.remove(win._recentSearches, i)
             end
         end
@@ -9334,21 +9427,8 @@ function searchPortal.attach(win: any, initScope: any)
             entry.tab:Select()
             return
         end
-        local ancestor = entry.group
-        while ancestor do
-            ancestor:SetFolded(false)
-            ancestor = ancestor._parentGroup
-        end
-        if entry.tab._category then
-            win:_expandCategory(entry.tab._category)
-        end
-        entry.tab:Select()
+        win:_revealEntry(entry)
         if entry.row and entry.row.Parent then
-            local page = entry.tab._page
-            if page then
-                local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, win._scale)
-                page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
-            end
             local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
             runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 Transparency = 1,
@@ -9449,64 +9529,9 @@ function searchPortal.attach(win: any, initScope: any)
         end)
     end
 
-    local function paintSearch(showRecentsOnEmpty: boolean?)
-        local rawText = searchBox.Text
-        searchClearBtn.Visible = rawText ~= ""
-        if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
+    local function renderPage(selectLast: boolean?)
+        currentMatchCount = math.min(MAX_SEARCH_SLOTS, #matches - offset)
         searchPop.CanvasPosition = Vector2.zero
-        local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
-
-        local matches = {}
-        local totalMatches = 0
-
-        if q:sub(1, 1) == ">" then
-            q = q:sub(2):gsub("^%s+", "")
-            for _, command in ipairs(win._commands) do
-                if command.label:lower():find(q, 1, true) then
-                    totalMatches += 1
-                    if #matches < MAX_SEARCH_SLOTS then table.insert(matches, command) end
-                end
-            end
-        elseif q == "" then
-            if showRecentsOnEmpty and #win._recentSearches > 0 then
-                for _, entry in ipairs(win._recentSearches) do
-                    totalMatches += 1
-                    table.insert(matches, entry)
-                end
-            else
-                setSearchVisible(false)
-                return
-            end
-        else
-            for _, t in ipairs(win._tabs) do
-                local catName = if t._category then t._category._name else ""
-                local hay = (t._name .. " " .. catName):lower()
-                if hay:find(q, 1, true) then
-                    totalMatches += 1
-                    if #matches < MAX_SEARCH_SLOTS then
-                        table.insert(matches, {
-                            label = t._name,
-                            tab = t,
-                            kind = "tab",
-                        })
-                    end
-                end
-            end
-            for _, entry in ipairs(win:_orderedEntries()) do
-                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
-                    local catName = if entry.tab._category then entry.tab._category._name else ""
-                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
-                    if hay:find(q, 1, true) then
-                        totalMatches += 1
-                        if #matches < MAX_SEARCH_SLOTS then
-                            table.insert(matches, entry)
-                        end
-                    end
-                end
-            end
-        end
-
-        currentMatchCount = #matches
         if #matches == 0 then
             searchHeader.Visible = false
             searchEmpty.Visible = true
@@ -9521,11 +9546,15 @@ function searchPortal.attach(win: any, initScope: any)
         end
 
         searchEmpty.Visible = false
-        searchHeader.Visible = false
+        searchHeader.Visible = #matches > MAX_SEARCH_SLOTS
+        if searchHeader.Visible then
+            searchHdrTitle.Text = if offset+currentMatchCount < #matches then "Next results" else "First results"
+            searchHdrCount.Text = string.format("%d–%d / %d",offset+1,offset+currentMatchCount,#matches)
+        end
 
         for i = 1, MAX_SEARCH_SLOTS do
             local slot = searchPool[i]
-            local entry = matches[i]
+            local entry = matches[i+offset]
             if entry then
                 slot.targetEntry = entry
                 slot.label.Text = emphasizeMatch(entry.label, q)
@@ -9542,14 +9571,80 @@ function searchPortal.attach(win: any, initScope: any)
                 slot.targetEntry = nil
             end
         end
-        highlightSearchSlot(1)
+        highlightSearchSlot(if selectLast then currentMatchCount else 1)
 
-        local contentH = (#matches * 38) + math.max(0, #matches - 1) * 2 + 16
+        local contentH = (currentMatchCount * 38) + math.max(0, currentMatchCount - 1) * 2 + 16 + (if searchHeader.Visible then 22 else 0)
         local h = math.min(174, contentH)
         searchPop.ScrollBarThickness = if contentH > 174 then 2 else 0
         placeSearch(h)
         setSearchVisible(true)
     end
+
+    local function paintSearch(showRecentsOnEmpty: boolean?)
+        local rawText = searchBox.Text
+        searchClearBtn.Visible = rawText ~= ""
+        if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
+        q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+
+        table.clear(matches)
+        offset = 0
+
+        if q:sub(1, 1) == ">" then
+            q = q:sub(2):gsub("^%s+", "")
+            for _, command in ipairs(win._commands) do
+                if command.label:lower():find(q, 1, true) then
+
+                    table.insert(matches, command)
+                end
+            end
+        elseif q == "" then
+            if showRecentsOnEmpty and #win._recentSearches > 0 then
+                for _, entry in ipairs(win._recentSearches) do
+
+                    table.insert(matches, entry)
+                end
+            else
+                setSearchVisible(false)
+                return
+            end
+        else
+            for _, t in ipairs(win._tabs) do
+                local catName = if t._category then t._category._name else ""
+                local hay = (t._name .. " " .. catName):lower()
+                if hay:find(q, 1, true) then
+
+                    table.insert(matches, {
+                        label = t._name,
+                        tab = t,
+                        kind = "tab",
+                    })
+                end
+            end
+            for _, entry in ipairs(win:_orderedEntries()) do
+                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
+                    local catName = if entry.tab._category then entry.tab._category._name else ""
+                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
+                    if hay:find(q, 1, true) then
+
+                            table.insert(matches, entry)
+                    end
+                end
+            end
+        end
+
+        renderPage()
+    end
+
+    local function turnPage(back: boolean)
+        if #matches <= MAX_SEARCH_SLOTS then return end
+        local pages = math.ceil(#matches / MAX_SEARCH_SLOTS)
+        local nextOffset = ((offset / MAX_SEARCH_SLOTS + (if back then -1 else 1)) % pages) * MAX_SEARCH_SLOTS
+        if not searchBox:IsFocused() then searchBox:CaptureFocus() end
+        if not searchPop.Visible or nextOffset >= #matches then return end
+        offset = nextOffset
+        renderPage(back)
+    end
+    searchHeader.MouseButton1Click:Connect(function() turnPage(false) end)
 
     searchClearBtn.MouseButton1Click:Connect(function() dismiss(true) end)
     searchBox:GetPropertyChangedSignal("Text"):Connect(function() paintSearch(true) end)
@@ -9592,6 +9687,9 @@ function searchPortal.attach(win: any, initScope: any)
 
     return {
         Dismiss = function() dismiss(false) end,
+        Refresh = function()
+            if editing and searchBox:IsFocused() then paintSearch(true) else setSearchVisible(false) end
+        end,
         HandleKey = function(_, keyCode: Enum.KeyCode): boolean
             if keyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
                 dismiss(false)
@@ -9604,9 +9702,11 @@ function searchPortal.attach(win: any, initScope: any)
                         activateSearchEntry(slot.targetEntry)
                     end
                 elseif keyCode == Enum.KeyCode.Down then
-                    highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
+                    if activeSearchIdx == currentMatchCount and #matches > MAX_SEARCH_SLOTS then turnPage(false)
+                else highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1) end
                 elseif keyCode == Enum.KeyCode.Up then
-                    highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
+                    if activeSearchIdx == 1 and #matches > MAX_SEARCH_SLOTS then turnPage(true)
+                else highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1) end
 
                 end
                 return true
@@ -10118,6 +10218,10 @@ function tab:Remove()
     if idx then
         table.remove(win._tabs, idx)
     end
+    for i = #win._recentSearches, 1, -1 do
+        if win._recentSearches[i].tab == self then table.remove(win._recentSearches, i) end
+    end
+    if win._searchPortal and not win._destroyed then win._searchPortal:Refresh() end
     if self._selected and win._tabs[1] then
         win._tabs[1]:Select(true)
     end
@@ -11319,6 +11423,7 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     local dragOpts = {
         onGesture = beginGesture,
+        onCancel = function() self._stopGesture = nil end,
         scaleFn = function() return self._scale end,
         canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
@@ -11352,6 +11457,7 @@ function window.new(framework: any, props: { [string]: any }?)
                     and instance.isInteractive(grip) and popMgr:CanInteract(grip)
             end,
             onGesture = beginGesture,
+            onCancel = function() self._stopGesture = nil end,
             onResize = function()
                 if next(self._panelManager._panels) then self._panelManager:Reflow() end
             end,
@@ -11524,8 +11630,8 @@ function window.new(framework: any, props: { [string]: any }?)
             if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
-                    if kb.onInputBegan then
+                for _, kb in ipairs(table.clone(self._keybinds)) do
+                    if not kb.removed and kb.onInputBegan then
                         kb.onInputBegan(keyName, input)
                     end
                 end
@@ -11534,8 +11640,8 @@ function window.new(framework: any, props: { [string]: any }?)
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
             if keyName and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
-                    if kb.onInputEnded then
+                for _, kb in ipairs(table.clone(self._keybinds)) do
+                    if not kb.removed and kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
                     end
                 end
@@ -12036,6 +12142,22 @@ function window:_apiOwner(anchor)
     while anchor do
         if self._apiRows[anchor] then return self._apiRows[anchor] end
         anchor=anchor.Parent
+    end
+end
+
+function window:_revealEntry(entry)
+    if not entry.row or not entry.row.Parent or not table.find(self._tabs, entry.tab) then return end
+    local ancestor = entry.group
+    while ancestor do
+        ancestor:SetFolded(false)
+        ancestor = ancestor._parentGroup
+    end
+    if entry.tab._category then self:_expandCategory(entry.tab._category) end
+    entry.tab:Select()
+    local page = entry.tab._page
+    if page and entry.row.Parent then
+        local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
+        page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
     end
 end
 
@@ -13286,8 +13408,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         maxInput.Text = tostring(b)
     end
 
+    local gestureX, gestureWidth = 0, 1
+    local frame
     local function stopDrag()
         if not activeIndex and not pendingOverlap then return end
+        frame.cancel()
         activeIndex = nil
         activeInput = nil
         pendingOverlap = false
@@ -13300,13 +13425,12 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local function valueFromX(x: number): number
-        local absX = rail.AbsolutePosition.X
-        local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - gestureX) / gestureWidth, 0, 1)
         return snap(min + pct * (max - min))
     end
 
-    local applyDrag = runtime.frameThrottle(function(x: number)
+    local applyDrag
+    applyDrag, frame = runtime.frameThrottle(function(x: number)
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if pendingOverlap then
             if math.abs(x - overlapStartX) < 2 then return end
@@ -13331,12 +13455,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         if not uis then return end
         table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
             if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                stopDrag()
+                local finishing = activeInput
+                frame.flush()
+                if activeInput == finishing then stopDrag() end
             end
         end))
         table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
             if not activeIndex and not pendingOverlap then return end
-            if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+            if chgInp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and chgInp.UserInputType == Enum.UserInputType.MouseMovement) then
                 applyDrag(chgInp.Position.X)
             end
         end))
@@ -13348,7 +13474,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            stopDrag()
+            if activeInput then return end
+            gestureX, gestureWidth = rail.AbsolutePosition.X, math.max(1, rail.AbsoluteSize.X)
             local cur = registry:get(flag)
             local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
             local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5
@@ -13892,8 +14019,11 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         return math.clamp(snapped, min, max)
     end
 
+    local gestureX, gestureWidth = 0, 1
+    local frame
     local function stopDrag()
         if not dragging then return end
+        frame.cancel()
         dragging = false
         activeInput = nil
         grabOffset = 0
@@ -13905,18 +14035,18 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         updateHoverAccessories(true)
     end
 
-    local setFromX = runtime.frameThrottle(function(x: number)
+    local setFromX
+    setFromX, frame = runtime.frameThrottle(function(x: number)
         if not dragging or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
-        local absX = rail.AbsolutePosition.X
-        local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - gestureX) / gestureWidth, 0, 1)
         registry:set(flag, snapVal(min + pct * (max - min)))
     end)
 
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            stopDrag()
+            if activeInput then return end
+            gestureX, gestureWidth = rail.AbsolutePosition.X, math.max(1, rail.AbsoluteSize.X)
             local handleCenterX = handle.AbsolutePosition.X + (handle.AbsoluteSize.X * 0.5)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= halfThumb then (input.Position.X - handleCenterX) else 0
             dragging = true
@@ -13927,12 +14057,14 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             if uis then
                 table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopDrag()
+                        local finishing = activeInput
+                        frame.flush()
+                        if activeInput == finishing then stopDrag() end
                     end
                 end))
                 table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
                     if not dragging then return end
-                    if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+                    if chgInp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and chgInp.UserInputType == Enum.UserInputType.MouseMovement) then
                         setFromX(chgInp.Position.X)
                     end
                 end))
@@ -15064,7 +15196,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local rowItems: { { opt: string, btn: TextButton, label: TextLabel, ringStroke: UIStroke?, dot: Frame? } } = {}
             local focusIdx = 0
             local suppressClick = false
-            local dragStops: { () -> () } = {}
+            local gestureRevision = 0
             local rerender: (() -> ())? = nil
 
             local function syncRows()
@@ -15125,7 +15257,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
                 selAllBtn.MouseButton1Click:Connect(function()
-                    if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                    if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
                     for _, option in ipairs(self._options) do
                         if not table.find(nextList, option) then table.insert(nextList, option) end
@@ -15150,7 +15282,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 })
                 tb:bind(clrAllBtn, "TextColor3", "muted")
                 clrAllBtn.MouseButton1Click:Connect(function()
-                    if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                    if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     registry:set(flag, {})
                     if self._isPriority and rerender then rerender() else syncRows() end
                 end)
@@ -15169,7 +15301,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
 
             local function toggleOption(opt: string)
-                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                 local cur = registry:get(flag)
                 local nextList = if typeof(cur) == "table" then table.clone(cur) else {}
                 local existing = table.find(nextList, opt)
@@ -15180,8 +15312,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
             rerender = function()
                 if dragCleanup then dragCleanup(); dragCleanup = nil end
-                table.clear(dragStops)
-                table.clear(rowItems)
+                    table.clear(rowItems)
                 focusIdx = 0
                 for _, ch in ipairs(optsHolder:GetChildren()) do
                     if ch:IsA("GuiObject") then ch:Destroy() end
@@ -15267,6 +15398,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             local targetPositions: { [TextButton]: UDim2 } = {}
 
                             local function stopDrag()
+                                gestureRevision += 1
+                                dragCleanup = nil
                                 for _, connection in ipairs(dragConns) do pcall(function() connection:Disconnect() end) end
                                 table.clear(dragConns)
                                 for _, item in ipairs(rowItems) do runtime.cancelTweens(item.btn, { Position = true }) end
@@ -15284,10 +15417,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             end
 
                             local function beginDrag(input: InputObject)
-                                if self.Locked or not instance.isInteractive(row) or not window._popover:CanInteract(body) then return end
+                                if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
+                                if dragCleanup then dragCleanup() end
                                 local current = registry:get(flag)
                                 workingOrder = normalizePriority(current, self._options)
                                 if not table.find(workingOrder, opt) then return end
+                                gestureRevision += 1
+                                local ticket = gestureRevision
+                                dragCleanup = stopDrag
                                 table.clear(targetPositions)
                                 dragging = false
                                 moved = false
@@ -15309,7 +15446,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                                 table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(changed)
                                     if not activeInput then return end
-                                    if changed.UserInputType ~= Enum.UserInputType.MouseMovement and changed ~= activeInput then return end
+                                    if changed ~= activeInput and (activeInput.UserInputType ~= Enum.UserInputType.MouseButton1 or changed.UserInputType ~= Enum.UserInputType.MouseMovement) then return end
                                     local y = changed.Position.Y
                                     if not dragging and math.abs(y - startY) < 6 then return end
                                     dragging = true
@@ -15372,7 +15509,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     end
                                 end))
                                 table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(ended)
-                                    if ended == activeInput or ended.UserInputType == Enum.UserInputType.MouseButton1 then
+                                    if ended == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and ended.UserInputType == Enum.UserInputType.MouseButton1) then
                                         local wasDragging = dragging
                                         if wasDragging then
                                             local finalIndex = 1
@@ -15395,20 +15532,34 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                             activeInput = nil
                                             runtime.cancelTweens(optBtn, { Position = true })
                                             local snap = runtime.tween(optBtn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = snapPosition }, window._animations)
-                                            local function finishLayout()
+                                            local function finishLayout(state)
+                                                if ticket ~= gestureRevision or not optsHolder.Parent then return end
+                                                dragCleanup = nil
                                                 optsLayout.Parent = optsHolder
                                                 manualLayout = false
-                                                if table.concat(committed, "\0") ~= table.concat(existing, "\0") then registry:set(flag, committed) end
+                                                if state ~= nil and state ~= Enum.PlaybackState.Completed then
+                                                    if rerender then rerender() end
+                                                    return
+                                                end
+                                                local latest = normalizePriority(registry:get(flag), self._options)
+                                                if table.concat(existing, "\0") == table.concat(latest, "\0")
+                                                    and table.concat(committed, "\0") ~= table.concat(existing, "\0") then
+                                                    registry:set(flag, committed)
+                                                end
                                             end
-                                            if snap then snap.Completed:Connect(finishLayout) else finishLayout() end
+                                            if snap and runtime.isTweenActive(optBtn, snap) then snap.Completed:Connect(finishLayout) else finishLayout() end
                                         else
                                             finish()
                                         end
                                     end
                                 end))
-                                table.insert(dragStops, stopDrag)
-                                dragCleanup = function()
-                                    for _, stop in ipairs(dragStops) do stop() end
+                                local focusLost = runtime.UserInputService.WindowFocusReleased
+                                if focusLost then
+                                    table.insert(dragConns, focusLost:Connect(function()
+                                        if ticket ~= gestureRevision then return end
+                                        stopDrag()
+                                        if rerender then rerender() end
+                                    end))
                                 end
                             end
 
@@ -22712,7 +22863,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -22738,12 +22889,17 @@ function drag.makeDraggable(
         goalY = math.clamp(startY + dy, 0, cachedMaxY)
     end
 
-    local function stopDrag()
+    local function stopDrag(commit: boolean?)
         if not dragging then return end
         dragging = false
         activeInput = nil
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        if commit ~= true then
+            target.Position = UDim2.fromOffset(startX, startY)
+            if opts.onCancel then opts.onCancel() end
+            return
+        end
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
         drag.clampWindow(target, opts.scaleFn)
         if opts.onMove then opts.onMove() end
@@ -22777,7 +22933,7 @@ function drag.makeDraggable(
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopDrag()
+                        stopDrag(true)
                     end
                 end))
                 table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
@@ -22831,7 +22987,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -22867,12 +23023,17 @@ function drag.makeResizable(
         goalH = if opts.resizeY == false then startH else math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), cachedMaxH)
     end
 
-    local function stopResize()
+    local function stopResize(commit: boolean?)
         if not resizing then return end
         resizing = false
         activeInput = nil
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        if commit ~= true then
+            applySize(startW, startH)
+            if opts.onCancel then opts.onCancel() end
+            return
+        end
         local fw, fh = math.round(goalW), math.round(goalH)
         applySize(fw, fh)
         if opts.onEnd then opts.onEnd() end
@@ -22908,7 +23069,7 @@ function drag.makeResizable(
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopResize()
+                        stopResize(true)
                     end
                 end))
                 table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
@@ -25796,11 +25957,17 @@ function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()):
     return instance.own(owner, signal:Connect(callback))
 end
 
+local function readInteractable(obj) return obj.Interactable end
+
 function instance.isInteractive(target: GuiObject): boolean
-    if blockedStates[target] then return false end
     local current: Instance? = target
     while current do
-        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current]) then
+        if blockedStates[current] or disabledStates[current] then return false end
+        if current:IsA("GuiObject") then
+            if not current.Visible then return false end
+            local supported, enabled = pcall(readInteractable, current)
+            if supported and enabled == false then return false end
+        elseif current:IsA("ScreenGui") and current.Enabled == false then
             return false
         end
         current = current.Parent
@@ -29763,6 +29930,7 @@ function runtime.frameThrottle(
     end
 
     local scheduled = false
+    local generation = 0
     local latestArgs: { any } = {}
     local argCount = 0
     local activeConn: RBXScriptConnection? = nil
@@ -29816,7 +29984,11 @@ function runtime.frameThrottle(
             return
         end
         scheduled = true
-        activeConn = stepSignal:Connect(flush)
+        generation += 1
+        local ticket = generation
+        activeConn = stepSignal:Connect(function()
+            if generation == ticket then flush() end
+        end)
     end
 
     return throttled, { flush = flush, cancel = cancel }

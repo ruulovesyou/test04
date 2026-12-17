@@ -251,8 +251,11 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         maxInput.Text = tostring(b)
     end
 
+    local gestureX, gestureWidth = 0, 1
+    local frame
     local function stopDrag()
         if not activeIndex and not pendingOverlap then return end
+        frame.cancel()
         activeIndex = nil
         activeInput = nil
         pendingOverlap = false
@@ -265,13 +268,12 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local function valueFromX(x: number): number
-        local absX = rail.AbsolutePosition.X
-        local absW = math.max(1, rail.AbsoluteSize.X)
-        local pct = math.clamp((x - grabOffset - absX) / absW, 0, 1)
+        local pct = math.clamp((x - grabOffset - gestureX) / gestureWidth, 0, 1)
         return snap(min + pct * (max - min))
     end
 
-    local applyDrag = runtime.frameThrottle(function(x: number)
+    local applyDrag
+    applyDrag, frame = runtime.frameThrottle(function(x: number)
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if pendingOverlap then
             if math.abs(x - overlapStartX) < 2 then return end
@@ -296,12 +298,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         if not uis then return end
         table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
             if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                stopDrag()
+                local finishing = activeInput
+                frame.flush()
+                if activeInput == finishing then stopDrag() end
             end
         end))
         table.insert(dragConns, uis.InputChanged:Connect(function(chgInp)
             if not activeIndex and not pendingOverlap then return end
-            if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
+            if chgInp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and chgInp.UserInputType == Enum.UserInputType.MouseMovement) then
                 applyDrag(chgInp.Position.X)
             end
         end))
@@ -313,7 +317,8 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     track.InputBegan:Connect(function(input)
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            stopDrag()
+            if activeInput then return end
+            gestureX, gestureWidth = rail.AbsolutePosition.X, math.max(1, rail.AbsoluteSize.X)
             local cur = registry:get(flag)
             local c1 = handleMin.AbsolutePosition.X + handleMin.AbsoluteSize.X * 0.5
             local c2 = handleMax.AbsolutePosition.X + handleMax.AbsoluteSize.X * 0.5

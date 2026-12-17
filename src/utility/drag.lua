@@ -31,7 +31,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -57,12 +57,17 @@ function drag.makeDraggable(
         goalY = math.clamp(startY + dy, 0, cachedMaxY)
     end
 
-    local function stopDrag()
+    local function stopDrag(commit: boolean?)
         if not dragging then return end
         dragging = false
         activeInput = nil
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        if commit ~= true then
+            target.Position = UDim2.fromOffset(startX, startY)
+            if opts.onCancel then opts.onCancel() end
+            return
+        end
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
         drag.clampWindow(target, opts.scaleFn)
         if opts.onMove then opts.onMove() end
@@ -96,7 +101,7 @@ function drag.makeDraggable(
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopDrag()
+                        stopDrag(true)
                     end
                 end))
                 table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
@@ -150,7 +155,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -186,12 +191,17 @@ function drag.makeResizable(
         goalH = if opts.resizeY == false then startH else math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), cachedMaxH)
     end
 
-    local function stopResize()
+    local function stopResize(commit: boolean?)
         if not resizing then return end
         resizing = false
         activeInput = nil
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
+        if commit ~= true then
+            applySize(startW, startH)
+            if opts.onCancel then opts.onCancel() end
+            return
+        end
         local fw, fh = math.round(goalW), math.round(goalH)
         applySize(fw, fh)
         if opts.onEnd then opts.onEnd() end
@@ -227,7 +237,7 @@ function drag.makeResizable(
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                        stopResize()
+                        stopResize(true)
                     end
                 end))
                 table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)

@@ -78,11 +78,17 @@ function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()):
     return instance.own(owner, signal:Connect(callback))
 end
 
+local function readInteractable(obj) return obj.Interactable end
+
 function instance.isInteractive(target: GuiObject): boolean
-    if blockedStates[target] then return false end
     local current: Instance? = target
     while current do
-        if current:IsA("GuiObject") and (not current.Visible or disabledStates[current]) then
+        if blockedStates[current] or disabledStates[current] then return false end
+        if current:IsA("GuiObject") then
+            if not current.Visible then return false end
+            local supported, enabled = pcall(readInteractable, current)
+            if supported and enabled == false then return false end
+        elseif current:IsA("ScreenGui") and current.Enabled == false then
             return false
         end
         current = current.Parent

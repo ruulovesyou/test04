@@ -15,6 +15,37 @@ local componentSettings = require(script.Parent.Parent.settings.componentSetting
 local input = {}
 input.__index = input
 
+local bullet = "\u{2022}"
+-- TextBox cursor and selection are 1-based byte offsets in the masked text.
+-- Convert those offsets to character counts before splicing the UTF-8 buffer.
+local function editMasked(raw, shown, cursor, selection, forwardDelete)
+    local n, m = utf8.len(raw), utf8.len(shown)
+    if not n or not m then return raw, nil end
+    local function index(pos)
+        return if pos and pos >= 1 then math.clamp(math.floor((pos-1)/#bullet), 0, n) else n
+    end
+    local start, finish = index(cursor), index(cursor)
+    if selection and selection >= 1 then
+        start, finish = math.min(start,index(selection)), math.max(start,index(selection))
+    elseif m < n then
+        if forwardDelete then finish = math.min(n, start+n-m) else start = math.max(0, finish-(n-m)) end
+    end
+    local suffix = n - finish
+    -- A native edit can arrive before or after the caret update. Use the
+    -- unchanged bullets as boundaries when the stored selection no longer fits.
+    if start+suffix > m or shown:sub(1,start*#bullet) ~= string.rep(bullet,start)
+        or shown:sub(#shown-suffix*#bullet+1) ~= string.rep(bullet,suffix) then
+        start = 0
+        while start < math.min(n,m) and shown:sub(start*#bullet+1,(start+1)*#bullet) == bullet do start += 1 end
+        suffix = 0
+        while suffix < math.min(n,m)-start and shown:sub(#shown-(suffix+1)*#bullet+1,#shown-suffix*#bullet) == bullet do suffix += 1 end
+    end
+    local inserted = shown:sub(start*#bullet+1, #shown-suffix*#bullet)
+    local left = utf8.offset(raw, start+1) or #raw+1
+    local right = utf8.offset(raw, n-suffix+1) or #raw+1
+    return raw:sub(1,left-1)..inserted..raw:sub(right), (m-suffix)*#bullet+1
+end
+
 local function maskPassword(str: string): string
     local len = utf8.len(str) or #str
     if len <= 0 then
@@ -130,6 +161,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local fieldHovered = false
     local fieldFocused = false
     local lastSubmitted = false
+    local commitNumber: (number, boolean) -> ()
 
     if mode == "stepper" then
         boxFrame = instance.create("Frame", {
@@ -200,12 +232,12 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         minusBtn.MouseButton1Click:Connect(function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local cur = tonumber(registry:get(flag)) or min
-            registry:set(flag, snapNumber(cur - step))
+            commitNumber(cur - step, true)
         end)
         plusBtn.MouseButton1Click:Connect(function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local cur = tonumber(registry:get(flag)) or min
-            registry:set(flag, snapNumber(cur + step))
+            commitNumber(cur + step, true)
         end)
     else
         boxFrame = instance.create("Frame", {
@@ -434,6 +466,29 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local scrubSensitivity = tonumber(props.ScrubSensitivity or props.scrubSensitivity) or 1
     local scrubPrecision = tonumber(props.ScrubPrecision or props.scrubPrecision) or (if typeof(step) == "number" and step > 0 then step else 1)
 
+    commitNumber = function(num, submit)
+        local clamped = snapNumber(num)
+        if typeof(validator) == "function" then
+            local called, okVal, errMsg = pcall(validator, clamped)
+            if not called then setError("Validation failed") return end
+            if okVal == false then
+                setError(tostring(errMsg or "Invalid value"))
+                return
+            end
+        end
+        setError(nil)
+        local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
+            then units.format(clamped, unitDefs, defaultUnit)
+            else tostring(clamped)
+        if clamped == registry:get(flag) then
+            setDisplayText(disp)
+        else
+            registry:set(flag, clamped)
+        end
+
+        if submit and props._api then props._api.emit("Submitted","User",clamped) end
+    end
+
     local function commitValue(candidate: string)
         if isNumeric then
             local num: number? = nil
@@ -451,25 +506,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 num = tonumber((candidate:gsub("%s+", "")))
             end
             if num and num == num and num ~= math.huge and num ~= -math.huge then
-                local clamped = snapNumber(num)
-                if typeof(validator) == "function" then
-                    local called, okVal, errMsg = pcall(validator, clamped)
-                    if not called then setError("Validation failed") return end
-                    if okVal == false then
-                        setError(tostring(errMsg or "Invalid value"))
-                        return
-                    end
-                end
-                setError(nil)
-                local disp = if typeof(unitDefs) == "table" and #unitDefs > 0
-                    then units.format(clamped, unitDefs, defaultUnit)
-                    else tostring(clamped)
-                if clamped == registry:get(flag) then
-                    setDisplayText(disp)
-                else
-                    registry:set(flag, clamped)
-                end
-                if props._api then props._api.emit("Submitted","User",clamped) end
+                commitNumber(num, true)
             else
                 setError("Enter a valid number")
                 setDisplayText(tostring(registry:get(flag)))
@@ -490,23 +527,31 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     end
 
     if isSensitive then
+        local cursor, selection, forwardDelete = -1, -1, false
+        local function rememberSelection()
+            if not syncingText and passwordHidden and textBox.Text == maskPassword(rawBuffer) then
+                cursor, selection = textBox.CursorPosition, textBox.SelectionStart
+            end
+        end
+        textBox:GetPropertyChangedSignal("CursorPosition"):Connect(rememberSelection)
+        textBox:GetPropertyChangedSignal("SelectionStart"):Connect(rememberSelection)
+        textBox.InputBegan:Connect(function(key)
+            forwardDelete = key.KeyCode == Enum.KeyCode.Delete
+        end)
         textBox:GetPropertyChangedSignal("Text"):Connect(function()
             if syncingText then return end
             if not passwordHidden then
                 rawBuffer = textBox.Text
                 syncPlaceholderAndClear()
             else
-                -- Keep real buffer in sync while displaying bullets
-                local shown = textBox.Text
-                local shownLen = utf8.len(shown) or #shown
-                local oldLen = utf8.len(rawBuffer) or #rawBuffer
-                if shownLen < oldLen then
-                    rawBuffer = rawBuffer:sub(1, math.max(0, #rawBuffer - (oldLen - shownLen)))
-                elseif shownLen > oldLen then
-                    local added = shown:gsub("\u{2022}", "")
-                    rawBuffer = rawBuffer .. added
+                local nextRaw, nextCursor = editMasked(rawBuffer, textBox.Text, cursor, selection, forwardDelete)
+                forwardDelete = false
+                setDisplayText(nextRaw)
+                if nextCursor and fieldFocused then
+                    textBox.SelectionStart = -1
+                    textBox.CursorPosition = nextCursor
+                    rememberSelection()
                 end
-                setDisplayText(rawBuffer)
             end
         end)
     else
@@ -555,7 +600,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         local scrubStartVal = 0
         local throttledScrub, scrubCtrl = runtime.frameThrottle(function(dx: number)
             local nextVal = snapNumber(scrubStartVal + (dx * 0.25 * scrubSensitivity * scrubPrecision))
-            registry:set(flag, nextVal)
+            commitNumber(nextVal, false)
         end, { flushOnCancel = false })
         instance.own(row, scrubCtrl.cancel)
 
@@ -603,16 +648,21 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                         end
                     end
                 end))
-                table.insert(scrubConns, uis.InputBegan:Connect(function(keyInp)
-                    if scrubbing and keyInp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
-                        scrubbing = false
-                        scrubMoved = false
-                        pointer = nil
-                        disconnectScrub()
-                        scrubCtrl.cancel()
-                        registry:set(flag, scrubStartVal)
-                    end
-                end))
+                local function abortScrub()
+                if not scrubbing then return end
+                scrubbing, scrubMoved, pointer = false, false, nil
+                disconnectScrub()
+                scrubCtrl.cancel()
+                registry:set(flag, scrubStartVal)
+            end
+            if uis.WindowFocusReleased then
+                table.insert(scrubConns, uis.WindowFocusReleased:Connect(abortScrub))
+            end
+            table.insert(scrubConns, uis.InputBegan:Connect(function(keyInp)
+                if keyInp.KeyCode == Enum.KeyCode.Escape and (not runtime.focusedBox() or runtime.focusedBox() == textBox) then
+                    abortScrub()
+                end
+            end))
             end
         end)
     end
@@ -629,7 +679,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         paintField(true)
         if not isMultiline or not runtime.UserInputService or shortcut then return end
         shortcut = runtime.UserInputService.InputBegan:Connect(function(inp)
-            if not fieldFocused or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if not fieldFocused or runtime.focusedBox() ~= textBox or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if inp.KeyCode == Enum.KeyCode.Return then
                 local uis = runtime.UserInputService
                 if uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl) then

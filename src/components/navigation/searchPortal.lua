@@ -69,7 +69,8 @@ function searchPortal.attach(win: any, initScope: any)
     local uiScale = win._uiScale
     local main = win._mainFrame
 
-    local searchHeader = instance.create("Frame", {
+    local searchHeader = instance.create("TextButton", {
+        Text = "", AutoButtonColor = false,
         Name = "SearchHeader",
         Size = UDim2.new(1, 0, 0, 20),
         BackgroundTransparency = 1,
@@ -133,6 +134,7 @@ function searchPortal.attach(win: any, initScope: any)
         targetEntry: any,
     }
     local searchPool: { SearchSlot } = {}
+    local matches, offset, q = {}, 0, ""
     local activeSearchIdx = 1
     local currentMatchCount = 0
     local cancelBlur: (() -> ())? = nil
@@ -157,6 +159,7 @@ function searchPortal.attach(win: any, initScope: any)
     local dismiss
     local function setSearchVisible(visible: boolean)
         if not visible then
+            table.clear(matches)
             currentMatchCount, activeSearchIdx = 0, 1
             for _, slot in ipairs(searchPool) do slot.targetEntry = nil end
         end
@@ -214,11 +217,14 @@ function searchPortal.attach(win: any, initScope: any)
         if not entry or not searchPop.Visible or not main.Visible then return end
         dismiss(true)
         if entry.kind == "command" then
-            if entry.callback then entry.callback() end
+            if entry.callback and not pcall(entry.callback) then
+                win:_recordDiagnostic({family="Search", mode="Command", error="Command callback failed"})
+            end
             return
         end
+        if not table.find(win._tabs, entry.tab) or (entry.row and not entry.row.Parent) then return end
         for i = #win._recentSearches, 1, -1 do
-            if win._recentSearches[i] == entry then
+            if win._recentSearches[i] == entry or (entry.kind == "tab" and win._recentSearches[i].kind == "tab" and win._recentSearches[i].tab == entry.tab) then
                 table.remove(win._recentSearches, i)
             end
         end
@@ -234,21 +240,8 @@ function searchPortal.attach(win: any, initScope: any)
             entry.tab:Select()
             return
         end
-        local ancestor = entry.group
-        while ancestor do
-            ancestor:SetFolded(false)
-            ancestor = ancestor._parentGroup
-        end
-        if entry.tab._category then
-            win:_expandCategory(entry.tab._category)
-        end
-        entry.tab:Select()
+        win:_revealEntry(entry)
         if entry.row and entry.row.Parent then
-            local page = entry.tab._page
-            if page then
-                local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, win._scale)
-                page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
-            end
             local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
             runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 Transparency = 1,
@@ -349,64 +342,9 @@ function searchPortal.attach(win: any, initScope: any)
         end)
     end
 
-    local function paintSearch(showRecentsOnEmpty: boolean?)
-        local rawText = searchBox.Text
-        searchClearBtn.Visible = rawText ~= ""
-        if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
+    local function renderPage(selectLast: boolean?)
+        currentMatchCount = math.min(MAX_SEARCH_SLOTS, #matches - offset)
         searchPop.CanvasPosition = Vector2.zero
-        local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
-
-        local matches = {}
-        local totalMatches = 0
-
-        if q:sub(1, 1) == ">" then
-            q = q:sub(2):gsub("^%s+", "")
-            for _, command in ipairs(win._commands) do
-                if command.label:lower():find(q, 1, true) then
-                    totalMatches += 1
-                    if #matches < MAX_SEARCH_SLOTS then table.insert(matches, command) end
-                end
-            end
-        elseif q == "" then
-            if showRecentsOnEmpty and #win._recentSearches > 0 then
-                for _, entry in ipairs(win._recentSearches) do
-                    totalMatches += 1
-                    table.insert(matches, entry)
-                end
-            else
-                setSearchVisible(false)
-                return
-            end
-        else
-            for _, t in ipairs(win._tabs) do
-                local catName = if t._category then t._category._name else ""
-                local hay = (t._name .. " " .. catName):lower()
-                if hay:find(q, 1, true) then
-                    totalMatches += 1
-                    if #matches < MAX_SEARCH_SLOTS then
-                        table.insert(matches, {
-                            label = t._name,
-                            tab = t,
-                            kind = "tab",
-                        })
-                    end
-                end
-            end
-            for _, entry in ipairs(win:_orderedEntries()) do
-                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
-                    local catName = if entry.tab._category then entry.tab._category._name else ""
-                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
-                    if hay:find(q, 1, true) then
-                        totalMatches += 1
-                        if #matches < MAX_SEARCH_SLOTS then
-                            table.insert(matches, entry)
-                        end
-                    end
-                end
-            end
-        end
-
-        currentMatchCount = #matches
         if #matches == 0 then
             searchHeader.Visible = false
             searchEmpty.Visible = true
@@ -421,11 +359,15 @@ function searchPortal.attach(win: any, initScope: any)
         end
 
         searchEmpty.Visible = false
-        searchHeader.Visible = false
+        searchHeader.Visible = #matches > MAX_SEARCH_SLOTS
+        if searchHeader.Visible then
+            searchHdrTitle.Text = if offset+currentMatchCount < #matches then "Next results" else "First results"
+            searchHdrCount.Text = string.format("%d–%d / %d",offset+1,offset+currentMatchCount,#matches)
+        end
 
         for i = 1, MAX_SEARCH_SLOTS do
             local slot = searchPool[i]
-            local entry = matches[i]
+            local entry = matches[i+offset]
             if entry then
                 slot.targetEntry = entry
                 slot.label.Text = emphasizeMatch(entry.label, q)
@@ -442,14 +384,80 @@ function searchPortal.attach(win: any, initScope: any)
                 slot.targetEntry = nil
             end
         end
-        highlightSearchSlot(1)
+        highlightSearchSlot(if selectLast then currentMatchCount else 1)
 
-        local contentH = (#matches * 38) + math.max(0, #matches - 1) * 2 + 16
+        local contentH = (currentMatchCount * 38) + math.max(0, currentMatchCount - 1) * 2 + 16 + (if searchHeader.Visible then 22 else 0)
         local h = math.min(174, contentH)
         searchPop.ScrollBarThickness = if contentH > 174 then 2 else 0
         placeSearch(h)
         setSearchVisible(true)
     end
+
+    local function paintSearch(showRecentsOnEmpty: boolean?)
+        local rawText = searchBox.Text
+        searchClearBtn.Visible = rawText ~= ""
+        if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
+        q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+
+        table.clear(matches)
+        offset = 0
+
+        if q:sub(1, 1) == ">" then
+            q = q:sub(2):gsub("^%s+", "")
+            for _, command in ipairs(win._commands) do
+                if command.label:lower():find(q, 1, true) then
+
+                    table.insert(matches, command)
+                end
+            end
+        elseif q == "" then
+            if showRecentsOnEmpty and #win._recentSearches > 0 then
+                for _, entry in ipairs(win._recentSearches) do
+
+                    table.insert(matches, entry)
+                end
+            else
+                setSearchVisible(false)
+                return
+            end
+        else
+            for _, t in ipairs(win._tabs) do
+                local catName = if t._category then t._category._name else ""
+                local hay = (t._name .. " " .. catName):lower()
+                if hay:find(q, 1, true) then
+
+                    table.insert(matches, {
+                        label = t._name,
+                        tab = t,
+                        kind = "tab",
+                    })
+                end
+            end
+            for _, entry in ipairs(win:_orderedEntries()) do
+                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
+                    local catName = if entry.tab._category then entry.tab._category._name else ""
+                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
+                    if hay:find(q, 1, true) then
+
+                            table.insert(matches, entry)
+                    end
+                end
+            end
+        end
+
+        renderPage()
+    end
+
+    local function turnPage(back: boolean)
+        if #matches <= MAX_SEARCH_SLOTS then return end
+        local pages = math.ceil(#matches / MAX_SEARCH_SLOTS)
+        local nextOffset = ((offset / MAX_SEARCH_SLOTS + (if back then -1 else 1)) % pages) * MAX_SEARCH_SLOTS
+        if not searchBox:IsFocused() then searchBox:CaptureFocus() end
+        if not searchPop.Visible or nextOffset >= #matches then return end
+        offset = nextOffset
+        renderPage(back)
+    end
+    searchHeader.MouseButton1Click:Connect(function() turnPage(false) end)
 
     searchClearBtn.MouseButton1Click:Connect(function() dismiss(true) end)
     searchBox:GetPropertyChangedSignal("Text"):Connect(function() paintSearch(true) end)
@@ -492,6 +500,9 @@ function searchPortal.attach(win: any, initScope: any)
 
     return {
         Dismiss = function() dismiss(false) end,
+        Refresh = function()
+            if editing and searchBox:IsFocused() then paintSearch(true) else setSearchVisible(false) end
+        end,
         HandleKey = function(_, keyCode: Enum.KeyCode): boolean
             if keyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
                 dismiss(false)
@@ -504,9 +515,11 @@ function searchPortal.attach(win: any, initScope: any)
                         activateSearchEntry(slot.targetEntry)
                     end
                 elseif keyCode == Enum.KeyCode.Down then
-                    highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1)
+                    if activeSearchIdx == currentMatchCount and #matches > MAX_SEARCH_SLOTS then turnPage(false)
+                else highlightSearchSlot(if activeSearchIdx >= currentMatchCount then 1 else activeSearchIdx + 1) end
                 elseif keyCode == Enum.KeyCode.Up then
-                    highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1)
+                    if activeSearchIdx == 1 and #matches > MAX_SEARCH_SLOTS then turnPage(true)
+                else highlightSearchSlot(if activeSearchIdx <= 1 then currentMatchCount else activeSearchIdx - 1) end
 
                 end
                 return true

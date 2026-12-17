@@ -599,6 +599,7 @@ function runtime.frameThrottle(
     end
 
     local scheduled = false
+    local generation = 0
     local latestArgs: { any } = {}
     local argCount = 0
     local activeConn: RBXScriptConnection? = nil
@@ -652,7 +653,11 @@ function runtime.frameThrottle(
             return
         end
         scheduled = true
-        activeConn = stepSignal:Connect(flush)
+        generation += 1
+        local ticket = generation
+        activeConn = stepSignal:Connect(function()
+            if generation == ticket then flush() end
+        end)
     end
 
     return throttled, { flush = flush, cancel = cancel }

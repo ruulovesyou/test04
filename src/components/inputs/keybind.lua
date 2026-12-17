@@ -611,10 +611,11 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             if not held then return end
             local cur = registry:get(flag)
             if cur and cur.mode == "Hold" and typeof(cur.key) == "string" then
-                local _, primary = splitCombo(cur.key)
-                if keyName == primary or (SHORT_NAMES[keyName] ~= nil and SHORT_NAMES[keyName] == primary) then
-                    held = false
-                    if onActivated then pcall(onActivated, false) end
+                local mods, primary = splitCombo(cur.key)
+                local released = SHORT_NAMES[keyName] or keyName
+                if keyName == primary or released == primary
+                    or (table.find(mods, released) and not modifierHeld(runtime.UserInputService, released)) then
+                    releaseHold()
                 end
             end
         end,
@@ -622,6 +623,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     if window._keybinds then
         table.insert(window._keybinds, kbEntry)
         instance.own(row, function()
+            kbEntry.removed = true
             local idx = table.find(window._keybinds, kbEntry)
             if idx then table.remove(window._keybinds, idx) end
         end)

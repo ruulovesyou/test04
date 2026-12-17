@@ -37,6 +37,7 @@ Vector2.__add = function(a, b) return Vector2.new(a.X + b.X, a.Y + b.Y) end
 UDim = { new = function(s, o) return { Scale = s or 0, Offset = o or 0 } end }
 UDim2 = {}
 UDim2.__index = UDim2
+UDim2.__add = function(a,b) return UDim2.new(a.X.Scale+b.X.Scale,a.X.Offset+b.X.Offset,a.Y.Scale+b.Y.Scale,a.Y.Offset+b.Y.Offset) end
 function UDim2.new(xs, xo, ys, yo) return setmetatable({ X = { Scale = xs or 0, Offset = xo or 0 }, Y = { Scale = ys or 0, Offset = yo or 0 } }, UDim2) end
 function UDim2.fromOffset(x, y) return UDim2.new(0, x or 0, 0, y or 0) end
 function UDim2.fromScale(x, y) return UDim2.new(x or 0, 0, y or 0, 0) end

@@ -209,12 +209,7 @@ function favoritesView.render(win: any)
             tb:bind(tabLbl, "TextColor3", "muted")
 
             jumpRow.MouseButton1Click:Connect(function()
-                local ancestor = entry.group
-                while ancestor do
-                    ancestor:SetFolded(false)
-                    ancestor = ancestor._parentGroup
-                end
-                entry.tab:Select()
+                win:_revealEntry(entry)
             end)
         end
     end

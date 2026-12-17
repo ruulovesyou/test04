@@ -146,11 +146,11 @@ function tooltip.new(window: any)
     local uis = runtime.UserInputService
     if uis then
         table.insert(self._globalConns, uis.InputBegan:Connect(function(inp)
-            if not self._frame.Visible then return end
+            if not self._frame.Visible and not self._pendingTarget then return end
             if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
                 self:Hide(true)
             elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                local target = self._activeTarget
+                local target = self._pendingTarget or self._activeTarget
                 if target and target.Parent and inp.Position then
                     local p, s = target.AbsolutePosition, target.AbsoluteSize
                     local inside = s.X > 0 and inp.Position.X >= p.X and inp.Position.X <= p.X + s.X
@@ -254,7 +254,14 @@ function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?
     )
 end
 
+function tooltip:_cancelPending()
+    self._pendingTarget = nil
+    if self._cancelShow then self._cancelShow(); self._cancelShow = nil end
+    if self._moveConn then self._moveConn:Disconnect(); self._moveConn = nil end
+end
+
 function tooltip:Hide(animated: boolean?)
+    self:_cancelPending()
     self._token += 1
     local myToken = self._token
     self._activeTarget = nil
@@ -306,9 +313,10 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     local triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
     local baseDelay = if opts and typeof(opts.delay) == "number" then opts.delay else 0.50
 
-    local function scheduleShow(overrideDelay: number?)
+    local function scheduleShow(overrideDelay: number?, touch: InputObject?)
+        self:_cancelPending()
         local isSwitching = self._frame.Visible and self._activeTarget ~= target
-        local waitSec = if isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
+        local waitSec = if not touch and isSwitching and self._style.switchDelay == "instant" then 0 else (overrideDelay or baseDelay)
         self._token += 1
         local myToken = self._token
         if waitSec <= 0 then
@@ -316,7 +324,11 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 if data.text and data.text~="" then self:Show(target, data.text, opts) end
             end
         else
-            self._scope:delay(waitSec, function()
+            self._pendingTarget = target
+            self._cancelShow = self._scope:delay(waitSec, function()
+                if self._token ~= myToken or self._pendingTarget ~= target then return end
+                self._cancelShow = nil
+                self:_cancelPending()
                 if not self._destroyed and self._token == myToken and target.Parent then
                     if data.text and data.text~="" then self:Show(target, data.text, opts) end
                 end
@@ -325,7 +337,10 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     end
 
     -- Click activation (default) + Touch long-press
-    local longPressToken = 0
+    local touchInput
+    instance.own(target, function()
+        if self._pendingTarget == target then self:_cancelPending() end
+    end)
     instance.own(target, target.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 then
             if triggerMode == "click" or triggerMode == "both" then
@@ -338,19 +353,24 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 self:Hide(false)
             end
         elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
-            longPressToken += 1
-            local myLP = longPressToken
-            self._scope:delay(0.50, function()
-                if not self._destroyed and longPressToken == myLP and target.Parent then
-                    if data.text and data.text~="" then self:Show(target, data.text, opts) end
-                end
-            end)
+            touchInput = inp
+            scheduleShow(0.50, inp)
+            local start = inp.Position
+            local uis = runtime.UserInputService
+            if start and uis then
+                self._moveConn = uis.InputChanged:Connect(function(changed)
+                    if changed == inp and (math.abs(changed.Position.X-start.X) > 8 or math.abs(changed.Position.Y-start.Y) > 8) then
+                        self:_cancelPending()
+                    end
+                end)
+            end
         end
     end))
 
     instance.own(target, target.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.Touch then
-            longPressToken += 1
+        if inp == touchInput then
+            touchInput = nil
+            if self._pendingTarget == target then self:_cancelPending() end
         end
     end))
 

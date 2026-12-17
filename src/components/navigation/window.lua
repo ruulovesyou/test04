@@ -1167,6 +1167,7 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     local dragOpts = {
         onGesture = beginGesture,
+        onCancel = function() self._stopGesture = nil end,
         scaleFn = function() return self._scale end,
         canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
@@ -1200,6 +1201,7 @@ function window.new(framework: any, props: { [string]: any }?)
                     and instance.isInteractive(grip) and popMgr:CanInteract(grip)
             end,
             onGesture = beginGesture,
+            onCancel = function() self._stopGesture = nil end,
             onResize = function()
                 if next(self._panelManager._panels) then self._panelManager:Reflow() end
             end,
@@ -1372,8 +1374,8 @@ function window.new(framework: any, props: { [string]: any }?)
             if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
-                    if kb.onInputBegan then
+                for _, kb in ipairs(table.clone(self._keybinds)) do
+                    if not kb.removed and kb.onInputBegan then
                         kb.onInputBegan(keyName, input)
                     end
                 end
@@ -1382,8 +1384,8 @@ function window.new(framework: any, props: { [string]: any }?)
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
             if keyName and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
-                    if kb.onInputEnded then
+                for _, kb in ipairs(table.clone(self._keybinds)) do
+                    if not kb.removed and kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
                     end
                 end
@@ -1884,6 +1886,22 @@ function window:_apiOwner(anchor)
     while anchor do
         if self._apiRows[anchor] then return self._apiRows[anchor] end
         anchor=anchor.Parent
+    end
+end
+
+function window:_revealEntry(entry)
+    if not entry.row or not entry.row.Parent or not table.find(self._tabs, entry.tab) then return end
+    local ancestor = entry.group
+    while ancestor do
+        ancestor:SetFolded(false)
+        ancestor = ancestor._parentGroup
+    end
+    if entry.tab._category then self:_expandCategory(entry.tab._category) end
+    entry.tab:Select()
+    local page = entry.tab._page
+    if page and entry.row.Parent then
+        local relY = (entry.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / math.max(0.5, self._scale)
+        page.CanvasPosition = Vector2.new(0, math.max(0, page.CanvasPosition.Y + relY - 80))
     end
 end
 
