@@ -7,6 +7,7 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Module and issue report checks:** The loader detects recursive initialization. Diagnostic exports now list the fields actually included and flag partial results.
 - **Improved — Lower navigation and console overhead:** Tab changes animate only affected navigation items. Hidden consoles buffer output until shown, multiline shortcuts listen only during focus, and disconnected component listeners release their callbacks.
 - **Fixed — Search focus and alignment:** The editor follows window and sidebar geometry. Focus, results and dismissal share a single controller.
 - **Improved — Scaling, corner grip and layout performance:** Scale gestures retain their center and final input. The Short Curve uses a native arc where supported. Mobile Mode ends desktop gestures. Group drag listeners run only during gestures and hidden tabs skip resize reflows.

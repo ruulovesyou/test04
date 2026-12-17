@@ -1,0 +1,23 @@
+local before = #delayedQueue
+for i = 1, 1000 do task.cancel(task.delay(1, error)) end
+assert(#delayedQueue == before)
+local advance, count = controlledTime()
+local seq, target = {}, {Opacity=0}
+task.spawn(function()
+    table.insert(seq, "start")
+    task.wait(1)
+    table.insert(seq, "finish")
+end)
+task.cancel(task.delay(0.5, error))
+local tween = services.TweenService:Create(target, TweenInfo.new(1), {Opacity=1})
+tween.Completed:Connect(function(state) table.insert(seq, state.Name) end)
+tween:Play()
+advance(0.5)
+assert(target.Opacity == 0.5 and #seq == 1 and count() == 1)
+tween:Cancel()
+advance(0.5)
+assert(target.Opacity == 0.5 and table.concat(seq, ",") == "start,Cancelled,finish")
+tween:Play()
+advance(1)
+assert(target.Opacity == 1 and seq[4] == "Completed" and count() == 0)
+print("PASS controlled yield, cancellation, playback and task queue bounds")

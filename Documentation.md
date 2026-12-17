@@ -1002,7 +1002,7 @@ There is no guarantee that a client UI is undetectable. This library does not gr
 
 SubUI uses a unified always-on `"Protected"` UI security layer (isolated mount, randomized DOM names, weak-table role registry, zero `SubUI*` attributes, and Studio-only `PlayerGui` fallback). Configure asset policy with `SubUI:SetZeroAsset(boolean?)` or window props `ZeroAsset`, `AllowRobloxAssets`, `SingletonKey`, and `ReexecutionPolicy`.
 
-`SubUI:GetSecurityDiagnostics(window?)`, `Window:GetSecurityDiagnostics()`, `:AuditAssets()`, `:GetResourceCounts()`, `:CollectUIDiagnostics(options?)` and `:ExportIssueBundle(options?)` support troubleshooting. Review diagnostic output before sharing.
+`SubUI:GetSecurityDiagnostics(window?)`, `Window:GetSecurityDiagnostics()`, `:AuditAssets()`, `:GetResourceCounts()`, `:CollectUIDiagnostics(options?)` and `:ExportIssueBundle(options?)` support troubleshooting. Review diagnostic output before sharing. The layout inspector reports up to 64 locally visible, zero-size GUI descendants in the main frame, excluding scrolling frames and intentional overlays. Check clipping, overlaps, scroll bounds and detached windows in a client. Issue exports include a `fields` list. If JSON encoding fails, `partial = true` indicates that only the version and two counts were exported.
 
 ```luau
 local counts = Window:GetResourceCounts()

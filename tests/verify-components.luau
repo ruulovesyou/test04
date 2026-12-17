@@ -79,7 +79,7 @@ function Color3:Lerp(other, alpha)
 end
 Color3.__eq = function(a, b) return math.abs(a.R - b.R) < 1e-3 and math.abs(a.G - b.G) < 1e-3 and math.abs(a.B - b.B) < 1e-3 end
 
-TweenInfo = { new = function(t, st, dir) return { Time = t or 0.15, EasingStyle = st, EasingDirection = dir } end }
+TweenInfo = { new = function(t, st, dir, count, reverses, delay) return { Time = t or 0.15, EasingStyle = st, EasingDirection = dir, RepeatCount = count or 0, Reverses = reverses or false, DelayTime = delay or 0 } end }
 NumberSequenceKeypoint = { new = function(t, v) return { Time = t, Value = v } end }
 NumberSequence = { new = function(k) return { Keypoints = k } end }
 ColorSequenceKeypoint = { new = function(t, v) return { Time = t, Value = v } end }
@@ -120,7 +120,10 @@ task = {
         table.insert(delayedQueue, item)
         return item
     end,
-    cancel = function(handle) if type(handle) == "table" then handle.cancelled = true end end,
+    cancel = function(handle)
+        local index = table.find(delayedQueue, handle)
+        if index then table.remove(delayedQueue, index) end
+    end,
     wait = function(sec) now += (sec or 0.016) end,
 }
 local function pumpTasks(dt)
@@ -163,7 +166,7 @@ local function makeInstance(className)
     }
     local children, attrs, propSignals, attrSignals, destroyed, obj = {}, {}, {}, {}, false, nil
     local events = {
-        Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
+        Activated = makeSignal(), MouseButton1Down = makeSignal(), MouseButton1Up = makeSignal(), Destroying = makeSignal(), AncestryChanged = makeSignal(), MouseEnter = makeSignal(),
         MouseLeave = makeSignal(), MouseButton1Click = makeSignal(), InputBegan = makeSignal(),
         InputEnded = makeSignal(), InputChanged = makeSignal(), Focused = makeSignal(),
         FocusLost = makeSignal(), ChildAdded = makeSignal(), ChildRemoved = makeSignal(), SelectionGained = makeSignal(), SelectionLost = makeSignal(),
@@ -282,7 +285,7 @@ local services = {
     CoreGui = coreGui,
     Workspace = workspaceSvc,
     UserInputService = {
-        InputBegan = uisBegan, InputChanged = uisChanged, InputEnded = uisEnded,
+        WindowFocusReleased = makeSignal(), InputBegan = uisBegan, InputChanged = uisChanged, InputEnded = uisEnded,
         IsKeyDown = function() return false end, GetFocusedTextBox = function() return focusedBox end,
     },
     TweenService = {

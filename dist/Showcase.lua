@@ -7,6 +7,7 @@ local library = (function()
 
 local __modules = {}
 local __cache = {}
+local __loading = {}
 local __nodes = {}
 
 local function __getNode(id)
@@ -33,7 +34,11 @@ local function __require(target)
     if __cache[id] ~= nil then return __cache[id] end
     local loader = __modules[id]
     if not loader then error('[SubUI] Unknown module: ' .. tostring(id)) end
-    local result = loader(__getNode(id), __require)
+    if __loading[id] then error('[SubUI] Recursive module initialization: ' .. id) end
+    __loading[id] = true
+    local ok, result = pcall(loader, __getNode(id), __require)
+    __loading[id] = nil
+    if not ok then error(result, 0) end
     __cache[id] = result
     return result
 end
@@ -32368,6 +32373,7 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
     local o = opts or { Layout = true, Contrast = true, Resources = true }
     local report: { [string]: any } = {
         layoutIssues = {},
+        layoutCoverage = "main_frame_visible_zero_size",
         contrastIssues = {},
         contrastUncertain = {},
         resources = if o.Resources ~= false and window.GetResourceCounts then window:GetResourceCounts() else nil,
@@ -32413,7 +32419,7 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
     local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
     local secDiag = if window.GetSecurityDiagnostics then window:GetSecurityDiagnostics() else {}
     local payload = {
-        version = "20.3",
+        version = window._framework.Version,
         securityProfile = secDiag.profile or "Balanced",
         resources = diag.resources,
         layoutIssueCount = #diag.layoutIssues,
@@ -32426,14 +32432,20 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
         local http = runtime.HttpService
         return if http then http:JSONEncode(payload) else nil
     end)
-    if not okEnc or typeof(jsonStr) ~= "string" then
-        jsonStr = string.format('{"version":"20.3","layoutIssueCount":%d,"contrastIssueCount":%d}',
-            #diag.layoutIssues, #diag.contrastIssues)
+    local fields = {}
+    local partial = not okEnc or typeof(jsonStr) ~= "string"
+    if partial then
+        fields = { "version", "layoutIssueCount", "contrastIssueCount" }
+        jsonStr = string.format('{"version":"%s","layoutIssueCount":%d,"contrastIssueCount":%d}',
+            payload.version, #diag.layoutIssues, #diag.contrastIssues)
+    else
+        for key in pairs(payload) do table.insert(fields, key) end
+        table.sort(fields)
     end
     local redacted = trustEngine.redact(jsonStr)
 
     if o.PreviewOnly == true then
-        return true, { json = redacted, fields = { "version", "securityProfile", "resources", "layoutIssues", "contrastIssues" } }
+        return true, { json = redacted, fields = fields, partial = partial }
     end
 
     local filename = o.Filename or "subui_issue_bundle.json"
@@ -32446,7 +32458,7 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
     if not okW then
         return false, wErr or "write_failed"
     end
-    return true, { json = redacted, path = filename, fields = { "version", "securityProfile", "resources", "layoutIssues", "contrastIssues" } }
+    return true, { json = redacted, path = filename, fields = fields, partial = partial }
 end
 
 return uiDiagnostics

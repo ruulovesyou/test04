@@ -7,6 +7,12 @@
       "Summary": "Pure Component API V2, Unified Always-On UI Security, getcustomasset() Support & Smart Updates UI",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Module and issue report checks",
+          "Description": "The loader detects recursive initialization. Diagnostic exports now list the fields actually included and flag partial results."
+        },
+        {
           "Type": "Improved",
           "Scope": "UI",
           "Title": "Lower navigation and console overhead",

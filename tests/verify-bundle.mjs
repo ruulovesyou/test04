@@ -1,3 +1,4 @@
+import { suiteStatus } from "./suite-status.mjs";
 import assert from "node:assert/strict";
 import { validateGraph } from "../module-graph.mjs";
 
@@ -10,4 +11,18 @@ assert.throws(() => validateGraph([{...entry,source:"return require(script.Other
 assert.throws(() => validateGraph([{...entry,source:'return require("outside")'}]), /Unsupported/);
 assert.throws(() => validateGraph([{...entry,source:"return 1"},child]), /Unreachable/);
 assert.throws(() => validateGraph([{...entry,source:"return require(getModule())"}]), /Unsupported/);
-console.log("Dependency graph checks passed (7/7)");
+const cycle = {...child, source:"return require(script.Parent)"};
+assert.throws(() => validateGraph([entry,cycle]), /cycle.*src.*child.*src/i);
+assert.throws(() => validateGraph([{...entry,source:"return require(\n script.missing\n)"}]), /Missing/);
+assert.throws(() => validateGraph([{...entry,source:'return require(script.child) else require(\n"./wrong"\n)'},child]), /mismatched/);
+assert.deepEqual(validateGraph([{...entry,source:'--[[ require(script.fake) ]]\nlocal s = "require(script.fake)"\nreturn require(\n script . child\n)'},child])[0].requires, ["src/child"]);
+assert.doesNotThrow(() => validateGraph([entry,{...child,source:"return function() return require(script.Parent) end"}]));
+assert.throws(() => validateGraph([entry,{...child,source:"local function f() end\nreturn require(script.Parent)"}]), /cycle/);
+assert.doesNotThrow(() => validateGraph([{...entry,init:true,source:'return if script then require(script.child)\n else require("./child")'},child]));
+assert.throws(() => validateGraph([{...entry,source:"return require 'dynamic'"}]), /Unsupported/);
+console.log("Dependency graph checks passed (15/15)");
+assert.equal(suiteStatus({error: {code:"ENOENT"}}), "blocked");
+assert.equal(suiteStatus({status:1, stderr:"spawnSync luau EACCES"}), "blocked");
+assert.equal(suiteStatus({status:1, stderr:"assertion failed: ENOENT"}), "failed");
+assert.equal(suiteStatus({status:0}), "passed");
+console.log("Runner classification passed (4/4)");

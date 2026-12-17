@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "c19750f275a40207fb8f64420def21c9a3691d88a141724c27d9fc90daabe8ab",
+  "showcaseSha256": "885f9a9830a0ee6c42b7b3c888f2609118709ff60d98ca61239d426ff1ad9432",
   "version": "20.3",
-  "bundleSha256": "7e8e8f2638d22814bfe6ca295d4156094de291b02eb4ffc731de0736136240a8",
+  "bundleSha256": "caf12acc4eae68d378f3fbffb127d6433e6ee92467dc2f25064bb45ee1c57080",
   "modules": [
     {
       "id": "src/api/factory",
@@ -763,7 +763,7 @@
     },
     {
       "id": "src/utility/uiDiagnostics",
-      "sha256": "9eefac0a6f24d27b7c0caa96da51ae8f7cb0438072aadc8ccb62cd6e7f729f4c",
+      "sha256": "b64bebf5320791ba64d60294ff8ff78894a57385b37f14abab0b99d81225f571",
       "requires": [
         "src/utility/runtime",
         "src/utility/storage",

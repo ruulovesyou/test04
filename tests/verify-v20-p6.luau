@@ -19,13 +19,15 @@ win:Notify({
         { Title = "Undo", Callback = function() actionCalls += 1 end },
     },
 })
-local toastSlot = win._notification._toasts[1]
-local toast = toastSlot:FindFirstChild("Toast")
-local actionRow = toast:FindFirstChild("Actions")
-local actionButton = actionRow and actionRow:FindFirstChild("Action1")
+local actionButton
+for _, item in ipairs(win._notification._records[1].root:GetDescendants()) do
+    if item:IsA("TextLabel") and item.Text == "Undo" then
+        actionButton = item:FindFirstAncestorOfClass("TextButton")
+    end
+end
 assertEq(actionButton ~= nil, true, "notification action button rendered")
-actionButton.MouseButton1Click:Fire()
+actionButton.Activated:Fire()
 assertEq(actionCalls, 1, "notification action callback fired")
-assertEq(#win._notification._toasts, 0, "notification action dismisses toast")
+assertEq(#win._notification._records, 0, "notification action dismisses toast")
 win:Destroy()
 print("ALL P6 VERIFICATION CHECKS PASSED!")

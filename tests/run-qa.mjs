@@ -3,6 +3,7 @@
 // Orchestrates static analysis, existing test/bench suites, and deep Luau QA probes,
 // then generates deduplicated QA_REPORT.json and QA_REPORT.md.
 
+import { suiteStatus } from "./suite-status.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,6 +24,7 @@ const defaultLuau = [
 ].find((p) => fs.existsSync(p)) || "luau";
 const luauBin = process.env.LUAU_BIN || (fs.existsSync(defaultLuau) ? defaultLuau : "luau");
 
+const version = JSON.parse(fs.readFileSync(path.join(rootDir, "dist/manifest.json"), "utf8")).version;
 const checks = [];
 const rawFindings = [];
 const benchmarks = {};
@@ -233,9 +235,10 @@ function runSubprocessSuite({ name, category, cmd, args, file }) {
   const res = spawnSync(cmd, args, { cwd: rootDir, encoding: "utf8" });
   const elapsed = performance.now() - t0;
   const combined = ((res.stdout || "") + "\n" + (res.stderr || "")).trim();
-  const ok = !res.error && res.status === 0;
+  const status = suiteStatus(res);
+  const ok = status === "passed";
 
-  if (!ok) {
+  if (status === "failed") {
     const firstErrLine = combined.split(/\r?\n/).find((l) => /error|fail|assert|exception/i.test(l)) || combined.slice(0, 240);
     addFinding({
       category,
@@ -254,7 +257,7 @@ function runSubprocessSuite({ name, category, cmd, args, file }) {
     });
   }
 
-  addCheck(name, category, ok ? "passed" : "failed", `${path.basename(cmd)} ${args.map(a=>a.replace(rootDir+path.sep,"")).join(" ")} (exit ${res.status})`, elapsed);
+  addCheck(name, category, status, `${path.basename(cmd)} ${args.map(a=>a.replace(rootDir+path.sep,"")).join(" ")} (exit ${res.status})`, elapsed);
   return { ok, output: combined };
 }
 
@@ -322,6 +325,10 @@ function runQaProbe() {
   const out = ((res.stdout || "") + "\n" + (res.stderr || "")).trim();
   const jsonLine = out.split(/\r?\n/).find((l) => l.startsWith("QA_PROBE_JSON:"));
 
+  if (suiteStatus(res) === "blocked") {
+    addCheck("Deep QA Probe", "interaction_testing", "blocked", res.error?.code || "Luau unavailable", elapsed);
+    return;
+  }
   if (res.status !== 0 || !jsonLine) {
     addFinding({
       category: "interaction_testing",
@@ -420,12 +427,13 @@ function generateReports(issues) {
   const suspectedIssues = issues.filter((i) => i.classification === "suspected_issue");
   const informationalObservations = issues.filter((i) => i.classification === "informational");
   const passedCount = checks.filter((c) => c.status === "passed").length;
+  const blockedCount = checks.filter((c) => c.status === "blocked").length;
   const failedCount = checks.filter((c) => c.status === "failed").length;
   const unverifiedCount = checks.filter((c) => c.status === "unverified").length;
 
   const report = {
     generatedAt: new Date().toISOString(),
-    project: "SubUI V20.0",
+    project: `SubUI V${version}`,
     environment: {
       node: process.version,
       platform: process.platform,
@@ -435,6 +443,7 @@ function generateReports(issues) {
       totalChecks: checks.length,
       passed: passedCount,
       failed: failedCount,
+      blocked: blockedCount,
       unverified: unverifiedCount,
       totalIssues: confirmedDefects.length + suspectedIssues.length,
       confirmedDefects: confirmedDefects.length,
@@ -449,11 +458,11 @@ function generateReports(issues) {
   fs.writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\n", "utf8");
 
   const md = [];
-  md.push("# SubUI V20.0 Automated QA Report");
+  md.push(`# SubUI V${version} Automated QA Report`);
   md.push("");
   md.push(`- **Generated At (UTC):** ${report.generatedAt}`);
   md.push(`- **Runtime:** Node ${process.version} (${process.platform}) + Headless Luau`);
-  md.push(`- **Checks:** ${passedCount} passed | ${failedCount} failed | ${unverifiedCount} unverified (total ${checks.length})`);
+  md.push(`- **Checks:** ${passedCount} passed | ${failedCount} failed | ${blockedCount} blocked | ${unverifiedCount} unverified (total ${checks.length})`);
   md.push(`- **Findings:** ${confirmedDefects.length} confirmed defect(s) | ${suspectedIssues.length} suspected issue(s) | ${informationalObservations.length} informational observation(s)`);
   md.push("");
 
@@ -462,7 +471,7 @@ function generateReports(issues) {
   md.push("| Check | Category | Status | Details |");
   md.push("| :--- | :--- | :--- | :--- |");
   for (const c of checks) {
-    const badge = c.status === "passed" ? "PASSED" : c.status === "failed" ? "FAILED" : "UNVERIFIED";
+    const badge = c.status.toUpperCase();
     md.push(`| ${c.name} | \`${c.category}\` | **${badge}** | ${c.details.replace(/\|/g, "\\|")} |`);
   }
   md.push("");
@@ -552,7 +561,7 @@ function generateReports(issues) {
 // ============================================================================
 // MAIN EXECUTION
 // ============================================================================
-console.log("=== SubUI V20.0 Automated QA & Issue Detection ===");
+console.log(`=== SubUI V${version} Automated QA & Issue Detection ===`);
 runStaticAnalysis();
 
 runSubprocessSuite({
@@ -611,8 +620,9 @@ runSubprocessSuite({
   } finally {
     try { fs.unlinkSync(tmpUpd); } catch {}
   }
-  const ok = !res.error && res.status === 0;
-  if (!ok) {
+  const status = suiteStatus(res);
+  const ok = status === "passed";
+  if (status === "failed") {
     addFinding({
       category: "api_compatibility",
       severity: "critical",
@@ -629,7 +639,7 @@ runSubprocessSuite({
       confidence: "high",
     });
   }
-  addCheck("Live Update Suite (verify-updates.luau)", "api_compatibility", ok ? "passed" : "failed", ok ? "All 6 live update groups passed" : `Exit ${res.status}`, performance.now() - t0);
+  addCheck("Live Update Suite (verify-updates.luau)", "api_compatibility", status, ok ? "All 6 live update groups passed" : `Exit ${res.status}`, performance.now() - t0);
 }
 
 // Run SecureMode V3 Zero-Trust suite against dist/SubUI.lua
@@ -648,8 +658,9 @@ runSubprocessSuite({
   } finally {
     try { fs.unlinkSync(tmpV3); } catch {}
   }
-  const ok = !res.error && res.status === 0;
-  if (!ok) {
+  const status = suiteStatus(res);
+  const ok = status === "passed";
+  if (status === "failed") {
     addFinding({
       category: "security_runtime",
       severity: "critical",
@@ -666,7 +677,7 @@ runSubprocessSuite({
       confidence: "high",
     });
   }
-  addCheck("SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)", "security_runtime", ok ? "passed" : "failed", ok ? "All 5 Zero-Trust groups passed" : `Exit ${res.status}`, performance.now() - t0);
+  addCheck("SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)", "security_runtime", status, ok ? "All 5 Zero-Trust groups passed" : `Exit ${res.status}`, performance.now() - t0);
 }
 
 const benchRes = runSubprocessSuite({
@@ -695,7 +706,7 @@ const dedupedIssues = deduplicateFindings(rawFindings);
 const report = generateReports(dedupedIssues);
 
 console.log(
-  `QA Summary: ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.unverified} unverified | ` +
+  `QA Summary: ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.blocked} blocked, ${report.summary.unverified} unverified | ` +
     `${report.summary.confirmedDefects} confirmed defect(s), ${report.summary.suspectedIssues} suspected issue(s), ` +
     `${report.summary.informationalObservations} informational observation(s)`
 );
@@ -707,4 +718,4 @@ const blocking = dedupedIssues.filter(
 if (report.summary.failed > 0 || blocking.length > 0) {
   process.exit(1);
 }
-process.exit(0);
+process.exit(report.summary.blocked ? 2 : 0);

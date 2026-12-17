@@ -1,6 +1,7 @@
 // tests/run-v20.mjs
 // SubUI V20 test runner: executes verify-v20-p1..p8.luau and syntax-checks live-only client suites (D6).
 
+import { suiteStatus } from "./suite-status.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,6 +38,7 @@ const mockPreamble = compSrc.slice(0, compSrc.indexOf(needle));
 
 let passed = 0;
 let failed = 0;
+let blocked = 0;
 let unverified = 0;
 
 for (let p = 1; p <= 8; p++) {
@@ -54,7 +56,10 @@ for (let p = 1; p <= 8; p++) {
     fs.writeFileSync(tmp, src, "utf8");
     const res = spawnSync(luauBin, [tmp], { stdio: "inherit" });
     try { fs.unlinkSync(tmp); } catch {}
-    if (res.status === 0) {
+    if (suiteStatus(res) === "blocked") {
+        blocked++;
+        console.error("BLOCKED:", name, res.error?.code || res.status);
+    } else if (res.status === 0) {
         passed++;
     } else {
         failed++;
@@ -63,13 +68,15 @@ for (let p = 1; p <= 8; p++) {
 }
 
 // D6: Live-only suites (syntax-compiled only, never marked passed headlessly)
-const luauCompile = luauBin.replace(/luau(\.exe)?$/i, "luau-compile$1");
+const luauCompile = process.env.LUAU_COMPILE || path.join(path.dirname(luauBin), "luau-compile");
 for (const live of ["verify-overlays.luau", "verify-loadstring.luau"]) {
     const full = path.join(rootDir, "tests", live);
     if (!fs.existsSync(full)) throw Error("Missing suite " + full);
-    const checker = fs.existsSync(luauCompile) ? luauCompile : luauBin;
-    const res = spawnSync(checker, [full], { encoding: "utf8" });
-    if (res.status === 0) {
+    const res = spawnSync(luauCompile, ["--null", full], { encoding: "utf8" });
+    if (suiteStatus(res) === "blocked") {
+        blocked++;
+        console.error("BLOCKED:", live, res.error?.code || res.status);
+    } else if (res.status === 0) {
         console.log(`[UNVERIFIED (live-only)] ${live}: syntax OK; requires Roblox client execution`);
         unverified++;
     } else {
@@ -78,5 +85,5 @@ for (const live of ["verify-overlays.luau", "verify-loadstring.luau"]) {
     }
 }
 
-console.log(`\nV20 Runner Summary: ${passed} passed, ${failed} failed, ${unverified} unverified (live-only)`);
-process.exit(failed > 0 ? 1 : 0);
+console.log(`\nV20 Runner Summary: ${passed} passed, ${failed} failed, ${blocked} blocked, ${unverified} unverified (live-only)`);
+process.exit(failed ? 1 : blocked ? 2 : 0);

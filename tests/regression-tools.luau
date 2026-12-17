@@ -3,7 +3,11 @@ win._animations = false
 local tab = win:CreateTab("Home")
 local group = tab:CreateSection("Review")
 win:_showFavorites()
-assert(win._favPage:FindFirstChild("EmptyState"))
+local empty = false
+for _, child in ipairs(win._favPage:GetDescendants()) do
+    if child:IsA("TextLabel") and child.Text == "No favorites yet" then empty = true end
+end
+assert(empty, "missing initial Favorites empty state")
 tab:Select()
 local toggle = group:CreateToggle({Flag="preview", Title="Preview"})
 local before = win:Snapshot()
@@ -33,7 +37,7 @@ crumbs.Buttons[2]._btn.MouseButton1Click:Fire()
 assert(clicks == 3)
 local notes = {}
 for i = 1, 6 do notes[i] = win:Notify({Title="Test",Content=tostring(i),Persistent=true}) end
-assert(#win._notification._toasts == 4 and #win._notification._queue == 2)
+assert(#win._notification._records == 4 and #win._notification._queue == 2)
 notes[1].Dismiss()
 assert(#win._notification._queue == 1 and notes[5].IsActive())
 notes[6].Dismiss()

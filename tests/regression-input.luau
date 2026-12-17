@@ -47,7 +47,11 @@ check("filter owns processed navigation, space stays text",function()
     local dd=group:CreateDropdown({Flag="route",Multi=true,Options={"Green tea","Green apple"},Search=true})
     dd._trigger.MouseButton1Click:Fire()
     pumpTasks(0.3)
-    local filter=win._popover._popBody:FindFirstChild("SearchWrap"):FindFirstChild("Filter")
+    local filter
+    for _, child in ipairs(win._popover._popBody:GetDescendants()) do
+        if child:IsA("TextBox") then assert(not filter); filter = child end
+    end
+    assert(filter, "dropdown filter missing")
     filter:CaptureFocus()
     filter.Text="Green"
     key(Enum.KeyCode.Down,true)
