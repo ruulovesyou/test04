@@ -7,6 +7,7 @@ local icons = require(utility.icons)
 local schemas = require(script.Parent.schemas)
 local copy = schemas.copy
 local handles = {}
+local function disconnected() end
 
 local function remove(list,item)
     local i = list and table.find(list,item)
@@ -182,7 +183,13 @@ function handles.attach(item,owner,state)
             for i=1,args.n do args[i]=copy(args[i]) end
             fn(table.unpack(args,1,args.n))
         end)
-        table.insert(state.connections,connection)
+        state.connections[connection]=true
+        local disconnect=connection.Disconnect
+        function connection:Disconnect()
+            disconnect(self)
+            state.connections[self]=nil
+            self.Disconnect=disconnected
+        end
         return connection
     end
     for name in pairs(events) do
@@ -259,9 +266,15 @@ function handles.attach(item,owner,state)
             for _,name in ipairs({"Append","Clear","SetMaxLines"}) do
                 local fn=item[name]
                 item[name]=function(self,...)
+                    -- Avoid materializing the whole ring for unobserved log writes.
+                    local changed=state.signals.Changed
+                    if not state.props.Callback and not (changed and changed:HasListeners()) then
+                        return invoke("Programmatic",fn,...)
+                    end
                     local old=self:Get()
                     invoke("Programmatic",fn,...)
-                    if old~=self:Get() then state.changed(self:Get(),old,{source="Programmatic"}) end
+                    local current=self:Get()
+                    if old~=current then state.changed(current,old,{source="Programmatic"}) end
                 end
             end
         end
@@ -444,7 +457,7 @@ function handles.attach(item,owner,state)
         end
         state.emit("Destroyed","Programmatic")
         state.dead=true
-        for _,conn in ipairs(state.connections) do conn:Disconnect() end
+        for conn in pairs(state.connections) do conn:Disconnect() end
         for _,sig in pairs(state.signals) do sig:Destroy() end
     end
     instance.own(root,dispose)

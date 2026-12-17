@@ -48,6 +48,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     local initialText = tostring(props.Text or props.text or props.Code or props.code or "")
 
     local rawLines: { string } = {}
+    local readText: () -> string
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
         Size = UDim2.new(1, 0, 0, 0),
@@ -106,7 +107,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local fn = resolveClipboard()
             if fn then
-                pcall(fn, table.concat(rawLines, "\n"))
+                pcall(fn, readText())
             end
         end)
     end
@@ -176,7 +177,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(descLbl, "TextColor3", "muted")
     end
 
-    local lines: { { raw: string, level: string } } = {}
+    local lines: { { raw: string, level: string, formatted: string? } } = {}
 
 
     local self = setmetatable({
@@ -202,14 +203,28 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         return string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
     end
 
-    local ringCap = math.max(1, maxLines)
-    local ringLines: { { raw: string, level: string } } = table.create(ringCap)
-    local ringRaw: { string } = table.create(ringCap)
+    local ringCap = maxLines
     local ringHead = 1
     local ringCount = 0
+    local snapshot: string? = ""
+    -- Raw reads and view formatting never overlap. Reuse one scratch array.
+    local formatted = rawLines
 
-    local function pushLine(lineStr: string, level: string)
-        local textOut = if self._timestamps then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
+    local function at(i: number)
+        return lines[((ringHead + i - 2) % ringCap) + 1]
+    end
+
+    readText = function()
+        if snapshot == nil then
+            for i = 1, ringCount do rawLines[i] = at(i).raw end
+            snapshot = table.concat(rawLines, "\n", 1, ringCount)
+            table.clear(rawLines)
+        end
+        return snapshot :: string
+    end
+
+    local function pushLine(lineStr: string, level: string, timestamp: boolean)
+        local textOut = if timestamp then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
         local writeIdx
         if ringCount < ringCap then
             writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
@@ -218,29 +233,49 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             writeIdx = ringHead
             ringHead = (ringHead % ringCap) + 1
         end
-        ringLines[writeIdx] = { raw = textOut, level = level }
-        ringRaw[writeIdx] = textOut
+        local entry = lines[writeIdx]
+        if entry then
+            entry.raw, entry.level, entry.formatted = textOut, level, nil
+        else
+            lines[writeIdx] = { raw = textOut, level = level }
+        end
+        snapshot = nil
     end
 
+    -- Wait on the first hidden ancestor only while there is pending output.
+    local waiting: RBXScriptConnection? = nil
+    local detached = false
+    local function stopWaiting()
+        if waiting then waiting:Disconnect(); waiting = nil end
+    end
     local function render()
-        if not row.Parent then return end
-        local formatted = table.create(ringCount)
-        table.clear(lines)
-        table.clear(rawLines)
-        for i = 1, ringCount do
-            local idx = ((ringHead - 1 + (i - 1)) % ringCap) + 1
-            local entry = ringLines[idx]
-            lines[i] = entry
-            rawLines[i] = ringRaw[idx]
-            local escaped = runtime.escapeRichText(entry.raw)
-            if entry.level ~= "plain" and LEVEL_PREFIX[entry.level] then
-                local hex = colorHexForLevel(entry.level)
-                formatted[i] = string.format('<font color="%s">%s</font> %s', hex, LEVEL_PREFIX[entry.level], escaped)
-            else
-                formatted[i] = escaped
+        stopWaiting()
+        detached = row.Parent == nil
+        if detached then return end
+        local ancestor: Instance? = row
+        while ancestor do
+            local property = if ancestor:IsA("GuiObject") and not ancestor.Visible then "Visible"
+                elseif ancestor:IsA("ScreenGui") and ancestor.Enabled == false then "Enabled" else nil
+            if property then
+                waiting = ancestor:GetPropertyChangedSignal(property):Connect(render)
+                return
             end
+            ancestor = ancestor.Parent
         end
-        bodyLbl.Text = table.concat(formatted, "\n")
+        for i = 1, ringCount do
+            local entry = at(i)
+            if not entry.formatted then
+                local escaped = runtime.escapeRichText(entry.raw)
+                local prefix = LEVEL_PREFIX[entry.level]
+                entry.formatted = if prefix then
+                    string.format('<font color="%s">%s</font> %s', colorHexForLevel(entry.level), prefix, escaped)
+                    else escaped
+            end
+            formatted[i] = entry.formatted
+        end
+        local output = table.concat(formatted, "\n", 1, ringCount)
+        table.clear(formatted)
+        if bodyLbl.Text ~= output then bodyLbl.Text = output end
         if self._follow then
             pcall(function()
                 scroller.CanvasPosition = Vector2.new(0, 1000000)
@@ -249,28 +284,23 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local renderThrottled, renderCtrl = runtime.frameThrottle(render)
-    instance.own(row, renderCtrl.cancel)
+    row.AncestryChanged:Connect(function()
+        if waiting or detached then render() end
+    end)
+    instance.own(row, function()
+        renderCtrl.cancel()
+        stopWaiting()
+    end)
 
     function self:Set(text: string)
         ringHead = 1
         ringCount = 0
-        table.clear(ringLines)
-        table.clear(ringRaw)
         table.clear(lines)
-        table.clear(rawLines)
+        snapshot = ""
         local str = tostring(text or "")
         if str ~= "" then
             for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
-                local writeIdx
-                if ringCount < ringCap then
-                    writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
-                    ringCount += 1
-                else
-                    writeIdx = ringHead
-                    ringHead = (ringHead % ringCap) + 1
-                end
-                ringLines[writeIdx] = { raw = seg, level = "plain" }
-                ringRaw[writeIdx] = seg
+                pushLine(seg, "plain", false)
             end
         end
         renderCtrl.cancel()
@@ -281,9 +311,9 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         local lvl = string.lower(tostring(level or "plain"))
         local str = tostring(text or "")
         for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
-            pushLine(seg, lvl)
+            pushLine(seg, lvl, self._timestamps)
         end
-        renderThrottled()
+        if not waiting and not detached then renderThrottled() end
     end
 
     function self:Log(text: string) self:Append(text, "log") end
@@ -295,16 +325,14 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     function self:Clear()
         ringHead = 1
         ringCount = 0
-        table.clear(ringLines)
-        table.clear(ringRaw)
         table.clear(lines)
-        table.clear(rawLines)
+        snapshot = ""
         renderCtrl.cancel()
-        bodyLbl.Text = ""
+        if not waiting then render() end
     end
 
     function self:Get(): string
-        return table.concat(rawLines, "\n")
+        return readText()
     end
 
     function self:Copy(): boolean
@@ -322,15 +350,24 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:SetMaxLines(limit: number)
-        self._maxLines = math.max(10, math.floor(tonumber(limit) or 200))
-        while #lines > self._maxLines do
-            table.remove(lines, 1)
-            table.remove(rawLines, 1)
-        end
-        render()
+        local cap = math.max(10, math.floor(tonumber(limit) or 200))
+        if cap == ringCap then return end
+        local count = math.min(ringCount, cap)
+        local kept = table.create(count)
+        for i = 1, count do kept[i] = at(ringCount - count + i) end
+        lines = kept
+        self._lines, self._maxLines = lines, cap
+        ringHead, ringCount, ringCap = 1, count, cap
+        snapshot = nil
+        renderCtrl.cancel()
+        if not waiting then render() end
     end
 
-    instance.own(row, tb:onChange(render))
+    instance.own(row, tb:onChange(function()
+        for _, entry in ipairs(lines) do entry.formatted = nil end
+        renderCtrl.cancel()
+        if ringCount > 0 and not waiting then render() end
+    end))
     if initialText ~= "" then
         self:Set(initialText)
     end

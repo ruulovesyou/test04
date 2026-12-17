@@ -20,7 +20,7 @@ function panelManager.new(window: any)
         _window = window,
         _panels = {} :: { [string]: any },
         _groupPanels = {} :: { [any]: any },
-        _groupBindings = {} :: { [any]: { RBXScriptConnection } },
+        _groupBindings = {} :: { [any]: { cancel: () -> (), began: RBXScriptConnection } },
         _derivedCount = 0,
     }, panelManager)
     return self
@@ -88,7 +88,8 @@ end
 function panelManager:UnbindGroup(group: any)
     local panel = self._groupPanels[group]
     if panel then panel:Reattach() end
-    for _, connection in ipairs(self._groupBindings[group] or {}) do connection:Disconnect() end
+    local binding = self._groupBindings[group]
+    if binding then binding.cancel(); binding.began:Disconnect() end
     self._groupBindings[group] = nil
 end
 
@@ -127,7 +128,23 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         end
     end
 
+    local changed, ended, blurred
+    local onChanged, onEnded
+    local function cancel()
+        holdToken += 1
+        if changed then changed:Disconnect(); changed = nil end
+        if ended then ended:Disconnect(); ended = nil end
+        if blurred then blurred:Disconnect(); blurred = nil end
+        if pending and pending.panel and pending.panel:IsDetached() then
+            self:_setDropPreview(pending.panel, false)
+            pending.panel._dropTargeted = false
+        end
+        pending = nil
+        dragged = false
+    end
+
     local began = header.InputBegan:Connect(function(input)
+        if pending then return end
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         if win._destroyed or win._mainFrame.Visible == false then return end
         if not win._popover:CanInteract(header) then return end
@@ -145,7 +162,9 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             moved = false,
             leftZone = false,
         }
-        dragged = false
+        changed = uis.InputChanged:Connect(onChanged)
+        ended = uis.InputEnded:Connect(onEnded)
+        if uis.WindowFocusReleased then blurred = uis.WindowFocusReleased:Connect(cancel) end
         holdToken += 1
         local myTok = holdToken
         if not existing and input.UserInputType ~= Enum.UserInputType.Touch then
@@ -160,7 +179,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             end)
         end
     end)
-    local changed = uis.InputChanged:Connect(function(input)
+    onChanged = function(input)
         if not pending then return end
         if input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
         local point = readPoint(input)
@@ -204,19 +223,16 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             self:_setDropPreview(pending.panel, overZone)
             pending.panel._dropTargeted = overZone
         end
-    end)
-    local ended = uis.InputEnded:Connect(function(input)
-        if not pending or (input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
-        holdToken += 1
+    end
+    onEnded = function(input)
+        if not pending or (input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseButton1)) then return end
         local panel = pending.panel
         local target = dragged and panel and panel._dropTargeted
-        pending = nil
-        dragged = false
-        if panel and panel:IsDetached() then
-            if target then panel:SnapBack() else self:_setDropPreview(panel, false) end
-        end
-    end)
-    self._groupBindings[group] = { began, changed, ended }
+        cancel()
+        if target and panel:IsDetached() then panel:SnapBack() end
+    end
+    self._groupBindings[group] = { began = began, cancel = cancel }
     instance.own(header, function()
         holdToken += 1
         self:UnbindGroup(group)
@@ -568,6 +584,9 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 end
 
 function panelManager:SetVisible(visible: boolean)
+    if not visible then
+        for _, binding in pairs(self._groupBindings) do binding.cancel() end
+    end
     for _, panel in pairs(self._panels) do
         if panel._frame then panel._frame.Visible = visible end
         if panel._dropZone and not visible then panel._dropZone.Visible = false end
@@ -598,10 +617,7 @@ function panelManager:Destroy()
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
-    for group, connections in pairs(self._groupBindings) do
-        for _, connection in ipairs(connections) do pcall(function() connection:Disconnect() end) end
-        self._groupBindings[group] = nil
-    end
+    for group in pairs(self._groupBindings) do self:UnbindGroup(group) end
     table.clear(self._panels)
     table.clear(self._groupPanels)
 end

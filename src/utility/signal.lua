@@ -15,6 +15,7 @@ export type Connection = {
 export type Signal = {
     Connect: (self: Signal, fn: (...any) -> ()) -> Connection,
     Once: (self: Signal, fn: (...any) -> ()) -> Connection,
+    HasListeners: (self: Signal) -> boolean,
     Fire: (self: Signal, ...any) -> (),
     Wait: (self: Signal) -> ...any,
     Destroy: (self: Signal) -> (),
@@ -57,8 +58,12 @@ function signal:Once(fn: (...any) -> ()): Connection
     return conn
 end
 
+function signal:HasListeners(): boolean
+    return self._active and #self._listeners > 0
+end
+
 function signal:Fire(...: any)
-    if not self._active then return end
+    if not self:HasListeners() then return end
     local copy = table.clone(self._listeners)
     for _, fn in ipairs(copy) do
         local ok, err = pcall(fn, ...)

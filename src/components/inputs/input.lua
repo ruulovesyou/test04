@@ -616,15 +616,18 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
+    -- Only the focused multiline editor needs the global Ctrl+Enter shortcut.
+    local shortcut: RBXScriptConnection? = nil
+    local function stopShortcut()
+        if shortcut then shortcut:Disconnect(); shortcut = nil end
+    end
+    if isMultiline then instance.own(row, stopShortcut) end
     textBox.Focused:Connect(function()
         fieldFocused = true
         lastSubmitted = false
         paintField(true)
-    end)
-
-    -- Multiline Ctrl+Enter explicit submission shortcut
-    if isMultiline and runtime.UserInputService then
-        instance.own(row, runtime.UserInputService.InputBegan:Connect(function(inp)
+        if not isMultiline or not runtime.UserInputService or shortcut then return end
+        shortcut = runtime.UserInputService.InputBegan:Connect(function(inp)
             if not fieldFocused or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if inp.KeyCode == Enum.KeyCode.Return then
                 local uis = runtime.UserInputService
@@ -634,10 +637,11 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                     pcall(function() textBox:ReleaseFocus() end)
                 end
             end
-        end))
-    end
+        end)
+    end)
 
     textBox.FocusLost:Connect(function(_enterPressed)
+        stopShortcut()
         fieldFocused = false
         paintField(true)
         if lastSubmitted then

@@ -90,6 +90,7 @@ function popover.new(window: any)
     end
 
     local function syncDimmerBounds()
+        if dimmer.Parent == mainWin then return end
         if not dimmer.Visible and (not dialogMask or not dialogMask.Visible) then
             return
         end
@@ -371,9 +372,21 @@ function popover:_refreshDimmer()
         elseif self._menu.Visible then self._menu.ZIndex
         elseif top then top.panel.ZIndex
         else 62
+    -- With sibling Z ordering, an overlay catcher would cover the in-window editor.
+    local searchOnly = self._externalDimTrans ~= nil and not top and #self._closing == 0
+        and not self._menu.Visible and not self._dialogMask.Visible and not self._activeModal
+    local host = if searchOnly then self._window._mainFrame else self._root
+    if self._backdrop.Parent ~= host then
+        self._backdrop.Parent = host
+        self._dimmer.Parent = host
+        if searchOnly then
+            self._dimmer.Position = UDim2.fromOffset(0, 0)
+            self._dimmer.Size = UDim2.fromScale(1, 1)
+        end
+    end
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
-    self:_syncInput(anyActive)
+    self:_syncInput(anyActive, searchOnly)
 
     if minTrans ~= nil and anyActive then
         self._dimmer.Visible = true
@@ -401,13 +414,13 @@ function popover:CanInteract(target: Instance): boolean
     return #self._closing == 0
 end
 
-function popover:_syncInput(active: boolean)
+function popover:_syncInput(active: boolean, searchOnly: boolean?)
     local win = self._window
     if not win or not win._gui or not win._gui.Parent then return end
     -- O(1) / O(stack depth) hierarchical Interactable gating without GetDescendants()
     pcall(function()
         if win._mainFrame then
-            (win._mainFrame :: any).Interactable = not active
+            (win._mainFrame :: any).Interactable = not active or searchOnly == true
         end
         if win._panelManager and win._panelManager._panels then
             for _, pnl in pairs(win._panelManager._panels) do
@@ -642,6 +655,7 @@ function popover:CloseContextMenu(animated: boolean?)
 end
 
 function popover:Close()
+    if self._window._searchPortal then self._window._searchPortal:Dismiss() end
     self._token += 1
     if self._activeModal then
         self._activeModal:Destroy()
@@ -691,6 +705,7 @@ function popover:ResizeHeight(newHeight: number)
         top.gap,
         top.placement
     )
+    top.x, top.y, top.w, top.h = x, y, w, h
     runtime.tween(top.panel, runtime.Presets.Fast, {
         Size = UDim2.fromOffset(w, h),
         Position = UDim2.fromOffset(x, y),
@@ -961,11 +976,6 @@ function popover:Open(
 
     local function applyPlacement()
         if entry.destroyed then return end
-        entry.token += 1
-        runtime.cancelTweens(pop)
-        runtime.cancelTweens(popScale)
-        popScale.Scale = 1
-        pop.BackgroundTransparency = 0
         local x, y, w, h = positionEngine.compute(
             self._root,
             anchor,
@@ -975,8 +985,15 @@ function popover:Open(
             entry.gap,
             entry.placement
         )
-        pop.Size = UDim2.fromOffset(w, h)
-        pop.Position = UDim2.fromOffset(x, y)
+        if entry.x == x and entry.y == y and entry.w == w and entry.h == h then return end
+        entry.x, entry.y, entry.w, entry.h = x, y, w, h
+        entry.token += 1
+        runtime.cancelTweens(pop)
+        runtime.cancelTweens(popScale)
+        popScale.Scale = 1
+        pop.BackgroundTransparency = 0
+        if pop.Size.X.Offset ~= w or pop.Size.Y.Offset ~= h then pop.Size = UDim2.fromOffset(w, h) end
+        if pop.Position.X.Offset ~= x or pop.Position.Y.Offset ~= y then pop.Position = UDim2.fromOffset(x, y) end
     end
 
     applyPlacement()

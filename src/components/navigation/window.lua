@@ -89,8 +89,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
 
     local vp = getViewportSize()
-    local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
-    local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
+    local startX = math.max(0, math.round(((vp.X / startScale) - baseW) * 0.5))
+    local startY = math.max(0, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
     local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
     screenGui = instance.create("ScreenGui", {
@@ -106,6 +106,12 @@ function window.new(framework: any, props: { [string]: any }?)
     local reg = initScope:add(registry.new())
     local layoutSignal = initScope:add(Signal.new())
 
+    -- Window positions and sizes are both in logical units. Scale their parent
+    -- so screen-space pointer deltas and persisted offsets use the same origin.
+    local windowRoot = instance.create("Frame", {
+        Name = "WindowRoot", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        ZIndex = 2, Parent = screenGui,
+    })
     local main = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
@@ -115,7 +121,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BorderSizePixel = 0,
         ClipsDescendants = true,
         ZIndex = 2,
-        Parent = screenGui,
+        Parent = windowRoot,
     })
     instance.corner(main, style.Radii.MainWindow)
     tb:bind(main, "BackgroundColor3", "main")
@@ -124,7 +130,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
         Scale = startScale,
-        Parent = main,
+        Parent = windowRoot,
     }) :: UIScale
 
     local top = instance.create("Frame", {
@@ -236,7 +242,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         ZIndex = 12,
-        Parent = top,
+        Parent = main,
     })
     instance.corner(searchWrap, style.Radii.Input)
     tb:bind(searchWrap, "BackgroundColor3", "main")
@@ -783,22 +789,72 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.list(favPage, { Padding = UDim.new(0, 12) })
 
     local resizeGrip = instance.create("TextButton", {
+        AutoButtonColor = false,
         Name = "ResizeGrip",
         Text = "",
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.zero,
         Size = UDim2.fromOffset(28, 28),
         Position = UDim2.fromOffset(0, 0),
-        ZIndex = 20,
+        ZIndex = 100,
         Parent = screenGui,
     })
-    local resizeCurve = instance.create("TextLabel", {
-        Name = "ResizeCurve", Text = "◜", Font = Enum.Font.Gotham,
-        TextSize = 17, TextColor3 = tb:get("muted"), TextTransparency = 0.5,
-        BackgroundTransparency = 1, Size = UDim2.fromOffset(12, 12),
-        Position = UDim2.fromOffset(14, 14), Rotation = 180, ZIndex = 21, Parent = resizeGrip,
-    }) :: TextLabel
-    tb:bind(resizeCurve, "TextColor3", "muted")
+    -- One cubic arc in screen pixels. The hitbox centers on the arc midpoint,
+    -- so changing UIScale changes the corner radius but never the stroke width.
+    local resizeCurve, redrawCurve
+    local opacityKey = "GroupTransparency"
+    if Path2DControlPoint then
+        local group
+        local ok = pcall(function()
+            group = instance.create("CanvasGroup", {
+                BackgroundTransparency = 1, GroupTransparency = 0.5,
+                Size = UDim2.fromScale(1, 1), ZIndex = 101, Parent = resizeGrip,
+            })
+            local path = instance.create("Path2D", {
+                Color3 = tb:get("muted"), Thickness = 1.5, Visible = true,
+                Closed = false, ZIndex = 102, Parent = group,
+            })
+            local function cap()
+                local dot = instance.create("Frame", {
+                    AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(1.5 / 28, 1.5 / 28),
+                    BackgroundColor3 = tb:get("muted"), ZIndex = 102, Parent = group,
+                })
+                instance.corner(dot, 1)
+                tb:bind(dot, "BackgroundColor3", "muted")
+                return dot
+            end
+            local a, b = cap(), cap()
+            local function point(x, y) return UDim2.fromScale(x / 28, y / 28) end
+            local function draw(radius)
+                local halfAngle = math.asin(9.5 / (math.sqrt(2) * radius))
+                local angle = math.pi / 4 - halfAngle
+                local c, s = math.cos(angle), math.sin(angle)
+                local offset = 14 - radius / math.sqrt(2)
+                local high, low = offset + c * radius, offset + s * radius
+                local arm = 4 * radius / 3 * math.tan(halfAngle / 2)
+                a.Position, b.Position = point(high, low), point(low, high)
+                path:SetControlPoints({
+                    Path2DControlPoint.new(a.Position, point(0, 0), point(-s * arm, c * arm)),
+                    Path2DControlPoint.new(b.Position, point(c * arm, -s * arm), point(0, 0)),
+                })
+            end
+            draw(style.Radii.MainWindow * startScale + 1.5)
+            tb:bind(path, "Color3", "muted")
+            resizeCurve, redrawCurve = group, draw
+        end)
+        if not ok and group then group:Destroy() end
+    end
+    if not resizeCurve then
+        opacityKey = "TextTransparency"
+        resizeCurve = instance.create("TextLabel", {
+            Name = "ResizeCurve", Text = "◜", Font = Enum.Font.Gotham,
+            TextSize = 12, TextColor3 = tb:get("muted"), TextTransparency = 0.5,
+            BackgroundTransparency = 1, Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.fromOffset(8, 8), Rotation = 180, ZIndex = 101, Parent = resizeGrip,
+        })
+        tb:bind(resizeCurve, "TextColor3", "muted")
+    end
+    instance.setRole(resizeGrip, "ResizeCurve", resizeCurve)
 
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
@@ -870,35 +926,41 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = overlayRoot,
     }) :: UIScale
     initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
-        overlayScale.Scale = uiScale.Scale
-        overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
+        local actual = uiScale.Scale
+        if overlayScale.Scale ~= actual then overlayScale.Scale = actual end
+        if overlayRoot.Size.X.Scale ~= 1 / actual then
+            overlayRoot.Size = UDim2.fromScale(1 / actual, 1 / actual)
+        end
     end))
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
+    -- Drive all top-bar geometry from the animated sidebar width, including
+    -- the narrow layout where a fully expanded brand would cover the input.
+    local function alignHeader()
+        local side = sidebar.Size.X.Offset
+        local reserved = RIGHT_CONTROLS_W + 44 + 100 -- collapse control and minimum search width
+        local headerW = math.clamp(main.Size.X.Offset - reserved, SIDEBAR_COLLAPSED, math.max(side, SIDEBAR_COLLAPSED))
+        if brand.Size.X.Offset ~= headerW then
+            brand.Size = UDim2.fromOffset(headerW, TOPBAR_HEIGHT)
+            collapseBtn.Position = UDim2.new(0, headerW + 8, 0.5, -15)
+            searchWrap.Position = UDim2.fromOffset(headerW + 44, 8)
+            searchWrap.Size = UDim2.new(1, -(headerW + 44 + RIGHT_CONTROLS_W), 0, 30)
+        end
+        if contentArea.Position.X.Offset ~= side then
+            contentArea.Position = UDim2.fromOffset(side, 0)
+            contentArea.Size = UDim2.new(1, -side, 1, 0)
+        end
+    end
+    brand.ClipsDescendants = true
+    initScope:connect(sidebar:GetPropertyChangedSignal("Size"), alignHeader)
+    initScope:connect(main:GetPropertyChangedSignal("Size"), alignHeader)
+    alignHeader()
     searchPop.Parent = overlayRoot
-    -- Keep the editor in the overlay layer for its whole life. Reparenting a
-    -- focused TextBox or disabling its ancestor can terminate the edit.
-    local searchAnchor = instance.create("Frame", {
-        Name = "SearchAnchor", BackgroundTransparency = 1,
-        Position = searchWrap.Position, Size = searchWrap.Size, Parent = top,
-    })
-    searchWrap.Parent = overlayRoot
-    local function alignSearch()
-        local scale = math.max(0.01, uiScale.Scale)
-        local p = searchAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
-        searchWrap.Position = UDim2.fromOffset(p.X / scale, p.Y / scale)
-        searchWrap.Size = UDim2.fromOffset(math.max(0, searchAnchor.AbsoluteSize.X / scale), 30)
-        searchWrap.Visible = main.Visible
-    end
-    for _, property in ipairs({"AbsolutePosition", "AbsoluteSize"}) do
-        initScope:connect(searchAnchor:GetPropertyChangedSignal(property), alignSearch)
-    end
-    initScope:connect(main:GetPropertyChangedSignal("Visible"), alignSearch)
-    initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignSearch)
+    -- Keep the input in the window's UIScale and layout coordinate space.
+    -- Only the popup belongs to the screen-space overlay.
     initScope:connect(searchWrap.InputBegan, function(input)
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         if main.Visible and searchWrap.Interactable ~= false and not searchBox:IsFocused() then searchBox:CaptureFocus() end
     end)
-    alignSearch()
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
 
     local self = setmetatable({
@@ -930,7 +992,6 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
-        _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _settingsButton = settingsBtn,
@@ -959,6 +1020,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _apiRows = setmetatable({}, {__mode="k"}),
         _strictComponents = true,
         _layoutSignal = layoutSignal,
+        _motionSignal = initScope:add(Signal.new()),
         _tabs = {},
         _categories = {},
         _connections = {} :: { RBXScriptConnection },
@@ -1024,30 +1086,43 @@ function window.new(framework: any, props: { [string]: any }?)
         reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
     end
     self._clampRestore = clampRestore
+    local lastRadius
     local function alignResizeGrip()
         if not resizeGrip.Parent then return end
-        local p, s = main.AbsolutePosition, main.AbsoluteSize
-        resizeGrip.Position = UDim2.fromOffset(p.X + s.X - 14, p.Y + s.Y - 14)
-        resizeGrip.Visible = not self._touch and main.Visible
+        local visible = not self._touch and main.Visible
+        if resizeGrip.Visible ~= visible then resizeGrip.Visible = visible end
+        if not visible then return end
+        local p, size, origin = main.AbsolutePosition, main.AbsoluteSize, overlayRoot.AbsolutePosition
+        local radius = style.Radii.MainWindow * uiScale.Scale
+        local inset = radius - (radius + 1.5) / math.sqrt(2) + 14
+        if redrawCurve and radius ~= lastRadius then
+            lastRadius = radius
+            redrawCurve(radius + 1.5)
+            local subPixel = (math.round(inset) - inset) / 28
+            resizeCurve.Position = UDim2.fromScale(subPixel, subPixel)
+        end
+        local x = math.round(p.X + size.X - origin.X - inset)
+        local y = math.round(p.Y + size.Y - origin.Y - inset)
+        if resizeGrip.Position.X.Offset ~= x or resizeGrip.Position.Y.Offset ~= y then
+            resizeGrip.Position = UDim2.fromOffset(x, y)
+        end
     end
     self._alignResizeGrip = alignResizeGrip
     initScope:connect(main:GetPropertyChangedSignal("AbsolutePosition"), alignResizeGrip)
     initScope:connect(main:GetPropertyChangedSignal("AbsoluteSize"), alignResizeGrip)
     initScope:connect(main:GetPropertyChangedSignal("Visible"), alignResizeGrip)
+    initScope:connect(overlayRoot:GetPropertyChangedSignal("AbsolutePosition"), alignResizeGrip)
     initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignResizeGrip)
-    initScope:connect(resizeGrip.MouseEnter, function()
-        runtime.tween(resizeCurve, runtime.Presets.Fast, { TextTransparency = 0 }, self._animations)
-    end)
-    initScope:connect(resizeGrip.MouseLeave, function()
-        runtime.tween(resizeCurve, runtime.Presets.Fast, { TextTransparency = 0.5 }, self._animations)
-    end)
-    initScope:connect(resizeGrip.InputBegan, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            resizeCurve.TextTransparency = 0
-        end
-    end)
-    initScope:connect(resizeGrip.InputEnded, function()
-        resizeCurve.TextTransparency = 0.5
+    local hovering = false
+    local function paintGrip(hover)
+        if hovering == hover then return end
+        hovering = hover
+        runtime.tween(resizeCurve, runtime.Presets.Fast, { [opacityKey] = if hover then 0 else 0.5 }, self._animations)
+    end
+    initScope:connect(resizeGrip.MouseEnter, function() paintGrip(true) end)
+    initScope:connect(resizeGrip.MouseLeave, function() paintGrip(false) end)
+    initScope:connect(resizeGrip:GetPropertyChangedSignal("Visible"), function()
+        if not resizeGrip.Visible then paintGrip(false) end
     end)
     alignResizeGrip()
     clampRestore()
@@ -1061,11 +1136,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local function onViewportChanged()
         clampRestore()
         if self._destroyed then return end
-        if self._autoScale then
-            self:SetScale(nil)
-        end
-        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-        if self._windowDock then self:Dock(self._windowDock) end
+        if self._stopGesture then self._stopGesture() end
+        self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._panelManager:Reflow()
         self._popover:Reflow()
     end
@@ -1087,10 +1159,17 @@ function window.new(framework: any, props: { [string]: any }?)
         self:SetCollapsed(true)
     end
 
+    local function beginGesture(stop)
+        self._stopGesture = stop
+        runtime.cancelTweens(uiScale)
+        if uiScale.Scale ~= self._scale then uiScale.Scale = self._scale end
+    end
     local dragOpts = {
+        onGesture = beginGesture,
         scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
+            self._stopGesture = nil
             self._windowDock = nil
             self._freePosition = nil
             local viewport = runtime.getViewportSize()
@@ -1113,28 +1192,30 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     local function bindCorner(grip, left, top, resizeX, resizeY)
         return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
-        left = left, top = top, resizeX = resizeX, resizeY = resizeY,
-        scaleFn = function() return self._scale end,
-        canStart = function() return not self._touch and instance.isInteractive(grip) and popMgr:CanInteract(grip) end,
-        onResize = function()
-            for _, t in ipairs(self._tabs) do
-                if t._selected then t:Reflow() end
-            end
-            self._panelManager:Reflow()
-        self._popover:Reflow()
-        end,
-        onEnd = function()
-            self._baseW = math.max(380, main.Size.X.Offset)
-            self._baseH = math.max(280, main.Size.Y.Offset)
-            if self._configManager then self._configManager:MarkDirty() end
-        end,
+            left = left, top = top, resizeX = resizeX, resizeY = resizeY,
+            scaleFn = function() return self._scale end,
+            canStart = function()
+                return not self._stopGesture and not self._touch and main.Visible
+                    and instance.isInteractive(grip) and popMgr:CanInteract(grip)
+            end,
+            onGesture = beginGesture,
+            onResize = function()
+                if next(self._panelManager._panels) then self._panelManager:Reflow() end
+            end,
+            onEnd = function()
+                self._stopGesture = nil
+                if self._destroyed then return end
+                if resizeX ~= false then self._baseW = math.max(380, main.Size.X.Offset) end
+                if resizeY ~= false then self._baseH = math.max(280, main.Size.Y.Offset) end
+                if self._configManager then self._configManager:MarkDirty() end
+            end,
         }))
     end
     self._cleanupResize = bindCorner(resizeGrip, false, false)
     local cornerGrips: { { btn: TextButton, left: boolean, top: boolean } } = {}
     for _, corner in ipairs({"NW", "NE", "SW"}) do
         local left, top = corner ~= "NE", corner ~= "SW"
-        local gSz = if self._touch then 40 else 22
+        local gSz = 14
         local grip = instance.create("TextButton", {
             Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
             Size = UDim2.fromOffset(gSz, gSz), ZIndex = 20, Parent = main,
@@ -1143,24 +1224,17 @@ function window.new(framework: any, props: { [string]: any }?)
         bindCorner(grip, left, top)
         table.insert(cornerGrips, { btn = grip, left = left, top = top })
     end
-    initScope:add(self._layoutSignal:Connect(function()
-        local gSz = if self._touch then 40 else 22
-        for _, g in ipairs(cornerGrips) do
-            g.btn.Size = UDim2.fromOffset(gSz, gSz)
-            g.btn.Position = UDim2.new(if g.left then 0 else 1, if g.left then 0 else -gSz, if g.top then 0 else 1, if g.top then 0 else -gSz)
-        end
-    end))
     self._cornerResizeGrips = cornerGrips
     local edgeGrips = {}
     for _, edge in ipairs({"N", "S", "E", "W"}) do
         local horizontalEdge = edge == "N" or edge == "S"
         local edgeGrip = instance.create("TextButton", {
             Name = "ResizeEdge" .. edge, Text = "", BackgroundTransparency = 1,
-            Size = if horizontalEdge then UDim2.new(1, -56, 0, 10) else UDim2.new(0, 10, 1, -56),
-            Position = if edge == "N" then UDim2.new(0, 28, 0, 0)
-                elseif edge == "S" then UDim2.new(0, 28, 1, -10)
-                elseif edge == "E" then UDim2.new(1, -10, 0, 28)
-                else UDim2.new(0, 0, 0, 28),
+            Size = if horizontalEdge then UDim2.new(1, -28, 0, 5) else UDim2.new(0, 5, 1, -28),
+            Position = if edge == "N" then UDim2.new(0, 14, 0, 0)
+                elseif edge == "S" then UDim2.new(0, 14, 1, -5)
+                elseif edge == "E" then UDim2.new(1, -5, 0, 14)
+                else UDim2.new(0, 0, 0, 14),
             ZIndex = 19, Parent = main,
         }) :: TextButton
         bindCorner(edgeGrip, edge == "W", edge == "N", not horizontalEdge, horizontalEdge)
@@ -1170,21 +1244,9 @@ function window.new(framework: any, props: { [string]: any }?)
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
-        searchPop.Visible = false
-        searchWrap.ZIndex = 12
-        searchIcon.ZIndex = 13
-        searchBox.ZIndex = 13
-        searchClearBtn.ZIndex = 14
-        popMgr:SetExternalDimming(nil)
         popMgr:OpenSettings(settingsBtn)
     end)
     updateBtn.MouseButton1Click:Connect(function()
-        searchPop.Visible = false
-        searchWrap.ZIndex = 12
-        searchIcon.ZIndex = 13
-        searchBox.ZIndex = 13
-        searchClearBtn.ZIndex = 14
-        popMgr:SetExternalDimming(nil)
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
         end, self._updatesData)
@@ -1385,6 +1447,7 @@ function window.new(framework: any, props: { [string]: any }?)
     if loadedProfile then
         self:_applyLoadedProfile(loadedProfile)
     else
+        self:_applyScale(if autoScale then nil else startScale, nil, true)
         self:SetTheme(initialTheme)
     end
 
@@ -1797,9 +1860,10 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
 end
 
 function window:_setFavoritesActive(active: boolean)
+    if self._favPage.Visible ~= active then self._favPage.Visible = active end
+    if self._favActive == active then return end
     self._favActive = active
-    self._favPage.Visible = active
-    if self._paintFav then self._paintFav(true) end
+    if self._paintFav then self._paintFav(self._mainFrame.Visible) end
 end
 
 function window:_orderedEntries()
@@ -1820,9 +1884,7 @@ end
 function window:_showFavorites()
     self._popover:Close()
     for _, t in ipairs(self._tabs) do
-        t._selected = false
-        t._page.Visible = t:IsDetached()
-        t._applyNavVisual(true)
+        t:Deselect()
     end
     self:_setFavoritesActive(true)
     self:_renderFavorites()
@@ -1856,11 +1918,6 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         self._savedTheme, self._customTheme = ws.customTheme, palette
         self._themeBinder:apply(palette, false)
     end
-    if ws.autoScale == true then
-        self:SetScale(nil)
-    elseif typeof(ws.scale) == "number" then
-        self:SetScale(ws.scale)
-    end
     if typeof(ws.density) == "string" then
         self:SetDensity(ws.density)
     end
@@ -1876,8 +1933,10 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     if typeof(ws.size) == "table" and typeof(ws.size[1]) == "number" and typeof(ws.size[2]) == "number" then
         self._baseW = math.max(380, ws.size[1])
         self._baseH = math.max(280, ws.size[2])
-        self._mainFrame.Size = UDim2.fromOffset(self._baseW, self._baseH)
     end
+    local restoredScale = if ws.autoScale == true then nil elseif typeof(ws.scale) == "number" then ws.scale
+        elseif self._autoScale then nil else self._scale
+    self:_applyScale(restoredScale, nil, true)
     if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
         self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
     end
@@ -2287,17 +2346,7 @@ function window:SetCollapsed(collapsed: boolean)
     for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
     for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
 
-    runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
-    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchLayoutAnchor, info, {
-        Position = UDim2.new(0, sideW + 44, 0, 8),
-        Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
-    }, self._animations)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
-    runtime.tween(self._contentArea, info, {
-        Position = UDim2.fromOffset(sideW, 0),
-        Size = UDim2.new(1, -sideW, 1, 0),
-    }, self._animations)
     self._popover:Reflow()
     if self._configManager then self._configManager:MarkDirty() end
 end
@@ -2313,20 +2362,24 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
         self._touchExplicit = true
     end
     local wasTouch = self._touch == true
+    if wasTouch ~= (enabled == true) and self._stopGesture then self._stopGesture() end
     self._touch = enabled == true
     if self._resizeGrip then
         self._resizeGrip.Active = not self._touch
         self._resizeGrip.Visible = not self._touch and self._mainFrame.Visible
     end
     for _, grip in ipairs(self._cornerResizeGrips or {}) do
+        grip.btn.Visible = not self._touch
         grip.btn.Active = not self._touch
     end
     for _, grip in ipairs(self._edgeResizeGrips or {}) do
+        grip.Visible = not self._touch
         grip.Active = not self._touch
     end
     if self._alignResizeGrip then self._alignResizeGrip() end
     if wasTouch and not self._touch then
-        self:SetScale(nil)
+        self:_applyScale(nil, nil, true)
+        self._popover:Reflow()
     end
     self._layoutSignal:Fire()
     if self._configManager and not fromModality then self._configManager:MarkDirty() end
@@ -2354,43 +2407,59 @@ function window:SetToggleKey(keyCode: Enum.KeyCode?)
 end
 
 function window:SetAnimations(enabled: boolean)
+    local changed = self._animations ~= (enabled == true)
     self._animations = enabled == true
+    if changed then self._motionSignal:Fire() end
     runtime._setMotion(self._animations)
     if self._configManager then self._configManager:MarkDirty() end
 end
 window._setMotion = window.SetAnimations
 
-function window:SetScale(scale: number?)
-    local oldScale = math.max(0.01, self._scale or 1)
-    local wasAutoScale = self._autoScale == true
-    local nextScale: number
-    if scale == nil then
-        nextScale = computeAutoScale(self._baseW, self._baseH)
-    else
-        nextScale = math.clamp(scale, 0.5, 1.5)
-    end
-    local changed = math.abs((self._scale or 1) - nextScale) > 0.0001
-    local modeChanged = wasAutoScale ~= (scale == nil)
-    self._scale = nextScale
-    self._autoScale = scale == nil
-    if not changed and not modeChanged and self._uiScale.Scale == nextScale then return end
+function window:_scaleCenter(): Vector2
     local frame = self._mainFrame
-    local viewport = runtime.getViewportSize()
-    local width, height = frame.Size.X.Offset, frame.Size.Y.Offset
-    local oldPos = frame.Position
-    local centerX = (oldPos.X.Offset + width * 0.5) * oldScale
-    local centerY = (oldPos.Y.Offset + height * 0.5) * oldScale
-    local maxX = math.max(0, viewport.X / nextScale - width)
-    local maxY = math.max(0, viewport.Y / nextScale - height)
-    local newX = math.clamp(centerX / nextScale - width * 0.5, 0, maxX)
-    local newY = math.clamp(centerY / nextScale - height * 0.5, 0, maxY)
-    if math.abs(newX - oldPos.X.Offset) > 0.5 or math.abs(newY - oldPos.Y.Offset) > 0.5 then
-        frame.Position = UDim2.fromOffset(math.round(newX), math.round(newY))
+    return Vector2.new(
+        (frame.Position.X.Offset + frame.Size.X.Offset * 0.5) * self._scale,
+        (frame.Position.Y.Offset + frame.Size.Y.Offset * 0.5) * self._scale
+    )
+end
+
+-- Only a slider gesture supplies a fixed screen center. Viewport changes
+-- constrain the rendered size without overwriting the user's preferred size.
+function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boolean?)
+    local nextScale = if scale == nil then computeAutoScale(self._baseW, self._baseH)
+        else math.clamp(scale, 0.5, 1.5)
+    local modeChanged = self._autoScale ~= (scale == nil)
+    local changed = math.abs(self._scale - nextScale) > 0.0001
+    runtime.cancelTweens(self._uiScale)
+    if not fitViewport and not modeChanged and not changed and math.abs(self._uiScale.Scale - nextScale) < 0.0001 then
+        return false
     end
-    self._uiScale.Scale = nextScale
-    if self._overlayScale and self._overlayScale.Scale ~= nextScale then self._overlayScale.Scale = nextScale end
-    self._popover:Reflow()
-    if self._configManager then self._configManager:MarkDirty() end
+    local anchor = center or self:_scaleCenter()
+    local frame = self._mainFrame
+    local vp = runtime.getViewportSize()
+    local vw, vh = math.max(1, math.floor(vp.X / nextScale)), math.max(1, math.floor(vp.Y / nextScale))
+    local w, h = math.min(self._baseW, vw), math.min(self._baseH, vh)
+    local x = math.clamp(math.round(anchor.X / nextScale - w / 2), 0, vw - w)
+    local y = math.clamp(math.round(anchor.Y / nextScale - h / 2), 0, vh - h)
+    local edge = self._windowDock
+    if edge then
+        x = if edge == "Left" then 0 elseif edge == "Right" then vw - w else math.round((vw - w) / 2)
+        y = if edge == "Top" then 0 elseif edge == "Bottom" then vh - h else math.round((vh - h) / 2)
+    end
+    self._scale, self._autoScale = nextScale, scale == nil
+    if frame.Size.X.Offset ~= w or frame.Size.Y.Offset ~= h then frame.Size = UDim2.fromOffset(w, h) end
+    if frame.Position.X.Offset ~= x or frame.Position.Y.Offset ~= y then frame.Position = UDim2.fromOffset(x, y) end
+    if math.abs(self._uiScale.Scale - nextScale) > 0.00001 then self._uiScale.Scale = nextScale end
+    if self._syncScaleVisual then self._syncScaleVisual(false) end
+    return true
+end
+
+function window:SetScale(scale: number?)
+    if self._stopGesture then self._stopGesture() end
+    if self:_applyScale(scale) then
+        self._popover:Reflow()
+        if self._configManager then self._configManager:MarkDirty() end
+    end
 end
 
 function window:_ensurePanelManager()
@@ -2432,22 +2501,25 @@ function window:DockPanel(panel: any, edge: string, size: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if self._stopGesture then self._stopGesture() end
     if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
     local focused = runtime.focusedBox()
     if focused and focused:IsDescendantOf(self._gui) then focused:ReleaseFocus() end
-    self._searchPop.Visible = false
-    self._searchWrap.ZIndex = 12
-    self._searchIcon.ZIndex = 13
-    self._searchBox.ZIndex = 13
-    self._searchClearBtn.ZIndex = 14
+    runtime.cancelTweens(self._uiScale)
     if visible then
+        local wasHidden = not self._mainFrame.Visible
         self._reopenBtn.Visible = false
         self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-        if self._animations then
+        if wasHidden then
+            for _, tab in ipairs(self._tabs) do
+                if tab._page.Visible then tab:Reflow() end
+            end
+        end
+        if wasHidden and self._animations then
             self._uiScale.Scale = self._scale * 0.95
             runtime.tween(self._uiScale, runtime.Presets.Spring, { Scale = self._scale }, true)
         else
@@ -2694,6 +2766,7 @@ function window:Destroy()
     if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
         return
     end
+    if self._stopGesture then self._stopGesture() end
     self._state = "disposing"
     self._destroyed = true
     self.Unloaded = true

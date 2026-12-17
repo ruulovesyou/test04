@@ -34,6 +34,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     local win = popMgr._window
     local tb = win._themeBinder
     local dragConns: { RBXScriptConnection } = {}
+    local finishScaleDrag, syncScale
     local settingsConns: { RBXScriptConnection } = {}
     local function cleanupSettingsDrags()
         for _, c in ipairs(dragConns) do c:Disconnect() end
@@ -78,17 +79,16 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         tb:bind(contentScroll, "ScrollBarImageColor3", "muted")
         local function fitSettingsScroll()
-            local rootSize = win._overlayRoot.AbsoluteSize
-            local scale = math.max(0.5, win._scale or 1)
-            local available = math.max(92, rootSize.Y / scale - 142)
+            local scale = math.max(0.5, win._uiScale.Scale)
+            local available = math.max(56, body.AbsoluteSize.Y / scale - 80)
             local height = math.min(210, available)
             if contentScroll.Size.Y.Offset ~= height then
                 contentScroll.Size = UDim2.new(1, 0, 0, height)
             end
         end
         fitSettingsScroll()
+        table.insert(settingsConns, body:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
         table.insert(settingsConns, win._uiScale:GetPropertyChangedSignal("Scale"):Connect(fitSettingsScroll))
-        table.insert(settingsConns, win._overlayRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
 
         for _, name in ipairs(tabNames) do
             if name == "Configs" then
@@ -347,7 +347,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local MIN_SCALE = 0.60
         local MAX_SCALE = 1.40
-        local STEP_SCALE = 0.05
+        local STEP_SCALE = 0.01
 
         local function syncScaleVisual(animated: boolean)
             local s = math.clamp(win._scale, MIN_SCALE, MAX_SCALE)
@@ -366,69 +366,74 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 runtime.tween(scaleFill, runtime.Presets.Fast, { Size = UDim2.new(pct, 0, 1, 0) }, true)
                 runtime.tween(scaleHandle, runtime.Presets.Fast, { Position = UDim2.fromScale(pct, 0.5) }, true)
             else
+                runtime.cancelTweens(scaleFill)
+                runtime.cancelTweens(scaleHandle)
                 scaleFill.Size = UDim2.new(pct, 0, 1, 0)
                 scaleHandle.Position = UDim2.fromScale(pct, 0.5)
             end
         end
 
-        local draggingScale = false
+        instance.setRole(body, "ScaleTrack", scaleTrack)
+        instance.setRole(body, "ScaleRail", scaleRail)
+        syncScale = syncScaleVisual
+        win._syncScaleVisual = syncScale
         local activeScaleInput: InputObject? = nil
-        local scaleDragLeft = 0
-        local scaleDragWidth = 1
-        local scaleDragStartX = 0
-        local scaleDragStartPct = 0
-        local updateScaleFromX = runtime.frameThrottle(function(x: number)
-            if not draggingScale or win._autoScale then return end
-            local pct = math.clamp(scaleDragStartPct + (x - scaleDragStartX) / scaleDragWidth, 0, 1)
-            local raw = MIN_SCALE + pct * (MAX_SCALE - MIN_SCALE)
-            local stepped = MIN_SCALE + math.round((raw - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
-            win:SetScale(math.clamp(stepped, MIN_SCALE, MAX_SCALE))
-            syncScaleVisual(false)
+        local left, width = 0, 1
+        local center: Vector2? = nil
+        local dirty = false
+        local updateScaleFromX, throttle = runtime.frameThrottle(function(x: number)
+            if not activeScaleInput or win._autoScale or win._destroyed then return end
+            local pct = math.clamp((x - left) / width, 0, 1)
+            local value = MIN_SCALE + math.round(pct * (MAX_SCALE - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
+            if win:_applyScale(value, center) then dirty = true end
         end)
 
-        local function stopScaleDrag()
-            if not draggingScale then return end
-            draggingScale = false
-            activeScaleInput = nil
+        local function stopScaleDrag(closing: boolean?)
+            if not activeScaleInput then return end
+            if closing then throttle.cancel() else throttle.flush() end
+            activeScaleInput, center = nil, nil
+            win._stopGesture = nil
             cleanupSettingsDrags()
+            if dirty and not win._destroyed then
+                if not closing then popMgr:Reflow() end
+                if win._configManager then win._configManager:MarkDirty() end
+            end
+            dirty = false
         end
+        finishScaleDrag = stopScaleDrag
 
         scaleTrack.InputBegan:Connect(function(input)
-            if win._autoScale then return end
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stopScaleDrag()
-                draggingScale = true
-                activeScaleInput = input
-                scaleDragLeft = scaleRail.AbsolutePosition.X
-                scaleDragWidth = math.max(1, scaleRail.AbsoluteSize.X)
-                scaleDragStartX = input.Position.X
-                scaleDragStartPct = math.clamp((scaleDragStartX - scaleDragLeft) / scaleDragWidth, 0, 1)
-                updateScaleFromX(input.Position.X)
-                if runtime.UserInputService then
-                    table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(endInp)
-                        if endInp == activeScaleInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeScaleInput and activeScaleInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                            stopScaleDrag()
-                        end
-                    end))
-                    table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(chgInp)
-                        if draggingScale and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeScaleInput) then
-                            updateScaleFromX(chgInp.Position.X)
-                        end
-                    end))
-                    if typeof((runtime.UserInputService :: any).WindowFocusReleased) ~= "nil" then
-                        table.insert(dragConns, runtime.UserInputService.WindowFocusReleased:Connect(stopScaleDrag))
-                    end
+            if win._autoScale or win._stopGesture or not popMgr:CanInteract(scaleTrack) then return end
+            local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
+            if not mouse and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local uis = runtime.UserInputService
+            if not uis or scaleRail.AbsoluteSize.X <= 0 then return end
+            runtime.cancelTweens(win._uiScale)
+            win:_applyScale(win._scale)
+            syncScaleVisual(false)
+            activeScaleInput = input
+            win._stopGesture = stopScaleDrag
+            left, width = scaleRail.AbsolutePosition.X, scaleRail.AbsoluteSize.X
+            center = win:_scaleCenter()
+            updateScaleFromX(input.Position.X)
+            table.insert(dragConns, uis.InputEnded:Connect(function(ended)
+                if ended == input or (mouse and ended.UserInputType == Enum.UserInputType.MouseButton1) then
+                    stopScaleDrag()
                 end
+            end))
+            table.insert(dragConns, uis.InputChanged:Connect(function(move)
+                if (mouse and move.UserInputType == Enum.UserInputType.MouseMovement) or move == input then
+                    updateScaleFromX(move.Position.X)
+                end
+            end))
+            if uis.WindowFocusReleased then
+                table.insert(dragConns, uis.WindowFocusReleased:Connect(stopScaleDrag))
             end
         end)
 
         autoPill.MouseButton1Click:Connect(function()
-            if win._autoScale then
-                win:SetScale(win._scale)
-            else
-                win:SetScale(nil)
-            end
-            syncScaleVisual(true)
+            stopScaleDrag()
+            win:SetScale(if win._autoScale then win._scale else nil)
         end)
 
         syncScaleVisual(false)
@@ -535,9 +540,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local syncCollapse = addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
         local syncAnim = addInPlaceSwitch("Animations", function() return win._animations end, function(v)
-            win._animations = v
-            runtime._setMotion(v)
-            if win._configManager then win._configManager:MarkDirty() end
+            win:SetAnimations(v)
         end)
         local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
         local function syncAllUiSettings(animated: boolean?)
@@ -1494,7 +1497,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         tb:bind(doneBtn, "BackgroundColor3", "accent")
         doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
     end, function()
-        cleanupSettingsDrags()
+        if win._syncScaleVisual == syncScale then win._syncScaleVisual = nil end
+        if finishScaleDrag then finishScaleDrag(true) end
         for _, conn in ipairs(settingsConns) do conn:Disconnect() end
         table.clear(settingsConns)
     end, {

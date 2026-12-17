@@ -265,7 +265,12 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
         syncBodyHeight(true)
     end)
 
+    -- The clip's own height animation also changes the row's AbsoluteSize.
+    local measuredWidth = math.max(160, row.AbsoluteSize.X - 16)
     instance.own(row, row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        local width = math.max(160, row.AbsoluteSize.X - 16)
+        if width == measuredWidth then return end
+        measuredWidth = width
         syncBodyHeight(false)
     end))
 

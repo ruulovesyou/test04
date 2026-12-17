@@ -646,7 +646,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         touch = win._touch == true,
         collapsed = win._collapsed == true,
         position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
-        size = { math.max(380, math.round(mainSize.X.Offset)), math.max(280, math.round(mainSize.Y.Offset)) },
+        size = { math.max(380, math.round(win._baseW or mainSize.X.Offset)), math.max(280, math.round(win._baseH or mainSize.Y.Offset)) },
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
@@ -1259,7 +1259,6 @@ function configManager:ResetDefaults(): (boolean, string?)
     end
     win:SetTheme("Original")
     win:SetDensity("Standard")
-    win:SetScale(nil)
     win:SetCollapsed(false)
     win:SetTouch(false)
     if win.SetAnimations then win:SetAnimations(true) elseif win._setMotion then win:_setMotion(true) else win._animations = true end
@@ -1267,12 +1266,12 @@ function configManager:ResetDefaults(): (boolean, string?)
     local defH = win._defaultH or 640
     win._baseW = defW
     win._baseH = defH
-    win._mainFrame.Size = UDim2.fromOffset(defW, defH)
+    win:_applyScale(nil, nil, true)
     local vp = runtime.getViewportSize()
     local s = math.max(0.5, win._scale or 1)
     win._mainFrame.Position = UDim2.fromOffset(
-        math.max(16, math.round(((vp.X / s) - defW) * 0.5)),
-        math.max(28, math.round(((vp.Y / s) - defH) * 0.5))
+        math.max(0, math.round(((vp.X / s) - defW) * 0.5)),
+        math.max(0, math.round(((vp.Y / s) - defH) * 0.5))
     )
     win._pendingSelectedTab = nil
     win._pendingCategories = {}

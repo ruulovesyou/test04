@@ -7,6 +7,10 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Improved — Lower navigation and console overhead:** Tab changes animate only affected navigation items. Hidden consoles buffer output until shown, multiline shortcuts listen only during focus, and disconnected component listeners release their callbacks.
+- **Fixed — Search focus and alignment:** The editor follows window and sidebar geometry. Focus, results and dismissal share a single controller.
+- **Improved — Scaling, corner grip and layout performance:** Scale gestures retain their center and final input. The Short Curve uses a native arc where supported. Mobile Mode ends desktop gestures. Group drag listeners run only during gestures and hidden tabs skip resize reflows.
+- **Fixed — Visible Short Curve and Low-Jitter Scaling:** Corrected grip glyph clipping and stacking order; scale dragging now defers popover reflow and config persistence until release.
 - **Fixed — Stable Window Scaling and Resize Controls:** UI scale dragging uses captured rail bounds; scale changes preserve the window's screen center and correctly track Auto Scale mode transitions. Mobile Mode disables all eight desktop resize hitboxes and restores them with adaptive scaling on exit. Added axis-specific edge resizing and a viewport-aligned external corner grip with 50% default opacity and full opacity on hover.
 - **Added — `getcustomasset()` & Local `SubUI/icons/<name>.png`:** ZeroAsset renders local workspace PNGs via `getcustomasset()` and falls back to glyphs when absent.
 - **Added — Smart Updates UI:** Live keyword search, category counts, scope badges, installed-vs-latest status, and force-refresh.

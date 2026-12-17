@@ -298,11 +298,15 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     self._applyNavVisual = applyNavVisual
 
-    navBtn.MouseEnter:Connect(function() self._hovered = true; applyNavVisual(true) end)
-    navBtn.MouseLeave:Connect(function() self._hovered = false; applyNavVisual(true) end)
+    navBtn.MouseEnter:Connect(function() self._hovered = true; if not self._selected then applyNavVisual(true) end end)
+    navBtn.MouseLeave:Connect(function() self._hovered = false; if not self._selected then applyNavVisual(true) end end)
     navBtn.MouseButton1Click:Connect(function() self:Select() end)
     instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
-    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Reflow() end)
+    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        if not page.Visible or not window._mainFrame.Visible then return end
+        local width = page.AbsoluteSize.X / math.max(0.5, window._uiScale.Scale)
+        if self._wideLayout ~= (width >= 620) then self:Reflow() end
+    end)
 
     applyNavVisual(false)
     return self
@@ -365,6 +369,7 @@ function tab:Detach(opts: any?)
     local panel = self._window:DetachGroup(self._floatingHost, opts)
     if panel then
         self._page.Visible = true
+        self:Reflow()
         for _, other in ipairs(self._window._tabs) do
             if self._selected and other ~= self and not other:IsDetached() then other:Select(true); break end
         end
@@ -373,11 +378,12 @@ function tab:Detach(opts: any?)
 end
 
 function tab:Reflow()
+    self._wideLayout = self._page.AbsoluteSize.X / math.max(0.5, self._window._uiScale.Scale) >= 620
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
     self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
-    self._fullStack.Visible = false
+    if not hasGroups or self._layoutMode == "Nested" then self._fullStack.Visible = false end
     if not hasGroups then return end
 
     if self._layoutMode == "Nested" then
@@ -385,7 +391,6 @@ function tab:Reflow()
         return
     end
 
-    local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local nonFullCount = 0
     local fullCount = 0
     for _, grp in ipairs(self._groups) do
@@ -393,8 +398,8 @@ function tab:Reflow()
     end
     local hasRight = nonFullCount >= 2
     local wantTwoCols = if self._props and self._props.Columns ~= nil then (self._props.Columns == 2) elseif self._props and self._props.SingleColumn == true then false else true
-    local useTwoCols = wantTwoCols and hasRight and contentW >= 620
-    self._fullStack.Visible = fullCount > 0
+    local useTwoCols = wantTwoCols and hasRight and self._wideLayout
+    self._fullStack.Visible = useTwoCols and fullCount > 0
     self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
@@ -407,13 +412,14 @@ function tab:Reflow()
         for i, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
                 if grp._columnPref == "Full" then
-                    grp._panel.Parent = self._fullStack
+                    if grp._panel.Parent ~= self._fullStack then grp._panel.Parent = self._fullStack end
                 else
                     local wantRight = if grp._columnPref == "Right" then true
                     elseif grp._columnPref == "Left" then false
                     elseif grp._columnPref == "Auto" then rightHeight < leftHeight
                     else (i % 2) == 0
-                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local stack = if wantRight then self._rightStack else self._leftStack
+                    if grp._panel.Parent ~= stack then grp._panel.Parent = stack end
                     local panelH = grp._panel.AbsoluteSize.Y
                     if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
                 end
@@ -426,7 +432,7 @@ function tab:Reflow()
         self._fullStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                grp._panel.Parent = self._leftStack
+                if grp._panel.Parent ~= self._leftStack then grp._panel.Parent = self._leftStack end
             end
         end
     end
@@ -439,15 +445,13 @@ function tab:Select(noAnimation: boolean?)
     if self._category then win:_expandCategory(self._category) end
 
     for _, t in ipairs(win._tabs) do
-        t._selected = (t == self)
-        t._page.Visible = (t == self) or t:IsDetached()
-        t._applyNavVisual(not noAnimation)
+        t:_setSelected(t == self, noAnimation)
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
     if win._onTabSelected then win:_onTabSelected(self) end
 
-    if win._animations and not noAnimation then
+    if win._animations and not noAnimation and win._mainFrame.Visible then
         self._columns.Position = UDim2.fromOffset(0, 6)
         runtime.tween(self._columns, runtime.Presets.Spring, {
             Position = UDim2.fromOffset(0, 0),
@@ -457,12 +461,16 @@ function tab:Select(noAnimation: boolean?)
     end
 end
 
+function tab:_setSelected(selected: boolean, noAnimation: boolean?)
+    local changed = self._selected ~= selected
+    self._selected = selected
+    local visible = selected or self:IsDetached()
+    if self._page.Visible ~= visible then self._page.Visible = visible end
+    if changed then self._applyNavVisual(not noAnimation and self._window._mainFrame.Visible) end
+end
+
 function tab:Deselect(noAnimation: boolean?)
-    self._selected = false
-    self._page.Visible = self:IsDetached()
-    if self._applyNavVisual then
-        self._applyNavVisual(not noAnimation)
-    end
+    self:_setSelected(false, noAnimation)
 end
 
 function tab:Remove()

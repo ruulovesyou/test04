@@ -126,7 +126,7 @@ local owners = 0
 local visibleOwners = 0
 
 local function syncFpsSampler()
-    if visibleOwners <= 0 then
+    if not adaptiveFpsEnabled or visibleOwners <= 0 then
         if sampler then
             pcall(function() sampler:Disconnect() end)
             sampler = nil
@@ -193,6 +193,7 @@ end
 
 function runtime.setAdaptiveFPS(enabled: boolean)
     adaptiveFpsEnabled = (enabled == true)
+    syncFpsSampler()
 end
 
 function runtime.getFPS(): number

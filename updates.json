@@ -7,6 +7,30 @@
       "Summary": "Pure Component API V2, Unified Always-On UI Security, getcustomasset() Support & Smart Updates UI",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Lower navigation and console overhead",
+          "Description": "Tab changes animate only affected navigation items. Hidden consoles buffer output until shown, multiline shortcuts listen only during focus, and disconnected component listeners release their callbacks."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Search focus and alignment",
+          "Description": "Search stays in the window layout, keeps the editor interactive and dismisses results consistently across focus and visibility changes."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Scaling, corner grip and layout performance",
+          "Description": "Scale gestures retain their center and final input. The Short Curve uses a native arc where supported. Mobile Mode ends desktop gestures. Group drag listeners run only during gestures and hidden tabs skip resize reflows."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Visible Resize Grip and Low-Jitter Scaling",
+          "Description": "Corrected the Short Curve mark clipping and stacking order. UI scale dragging now defers popover reflow and config persistence until release to avoid repeated side effects during pointer updates."
+        },
+        {
           "Type": "Fixed",
           "Scope": "UI",
           "Title": "Stable Window Scaling and Resize Controls",

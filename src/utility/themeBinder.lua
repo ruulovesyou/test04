@@ -168,7 +168,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
         local b = bindings[i]
         if b.instance and b.instance.Parent ~= nil then
             local color = palette[b.token]
-            if color then
+            if color and ((b.instance :: any)[b.property] ~= color or runtime.hasActiveTweens(b.instance)) then
                 if animated and visCache and isEffectivelyVisible(b.instance, visCache) then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else

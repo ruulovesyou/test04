@@ -62,7 +62,6 @@ end
 function searchPortal.attach(win: any, initScope: any)
     local tb = win._themeBinder
     local searchWrap = win._searchWrap
-    local searchIcon = win._searchIcon
     local searchBox = win._searchBox
     local searchClearBtn = win._searchClearBtn
     local searchPop = win._searchPop
@@ -136,27 +135,62 @@ function searchPortal.attach(win: any, initScope: any)
     local searchPool: { SearchSlot } = {}
     local activeSearchIdx = 1
     local currentMatchCount = 0
-    local suppressSearchPaint = false
+    local cancelBlur: (() -> ())? = nil
+    local editing = false
+    local revision = 0
+    local desiredHeight = 0
+    local disconnectAnchor: (() -> ())? = nil
 
+    local function placeSearch(height: number)
+        desiredHeight = height
+        local x, y, w, h = positionEngine.compute(
+            overlayRoot, searchWrap, 380, height, uiScale.Scale, 4, "below_left"
+        )
+        if searchPop.Position.X.Offset ~= x or searchPop.Position.Y.Offset ~= y then
+            searchPop.Position = UDim2.fromOffset(x, y)
+        end
+        if searchPop.Size.X.Offset ~= w or searchPop.Size.Y.Offset ~= h then
+            searchPop.Size = UDim2.fromOffset(w, h)
+        end
+    end
+
+    local dismiss
     local function setSearchVisible(visible: boolean)
+        if not visible then
+            currentMatchCount, activeSearchIdx = 0, 1
+            for _, slot in ipairs(searchPool) do slot.targetEntry = nil end
+        end
+        if visible == searchPop.Visible then return end
         searchPop.Visible = visible
+        searchWrap.ZIndex = if visible then 68 else 12
         if visible then
-            searchWrap.ZIndex = 68
-            if searchIcon then searchIcon.ZIndex = 69 end
-            searchBox.ZIndex = 69
-            searchClearBtn.ZIndex = 70
-            win._popover:SetExternalDimming(0.75, function()
-                setSearchVisible(false)
-                searchBox:ReleaseFocus()
-            end)
+            disconnectAnchor = positionEngine.bindAnchorLifecycle(searchWrap, function()
+                if searchPop.Visible then placeSearch(desiredHeight) end
+            end, function() dismiss(false) end, overlayRoot, uiScale)
+            win._popover:SetExternalDimming(0.75, function() dismiss(false) end)
         else
-            searchWrap.ZIndex = 12
-            if searchIcon then searchIcon.ZIndex = 13 end
-            searchBox.ZIndex = 13
-            searchClearBtn.ZIndex = 14
+            if disconnectAnchor then disconnectAnchor(); disconnectAnchor = nil end
             win._popover:SetExternalDimming(nil)
         end
     end
+
+    local function invalidateBlur()
+        revision += 1
+        if cancelBlur then cancelBlur(); cancelBlur = nil end
+    end
+    dismiss = function(clear: boolean)
+        invalidateBlur()
+        editing = false
+        setSearchVisible(false)
+        if clear then searchBox.Text = "" end
+        searchClearBtn.Visible = searchBox.Text ~= ""
+        if searchBox:IsFocused() then searchBox:ReleaseFocus(false) end
+    end
+    initScope:add(function()
+        revision += 1
+        editing = false
+        if disconnectAnchor then disconnectAnchor(); disconnectAnchor = nil end
+    end)
 
     local function highlightSearchSlot(idx: number)
         activeSearchIdx = idx
@@ -177,10 +211,9 @@ function searchPortal.attach(win: any, initScope: any)
     end
 
     local function activateSearchEntry(entry: any)
-        if not entry then return end
+        if not entry or not searchPop.Visible or not main.Visible then return end
+        dismiss(true)
         if entry.kind == "command" then
-            setSearchVisible(false)
-            searchBox.Text = ""
             if entry.callback then entry.callback() end
             return
         end
@@ -194,10 +227,6 @@ function searchPortal.attach(win: any, initScope: any)
             table.remove(win._recentSearches, #win._recentSearches)
         end
 
-        suppressSearchPaint = true
-        setSearchVisible(false)
-        searchBox.Text = ""
-        suppressSearchPaint = false
         if entry.kind == "tab" then
             if entry.tab._category then
                 win:_expandCategory(entry.tab._category)
@@ -320,29 +349,11 @@ function searchPortal.attach(win: any, initScope: any)
         end)
     end
 
-    local function placeSearch(height: number)
-        local x, y, w, h = positionEngine.compute(
-            overlayRoot,
-            searchWrap,
-            380,
-            height,
-            win._scale or 1,
-            4,
-            "below_left"
-        )
-        searchPop.Position = UDim2.fromOffset(x, y)
-        searchPop.Size = UDim2.fromOffset(w, h)
-    end
-
-    instance.own(searchPop, positionEngine.bindAnchorLifecycle(searchWrap, function()
-        if searchPop.Visible then placeSearch(searchPop.Size.Y.Offset) end
-    end, function()
-        setSearchVisible(false)
-    end, overlayRoot, uiScale, main))
-
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
-        searchClearBtn.Visible = (rawText ~= "")
+        searchClearBtn.Visible = rawText ~= ""
+        if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
+        searchPop.CanvasPosition = Vector2.zero
         local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
 
         local matches = {}
@@ -440,18 +451,13 @@ function searchPortal.attach(win: any, initScope: any)
         setSearchVisible(true)
     end
 
-    searchClearBtn.MouseButton1Click:Connect(function()
-        suppressSearchPaint = true
-        searchBox.Text = ""
-        setSearchVisible(false)
-        suppressSearchPaint = false
-    end)
-
-    searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-        if suppressSearchPaint then return end
-        paintSearch(true)
-    end)
+    searchClearBtn.MouseButton1Click:Connect(function() dismiss(true) end)
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function() paintSearch(true) end)
     searchBox.Focused:Connect(function()
+        if not searchBox:IsFocused() then return end
+        if not main.Visible or not win._popover:CanInteract(searchBox) then dismiss(false); return end
+        invalidateBlur()
+        editing = true
         local searchStroke = searchWrap:FindFirstChildOfClass("UIStroke")
         if searchStroke then
             runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0.05 }, win._animations)
@@ -459,10 +465,13 @@ function searchPortal.attach(win: any, initScope: any)
         paintSearch(true)
     end)
     searchBox.FocusLost:Connect(function(enterPressed)
+        if searchBox:IsFocused() then return end
         local searchStroke = searchWrap:FindFirstChildOfClass("UIStroke")
         if searchStroke then
             runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("border"), Transparency = 0.25 }, win._animations)
         end
+        if not editing then return end
+        editing = false
         if enterPressed and searchPop.Visible and currentMatchCount > 0 then
             local slot = searchPool[activeSearchIdx]
             if slot and slot.targetEntry then
@@ -470,25 +479,28 @@ function searchPortal.attach(win: any, initScope: any)
                 return
             end
         end
-        initScope:delay(0.15, function()
-            if not win._destroyed and searchBox.Parent and not searchBox:IsFocused() then
-                setSearchVisible(false)
+        if not searchPop.Visible then return end
+        -- Let the result click complete after focus leaves the editor.
+        local lostRevision = revision
+        cancelBlur = initScope:delay(0.15, function()
+            cancelBlur = nil
+            if revision == lostRevision and not win._destroyed and not searchBox:IsFocused() then
+                dismiss(false)
             end
         end)
     end)
 
     return {
+        Dismiss = function() dismiss(false) end,
         HandleKey = function(_, keyCode: Enum.KeyCode): boolean
             if keyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
-                setSearchVisible(false)
-                searchBox:ReleaseFocus()
+                dismiss(false)
                 return true
             end
             if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
                 if keyCode == Enum.KeyCode.Return or keyCode == Enum.KeyCode.KeypadEnter then
                     local slot = searchPool[activeSearchIdx]
                     if slot and slot.targetEntry then
-                        searchBox:ReleaseFocus(false)
                         activateSearchEntry(slot.targetEntry)
                     end
                 elseif keyCode == Enum.KeyCode.Down then

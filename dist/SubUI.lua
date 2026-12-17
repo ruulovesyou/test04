@@ -180,6 +180,7 @@ local icons = require(utility.icons)
 local schemas = require(script.Parent.schemas)
 local copy = schemas.copy
 local handles = {}
+local function disconnected() end
 
 local function remove(list,item)
     local i = list and table.find(list,item)
@@ -355,7 +356,13 @@ function handles.attach(item,owner,state)
             for i=1,args.n do args[i]=copy(args[i]) end
             fn(table.unpack(args,1,args.n))
         end)
-        table.insert(state.connections,connection)
+        state.connections[connection]=true
+        local disconnect=connection.Disconnect
+        function connection:Disconnect()
+            disconnect(self)
+            state.connections[self]=nil
+            self.Disconnect=disconnected
+        end
         return connection
     end
     for name in pairs(events) do
@@ -432,9 +439,15 @@ function handles.attach(item,owner,state)
             for _,name in ipairs({"Append","Clear","SetMaxLines"}) do
                 local fn=item[name]
                 item[name]=function(self,...)
+                    -- Avoid materializing the whole ring for unobserved log writes.
+                    local changed=state.signals.Changed
+                    if not state.props.Callback and not (changed and changed:HasListeners()) then
+                        return invoke("Programmatic",fn,...)
+                    end
                     local old=self:Get()
                     invoke("Programmatic",fn,...)
-                    if old~=self:Get() then state.changed(self:Get(),old,{source="Programmatic"}) end
+                    local current=self:Get()
+                    if old~=current then state.changed(current,old,{source="Programmatic"}) end
                 end
             end
         end
@@ -617,7 +630,7 @@ function handles.attach(item,owner,state)
         end
         state.emit("Destroyed","Programmatic")
         state.dead=true
-        for _,conn in ipairs(state.connections) do conn:Disconnect() end
+        for conn in pairs(state.connections) do conn:Disconnect() end
         for _,sig in pairs(state.signals) do sig:Destroy() end
     end
     instance.own(root,dispose)
@@ -1172,6 +1185,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     local initialText = tostring(props.Text or props.text or props.Code or props.code or "")
 
     local rawLines: { string } = {}
+    local readText: () -> string
     local row = instance.create("Frame", {
         Name = flag .. "_Row",
         Size = UDim2.new(1, 0, 0, 0),
@@ -1230,7 +1244,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             local fn = resolveClipboard()
             if fn then
-                pcall(fn, table.concat(rawLines, "\n"))
+                pcall(fn, readText())
             end
         end)
     end
@@ -1300,7 +1314,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(descLbl, "TextColor3", "muted")
     end
 
-    local lines: { { raw: string, level: string } } = {}
+    local lines: { { raw: string, level: string, formatted: string? } } = {}
 
 
     local self = setmetatable({
@@ -1326,14 +1340,28 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         return string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
     end
 
-    local ringCap = math.max(1, maxLines)
-    local ringLines: { { raw: string, level: string } } = table.create(ringCap)
-    local ringRaw: { string } = table.create(ringCap)
+    local ringCap = maxLines
     local ringHead = 1
     local ringCount = 0
+    local snapshot: string? = ""
+    -- Raw reads and view formatting never overlap. Reuse one scratch array.
+    local formatted = rawLines
 
-    local function pushLine(lineStr: string, level: string)
-        local textOut = if self._timestamps then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
+    local function at(i: number)
+        return lines[((ringHead + i - 2) % ringCap) + 1]
+    end
+
+    readText = function()
+        if snapshot == nil then
+            for i = 1, ringCount do rawLines[i] = at(i).raw end
+            snapshot = table.concat(rawLines, "\n", 1, ringCount)
+            table.clear(rawLines)
+        end
+        return snapshot :: string
+    end
+
+    local function pushLine(lineStr: string, level: string, timestamp: boolean)
+        local textOut = if timestamp then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
         local writeIdx
         if ringCount < ringCap then
             writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
@@ -1342,29 +1370,49 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             writeIdx = ringHead
             ringHead = (ringHead % ringCap) + 1
         end
-        ringLines[writeIdx] = { raw = textOut, level = level }
-        ringRaw[writeIdx] = textOut
+        local entry = lines[writeIdx]
+        if entry then
+            entry.raw, entry.level, entry.formatted = textOut, level, nil
+        else
+            lines[writeIdx] = { raw = textOut, level = level }
+        end
+        snapshot = nil
     end
 
+    -- Wait on the first hidden ancestor only while there is pending output.
+    local waiting: RBXScriptConnection? = nil
+    local detached = false
+    local function stopWaiting()
+        if waiting then waiting:Disconnect(); waiting = nil end
+    end
     local function render()
-        if not row.Parent then return end
-        local formatted = table.create(ringCount)
-        table.clear(lines)
-        table.clear(rawLines)
-        for i = 1, ringCount do
-            local idx = ((ringHead - 1 + (i - 1)) % ringCap) + 1
-            local entry = ringLines[idx]
-            lines[i] = entry
-            rawLines[i] = ringRaw[idx]
-            local escaped = runtime.escapeRichText(entry.raw)
-            if entry.level ~= "plain" and LEVEL_PREFIX[entry.level] then
-                local hex = colorHexForLevel(entry.level)
-                formatted[i] = string.format('<font color="%s">%s</font> %s', hex, LEVEL_PREFIX[entry.level], escaped)
-            else
-                formatted[i] = escaped
+        stopWaiting()
+        detached = row.Parent == nil
+        if detached then return end
+        local ancestor: Instance? = row
+        while ancestor do
+            local property = if ancestor:IsA("GuiObject") and not ancestor.Visible then "Visible"
+                elseif ancestor:IsA("ScreenGui") and ancestor.Enabled == false then "Enabled" else nil
+            if property then
+                waiting = ancestor:GetPropertyChangedSignal(property):Connect(render)
+                return
             end
+            ancestor = ancestor.Parent
         end
-        bodyLbl.Text = table.concat(formatted, "\n")
+        for i = 1, ringCount do
+            local entry = at(i)
+            if not entry.formatted then
+                local escaped = runtime.escapeRichText(entry.raw)
+                local prefix = LEVEL_PREFIX[entry.level]
+                entry.formatted = if prefix then
+                    string.format('<font color="%s">%s</font> %s', colorHexForLevel(entry.level), prefix, escaped)
+                    else escaped
+            end
+            formatted[i] = entry.formatted
+        end
+        local output = table.concat(formatted, "\n", 1, ringCount)
+        table.clear(formatted)
+        if bodyLbl.Text ~= output then bodyLbl.Text = output end
         if self._follow then
             pcall(function()
                 scroller.CanvasPosition = Vector2.new(0, 1000000)
@@ -1373,28 +1421,23 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local renderThrottled, renderCtrl = runtime.frameThrottle(render)
-    instance.own(row, renderCtrl.cancel)
+    row.AncestryChanged:Connect(function()
+        if waiting or detached then render() end
+    end)
+    instance.own(row, function()
+        renderCtrl.cancel()
+        stopWaiting()
+    end)
 
     function self:Set(text: string)
         ringHead = 1
         ringCount = 0
-        table.clear(ringLines)
-        table.clear(ringRaw)
         table.clear(lines)
-        table.clear(rawLines)
+        snapshot = ""
         local str = tostring(text or "")
         if str ~= "" then
             for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
-                local writeIdx
-                if ringCount < ringCap then
-                    writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
-                    ringCount += 1
-                else
-                    writeIdx = ringHead
-                    ringHead = (ringHead % ringCap) + 1
-                end
-                ringLines[writeIdx] = { raw = seg, level = "plain" }
-                ringRaw[writeIdx] = seg
+                pushLine(seg, "plain", false)
             end
         end
         renderCtrl.cancel()
@@ -1405,9 +1448,9 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         local lvl = string.lower(tostring(level or "plain"))
         local str = tostring(text or "")
         for seg in (str .. "\n"):gmatch("([^\n]*)\n") do
-            pushLine(seg, lvl)
+            pushLine(seg, lvl, self._timestamps)
         end
-        renderThrottled()
+        if not waiting and not detached then renderThrottled() end
     end
 
     function self:Log(text: string) self:Append(text, "log") end
@@ -1419,16 +1462,14 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     function self:Clear()
         ringHead = 1
         ringCount = 0
-        table.clear(ringLines)
-        table.clear(ringRaw)
         table.clear(lines)
-        table.clear(rawLines)
+        snapshot = ""
         renderCtrl.cancel()
-        bodyLbl.Text = ""
+        if not waiting then render() end
     end
 
     function self:Get(): string
-        return table.concat(rawLines, "\n")
+        return readText()
     end
 
     function self:Copy(): boolean
@@ -1446,15 +1487,24 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:SetMaxLines(limit: number)
-        self._maxLines = math.max(10, math.floor(tonumber(limit) or 200))
-        while #lines > self._maxLines do
-            table.remove(lines, 1)
-            table.remove(rawLines, 1)
-        end
-        render()
+        local cap = math.max(10, math.floor(tonumber(limit) or 200))
+        if cap == ringCap then return end
+        local count = math.min(ringCount, cap)
+        local kept = table.create(count)
+        for i = 1, count do kept[i] = at(ringCount - count + i) end
+        lines = kept
+        self._lines, self._maxLines = lines, cap
+        ringHead, ringCount, ringCap = 1, count, cap
+        snapshot = nil
+        renderCtrl.cancel()
+        if not waiting then render() end
     end
 
-    instance.own(row, tb:onChange(render))
+    instance.own(row, tb:onChange(function()
+        for _, entry in ipairs(lines) do entry.formatted = nil end
+        renderCtrl.cancel()
+        if ringCount > 0 and not waiting then render() end
+    end))
     if initialText ~= "" then
         self:Set(initialText)
     end
@@ -1627,12 +1677,26 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     }, display)
 
     local indeterminateGen = 0
+    local pendingStep
+    local visibilityConns = {}
+    local function clearVisibility()
+        for _, conn in ipairs(visibilityConns) do conn:Disconnect() end
+        table.clear(visibilityConns)
+    end
     local function stopIndeterminate()
         indeterminateGen += 1
+        if pendingStep and task.cancel then pcall(task.cancel, pendingStep) end
+        pendingStep = nil
         runtime.cancelTweens(fill, { Position = true })
     end
     local function startIndeterminate()
         stopIndeterminate()
+        if not self._indeterminate or not row.Parent or window._destroyed then return end
+        local ancestor: Instance? = row
+        while ancestor do
+            if ancestor:IsA("GuiObject") and not ancestor.Visible then return end
+            ancestor = ancestor.Parent
+        end
         local gen = indeterminateGen
         fill.Visible = true
         fill.Size = UDim2.fromScale(0.35, 1)
@@ -1653,11 +1717,34 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
             local targetX = if forward then 0.65 else 0
             forward = not forward
             runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut"), { Position = UDim2.fromScale(targetX, 0) }, true)
-            task.delay(0.78, step)
+            pendingStep = task.delay(0.78, function()
+                pendingStep = nil
+                step()
+            end)
         end
         task.defer(step)
     end
-    instance.own(row, stopIndeterminate)
+    local function watchProgress()
+        clearVisibility()
+        if not self._indeterminate or self._steps >= 2 or not row.Parent or window._destroyed then
+            stopIndeterminate()
+            return
+        end
+        local ancestor: Instance? = row
+        while ancestor do
+            if ancestor:IsA("GuiObject") then
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(startIndeterminate))
+            end
+            ancestor = ancestor.Parent
+        end
+        table.insert(visibilityConns, row.AncestryChanged:Connect(watchProgress))
+        table.insert(visibilityConns, window._motionSignal:Connect(startIndeterminate))
+        startIndeterminate()
+    end
+    instance.own(row, function()
+        clearVisibility()
+        stopIndeterminate()
+    end)
 
     local function formatReadout(val: number, pct: number): string
         if self._customText ~= nil then
@@ -1690,8 +1777,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
                 runtime.tween(seg, runtime.Presets.Fast, { BackgroundColor3 = col }, anim)
             end
         elseif self._indeterminate then
-            startIndeterminate()
+            if #visibilityConns == 0 then watchProgress() end
         else
+            clearVisibility()
             stopIndeterminate()
             fill.Visible = true
             fill.Position = UDim2.fromScale(0, 0)
@@ -2426,7 +2514,12 @@ function paragraph.new(parentGroup: any, props: { [string]: any }?)
         syncBodyHeight(true)
     end)
 
+    -- The clip's own height animation also changes the row's AbsoluteSize.
+    local measuredWidth = math.max(160, row.AbsoluteSize.X - 16)
     instance.own(row, row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        local width = math.max(160, row.AbsoluteSize.X - 16)
+        if width == measuredWidth then return end
+        measuredWidth = width
         syncBodyHeight(false)
     end))
 
@@ -3091,6 +3184,7 @@ function popover.new(window: any)
     end
 
     local function syncDimmerBounds()
+        if dimmer.Parent == mainWin then return end
         if not dimmer.Visible and (not dialogMask or not dialogMask.Visible) then
             return
         end
@@ -3372,9 +3466,21 @@ function popover:_refreshDimmer()
         elseif self._menu.Visible then self._menu.ZIndex
         elseif top then top.panel.ZIndex
         else 62
+    -- With sibling Z ordering, an overlay catcher would cover the in-window editor.
+    local searchOnly = self._externalDimTrans ~= nil and not top and #self._closing == 0
+        and not self._menu.Visible and not self._dialogMask.Visible and not self._activeModal
+    local host = if searchOnly then self._window._mainFrame else self._root
+    if self._backdrop.Parent ~= host then
+        self._backdrop.Parent = host
+        self._dimmer.Parent = host
+        if searchOnly then
+            self._dimmer.Position = UDim2.fromOffset(0, 0)
+            self._dimmer.Size = UDim2.fromScale(1, 1)
+        end
+    end
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
-    self:_syncInput(anyActive)
+    self:_syncInput(anyActive, searchOnly)
 
     if minTrans ~= nil and anyActive then
         self._dimmer.Visible = true
@@ -3402,13 +3508,13 @@ function popover:CanInteract(target: Instance): boolean
     return #self._closing == 0
 end
 
-function popover:_syncInput(active: boolean)
+function popover:_syncInput(active: boolean, searchOnly: boolean?)
     local win = self._window
     if not win or not win._gui or not win._gui.Parent then return end
     -- O(1) / O(stack depth) hierarchical Interactable gating without GetDescendants()
     pcall(function()
         if win._mainFrame then
-            (win._mainFrame :: any).Interactable = not active
+            (win._mainFrame :: any).Interactable = not active or searchOnly == true
         end
         if win._panelManager and win._panelManager._panels then
             for _, pnl in pairs(win._panelManager._panels) do
@@ -3643,6 +3749,7 @@ function popover:CloseContextMenu(animated: boolean?)
 end
 
 function popover:Close()
+    if self._window._searchPortal then self._window._searchPortal:Dismiss() end
     self._token += 1
     if self._activeModal then
         self._activeModal:Destroy()
@@ -3692,6 +3799,7 @@ function popover:ResizeHeight(newHeight: number)
         top.gap,
         top.placement
     )
+    top.x, top.y, top.w, top.h = x, y, w, h
     runtime.tween(top.panel, runtime.Presets.Fast, {
         Size = UDim2.fromOffset(w, h),
         Position = UDim2.fromOffset(x, y),
@@ -3962,11 +4070,6 @@ function popover:Open(
 
     local function applyPlacement()
         if entry.destroyed then return end
-        entry.token += 1
-        runtime.cancelTweens(pop)
-        runtime.cancelTweens(popScale)
-        popScale.Scale = 1
-        pop.BackgroundTransparency = 0
         local x, y, w, h = positionEngine.compute(
             self._root,
             anchor,
@@ -3976,8 +4079,15 @@ function popover:Open(
             entry.gap,
             entry.placement
         )
-        pop.Size = UDim2.fromOffset(w, h)
-        pop.Position = UDim2.fromOffset(x, y)
+        if entry.x == x and entry.y == y and entry.w == w and entry.h == h then return end
+        entry.x, entry.y, entry.w, entry.h = x, y, w, h
+        entry.token += 1
+        runtime.cancelTweens(pop)
+        runtime.cancelTweens(popScale)
+        popScale.Scale = 1
+        pop.BackgroundTransparency = 0
+        if pop.Size.X.Offset ~= w or pop.Size.Y.Offset ~= h then pop.Size = UDim2.fromOffset(w, h) end
+        if pop.Position.X.Offset ~= x or pop.Position.Y.Offset ~= y then pop.Position = UDim2.fromOffset(x, y) end
     end
 
     applyPlacement()
@@ -7243,15 +7353,18 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
+    -- Only the focused multiline editor needs the global Ctrl+Enter shortcut.
+    local shortcut: RBXScriptConnection? = nil
+    local function stopShortcut()
+        if shortcut then shortcut:Disconnect(); shortcut = nil end
+    end
+    if isMultiline then instance.own(row, stopShortcut) end
     textBox.Focused:Connect(function()
         fieldFocused = true
         lastSubmitted = false
         paintField(true)
-    end)
-
-    -- Multiline Ctrl+Enter explicit submission shortcut
-    if isMultiline and runtime.UserInputService then
-        instance.own(row, runtime.UserInputService.InputBegan:Connect(function(inp)
+        if not isMultiline or not runtime.UserInputService or shortcut then return end
+        shortcut = runtime.UserInputService.InputBegan:Connect(function(inp)
             if not fieldFocused or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
             if inp.KeyCode == Enum.KeyCode.Return then
                 local uis = runtime.UserInputService
@@ -7261,10 +7374,11 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                     pcall(function() textBox:ReleaseFocus() end)
                 end
             end
-        end))
-    end
+        end)
+    end)
 
     textBox.FocusLost:Connect(function(_enterPressed)
+        stopShortcut()
         fieldFocused = false
         paintField(true)
         if lastSubmitted then
@@ -9055,7 +9169,6 @@ end
 function searchPortal.attach(win: any, initScope: any)
     local tb = win._themeBinder
     local searchWrap = win._searchWrap
-    local searchIcon = win._searchIcon
     local searchBox = win._searchBox
     local searchClearBtn = win._searchClearBtn
     local searchPop = win._searchPop
@@ -9129,27 +9242,62 @@ function searchPortal.attach(win: any, initScope: any)
     local searchPool: { SearchSlot } = {}
     local activeSearchIdx = 1
     local currentMatchCount = 0
-    local suppressSearchPaint = false
+    local cancelBlur: (() -> ())? = nil
+    local editing = false
+    local revision = 0
+    local desiredHeight = 0
+    local disconnectAnchor: (() -> ())? = nil
 
+    local function placeSearch(height: number)
+        desiredHeight = height
+        local x, y, w, h = positionEngine.compute(
+            overlayRoot, searchWrap, 380, height, uiScale.Scale, 4, "below_left"
+        )
+        if searchPop.Position.X.Offset ~= x or searchPop.Position.Y.Offset ~= y then
+            searchPop.Position = UDim2.fromOffset(x, y)
+        end
+        if searchPop.Size.X.Offset ~= w or searchPop.Size.Y.Offset ~= h then
+            searchPop.Size = UDim2.fromOffset(w, h)
+        end
+    end
+
+    local dismiss
     local function setSearchVisible(visible: boolean)
+        if not visible then
+            currentMatchCount, activeSearchIdx = 0, 1
+            for _, slot in ipairs(searchPool) do slot.targetEntry = nil end
+        end
+        if visible == searchPop.Visible then return end
         searchPop.Visible = visible
+        searchWrap.ZIndex = if visible then 68 else 12
         if visible then
-            searchWrap.ZIndex = 68
-            if searchIcon then searchIcon.ZIndex = 69 end
-            searchBox.ZIndex = 69
-            searchClearBtn.ZIndex = 70
-            win._popover:SetExternalDimming(0.75, function()
-                setSearchVisible(false)
-                searchBox:ReleaseFocus()
-            end)
+            disconnectAnchor = positionEngine.bindAnchorLifecycle(searchWrap, function()
+                if searchPop.Visible then placeSearch(desiredHeight) end
+            end, function() dismiss(false) end, overlayRoot, uiScale)
+            win._popover:SetExternalDimming(0.75, function() dismiss(false) end)
         else
-            searchWrap.ZIndex = 12
-            if searchIcon then searchIcon.ZIndex = 13 end
-            searchBox.ZIndex = 13
-            searchClearBtn.ZIndex = 14
+            if disconnectAnchor then disconnectAnchor(); disconnectAnchor = nil end
             win._popover:SetExternalDimming(nil)
         end
     end
+
+    local function invalidateBlur()
+        revision += 1
+        if cancelBlur then cancelBlur(); cancelBlur = nil end
+    end
+    dismiss = function(clear: boolean)
+        invalidateBlur()
+        editing = false
+        setSearchVisible(false)
+        if clear then searchBox.Text = "" end
+        searchClearBtn.Visible = searchBox.Text ~= ""
+        if searchBox:IsFocused() then searchBox:ReleaseFocus(false) end
+    end
+    initScope:add(function()
+        revision += 1
+        editing = false
+        if disconnectAnchor then disconnectAnchor(); disconnectAnchor = nil end
+    end)
 
     local function highlightSearchSlot(idx: number)
         activeSearchIdx = idx
@@ -9170,10 +9318,9 @@ function searchPortal.attach(win: any, initScope: any)
     end
 
     local function activateSearchEntry(entry: any)
-        if not entry then return end
+        if not entry or not searchPop.Visible or not main.Visible then return end
+        dismiss(true)
         if entry.kind == "command" then
-            setSearchVisible(false)
-            searchBox.Text = ""
             if entry.callback then entry.callback() end
             return
         end
@@ -9187,10 +9334,6 @@ function searchPortal.attach(win: any, initScope: any)
             table.remove(win._recentSearches, #win._recentSearches)
         end
 
-        suppressSearchPaint = true
-        setSearchVisible(false)
-        searchBox.Text = ""
-        suppressSearchPaint = false
         if entry.kind == "tab" then
             if entry.tab._category then
                 win:_expandCategory(entry.tab._category)
@@ -9313,29 +9456,11 @@ function searchPortal.attach(win: any, initScope: any)
         end)
     end
 
-    local function placeSearch(height: number)
-        local x, y, w, h = positionEngine.compute(
-            overlayRoot,
-            searchWrap,
-            380,
-            height,
-            win._scale or 1,
-            4,
-            "below_left"
-        )
-        searchPop.Position = UDim2.fromOffset(x, y)
-        searchPop.Size = UDim2.fromOffset(w, h)
-    end
-
-    instance.own(searchPop, positionEngine.bindAnchorLifecycle(searchWrap, function()
-        if searchPop.Visible then placeSearch(searchPop.Size.Y.Offset) end
-    end, function()
-        setSearchVisible(false)
-    end, overlayRoot, uiScale, main))
-
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
-        searchClearBtn.Visible = (rawText ~= "")
+        searchClearBtn.Visible = rawText ~= ""
+        if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
+        searchPop.CanvasPosition = Vector2.zero
         local q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
 
         local matches = {}
@@ -9433,18 +9558,13 @@ function searchPortal.attach(win: any, initScope: any)
         setSearchVisible(true)
     end
 
-    searchClearBtn.MouseButton1Click:Connect(function()
-        suppressSearchPaint = true
-        searchBox.Text = ""
-        setSearchVisible(false)
-        suppressSearchPaint = false
-    end)
-
-    searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-        if suppressSearchPaint then return end
-        paintSearch(true)
-    end)
+    searchClearBtn.MouseButton1Click:Connect(function() dismiss(true) end)
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function() paintSearch(true) end)
     searchBox.Focused:Connect(function()
+        if not searchBox:IsFocused() then return end
+        if not main.Visible or not win._popover:CanInteract(searchBox) then dismiss(false); return end
+        invalidateBlur()
+        editing = true
         local searchStroke = searchWrap:FindFirstChildOfClass("UIStroke")
         if searchStroke then
             runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("accent"), Transparency = 0.05 }, win._animations)
@@ -9452,10 +9572,13 @@ function searchPortal.attach(win: any, initScope: any)
         paintSearch(true)
     end)
     searchBox.FocusLost:Connect(function(enterPressed)
+        if searchBox:IsFocused() then return end
         local searchStroke = searchWrap:FindFirstChildOfClass("UIStroke")
         if searchStroke then
             runtime.tween(searchStroke, runtime.Presets.Fast, { Color = tb:get("border"), Transparency = 0.25 }, win._animations)
         end
+        if not editing then return end
+        editing = false
         if enterPressed and searchPop.Visible and currentMatchCount > 0 then
             local slot = searchPool[activeSearchIdx]
             if slot and slot.targetEntry then
@@ -9463,25 +9586,28 @@ function searchPortal.attach(win: any, initScope: any)
                 return
             end
         end
-        initScope:delay(0.15, function()
-            if not win._destroyed and searchBox.Parent and not searchBox:IsFocused() then
-                setSearchVisible(false)
+        if not searchPop.Visible then return end
+        -- Let the result click complete after focus leaves the editor.
+        local lostRevision = revision
+        cancelBlur = initScope:delay(0.15, function()
+            cancelBlur = nil
+            if revision == lostRevision and not win._destroyed and not searchBox:IsFocused() then
+                dismiss(false)
             end
         end)
     end)
 
     return {
+        Dismiss = function() dismiss(false) end,
         HandleKey = function(_, keyCode: Enum.KeyCode): boolean
             if keyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
-                setSearchVisible(false)
-                searchBox:ReleaseFocus()
+                dismiss(false)
                 return true
             end
             if searchPop.Visible and currentMatchCount > 0 and searchBox:IsFocused() then
                 if keyCode == Enum.KeyCode.Return or keyCode == Enum.KeyCode.KeypadEnter then
                     local slot = searchPool[activeSearchIdx]
                     if slot and slot.targetEntry then
-                        searchBox:ReleaseFocus(false)
                         activateSearchEntry(slot.targetEntry)
                     end
                 elseif keyCode == Enum.KeyCode.Down then
@@ -9801,11 +9927,15 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     self._applyNavVisual = applyNavVisual
 
-    navBtn.MouseEnter:Connect(function() self._hovered = true; applyNavVisual(true) end)
-    navBtn.MouseLeave:Connect(function() self._hovered = false; applyNavVisual(true) end)
+    navBtn.MouseEnter:Connect(function() self._hovered = true; if not self._selected then applyNavVisual(true) end end)
+    navBtn.MouseLeave:Connect(function() self._hovered = false; if not self._selected then applyNavVisual(true) end end)
     navBtn.MouseButton1Click:Connect(function() self:Select() end)
     instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
-    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Reflow() end)
+    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        if not page.Visible or not window._mainFrame.Visible then return end
+        local width = page.AbsoluteSize.X / math.max(0.5, window._uiScale.Scale)
+        if self._wideLayout ~= (width >= 620) then self:Reflow() end
+    end)
 
     applyNavVisual(false)
     return self
@@ -9868,6 +9998,7 @@ function tab:Detach(opts: any?)
     local panel = self._window:DetachGroup(self._floatingHost, opts)
     if panel then
         self._page.Visible = true
+        self:Reflow()
         for _, other in ipairs(self._window._tabs) do
             if self._selected and other ~= self and not other:IsDetached() then other:Select(true); break end
         end
@@ -9876,11 +10007,12 @@ function tab:Detach(opts: any?)
 end
 
 function tab:Reflow()
+    self._wideLayout = self._page.AbsoluteSize.X / math.max(0.5, self._window._uiScale.Scale) >= 620
     local hasGroups = #self._groups > 0
     self._emptyState.Visible = not hasGroups
     self._columns.Visible = hasGroups and self._layoutMode ~= "Nested"
     self._nestedRoot.Visible = hasGroups and self._layoutMode == "Nested"
-    self._fullStack.Visible = false
+    if not hasGroups or self._layoutMode == "Nested" then self._fullStack.Visible = false end
     if not hasGroups then return end
 
     if self._layoutMode == "Nested" then
@@ -9888,7 +10020,6 @@ function tab:Reflow()
         return
     end
 
-    local contentW = self._page.AbsoluteSize.X / math.max(0.5, self._window._scale or 1)
     local nonFullCount = 0
     local fullCount = 0
     for _, grp in ipairs(self._groups) do
@@ -9896,8 +10027,8 @@ function tab:Reflow()
     end
     local hasRight = nonFullCount >= 2
     local wantTwoCols = if self._props and self._props.Columns ~= nil then (self._props.Columns == 2) elseif self._props and self._props.SingleColumn == true then false else true
-    local useTwoCols = wantTwoCols and hasRight and contentW >= 620
-    self._fullStack.Visible = fullCount > 0
+    local useTwoCols = wantTwoCols and hasRight and self._wideLayout
+    self._fullStack.Visible = useTwoCols and fullCount > 0
     self._fullStack.Size = UDim2.new(1, 0, 0, 0)
     if useTwoCols then
         self._leftStack.Size = UDim2.new(0.5, -6, 0, 0)
@@ -9910,13 +10041,14 @@ function tab:Reflow()
         for i, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
                 if grp._columnPref == "Full" then
-                    grp._panel.Parent = self._fullStack
+                    if grp._panel.Parent ~= self._fullStack then grp._panel.Parent = self._fullStack end
                 else
                     local wantRight = if grp._columnPref == "Right" then true
                     elseif grp._columnPref == "Left" then false
                     elseif grp._columnPref == "Auto" then rightHeight < leftHeight
                     else (i % 2) == 0
-                    grp._panel.Parent = if wantRight then self._rightStack else self._leftStack
+                    local stack = if wantRight then self._rightStack else self._leftStack
+                    if grp._panel.Parent ~= stack then grp._panel.Parent = stack end
                     local panelH = grp._panel.AbsoluteSize.Y
                     if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
                 end
@@ -9929,7 +10061,7 @@ function tab:Reflow()
         self._fullStack.Visible = false
         for _, grp in ipairs(self._groups) do
             if grp._panel and not self._window._panelManager:IsDetached(grp) then
-                grp._panel.Parent = self._leftStack
+                if grp._panel.Parent ~= self._leftStack then grp._panel.Parent = self._leftStack end
             end
         end
     end
@@ -9942,15 +10074,13 @@ function tab:Select(noAnimation: boolean?)
     if self._category then win:_expandCategory(self._category) end
 
     for _, t in ipairs(win._tabs) do
-        t._selected = (t == self)
-        t._page.Visible = (t == self) or t:IsDetached()
-        t._applyNavVisual(not noAnimation)
+        t:_setSelected(t == self, noAnimation)
     end
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
     if win._onTabSelected then win:_onTabSelected(self) end
 
-    if win._animations and not noAnimation then
+    if win._animations and not noAnimation and win._mainFrame.Visible then
         self._columns.Position = UDim2.fromOffset(0, 6)
         runtime.tween(self._columns, runtime.Presets.Spring, {
             Position = UDim2.fromOffset(0, 0),
@@ -9960,12 +10090,16 @@ function tab:Select(noAnimation: boolean?)
     end
 end
 
+function tab:_setSelected(selected: boolean, noAnimation: boolean?)
+    local changed = self._selected ~= selected
+    self._selected = selected
+    local visible = selected or self:IsDetached()
+    if self._page.Visible ~= visible then self._page.Visible = visible end
+    if changed then self._applyNavVisual(not noAnimation and self._window._mainFrame.Visible) end
+end
+
 function tab:Deselect(noAnimation: boolean?)
-    self._selected = false
-    self._page.Visible = self:IsDetached()
-    if self._applyNavVisual then
-        self._applyNavVisual(not noAnimation)
-    end
+    self:_setSelected(false, noAnimation)
 end
 
 function tab:Remove()
@@ -10114,8 +10248,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local startScale = if autoScale then computeAutoScale(baseW, baseH) else math.clamp(explicitScale, 0.5, 1.5)
 
     local vp = getViewportSize()
-    local startX = math.max(16, math.round(((vp.X / startScale) - baseW) * 0.5))
-    local startY = math.max(28, math.round(((vp.Y / startScale) - baseH) * 0.5))
+    local startX = math.max(0, math.round(((vp.X / startScale) - baseW) * 0.5))
+    local startY = math.max(0, math.round(((vp.Y / startScale) - baseH) * 0.5))
 
     local displayOrder = 10 + (if framework and typeof(framework._windows) == "table" then #framework._windows * 2 else 0)
     screenGui = instance.create("ScreenGui", {
@@ -10131,6 +10265,12 @@ function window.new(framework: any, props: { [string]: any }?)
     local reg = initScope:add(registry.new())
     local layoutSignal = initScope:add(Signal.new())
 
+    -- Window positions and sizes are both in logical units. Scale their parent
+    -- so screen-space pointer deltas and persisted offsets use the same origin.
+    local windowRoot = instance.create("Frame", {
+        Name = "WindowRoot", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        ZIndex = 2, Parent = screenGui,
+    })
     local main = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "WindowFrame",
         Size = UDim2.fromOffset(baseW, baseH),
@@ -10140,7 +10280,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BorderSizePixel = 0,
         ClipsDescendants = true,
         ZIndex = 2,
-        Parent = screenGui,
+        Parent = windowRoot,
     })
     instance.corner(main, style.Radii.MainWindow)
     tb:bind(main, "BackgroundColor3", "main")
@@ -10149,7 +10289,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local uiScale = instance.create("UIScale", {
         Name = "WindowScale",
         Scale = startScale,
-        Parent = main,
+        Parent = windowRoot,
     }) :: UIScale
 
     local top = instance.create("Frame", {
@@ -10261,7 +10401,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         ZIndex = 12,
-        Parent = top,
+        Parent = main,
     })
     instance.corner(searchWrap, style.Radii.Input)
     tb:bind(searchWrap, "BackgroundColor3", "main")
@@ -10808,22 +10948,72 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.list(favPage, { Padding = UDim.new(0, 12) })
 
     local resizeGrip = instance.create("TextButton", {
+        AutoButtonColor = false,
         Name = "ResizeGrip",
         Text = "",
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.zero,
         Size = UDim2.fromOffset(28, 28),
         Position = UDim2.fromOffset(0, 0),
-        ZIndex = 20,
+        ZIndex = 100,
         Parent = screenGui,
     })
-    local resizeCurve = instance.create("TextLabel", {
-        Name = "ResizeCurve", Text = "◜", Font = Enum.Font.Gotham,
-        TextSize = 17, TextColor3 = tb:get("muted"), TextTransparency = 0.5,
-        BackgroundTransparency = 1, Size = UDim2.fromOffset(12, 12),
-        Position = UDim2.fromOffset(14, 14), Rotation = 180, ZIndex = 21, Parent = resizeGrip,
-    }) :: TextLabel
-    tb:bind(resizeCurve, "TextColor3", "muted")
+    -- One cubic arc in screen pixels. The hitbox centers on the arc midpoint,
+    -- so changing UIScale changes the corner radius but never the stroke width.
+    local resizeCurve, redrawCurve
+    local opacityKey = "GroupTransparency"
+    if Path2DControlPoint then
+        local group
+        local ok = pcall(function()
+            group = instance.create("CanvasGroup", {
+                BackgroundTransparency = 1, GroupTransparency = 0.5,
+                Size = UDim2.fromScale(1, 1), ZIndex = 101, Parent = resizeGrip,
+            })
+            local path = instance.create("Path2D", {
+                Color3 = tb:get("muted"), Thickness = 1.5, Visible = true,
+                Closed = false, ZIndex = 102, Parent = group,
+            })
+            local function cap()
+                local dot = instance.create("Frame", {
+                    AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(1.5 / 28, 1.5 / 28),
+                    BackgroundColor3 = tb:get("muted"), ZIndex = 102, Parent = group,
+                })
+                instance.corner(dot, 1)
+                tb:bind(dot, "BackgroundColor3", "muted")
+                return dot
+            end
+            local a, b = cap(), cap()
+            local function point(x, y) return UDim2.fromScale(x / 28, y / 28) end
+            local function draw(radius)
+                local halfAngle = math.asin(9.5 / (math.sqrt(2) * radius))
+                local angle = math.pi / 4 - halfAngle
+                local c, s = math.cos(angle), math.sin(angle)
+                local offset = 14 - radius / math.sqrt(2)
+                local high, low = offset + c * radius, offset + s * radius
+                local arm = 4 * radius / 3 * math.tan(halfAngle / 2)
+                a.Position, b.Position = point(high, low), point(low, high)
+                path:SetControlPoints({
+                    Path2DControlPoint.new(a.Position, point(0, 0), point(-s * arm, c * arm)),
+                    Path2DControlPoint.new(b.Position, point(c * arm, -s * arm), point(0, 0)),
+                })
+            end
+            draw(style.Radii.MainWindow * startScale + 1.5)
+            tb:bind(path, "Color3", "muted")
+            resizeCurve, redrawCurve = group, draw
+        end)
+        if not ok and group then group:Destroy() end
+    end
+    if not resizeCurve then
+        opacityKey = "TextTransparency"
+        resizeCurve = instance.create("TextLabel", {
+            Name = "ResizeCurve", Text = "◜", Font = Enum.Font.Gotham,
+            TextSize = 12, TextColor3 = tb:get("muted"), TextTransparency = 0.5,
+            BackgroundTransparency = 1, Size = UDim2.fromOffset(12, 12),
+            Position = UDim2.fromOffset(8, 8), Rotation = 180, ZIndex = 101, Parent = resizeGrip,
+        })
+        tb:bind(resizeCurve, "TextColor3", "muted")
+    end
+    instance.setRole(resizeGrip, "ResizeCurve", resizeCurve)
 
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
@@ -10895,35 +11085,41 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = overlayRoot,
     }) :: UIScale
     initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
-        overlayScale.Scale = uiScale.Scale
-        overlayRoot.Size = UDim2.fromScale(1 / uiScale.Scale, 1 / uiScale.Scale)
+        local actual = uiScale.Scale
+        if overlayScale.Scale ~= actual then overlayScale.Scale = actual end
+        if overlayRoot.Size.X.Scale ~= 1 / actual then
+            overlayRoot.Size = UDim2.fromScale(1 / actual, 1 / actual)
+        end
     end))
     overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
+    -- Drive all top-bar geometry from the animated sidebar width, including
+    -- the narrow layout where a fully expanded brand would cover the input.
+    local function alignHeader()
+        local side = sidebar.Size.X.Offset
+        local reserved = RIGHT_CONTROLS_W + 44 + 100 -- collapse control and minimum search width
+        local headerW = math.clamp(main.Size.X.Offset - reserved, SIDEBAR_COLLAPSED, math.max(side, SIDEBAR_COLLAPSED))
+        if brand.Size.X.Offset ~= headerW then
+            brand.Size = UDim2.fromOffset(headerW, TOPBAR_HEIGHT)
+            collapseBtn.Position = UDim2.new(0, headerW + 8, 0.5, -15)
+            searchWrap.Position = UDim2.fromOffset(headerW + 44, 8)
+            searchWrap.Size = UDim2.new(1, -(headerW + 44 + RIGHT_CONTROLS_W), 0, 30)
+        end
+        if contentArea.Position.X.Offset ~= side then
+            contentArea.Position = UDim2.fromOffset(side, 0)
+            contentArea.Size = UDim2.new(1, -side, 1, 0)
+        end
+    end
+    brand.ClipsDescendants = true
+    initScope:connect(sidebar:GetPropertyChangedSignal("Size"), alignHeader)
+    initScope:connect(main:GetPropertyChangedSignal("Size"), alignHeader)
+    alignHeader()
     searchPop.Parent = overlayRoot
-    -- Keep the editor in the overlay layer for its whole life. Reparenting a
-    -- focused TextBox or disabling its ancestor can terminate the edit.
-    local searchAnchor = instance.create("Frame", {
-        Name = "SearchAnchor", BackgroundTransparency = 1,
-        Position = searchWrap.Position, Size = searchWrap.Size, Parent = top,
-    })
-    searchWrap.Parent = overlayRoot
-    local function alignSearch()
-        local scale = math.max(0.01, uiScale.Scale)
-        local p = searchAnchor.AbsolutePosition - overlayRoot.AbsolutePosition
-        searchWrap.Position = UDim2.fromOffset(p.X / scale, p.Y / scale)
-        searchWrap.Size = UDim2.fromOffset(math.max(0, searchAnchor.AbsoluteSize.X / scale), 30)
-        searchWrap.Visible = main.Visible
-    end
-    for _, property in ipairs({"AbsolutePosition", "AbsoluteSize"}) do
-        initScope:connect(searchAnchor:GetPropertyChangedSignal(property), alignSearch)
-    end
-    initScope:connect(main:GetPropertyChangedSignal("Visible"), alignSearch)
-    initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignSearch)
+    -- Keep the input in the window's UIScale and layout coordinate space.
+    -- Only the popup belongs to the screen-space overlay.
     initScope:connect(searchWrap.InputBegan, function(input)
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         if main.Visible and searchWrap.Interactable ~= false and not searchBox:IsFocused() then searchBox:CaptureFocus() end
     end)
-    alignSearch()
     instance.shadow(searchPop, 24, 0.48, overlayRoot)
 
     local self = setmetatable({
@@ -10955,7 +11151,6 @@ function window.new(framework: any, props: { [string]: any }?)
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
         _searchWrap = searchWrap,
-        _searchLayoutAnchor = searchAnchor,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
         _settingsButton = settingsBtn,
@@ -10984,6 +11179,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _apiRows = setmetatable({}, {__mode="k"}),
         _strictComponents = true,
         _layoutSignal = layoutSignal,
+        _motionSignal = initScope:add(Signal.new()),
         _tabs = {},
         _categories = {},
         _connections = {} :: { RBXScriptConnection },
@@ -11049,30 +11245,43 @@ function window.new(framework: any, props: { [string]: any }?)
         reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
     end
     self._clampRestore = clampRestore
+    local lastRadius
     local function alignResizeGrip()
         if not resizeGrip.Parent then return end
-        local p, s = main.AbsolutePosition, main.AbsoluteSize
-        resizeGrip.Position = UDim2.fromOffset(p.X + s.X - 14, p.Y + s.Y - 14)
-        resizeGrip.Visible = not self._touch and main.Visible
+        local visible = not self._touch and main.Visible
+        if resizeGrip.Visible ~= visible then resizeGrip.Visible = visible end
+        if not visible then return end
+        local p, size, origin = main.AbsolutePosition, main.AbsoluteSize, overlayRoot.AbsolutePosition
+        local radius = style.Radii.MainWindow * uiScale.Scale
+        local inset = radius - (radius + 1.5) / math.sqrt(2) + 14
+        if redrawCurve and radius ~= lastRadius then
+            lastRadius = radius
+            redrawCurve(radius + 1.5)
+            local subPixel = (math.round(inset) - inset) / 28
+            resizeCurve.Position = UDim2.fromScale(subPixel, subPixel)
+        end
+        local x = math.round(p.X + size.X - origin.X - inset)
+        local y = math.round(p.Y + size.Y - origin.Y - inset)
+        if resizeGrip.Position.X.Offset ~= x or resizeGrip.Position.Y.Offset ~= y then
+            resizeGrip.Position = UDim2.fromOffset(x, y)
+        end
     end
     self._alignResizeGrip = alignResizeGrip
     initScope:connect(main:GetPropertyChangedSignal("AbsolutePosition"), alignResizeGrip)
     initScope:connect(main:GetPropertyChangedSignal("AbsoluteSize"), alignResizeGrip)
     initScope:connect(main:GetPropertyChangedSignal("Visible"), alignResizeGrip)
+    initScope:connect(overlayRoot:GetPropertyChangedSignal("AbsolutePosition"), alignResizeGrip)
     initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignResizeGrip)
-    initScope:connect(resizeGrip.MouseEnter, function()
-        runtime.tween(resizeCurve, runtime.Presets.Fast, { TextTransparency = 0 }, self._animations)
-    end)
-    initScope:connect(resizeGrip.MouseLeave, function()
-        runtime.tween(resizeCurve, runtime.Presets.Fast, { TextTransparency = 0.5 }, self._animations)
-    end)
-    initScope:connect(resizeGrip.InputBegan, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            resizeCurve.TextTransparency = 0
-        end
-    end)
-    initScope:connect(resizeGrip.InputEnded, function()
-        resizeCurve.TextTransparency = 0.5
+    local hovering = false
+    local function paintGrip(hover)
+        if hovering == hover then return end
+        hovering = hover
+        runtime.tween(resizeCurve, runtime.Presets.Fast, { [opacityKey] = if hover then 0 else 0.5 }, self._animations)
+    end
+    initScope:connect(resizeGrip.MouseEnter, function() paintGrip(true) end)
+    initScope:connect(resizeGrip.MouseLeave, function() paintGrip(false) end)
+    initScope:connect(resizeGrip:GetPropertyChangedSignal("Visible"), function()
+        if not resizeGrip.Visible then paintGrip(false) end
     end)
     alignResizeGrip()
     clampRestore()
@@ -11086,11 +11295,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local function onViewportChanged()
         clampRestore()
         if self._destroyed then return end
-        if self._autoScale then
-            self:SetScale(nil)
-        end
-        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-        if self._windowDock then self:Dock(self._windowDock) end
+        if self._stopGesture then self._stopGesture() end
+        self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._panelManager:Reflow()
         self._popover:Reflow()
     end
@@ -11112,10 +11318,17 @@ function window.new(framework: any, props: { [string]: any }?)
         self:SetCollapsed(true)
     end
 
+    local function beginGesture(stop)
+        self._stopGesture = stop
+        runtime.cancelTweens(uiScale)
+        if uiScale.Scale ~= self._scale then uiScale.Scale = self._scale end
+    end
     local dragOpts = {
+        onGesture = beginGesture,
         scaleFn = function() return self._scale end,
-        canStart = function() return instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
+        canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
+            self._stopGesture = nil
             self._windowDock = nil
             self._freePosition = nil
             local viewport = runtime.getViewportSize()
@@ -11138,28 +11351,30 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     local function bindCorner(grip, left, top, resizeX, resizeY)
         return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
-        left = left, top = top, resizeX = resizeX, resizeY = resizeY,
-        scaleFn = function() return self._scale end,
-        canStart = function() return not self._touch and instance.isInteractive(grip) and popMgr:CanInteract(grip) end,
-        onResize = function()
-            for _, t in ipairs(self._tabs) do
-                if t._selected then t:Reflow() end
-            end
-            self._panelManager:Reflow()
-        self._popover:Reflow()
-        end,
-        onEnd = function()
-            self._baseW = math.max(380, main.Size.X.Offset)
-            self._baseH = math.max(280, main.Size.Y.Offset)
-            if self._configManager then self._configManager:MarkDirty() end
-        end,
+            left = left, top = top, resizeX = resizeX, resizeY = resizeY,
+            scaleFn = function() return self._scale end,
+            canStart = function()
+                return not self._stopGesture and not self._touch and main.Visible
+                    and instance.isInteractive(grip) and popMgr:CanInteract(grip)
+            end,
+            onGesture = beginGesture,
+            onResize = function()
+                if next(self._panelManager._panels) then self._panelManager:Reflow() end
+            end,
+            onEnd = function()
+                self._stopGesture = nil
+                if self._destroyed then return end
+                if resizeX ~= false then self._baseW = math.max(380, main.Size.X.Offset) end
+                if resizeY ~= false then self._baseH = math.max(280, main.Size.Y.Offset) end
+                if self._configManager then self._configManager:MarkDirty() end
+            end,
         }))
     end
     self._cleanupResize = bindCorner(resizeGrip, false, false)
     local cornerGrips: { { btn: TextButton, left: boolean, top: boolean } } = {}
     for _, corner in ipairs({"NW", "NE", "SW"}) do
         local left, top = corner ~= "NE", corner ~= "SW"
-        local gSz = if self._touch then 40 else 22
+        local gSz = 14
         local grip = instance.create("TextButton", {
             Name = "ResizeGrip" .. corner, Text = "", BackgroundTransparency = 1,
             Size = UDim2.fromOffset(gSz, gSz), ZIndex = 20, Parent = main,
@@ -11168,24 +11383,17 @@ function window.new(framework: any, props: { [string]: any }?)
         bindCorner(grip, left, top)
         table.insert(cornerGrips, { btn = grip, left = left, top = top })
     end
-    initScope:add(self._layoutSignal:Connect(function()
-        local gSz = if self._touch then 40 else 22
-        for _, g in ipairs(cornerGrips) do
-            g.btn.Size = UDim2.fromOffset(gSz, gSz)
-            g.btn.Position = UDim2.new(if g.left then 0 else 1, if g.left then 0 else -gSz, if g.top then 0 else 1, if g.top then 0 else -gSz)
-        end
-    end))
     self._cornerResizeGrips = cornerGrips
     local edgeGrips = {}
     for _, edge in ipairs({"N", "S", "E", "W"}) do
         local horizontalEdge = edge == "N" or edge == "S"
         local edgeGrip = instance.create("TextButton", {
             Name = "ResizeEdge" .. edge, Text = "", BackgroundTransparency = 1,
-            Size = if horizontalEdge then UDim2.new(1, -56, 0, 10) else UDim2.new(0, 10, 1, -56),
-            Position = if edge == "N" then UDim2.new(0, 28, 0, 0)
-                elseif edge == "S" then UDim2.new(0, 28, 1, -10)
-                elseif edge == "E" then UDim2.new(1, -10, 0, 28)
-                else UDim2.new(0, 0, 0, 28),
+            Size = if horizontalEdge then UDim2.new(1, -28, 0, 5) else UDim2.new(0, 5, 1, -28),
+            Position = if edge == "N" then UDim2.new(0, 14, 0, 0)
+                elseif edge == "S" then UDim2.new(0, 14, 1, -5)
+                elseif edge == "E" then UDim2.new(1, -5, 0, 14)
+                else UDim2.new(0, 0, 0, 14),
             ZIndex = 19, Parent = main,
         }) :: TextButton
         bindCorner(edgeGrip, edge == "W", edge == "N", not horizontalEdge, horizontalEdge)
@@ -11195,21 +11403,9 @@ function window.new(framework: any, props: { [string]: any }?)
 
     collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
     settingsBtn.MouseButton1Click:Connect(function()
-        searchPop.Visible = false
-        searchWrap.ZIndex = 12
-        searchIcon.ZIndex = 13
-        searchBox.ZIndex = 13
-        searchClearBtn.ZIndex = 14
-        popMgr:SetExternalDimming(nil)
         popMgr:OpenSettings(settingsBtn)
     end)
     updateBtn.MouseButton1Click:Connect(function()
-        searchPop.Visible = false
-        searchWrap.ZIndex = 12
-        searchIcon.ZIndex = 13
-        searchBox.ZIndex = 13
-        searchClearBtn.ZIndex = 14
-        popMgr:SetExternalDimming(nil)
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
         end, self._updatesData)
@@ -11410,6 +11606,7 @@ function window.new(framework: any, props: { [string]: any }?)
     if loadedProfile then
         self:_applyLoadedProfile(loadedProfile)
     else
+        self:_applyScale(if autoScale then nil else startScale, nil, true)
         self:SetTheme(initialTheme)
     end
 
@@ -11822,9 +12019,10 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
 end
 
 function window:_setFavoritesActive(active: boolean)
+    if self._favPage.Visible ~= active then self._favPage.Visible = active end
+    if self._favActive == active then return end
     self._favActive = active
-    self._favPage.Visible = active
-    if self._paintFav then self._paintFav(true) end
+    if self._paintFav then self._paintFav(self._mainFrame.Visible) end
 end
 
 function window:_orderedEntries()
@@ -11845,9 +12043,7 @@ end
 function window:_showFavorites()
     self._popover:Close()
     for _, t in ipairs(self._tabs) do
-        t._selected = false
-        t._page.Visible = t:IsDetached()
-        t._applyNavVisual(true)
+        t:Deselect()
     end
     self:_setFavoritesActive(true)
     self:_renderFavorites()
@@ -11881,11 +12077,6 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
         self._savedTheme, self._customTheme = ws.customTheme, palette
         self._themeBinder:apply(palette, false)
     end
-    if ws.autoScale == true then
-        self:SetScale(nil)
-    elseif typeof(ws.scale) == "number" then
-        self:SetScale(ws.scale)
-    end
     if typeof(ws.density) == "string" then
         self:SetDensity(ws.density)
     end
@@ -11901,8 +12092,10 @@ function window:_applyLoadedProfile(profileData: { [string]: any }, opts: { sile
     if typeof(ws.size) == "table" and typeof(ws.size[1]) == "number" and typeof(ws.size[2]) == "number" then
         self._baseW = math.max(380, ws.size[1])
         self._baseH = math.max(280, ws.size[2])
-        self._mainFrame.Size = UDim2.fromOffset(self._baseW, self._baseH)
     end
+    local restoredScale = if ws.autoScale == true then nil elseif typeof(ws.scale) == "number" then ws.scale
+        elseif self._autoScale then nil else self._scale
+    self:_applyScale(restoredScale, nil, true)
     if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
         self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
     end
@@ -12312,17 +12505,7 @@ function window:SetCollapsed(collapsed: boolean)
     for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
     for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
 
-    runtime.tween(self._brand, info, { Size = UDim2.fromOffset(sideW, TOPBAR_HEIGHT) }, self._animations)
-    runtime.tween(self._collapseBtn, info, { Position = UDim2.new(0, sideW + 8, 0.5, -15) }, self._animations)
-    runtime.tween(self._searchLayoutAnchor, info, {
-        Position = UDim2.new(0, sideW + 44, 0, 8),
-        Size = UDim2.new(1, -(sideW + 44 + RIGHT_CONTROLS_W), 0, 30),
-    }, self._animations)
     runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
-    runtime.tween(self._contentArea, info, {
-        Position = UDim2.fromOffset(sideW, 0),
-        Size = UDim2.new(1, -sideW, 1, 0),
-    }, self._animations)
     self._popover:Reflow()
     if self._configManager then self._configManager:MarkDirty() end
 end
@@ -12338,20 +12521,24 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
         self._touchExplicit = true
     end
     local wasTouch = self._touch == true
+    if wasTouch ~= (enabled == true) and self._stopGesture then self._stopGesture() end
     self._touch = enabled == true
     if self._resizeGrip then
         self._resizeGrip.Active = not self._touch
         self._resizeGrip.Visible = not self._touch and self._mainFrame.Visible
     end
     for _, grip in ipairs(self._cornerResizeGrips or {}) do
+        grip.btn.Visible = not self._touch
         grip.btn.Active = not self._touch
     end
     for _, grip in ipairs(self._edgeResizeGrips or {}) do
+        grip.Visible = not self._touch
         grip.Active = not self._touch
     end
     if self._alignResizeGrip then self._alignResizeGrip() end
     if wasTouch and not self._touch then
-        self:SetScale(nil)
+        self:_applyScale(nil, nil, true)
+        self._popover:Reflow()
     end
     self._layoutSignal:Fire()
     if self._configManager and not fromModality then self._configManager:MarkDirty() end
@@ -12379,43 +12566,59 @@ function window:SetToggleKey(keyCode: Enum.KeyCode?)
 end
 
 function window:SetAnimations(enabled: boolean)
+    local changed = self._animations ~= (enabled == true)
     self._animations = enabled == true
+    if changed then self._motionSignal:Fire() end
     runtime._setMotion(self._animations)
     if self._configManager then self._configManager:MarkDirty() end
 end
 window._setMotion = window.SetAnimations
 
-function window:SetScale(scale: number?)
-    local oldScale = math.max(0.01, self._scale or 1)
-    local wasAutoScale = self._autoScale == true
-    local nextScale: number
-    if scale == nil then
-        nextScale = computeAutoScale(self._baseW, self._baseH)
-    else
-        nextScale = math.clamp(scale, 0.5, 1.5)
-    end
-    local changed = math.abs((self._scale or 1) - nextScale) > 0.0001
-    local modeChanged = wasAutoScale ~= (scale == nil)
-    self._scale = nextScale
-    self._autoScale = scale == nil
-    if not changed and not modeChanged and self._uiScale.Scale == nextScale then return end
+function window:_scaleCenter(): Vector2
     local frame = self._mainFrame
-    local viewport = runtime.getViewportSize()
-    local width, height = frame.Size.X.Offset, frame.Size.Y.Offset
-    local oldPos = frame.Position
-    local centerX = (oldPos.X.Offset + width * 0.5) * oldScale
-    local centerY = (oldPos.Y.Offset + height * 0.5) * oldScale
-    local maxX = math.max(0, viewport.X / nextScale - width)
-    local maxY = math.max(0, viewport.Y / nextScale - height)
-    local newX = math.clamp(centerX / nextScale - width * 0.5, 0, maxX)
-    local newY = math.clamp(centerY / nextScale - height * 0.5, 0, maxY)
-    if math.abs(newX - oldPos.X.Offset) > 0.5 or math.abs(newY - oldPos.Y.Offset) > 0.5 then
-        frame.Position = UDim2.fromOffset(math.round(newX), math.round(newY))
+    return Vector2.new(
+        (frame.Position.X.Offset + frame.Size.X.Offset * 0.5) * self._scale,
+        (frame.Position.Y.Offset + frame.Size.Y.Offset * 0.5) * self._scale
+    )
+end
+
+-- Only a slider gesture supplies a fixed screen center. Viewport changes
+-- constrain the rendered size without overwriting the user's preferred size.
+function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boolean?)
+    local nextScale = if scale == nil then computeAutoScale(self._baseW, self._baseH)
+        else math.clamp(scale, 0.5, 1.5)
+    local modeChanged = self._autoScale ~= (scale == nil)
+    local changed = math.abs(self._scale - nextScale) > 0.0001
+    runtime.cancelTweens(self._uiScale)
+    if not fitViewport and not modeChanged and not changed and math.abs(self._uiScale.Scale - nextScale) < 0.0001 then
+        return false
     end
-    self._uiScale.Scale = nextScale
-    if self._overlayScale and self._overlayScale.Scale ~= nextScale then self._overlayScale.Scale = nextScale end
-    self._popover:Reflow()
-    if self._configManager then self._configManager:MarkDirty() end
+    local anchor = center or self:_scaleCenter()
+    local frame = self._mainFrame
+    local vp = runtime.getViewportSize()
+    local vw, vh = math.max(1, math.floor(vp.X / nextScale)), math.max(1, math.floor(vp.Y / nextScale))
+    local w, h = math.min(self._baseW, vw), math.min(self._baseH, vh)
+    local x = math.clamp(math.round(anchor.X / nextScale - w / 2), 0, vw - w)
+    local y = math.clamp(math.round(anchor.Y / nextScale - h / 2), 0, vh - h)
+    local edge = self._windowDock
+    if edge then
+        x = if edge == "Left" then 0 elseif edge == "Right" then vw - w else math.round((vw - w) / 2)
+        y = if edge == "Top" then 0 elseif edge == "Bottom" then vh - h else math.round((vh - h) / 2)
+    end
+    self._scale, self._autoScale = nextScale, scale == nil
+    if frame.Size.X.Offset ~= w or frame.Size.Y.Offset ~= h then frame.Size = UDim2.fromOffset(w, h) end
+    if frame.Position.X.Offset ~= x or frame.Position.Y.Offset ~= y then frame.Position = UDim2.fromOffset(x, y) end
+    if math.abs(self._uiScale.Scale - nextScale) > 0.00001 then self._uiScale.Scale = nextScale end
+    if self._syncScaleVisual then self._syncScaleVisual(false) end
+    return true
+end
+
+function window:SetScale(scale: number?)
+    if self._stopGesture then self._stopGesture() end
+    if self:_applyScale(scale) then
+        self._popover:Reflow()
+        if self._configManager then self._configManager:MarkDirty() end
+    end
 end
 
 function window:_ensurePanelManager()
@@ -12457,22 +12660,25 @@ function window:DockPanel(panel: any, edge: string, size: number?)
 end
 
 function window:SetVisible(visible: boolean)
+    if self._stopGesture then self._stopGesture() end
     if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
     self._popover:Close()
     local focused = runtime.focusedBox()
     if focused and focused:IsDescendantOf(self._gui) then focused:ReleaseFocus() end
-    self._searchPop.Visible = false
-    self._searchWrap.ZIndex = 12
-    self._searchIcon.ZIndex = 13
-    self._searchBox.ZIndex = 13
-    self._searchClearBtn.ZIndex = 14
+    runtime.cancelTweens(self._uiScale)
     if visible then
+        local wasHidden = not self._mainFrame.Visible
         self._reopenBtn.Visible = false
         self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
-        if self._animations then
+        if wasHidden then
+            for _, tab in ipairs(self._tabs) do
+                if tab._page.Visible then tab:Reflow() end
+            end
+        end
+        if wasHidden and self._animations then
             self._uiScale.Scale = self._scale * 0.95
             runtime.tween(self._uiScale, runtime.Presets.Spring, { Scale = self._scale }, true)
         else
@@ -12719,6 +12925,7 @@ function window:Destroy()
     if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
         return
     end
+    if self._stopGesture then self._stopGesture() end
     self._state = "disposing"
     self._destroyed = true
     self.Unloaded = true
@@ -16460,6 +16667,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     local win = popMgr._window
     local tb = win._themeBinder
     local dragConns: { RBXScriptConnection } = {}
+    local finishScaleDrag, syncScale
     local settingsConns: { RBXScriptConnection } = {}
     local function cleanupSettingsDrags()
         for _, c in ipairs(dragConns) do c:Disconnect() end
@@ -16504,17 +16712,16 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
         tb:bind(contentScroll, "ScrollBarImageColor3", "muted")
         local function fitSettingsScroll()
-            local rootSize = win._overlayRoot.AbsoluteSize
-            local scale = math.max(0.5, win._scale or 1)
-            local available = math.max(92, rootSize.Y / scale - 142)
+            local scale = math.max(0.5, win._uiScale.Scale)
+            local available = math.max(56, body.AbsoluteSize.Y / scale - 80)
             local height = math.min(210, available)
             if contentScroll.Size.Y.Offset ~= height then
                 contentScroll.Size = UDim2.new(1, 0, 0, height)
             end
         end
         fitSettingsScroll()
+        table.insert(settingsConns, body:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
         table.insert(settingsConns, win._uiScale:GetPropertyChangedSignal("Scale"):Connect(fitSettingsScroll))
-        table.insert(settingsConns, win._overlayRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
 
         for _, name in ipairs(tabNames) do
             if name == "Configs" then
@@ -16773,7 +16980,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local MIN_SCALE = 0.60
         local MAX_SCALE = 1.40
-        local STEP_SCALE = 0.05
+        local STEP_SCALE = 0.01
 
         local function syncScaleVisual(animated: boolean)
             local s = math.clamp(win._scale, MIN_SCALE, MAX_SCALE)
@@ -16792,69 +16999,74 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 runtime.tween(scaleFill, runtime.Presets.Fast, { Size = UDim2.new(pct, 0, 1, 0) }, true)
                 runtime.tween(scaleHandle, runtime.Presets.Fast, { Position = UDim2.fromScale(pct, 0.5) }, true)
             else
+                runtime.cancelTweens(scaleFill)
+                runtime.cancelTweens(scaleHandle)
                 scaleFill.Size = UDim2.new(pct, 0, 1, 0)
                 scaleHandle.Position = UDim2.fromScale(pct, 0.5)
             end
         end
 
-        local draggingScale = false
+        instance.setRole(body, "ScaleTrack", scaleTrack)
+        instance.setRole(body, "ScaleRail", scaleRail)
+        syncScale = syncScaleVisual
+        win._syncScaleVisual = syncScale
         local activeScaleInput: InputObject? = nil
-        local scaleDragLeft = 0
-        local scaleDragWidth = 1
-        local scaleDragStartX = 0
-        local scaleDragStartPct = 0
-        local updateScaleFromX = runtime.frameThrottle(function(x: number)
-            if not draggingScale or win._autoScale then return end
-            local pct = math.clamp(scaleDragStartPct + (x - scaleDragStartX) / scaleDragWidth, 0, 1)
-            local raw = MIN_SCALE + pct * (MAX_SCALE - MIN_SCALE)
-            local stepped = MIN_SCALE + math.round((raw - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
-            win:SetScale(math.clamp(stepped, MIN_SCALE, MAX_SCALE))
-            syncScaleVisual(false)
+        local left, width = 0, 1
+        local center: Vector2? = nil
+        local dirty = false
+        local updateScaleFromX, throttle = runtime.frameThrottle(function(x: number)
+            if not activeScaleInput or win._autoScale or win._destroyed then return end
+            local pct = math.clamp((x - left) / width, 0, 1)
+            local value = MIN_SCALE + math.round(pct * (MAX_SCALE - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
+            if win:_applyScale(value, center) then dirty = true end
         end)
 
-        local function stopScaleDrag()
-            if not draggingScale then return end
-            draggingScale = false
-            activeScaleInput = nil
+        local function stopScaleDrag(closing: boolean?)
+            if not activeScaleInput then return end
+            if closing then throttle.cancel() else throttle.flush() end
+            activeScaleInput, center = nil, nil
+            win._stopGesture = nil
             cleanupSettingsDrags()
+            if dirty and not win._destroyed then
+                if not closing then popMgr:Reflow() end
+                if win._configManager then win._configManager:MarkDirty() end
+            end
+            dirty = false
         end
+        finishScaleDrag = stopScaleDrag
 
         scaleTrack.InputBegan:Connect(function(input)
-            if win._autoScale then return end
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stopScaleDrag()
-                draggingScale = true
-                activeScaleInput = input
-                scaleDragLeft = scaleRail.AbsolutePosition.X
-                scaleDragWidth = math.max(1, scaleRail.AbsoluteSize.X)
-                scaleDragStartX = input.Position.X
-                scaleDragStartPct = math.clamp((scaleDragStartX - scaleDragLeft) / scaleDragWidth, 0, 1)
-                updateScaleFromX(input.Position.X)
-                if runtime.UserInputService then
-                    table.insert(dragConns, runtime.UserInputService.InputEnded:Connect(function(endInp)
-                        if endInp == activeScaleInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeScaleInput and activeScaleInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                            stopScaleDrag()
-                        end
-                    end))
-                    table.insert(dragConns, runtime.UserInputService.InputChanged:Connect(function(chgInp)
-                        if draggingScale and (chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeScaleInput) then
-                            updateScaleFromX(chgInp.Position.X)
-                        end
-                    end))
-                    if typeof((runtime.UserInputService :: any).WindowFocusReleased) ~= "nil" then
-                        table.insert(dragConns, runtime.UserInputService.WindowFocusReleased:Connect(stopScaleDrag))
-                    end
+            if win._autoScale or win._stopGesture or not popMgr:CanInteract(scaleTrack) then return end
+            local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
+            if not mouse and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local uis = runtime.UserInputService
+            if not uis or scaleRail.AbsoluteSize.X <= 0 then return end
+            runtime.cancelTweens(win._uiScale)
+            win:_applyScale(win._scale)
+            syncScaleVisual(false)
+            activeScaleInput = input
+            win._stopGesture = stopScaleDrag
+            left, width = scaleRail.AbsolutePosition.X, scaleRail.AbsoluteSize.X
+            center = win:_scaleCenter()
+            updateScaleFromX(input.Position.X)
+            table.insert(dragConns, uis.InputEnded:Connect(function(ended)
+                if ended == input or (mouse and ended.UserInputType == Enum.UserInputType.MouseButton1) then
+                    stopScaleDrag()
                 end
+            end))
+            table.insert(dragConns, uis.InputChanged:Connect(function(move)
+                if (mouse and move.UserInputType == Enum.UserInputType.MouseMovement) or move == input then
+                    updateScaleFromX(move.Position.X)
+                end
+            end))
+            if uis.WindowFocusReleased then
+                table.insert(dragConns, uis.WindowFocusReleased:Connect(stopScaleDrag))
             end
         end)
 
         autoPill.MouseButton1Click:Connect(function()
-            if win._autoScale then
-                win:SetScale(win._scale)
-            else
-                win:SetScale(nil)
-            end
-            syncScaleVisual(true)
+            stopScaleDrag()
+            win:SetScale(if win._autoScale then win._scale else nil)
         end)
 
         syncScaleVisual(false)
@@ -16961,9 +17173,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         local syncCollapse = addInPlaceSwitch("Collapse sidebar", function() return win._collapsed end, function(v) win:SetCollapsed(v) end)
         local syncAnim = addInPlaceSwitch("Animations", function() return win._animations end, function(v)
-            win._animations = v
-            runtime._setMotion(v)
-            if win._configManager then win._configManager:MarkDirty() end
+            win:SetAnimations(v)
         end)
         local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
         local function syncAllUiSettings(animated: boolean?)
@@ -17920,7 +18130,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         tb:bind(doneBtn, "BackgroundColor3", "accent")
         doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
     end, function()
-        cleanupSettingsDrags()
+        if win._syncScaleVisual == syncScale then win._syncScaleVisual = nil end
+        if finishScaleDrag then finishScaleDrag(true) end
         for _, conn in ipairs(settingsConns) do conn:Disconnect() end
         table.clear(settingsConns)
     end, {
@@ -21726,7 +21937,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         touch = win._touch == true,
         collapsed = win._collapsed == true,
         position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
-        size = { math.max(380, math.round(mainSize.X.Offset)), math.max(280, math.round(mainSize.Y.Offset)) },
+        size = { math.max(380, math.round(win._baseW or mainSize.X.Offset)), math.max(280, math.round(win._baseH or mainSize.Y.Offset)) },
         selectedTab = selectedTab,
         categories = cats,
         favorites = favs,
@@ -22339,7 +22550,6 @@ function configManager:ResetDefaults(): (boolean, string?)
     end
     win:SetTheme("Original")
     win:SetDensity("Standard")
-    win:SetScale(nil)
     win:SetCollapsed(false)
     win:SetTouch(false)
     if win.SetAnimations then win:SetAnimations(true) elseif win._setMotion then win:_setMotion(true) else win._animations = true end
@@ -22347,12 +22557,12 @@ function configManager:ResetDefaults(): (boolean, string?)
     local defH = win._defaultH or 640
     win._baseW = defW
     win._baseH = defH
-    win._mainFrame.Size = UDim2.fromOffset(defW, defH)
+    win:_applyScale(nil, nil, true)
     local vp = runtime.getViewportSize()
     local s = math.max(0.5, win._scale or 1)
     win._mainFrame.Position = UDim2.fromOffset(
-        math.max(16, math.round(((vp.X / s) - defW) * 0.5)),
-        math.max(28, math.round(((vp.Y / s) - defH) * 0.5))
+        math.max(0, math.round(((vp.X / s) - defW) * 0.5)),
+        math.max(0, math.round(((vp.Y / s) - defH) * 0.5))
     )
     win._pendingSelectedTab = nil
     win._pendingCategories = {}
@@ -22459,13 +22669,12 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local dragging = false
     local activeInput: InputObject? = nil
-    local useMousePoll = false
     local dragStart = Vector2.zero
     local cachedScale = 1
     local cachedMaxX = 0
@@ -22490,7 +22699,6 @@ function drag.makeDraggable(
         if not dragging then return end
         dragging = false
         activeInput = nil
-        useMousePoll = false
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
@@ -22501,7 +22709,6 @@ function drag.makeDraggable(
 
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
-    local canPollMouse = uis ~= nil and typeof((uis :: any).GetMouseLocation) == "function"
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
@@ -22509,6 +22716,7 @@ function drag.makeDraggable(
         local isTouch = input.UserInputType == Enum.UserInputType.Touch
         if isMouse or isTouch then
             stopDrag()
+            if opts.onGesture then opts.onGesture(stopDrag) end
             if opts.onStart then opts.onStart() end
             dragging = true
             activeInput = input
@@ -22516,12 +22724,7 @@ function drag.makeDraggable(
             local vp = getViewportSize()
             cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
             cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
-            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
-            if useMousePoll and uis then
-                dragStart = (uis :: any):GetMouseLocation()
-            else
-                dragStart = Vector2.new(input.Position.X, input.Position.Y)
-            end
+            dragStart = Vector2.new(input.Position.X, input.Position.Y)
             startX = target.Position.X.Offset
             startY = target.Position.Y.Offset
             curX = startX
@@ -22534,26 +22737,20 @@ function drag.makeDraggable(
                         stopDrag()
                     end
                 end))
-                if not useMousePoll then
-                    table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                        if not dragging or (opts.canStart and not opts.canStart()) then return end
-                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
-                            updateGoal(chgInp.Position.X, chgInp.Position.Y)
-                            if not stepSignal then
-                                curX, curY = goalX, goalY
-                                target.Position = UDim2.fromOffset(curX, curY)
-                                if opts.onMove then opts.onMove() end
-                            end
+                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                    if not dragging then return end
+                    if (isMouse and chgInp.UserInputType == Enum.UserInputType.MouseMovement) or chgInp == activeInput then
+                        updateGoal(chgInp.Position.X, chgInp.Position.Y)
+                        if not stepSignal then
+                            curX, curY = goalX, goalY
+                            target.Position = UDim2.fromOffset(curX, curY)
+                            if opts.onMove then opts.onMove() end
                         end
-                    end))
-                end
+                    end
+                end))
                 if stepSignal then
                     table.insert(activeConns, stepSignal:Connect(function(dt: number)
                         if not dragging then return end
-                        if useMousePoll and uis then
-                            local mPos = (uis :: any):GetMouseLocation()
-                            updateGoal(mPos.X, mPos.Y)
-                        end
                         local dx = goalX - curX
                         local dy = goalY - curY
                         if math.abs(dx) < 0.05 and math.abs(dy) < 0.05 then
@@ -22591,14 +22788,13 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
     local min = minSize or Vector2.new(380, 280)
     local resizing = false
     local activeInput: InputObject? = nil
-    local useMousePoll = false
     local resizeStart = Vector2.zero
     local cachedScale = 1
     local cachedMaxW = 1920
@@ -22609,41 +22805,38 @@ function drag.makeResizable(
     local curH = startH
     local goalW = startW
     local goalH = startH
-    local lastNotifiedW = startW
-    local lastNotifiedH = startH
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
     local originX, originY = 0, 0
     local function applySize(w, h)
+        if target.Size.X.Offset == w and target.Size.Y.Offset == h then return end
         if opts.left or opts.top then
             target.Position = UDim2.fromOffset(if opts.left then originX + startW - w else originX, if opts.top then originY + startH - h else originY)
         end
         target.Size = UDim2.fromOffset(w, h)
+        if opts.onResize then opts.onResize(Vector2.new(w, h)) end
     end
     local function updateSizeGoal(posX: number, posY: number)
         local dx = (posX - resizeStart.X) / cachedScale
         local dy = (posY - resizeStart.Y) / cachedScale
-        goalW = if opts.resizeX == false then startW else math.clamp(startW + (if opts.left then -dx else dx), math.min(min.X, cachedMaxW), math.max(min.X, cachedMaxW))
-        goalH = if opts.resizeY == false then startH else math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), math.max(min.Y, cachedMaxH))
+        goalW = if opts.resizeX == false then startW else math.clamp(startW + (if opts.left then -dx else dx), math.min(min.X, cachedMaxW), cachedMaxW)
+        goalH = if opts.resizeY == false then startH else math.clamp(startH + (if opts.top then -dy else dy), math.min(min.Y, cachedMaxH), cachedMaxH)
     end
 
     local function stopResize()
         if not resizing then return end
         resizing = false
         activeInput = nil
-        useMousePoll = false
         for _, c in ipairs(activeConns) do pcall(function() c:Disconnect() end) end
         table.clear(activeConns)
         local fw, fh = math.round(goalW), math.round(goalH)
         applySize(fw, fh)
-        if opts.onResize then opts.onResize(Vector2.new(fw, fh)) end
         if opts.onEnd then opts.onEnd() end
     end
 
     local rs = runtime.RunService
     local stepSignal = if rs then (rs :: any).RenderStepped or (rs :: any).Heartbeat else nil
-    local canPollMouse = uis ~= nil and typeof((uis :: any).GetMouseLocation) == "function"
 
     table.insert(connections, handle.InputBegan:Connect(function(input)
         if opts.canStart and not opts.canStart() then return end
@@ -22651,6 +22844,7 @@ function drag.makeResizable(
         local isTouch = input.UserInputType == Enum.UserInputType.Touch
         if isMouse or isTouch then
             stopResize()
+            if opts.onGesture then opts.onGesture(stopResize) end
             if opts.onStart then opts.onStart() end
             resizing = true
             activeInput = input
@@ -22658,53 +22852,41 @@ function drag.makeResizable(
             local vp = getViewportSize()
             cachedMaxW = (vp.X / cachedScale) - target.Position.X.Offset
             cachedMaxH = (vp.Y / cachedScale) - target.Position.Y.Offset
-            useMousePoll = isMouse and canPollMouse and stepSignal ~= nil
-            if useMousePoll and uis then
-                resizeStart = (uis :: any):GetMouseLocation()
-            else
-                resizeStart = Vector2.new(input.Position.X, input.Position.Y)
-            end
+            resizeStart = Vector2.new(input.Position.X, input.Position.Y)
             startW = target.Size.X.Offset
             startH = target.Size.Y.Offset
             originX, originY = target.Position.X.Offset, target.Position.Y.Offset
             if opts.left then cachedMaxW = originX + startW end
             if opts.top then cachedMaxH = originY + startH end
+            cachedMaxW = math.max(1, math.floor(cachedMaxW))
+            cachedMaxH = math.max(1, math.floor(cachedMaxH))
             curW, curH = startW, startH
             goalW, goalH = startW, startH
-            lastNotifiedW, lastNotifiedH = startW, startH
             if uis then
                 table.insert(activeConns, uis.InputEnded:Connect(function(endInp)
                     if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
                         stopResize()
                     end
                 end))
-                if not useMousePoll then
-                    table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
-                        if not resizing or (opts.canStart and not opts.canStart()) then return end
-                        if chgInp.UserInputType == Enum.UserInputType.MouseMovement or chgInp == activeInput then
-                            updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
-                            if not stepSignal then
-                                curW, curH = goalW, goalH
-                                applySize(math.round(curW), math.round(curH))
-                                if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
-                            end
+                table.insert(activeConns, uis.InputChanged:Connect(function(chgInp)
+                    if not resizing then return end
+                    if (isMouse and chgInp.UserInputType == Enum.UserInputType.MouseMovement) or chgInp == activeInput then
+                        updateSizeGoal(chgInp.Position.X, chgInp.Position.Y)
+                        if not stepSignal then
+                            curW, curH = goalW, goalH
+                            applySize(math.round(curW), math.round(curH))
                         end
-                    end))
-                end
+                    end
+                end))
                 if stepSignal then
                     table.insert(activeConns, stepSignal:Connect(function(dt: number)
                         if not resizing then return end
-                        if useMousePoll and uis then
-                            local mPos = (uis :: any):GetMouseLocation()
-                            updateSizeGoal(mPos.X, mPos.Y)
-                        end
                         local dw = goalW - curW
                         local dh = goalH - curH
                         if math.abs(dw) < 0.05 and math.abs(dh) < 0.05 then
                             if curW ~= goalW or curH ~= goalH then
                                 curW, curH = goalW, goalH
                                 applySize(math.round(curW), math.round(curH))
-                                if opts.onResize then opts.onResize(Vector2.new(curW, curH)) end
                             end
                             return
                         end
@@ -22712,10 +22894,6 @@ function drag.makeResizable(
                         curW += dw * alpha
                         curH += dh * alpha
                         applySize(math.round(curW), math.round(curH))
-                        if opts.onResize and (math.abs(curW - lastNotifiedW) >= 1 or math.abs(curH - lastNotifiedH) >= 1) then
-                            lastNotifiedW, lastNotifiedH = curW, curH
-                            opts.onResize(Vector2.new(curW, curH))
-                        end
                     end))
                 end
                 if typeof((uis :: any).WindowFocusReleased) ~= "nil" then
@@ -27184,7 +27362,7 @@ function panelManager.new(window: any)
         _window = window,
         _panels = {} :: { [string]: any },
         _groupPanels = {} :: { [any]: any },
-        _groupBindings = {} :: { [any]: { RBXScriptConnection } },
+        _groupBindings = {} :: { [any]: { cancel: () -> (), began: RBXScriptConnection } },
         _derivedCount = 0,
     }, panelManager)
     return self
@@ -27252,7 +27430,8 @@ end
 function panelManager:UnbindGroup(group: any)
     local panel = self._groupPanels[group]
     if panel then panel:Reattach() end
-    for _, connection in ipairs(self._groupBindings[group] or {}) do connection:Disconnect() end
+    local binding = self._groupBindings[group]
+    if binding then binding.cancel(); binding.began:Disconnect() end
     self._groupBindings[group] = nil
 end
 
@@ -27291,7 +27470,23 @@ function panelManager:BindGroup(group: any, header: GuiObject)
         end
     end
 
+    local changed, ended, blurred
+    local onChanged, onEnded
+    local function cancel()
+        holdToken += 1
+        if changed then changed:Disconnect(); changed = nil end
+        if ended then ended:Disconnect(); ended = nil end
+        if blurred then blurred:Disconnect(); blurred = nil end
+        if pending and pending.panel and pending.panel:IsDetached() then
+            self:_setDropPreview(pending.panel, false)
+            pending.panel._dropTargeted = false
+        end
+        pending = nil
+        dragged = false
+    end
+
     local began = header.InputBegan:Connect(function(input)
+        if pending then return end
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         if win._destroyed or win._mainFrame.Visible == false then return end
         if not win._popover:CanInteract(header) then return end
@@ -27309,7 +27504,9 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             moved = false,
             leftZone = false,
         }
-        dragged = false
+        changed = uis.InputChanged:Connect(onChanged)
+        ended = uis.InputEnded:Connect(onEnded)
+        if uis.WindowFocusReleased then blurred = uis.WindowFocusReleased:Connect(cancel) end
         holdToken += 1
         local myTok = holdToken
         if not existing and input.UserInputType ~= Enum.UserInputType.Touch then
@@ -27324,7 +27521,7 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             end)
         end
     end)
-    local changed = uis.InputChanged:Connect(function(input)
+    onChanged = function(input)
         if not pending then return end
         if input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
         local point = readPoint(input)
@@ -27368,19 +27565,16 @@ function panelManager:BindGroup(group: any, header: GuiObject)
             self:_setDropPreview(pending.panel, overZone)
             pending.panel._dropTargeted = overZone
         end
-    end)
-    local ended = uis.InputEnded:Connect(function(input)
-        if not pending or (input ~= pending.input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then return end
-        holdToken += 1
+    end
+    onEnded = function(input)
+        if not pending or (input ~= pending.input and not (pending.input.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseButton1)) then return end
         local panel = pending.panel
         local target = dragged and panel and panel._dropTargeted
-        pending = nil
-        dragged = false
-        if panel and panel:IsDetached() then
-            if target then panel:SnapBack() else self:_setDropPreview(panel, false) end
-        end
-    end)
-    self._groupBindings[group] = { began, changed, ended }
+        cancel()
+        if target and panel:IsDetached() then panel:SnapBack() end
+    end
+    self._groupBindings[group] = { began = began, cancel = cancel }
     instance.own(header, function()
         holdToken += 1
         self:UnbindGroup(group)
@@ -27732,6 +27926,9 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
 end
 
 function panelManager:SetVisible(visible: boolean)
+    if not visible then
+        for _, binding in pairs(self._groupBindings) do binding.cancel() end
+    end
     for _, panel in pairs(self._panels) do
         if panel._frame then panel._frame.Visible = visible end
         if panel._dropZone and not visible then panel._dropZone.Visible = false end
@@ -27762,10 +27959,7 @@ function panelManager:Destroy()
     local panels = {}
     for _, panel in pairs(self._panels) do table.insert(panels, panel) end
     for _, panel in ipairs(panels) do pcall(function() panel:Reattach() end) end
-    for group, connections in pairs(self._groupBindings) do
-        for _, connection in ipairs(connections) do pcall(function() connection:Disconnect() end) end
-        self._groupBindings[group] = nil
-    end
+    for group in pairs(self._groupBindings) do self:UnbindGroup(group) end
     table.clear(self._panels)
     table.clear(self._groupPanels)
 end
@@ -29003,7 +29197,7 @@ local owners = 0
 local visibleOwners = 0
 
 local function syncFpsSampler()
-    if visibleOwners <= 0 then
+    if not adaptiveFpsEnabled or visibleOwners <= 0 then
         if sampler then
             pcall(function() sampler:Disconnect() end)
             sampler = nil
@@ -29070,6 +29264,7 @@ end
 
 function runtime.setAdaptiveFPS(enabled: boolean)
     adaptiveFpsEnabled = (enabled == true)
+    syncFpsSampler()
 end
 
 function runtime.getFPS(): number
@@ -31078,6 +31273,7 @@ export type Connection = {
 export type Signal = {
     Connect: (self: Signal, fn: (...any) -> ()) -> Connection,
     Once: (self: Signal, fn: (...any) -> ()) -> Connection,
+    HasListeners: (self: Signal) -> boolean,
     Fire: (self: Signal, ...any) -> (),
     Wait: (self: Signal) -> ...any,
     Destroy: (self: Signal) -> (),
@@ -31120,8 +31316,12 @@ function signal:Once(fn: (...any) -> ()): Connection
     return conn
 end
 
+function signal:HasListeners(): boolean
+    return self._active and #self._listeners > 0
+end
+
 function signal:Fire(...: any)
-    if not self._active then return end
+    if not self:HasListeners() then return end
     local copy = table.clone(self._listeners)
     for _, fn in ipairs(copy) do
         local ok, err = pcall(fn, ...)
@@ -31907,7 +32107,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
         local b = bindings[i]
         if b.instance and b.instance.Parent ~= nil then
             local color = palette[b.token]
-            if color then
+            if color and ((b.instance :: any)[b.property] ~= color or runtime.hasActiveTweens(b.instance)) then
                 if animated and visCache and isEffectivelyVisible(b.instance, visCache) then
                     runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
                 else
