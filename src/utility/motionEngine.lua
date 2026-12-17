@@ -36,12 +36,14 @@ end
 
 -- Weak-key cache of resting transparencies captured per transition so state changes aren't frozen
 local restingCache: { [Instance]: { bg: number?, txt: number?, img: number? } } = setmetatable({}, { __mode = "k" }) :: any
-local activeFades: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local activeFades: { [Instance]: boolean | Tween } = setmetatable({}, { __mode = "k" }) :: any
 
-local function snapshotResting(obj: Instance, fadeIn: boolean)
-    if fadeIn and activeFades[obj] and restingCache[obj] then
+local function snapshotResting(obj: Instance)
+    local fade = activeFades[obj]
+    if fade and (fade == true or runtime.isTweenActive(obj, fade :: Tween)) and restingCache[obj] then
         return restingCache[obj]
     end
+    activeFades[obj] = nil
     local entry: { bg: number?, txt: number?, img: number? } = {}
     if obj:IsA("GuiObject") then
         local bg = (obj :: any).BackgroundTransparency
@@ -63,23 +65,24 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
         if desc:IsA("GuiObject") then
-            local rest = snapshotResting(desc, fadeIn)
+            local rest = snapshotResting(desc)
+            local startHidden = fadeIn and animated and not activeFades[desc]
             local props: { [string]: any } = {}
             if rest.bg ~= nil and rest.bg < 1 then
-                if fadeIn and animated then (desc :: any).BackgroundTransparency = 1 end
+                if startHidden then (desc :: any).BackgroundTransparency = 1 end
                 props.BackgroundTransparency = if fadeIn then rest.bg else 1
             end
             if rest.txt ~= nil and rest.txt < 1 then
-                if fadeIn and animated then (desc :: any).TextTransparency = 1 end
+                if startHidden then (desc :: any).TextTransparency = 1 end
                 props.TextTransparency = if fadeIn then rest.txt else 1
             end
             if rest.img ~= nil and rest.img < 1 then
-                if fadeIn and animated then (desc :: any).ImageTransparency = 1 end
+                if startHidden then (desc :: any).ImageTransparency = 1 end
                 props.ImageTransparency = if fadeIn then rest.img else 1
             end
             if next(props) ~= nil then
-                activeFades[desc] = not fadeIn
-                runtime.tween(desc, info, props, animated)
+                local tween = runtime.tween(desc, info, props, animated)
+                activeFades[desc] = if fadeIn then tween else true
             end
         end
     end
@@ -128,11 +131,10 @@ local function schedulePanelDelay(panel: Instance, delaySec: number, fn: () -> (
         end)
     end
     entry.handle = task.delay(delaySec, function()
-        if activeDelays[panel] == entry then
-            activeDelays[panel] = nil
-            if entry.destConn then
-                pcall(function() entry.destConn:Disconnect() end)
-            end
+        if activeDelays[panel] ~= entry then return end
+        activeDelays[panel] = nil
+        if entry.destConn then
+            pcall(function() entry.destConn:Disconnect() end)
         end
         fn()
     end)
@@ -151,6 +153,7 @@ function motionEngine.open(
     easingStyle: any?,
     easingDirection: any?
 )
+    motionEngine.cancel(panel)
     runtime.cancelTweens(panel, { Position = true, BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
     if not animated then
@@ -202,6 +205,7 @@ function motionEngine.close(
     easingStyle: any?,
     easingDirection: any?
 )
+    motionEngine.cancel(panel)
     runtime.cancelTweens(panel, { Position = true, BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
     if not animated or not panel.Visible then
@@ -241,6 +245,7 @@ function motionEngine.openScaleFade(
     easingDirection: any?
 )
     local dur = durationSec or motionEngine.duration("Modal")
+    motionEngine.cancel(panel)
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
@@ -286,11 +291,14 @@ function motionEngine.closeScaleFade(
     easingDirection: any?
 )
     local dur = durationSec or motionEngine.duration("Modal")
+    motionEngine.cancel(panel)
     runtime.cancelTweens(panel, { BackgroundTransparency = true })
     if scaleObj then runtime.cancelTweens(scaleObj, { Scale = true }) end
 
     if not animated or not panel.Visible then
         panel.Visible = false
+        if scaleObj then scaleObj.Scale = 1 end
+        tweenSubtreeOpacity(panel, true, makeSineInfo(dur), false)
         onDone()
         return
     end

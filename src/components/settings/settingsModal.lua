@@ -1471,8 +1471,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     win:SetScale(nil)
                     win:SetCollapsed(false)
                     win:SetTouch(false)
-                    win._animations = true
-                    runtime._setMotion(true)
+                    win:SetAnimations(true)
                     syncAllUiSettings(true)
                 end
                 win:Notify("Defaults restored")

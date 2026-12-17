@@ -793,9 +793,9 @@ function componentStyle.attachPressScale(
     instance.own(target, runtime._observeMotion(function(on)
         if not on and pressed then
             pressed = false
-            sc.Scale = 1
+            runtime.tween(sc, info, { Scale = 1 }, false)
         end
-    end))
+    end, target))
     local c1 = target.InputBegan:Connect(function(inp)
         if not instance.isInteractive(target) then
             return
@@ -906,7 +906,7 @@ function componentStyle.createAnimatedDots(
         holder.Visible = true
         local step = 0
         local function tickDots()
-            if not runtime._motionEnabled() then return end
+            if not runtime._motionEnabled(holder) then return end
             if not running or token ~= myToken or not holder.Parent then
                 return
             end
@@ -924,7 +924,7 @@ function componentStyle.createAnimatedDots(
         token += 1
         for _, dot in ipairs(dots) do dot.BackgroundTransparency = 0.35 end
         if on then running = false start() end
-    end))
+    end, holder))
     instance.own(holder, stop)
 
     return {

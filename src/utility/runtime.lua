@@ -78,6 +78,18 @@ end
 -- Weak keys prevent destroyed Instances from leaking if a tween is aborted without Completed firing.
 local activeTweens: { [Instance]: { [string]: Tween } } = setmetatable({}, { __mode = "k" }) :: any
 
+local tweenGoals = setmetatable({}, { __mode = "k" })
+
+function runtime.isTweenActive(inst: Instance, tw: Tween): boolean
+    local current = activeTweens[inst]
+    if current then
+        for _, active in pairs(current) do
+            if active == tw then return true end
+        end
+    end
+    return false
+end
+
 function runtime.hasActiveTweens(inst: Instance?): boolean
     return inst ~= nil and activeTweens[inst] ~= nil
 end
@@ -95,15 +107,25 @@ function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
     end
 
     for tween in pairs(cancelSet) do
+        local goals = tweenGoals[tween]
         for property, active in pairs(byProperty) do
             if active == tween then
                 byProperty[property] = nil
             end
         end
+        tweenGoals[tween] = nil
         pcall(function() tween:Cancel() end)
+        -- Cancelling one channel also stops its siblings in TweenService.
+        if props and goals then
+            for k, v in pairs(goals.props) do
+                if props[k] == nil and not byProperty[k] then
+                    pcall(function() (inst :: any)[k] = v end)
+                end
+            end
+        end
     end
 
-    if next(byProperty) == nil then
+    if next(byProperty) == nil and activeTweens[inst] == byProperty then
         activeTweens[inst] = nil
     end
 end
@@ -237,9 +259,10 @@ function runtime.adaptTweenInfo(info: TweenInfo): TweenInfo
     end
     local adapted = math.max(0.05, baseTime * scale)
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        return TweenInfo.new(adapted, info.EasingStyle, info.EasingDirection)
+        return TweenInfo.new(adapted, info.EasingStyle, info.EasingDirection, info.RepeatCount, info.Reverses, info.DelayTime)
     end
-    return ({ Time = adapted, EasingStyle = (info :: any).EasingStyle, EasingDirection = (info :: any).EasingDirection } :: any) :: TweenInfo
+    return ({ Time = adapted, EasingStyle = (info :: any).EasingStyle, EasingDirection = (info :: any).EasingDirection,
+        RepeatCount = info.RepeatCount, Reverses = info.Reverses, DelayTime = info.DelayTime } :: any) :: TweenInfo
 end
 
 local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
@@ -257,18 +280,34 @@ runtime.makeTweenInfo = makeTweenInfo
 
 -- Motion hooks shared by the existing press, indicator and disclosure renderers.
 local observers = {}
-local motionEnabled = true
-function runtime._motionEnabled() return motionEnabled end
-function runtime._observeMotion(fn)
-    observers[fn]=true
-    return function() observers[fn]=nil end
+local motionByRoot = setmetatable({}, { __mode = "k" })
+local defaultMotion = true
+local function motionRoot(owner)
+    while owner and motionByRoot[owner] == nil do owner = owner.Parent end
+    return owner
 end
-function runtime._setMotion(value)
-    motionEnabled=value
-    for fn in pairs(observers) do pcall(fn,value) end
+function runtime._motionEnabled(owner)
+    local root = motionRoot(owner)
+    if root then return motionByRoot[root] end
+    return defaultMotion
+end
+function runtime._observeMotion(fn, owner)
+    observers[fn] = owner or false
+    return function() observers[fn] = nil end
+end
+function runtime._setMotion(value, root)
+    if root then
+        if motionByRoot[root] == value then return end
+        motionByRoot[root] = value
+    else
+        defaultMotion = value
+    end
+    for fn, owner in pairs(observers) do
+        if motionRoot(owner or nil) == root then pcall(fn, value) end
+    end
 end
 function runtime._afterMotion(owner,duration,finish)
-    if not motionEnabled or duration<=0 then finish() return end
+    if not runtime._motionEnabled(owner) or duration<=0 then finish() return end
     task.delay(duration,function() if owner.Parent then finish() end end)
 end
 
@@ -370,6 +409,13 @@ local function normalizeTweenProps(inst: Instance, props: { [string]: any }): { 
     return mapped
 end
 
+local function atGoal(inst, props)
+    for key, value in pairs(props) do
+        if inst[key] ~= value then return false end
+    end
+    return true
+end
+
 function runtime.tween(
     inst: Instance,
     info: TweenInfo,
@@ -378,6 +424,25 @@ function runtime.tween(
 ): Tween?
     if not inst then return nil end
     local targetProps = normalizeTweenProps(inst, props)
+    local current = activeTweens[inst]
+    if animated ~= false and info and (info.RepeatCount or 0) == 0 and not info.Reverses and (info.DelayTime or 0) == 0 then
+        if not current then
+            local ok, same = pcall(atGoal, inst, targetProps)
+            if ok and same then return nil end
+        else
+            local matching = nil
+            for key, value in pairs(targetProps) do
+                local active = current[key]
+                local goals = tweenGoals[active]
+                if not goals or goals.info ~= info or goals.props[key] ~= value or (matching and matching ~= active) then
+                    matching = nil
+                    break
+                end
+                matching = active
+            end
+            if matching then return matching end
+        end
+    end
     runtime.cancelTweens(inst, targetProps)
     if animated == false or not runtime.TweenService then
         for k, v in pairs(targetProps) do
@@ -402,7 +467,9 @@ function runtime.tween(
     for property in pairs(targetProps) do
         byProperty[property] = tw
     end
+    tweenGoals[tw] = { props = targetProps, info = info }
     tw.Completed:Connect(function()
+        tweenGoals[tw] = nil
         local current = activeTweens[inst]
         if not current then return end
         for property in pairs(targetProps) do
@@ -414,7 +481,10 @@ function runtime.tween(
             activeTweens[inst] = nil
         end
     end)
-    pcall(function() tw:Play() end)
+    if not pcall(function() tw:Play() end) then
+        runtime.tween(inst, info, targetProps, false)
+        return nil
+    end
     return tw
 end
 

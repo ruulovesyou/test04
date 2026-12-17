@@ -459,6 +459,7 @@ local function buildSampleWindow(title)
     return w, { cat1 = cat1, cat2 = cat2, tab1 = tab1, tab2 = tab2, tab3 = tab3 }
 end
 
+print("[1/7] Testing session close/reopen & debounced auto-save...")
 -- The test observer records logical construction names without exposing them
 -- on live instances or changing the production role registry.
 local logicalNames = setmetatable({}, {__mode="k"})
@@ -477,7 +478,6 @@ local function childRole(parent, name)
     end
     return nil
 end
-print("[1/7] Testing session close/reopen & debounced auto-save...")
 local w1, refs1 = buildSampleWindow()
 disk:resetWrites()
 for v = 1, 100 do

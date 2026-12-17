@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Independent window motion",
+          "Description": "Animation settings stay with their window. Interrupted fades restore the intended opacity and adaptive timing preserves repeat and delay settings."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Profile saving and recovery",
           "Description": "A write in progress preserves newer edits. Backups must succeed before replacing a valid profile. Reload reports read failures, and saved status and restore-button positions survive reopening."
         },

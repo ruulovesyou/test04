@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "4c471abacfd351ecfb8e6756c34f3b7297c11dac1cbc62cfc9391602d51f66c3",
+  "showcaseSha256": "1460d3034953f1de60ca510a06a5e65844a936f00d75799d41e53d6ee2ba46af",
   "version": "20.3",
-  "bundleSha256": "b37f9dd866e6daa6f76c56d5a3c030b841fd220d0c43940876101bc98c69f4cb",
+  "bundleSha256": "ccaffcc6dc266d6cae81cb0868be0664959446fe0c6278e0bcb801c42042142e",
   "modules": [
     {
       "id": "src/api/factory",
@@ -264,7 +264,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "9ca75f30205dacab3b3d9597aae0428e129610d3d4967979104b26832dc5c93d",
+      "sha256": "caa5ff473b7bbe2c45bcfe81cb4613adf15bcc74d630c5a6e16e09a73c762328",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -411,7 +411,7 @@
     },
     {
       "id": "src/components/settings/settingsModal",
-      "sha256": "78975cfa49666a54df1a3bac935595b390c1aa7e15d54aebaa44a525869484e3",
+      "sha256": "230cc6a85cce567c1ce81c76df0ee2f85d2ef0eee7c4742fcf8570f4dea67fb1",
       "requires": [
         "src/themes",
         "src/utility/icons",
@@ -558,7 +558,7 @@
     },
     {
       "id": "src/utility/componentStyle",
-      "sha256": "b91ff702a964f28b1a763b1cb530b178327740f960f4a93cac211fd7b8ef4ed5",
+      "sha256": "78343f96d9cd604fd711417fd85c8265d372126675f80e3da7b249542cae2985",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime"
@@ -663,7 +663,7 @@
     },
     {
       "id": "src/utility/motionEngine",
-      "sha256": "839c5ec00fb9c7015fb76bbfa7a2f44a4b8f47a10f4717d757b3e5f253dc488c",
+      "sha256": "3231b7d016adbcece3f3c3598e2450e95a0b935a7648f65d26946b7c9e98d199",
       "requires": [
         "src/utility/runtime"
       ]
@@ -702,7 +702,7 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "e070b8f953ca3111eccbc65c0704b5813a95922c5fd03a475538fa7153363ac6",
+      "sha256": "3eae91a54abd60252749a6dd19368046f99d852b6d27658676934750f79156e2",
       "requires": [
         "src/utility/security",
         "src/utility/trustEngine"

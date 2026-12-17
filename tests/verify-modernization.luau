@@ -49,9 +49,9 @@ check("Phases 1-4 component, layout, and lifecycle integration", function()
     })
 
     -- DEF-16: Animations = false synced to runtime
-    assertEq(SubUI.Utility.Runtime._motionEnabled(), false, "Animations=false synced")
+    assertEq(SubUI.Utility.Runtime._motionEnabled(win._mainFrame), false, "Animations=false synced")
     win:SetAnimations(true)
-    assertEq(SubUI.Utility.Runtime._motionEnabled(), true, "SetAnimations(true) synced")
+    assertEq(SubUI.Utility.Runtime._motionEnabled(win._mainFrame), true, "SetAnimations(true) synced")
 
     -- DEF-18: SetToggleKey
     win:SetToggleKey(Enum.KeyCode.F9)

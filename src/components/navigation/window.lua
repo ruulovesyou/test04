@@ -1057,7 +1057,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _navOrderCounter = 1,
         _diagnostics = {} :: { any },
     }, window)
-    runtime._setMotion(self._animations)
+    runtime._setMotion(self._animations, self._gui)
 
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
@@ -2434,8 +2434,8 @@ end
 function window:SetAnimations(enabled: boolean)
     local changed = self._animations ~= (enabled == true)
     self._animations = enabled == true
+    runtime._setMotion(self._animations, self._gui)
     if changed then self._motionSignal:Fire() end
-    runtime._setMotion(self._animations)
     if self._configManager then self._configManager:MarkDirty() end
 end
 window._setMotion = window.SetAnimations
