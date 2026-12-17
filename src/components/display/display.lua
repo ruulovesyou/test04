@@ -284,8 +284,14 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:Set(val: number)
+        local wasIndeterminate = self._indeterminate
+        if props._api then
+            props._api.props.Indeterminate = false
+            props._api.view.Indeterminate = false
+        end
         self._indeterminate = false
         local clamped = registry:set(self._flag, val)
+        if wasIndeterminate then renderProgress(clamped, false) end
         self._val = clamped
         self.value = clamped
     end

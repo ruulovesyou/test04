@@ -2130,18 +2130,16 @@ local function resolveLocalLucidePng(icon: (string | number)?): string?
 end
 
 function icons.setIcon(inst: Instance?, icon: (string | number)?)
-    if not inst or icon == nil then return end
+    if not inst then return end
     if inst:IsA("TextLabel") then
-        (inst :: TextLabel).Text = icons.getGlyph(icon)
+        (inst :: TextLabel).Text = if icon == nil then "" else icons.getGlyph(icon)
     elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
         local asset = icons.get(icon)
         local sec = runtime.Security
         if runtime.isZeroAsset(nil, inst) and sec and typeof(sec.isExternalAsset) == "function" and sec.isExternalAsset(asset) then
             asset = resolveLocalLucidePng(icon)
         end
-        if asset then
-            (inst :: any).Image = asset
-        end
+        (inst :: any).Image = asset or ""
     end
 end
 

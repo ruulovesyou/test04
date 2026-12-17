@@ -83,7 +83,7 @@ Window:SetVisible(true)
 | `Progress / Value` | number | 0 | No |
 | `Max` | number | 1 | No |
 
-Variants include success, warning, error, progress, action, grouped and paragraph. Actions receive no arguments and dismiss by default. Four slots can be active or closing at once. Up to 64 additional notifications wait in order. Excess notifications return an inactive handle and invoke `OnDismiss("queue_full")` when provided. Use `:SetProgress(fraction)` with 0–1, `:IsActive()`, `:Complete()` or `:Dismiss()`.
+Variants include success, warning, error, progress, action, grouped and paragraph. Actions receive no arguments and dismiss by default. Four slots can be active or closing at once. Up to 64 additional notifications wait in order. Excess notifications return an inactive handle and invoke `OnDismiss("queue_full")` when provided. Queued handles retain progress and completion state. Use `:SetProgress(fraction)` with 0–1, `:IsActive()`, `:Complete()` or `:Dismiss()`.
 
 ```luau
 local toast = Window:Toast({Title = "Import", Content = "Reading list", Variant = "progress", Persistent = true})
@@ -146,7 +146,7 @@ run:SetText("Begin")
 
 ### Inline Confirm Button (`InlineConfirm = true`)
 
-`Group:CreateButton({ InlineConfirm = true, ... })` · Button with two-step click confirmation.
+`Group:CreateButton({ InlineConfirm = true, ... })` · Two clicks confirm the action. The prompt expires after four seconds or on pointer exit.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
@@ -382,13 +382,13 @@ lookup:GetSuggestions("at")
 
 ### CreateTagInput
 
-`Group:CreateTagInput(props: table?)` · Enter a tag and press Enter.
+`Group:CreateTagInput(props: table?)` · Enter a tag and press Enter. A blank, duplicate or over-limit entry stays in the editor for correction.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|
 | `Title` | string | Tags | No |
 | `Default` | string[] | {} | No |
-| `MaxTags` | number | 24 | No |
+| `MaxTags` | positive number | 24 | No |
 | `Placeholder` | string | Add a tag with Enter | No |
 
 **Returns** an array value row with `:RemoveTag(tag: string)`.
@@ -550,7 +550,7 @@ log:Info("Session opened")
 
 ### CreateImageViewer
 
-`Group:CreateImageViewer(props: table?)` · Preview an allowed asset, with a placeholder if unavailable.
+`Group:CreateImageViewer(props: table?)` · Preview an allowed asset. When the client exposes `IsLoaded`, a pending image falls back to a placeholder after eight seconds. Set the image again to retry.
 
 | Parameter | Type | Default | Required |
 |---|---|---|---|

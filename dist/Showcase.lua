@@ -734,6 +734,7 @@ local function dimensions(family,p)
         number("Height",48,math.huge)
         number("MaxLines",10,math.huge,true)
     elseif family=="TagInput" then
+        if p.MaxTags~=nil then assert(tonumber(p.MaxTags) and tonumber(p.MaxTags)>=1, "MaxTags must be positive") end
         number("MaxTags",1,math.huge,true)
     elseif family=="Progress" then
         number("Steps",0,math.huge,true)
@@ -1052,10 +1053,13 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local armedAt: number? = nil
+    local expiry
     local function cancelInline()
+        if expiry then expiry(); expiry = nil end
         if armedAt then armedAt = nil; btn.Text = savedText; paintButton(true) end
     end
     btn.MouseLeave:Connect(cancelInline)
+    if props.InlineConfirm then instance.own(rowMeta.row, function() if expiry then expiry(); expiry=nil end end) end
     local function click(programmatic)
         if disabled or (not programmatic and (not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row))) then
             return
@@ -1066,7 +1070,12 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         if props.InlineConfirm then
             local now = os.clock()
             if not armedAt or now - armedAt > 4 then
+                cancelInline()
                 armedAt = now
+                expiry = window._scope:delay(4, function()
+                    expiry = nil
+                    if armedAt == now and btn.Parent then cancelInline() end
+                end)
                 btn.Text = props.ConfirmText or "Confirm?"
                 runtime.tween(btn, runtime.Presets.Component, { BackgroundColor3 = tb:get("hover") }, window._animations)
                 return
@@ -1844,8 +1853,14 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
     end
 
     function self:Set(val: number)
+        local wasIndeterminate = self._indeterminate
+        if props._api then
+            props._api.props.Indeterminate = false
+            props._api.view.Indeterminate = false
+        end
         self._indeterminate = false
         local clamped = registry:set(self._flag, val)
+        if wasIndeterminate then renderProgress(clamped, false) end
         self._val = clamped
         self.value = clamped
     end
@@ -2239,7 +2254,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         Name = "PreviewImage",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromScale(1, 1),
+        Size = UDim2.fromScale(zoom, zoom),
         BackgroundTransparency = 1,
         Image = if okAsset and resolvedAsset then resolvedAsset else "",
         ScaleType = Enum.ScaleType.Fit,
@@ -2263,19 +2278,21 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         _window = win,
         _isPlaceholder = not okAsset,
     }, imageViewer)
+    local zoomButton
     function self:SetZoom(z: number)
         assert(typeof(z)=="number" and math.abs(z)<math.huge, "Invalid Zoom")
         if zoom==math.clamp(z,minZoom,maxZoom) then return end
         zoom = math.clamp(z, minZoom, maxZoom)
+        zoomButton.Text = if zoom >= maxZoom then "−" else "+"
         runtime.tween(img, runtime.Presets.Component, {Size = UDim2.fromScale(zoom, zoom)}, win._animations)
         if p.Callback then pcall(p.Callback, zoom) end
     end
     function self:GetZoom(): number return zoom end
-    function self:IsPlaceholder(): boolean return not okAsset end
+    function self:IsPlaceholder(): boolean return self._isPlaceholder end
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
     function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
-    local zoomButton = instance.create("TextButton", {
-            Name = "Zoom", Text = "+", TextSize = 16, BorderSizePixel = 0,
+    zoomButton = instance.create("TextButton", {
+        Name = "Zoom", Text = if zoom >= maxZoom then "−" else "+", TextSize = 16, BorderSizePixel = 0,
             Position = UDim2.new(1, -30, 0, 4), Size = UDim2.fromOffset(26, 26), Parent = card,
         })
         instance.corner(zoomButton, 6)
@@ -2284,18 +2301,42 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         zoomButton.MouseButton1Click:Connect(function()
             if not instance.isInteractive(rowMeta.row) then return end
             self:SetZoom(if zoom >= maxZoom then minZoom else zoom + 1)
-            zoomButton.Text = if zoom >= maxZoom then "−" else "+"
         end)
-    zoomButton.Visible=okAsset
+    local loadRevision, loadConn, cancelTimeout = 0, nil, nil
+    local function stopLoad()
+        loadRevision += 1
+        if loadConn then loadConn:Disconnect(); loadConn = nil end
+        if cancelTimeout then cancelTimeout(); cancelTimeout = nil end
+    end
+    instance.own(rowMeta.row, stopLoad)
+    local function showImage(visible)
+        self._isPlaceholder = not visible
+        img.Visible, ph.Visible, zoomButton.Visible = visible, not visible, visible
+        if not visible then ph.Text = "Image unavailable" end
+    end
+    local function watchLoad()
+        showImage(okAsset)
+        if not okAsset then return end
+        local supported, loaded = pcall(function() return img.IsLoaded end)
+        if not supported or loaded ~= false then return end
+        local ticket = loadRevision
+        loadConn = img:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+            if loadRevision == ticket and img.IsLoaded then stopLoad() end
+        end)
+        cancelTimeout = win._scope:delay(8, function()
+            if ticket ~= loadRevision or not img.Parent then return end
+            cancelTimeout = nil
+            showImage(img.IsLoaded)
+            stopLoad()
+        end)
+    end
     function self:SetImage(asset)
+        stopLoad()
         okAsset,resolvedAsset=sanitizeAsset(asset,runtime.isZeroAsset(win._zeroAsset))
         img.Image=if okAsset then resolvedAsset else ""
-        self._isPlaceholder=not okAsset
-        img.Visible=okAsset
-        ph.Text="Image unavailable ("..tostring(resolvedAsset)..")"
-        ph.Visible=not okAsset
-        zoomButton.Visible=okAsset
+        watchLoad()
     end
+    watchLoad()
     parentGroup:_registerElement(self, p.Flag, title, "ImageViewer", p)
     return self
 end
@@ -2849,6 +2890,16 @@ local function copyProps(source: any): { [string]: any }
 	return result
 end
 
+local function fraction(value)
+    local n = tonumber(value) or 0
+    return if n == n then math.clamp(n, 0, 1) else 0
+end
+
+local function progressValue(props)
+    local max = tonumber(props.Max) or 1
+    return fraction((tonumber(props.Progress or props.Value) or 0) / (if max > 0 then max else 1))
+end
+
 local function rounded(gui: Instance, radius: number)
 	return instance.create("UICorner", {
 		CornerRadius = UDim.new(0, radius),
@@ -2936,7 +2987,8 @@ function notification:_makeToast(props: any)
 	local bodyBounds = if content ~= "" then runtime.getTextSize(content, 11, Enum.Font.Gotham, Vector2.new(messageWidth, 1000)) else Vector2.zero
 	local textHeight = math.ceil((if title ~= "" then math.max(15, titleBounds.Y) else 0) + (if content ~= "" then (if title ~= "" then 2 else 0) + math.max(14, bodyBounds.Y) else 0))
 	local mainHeight = math.max(26, textHeight)
-	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0)
+	local progress = props.ProgressBar == true or props.Progress ~= nil or tostring(props.Type or props.Variant):lower() == "progress"
+	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0) + (if progress then 6 else 0)
 	local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, height), Position = UDim2.new(0, 0, 1, -height), BackgroundTransparency = 1, ZIndex = 100, Parent = self._holder })
 	local toast = instance.create("Frame", { Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 0), BackgroundColor3 = self._themeBinder:get("panel"), BackgroundTransparency = 0, BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 101, Parent = slot })
 	rounded(toast, 6)
@@ -3013,7 +3065,23 @@ function notification:_makeToast(props: any)
 			table.insert(buttons, { button = button, action = action })
 		end
 	end
-	return { slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+	local progressFill
+	if progress then
+		local track = instance.create("Frame", {
+			Name="ProgressRail", Position=UDim2.new(0,10,1,-9), Size=UDim2.new(1,-20,0,3),
+			BackgroundColor3=self._themeBinder:get("rail"), ZIndex=103, Parent=contentRoot,
+		})
+		progressFill = instance.create("Frame", {
+			Name="ProgressFill", Size=UDim2.fromScale(progressValue(props),1),
+			BackgroundColor3=self._themeBinder:get("accent"), ZIndex=104, Parent=track,
+		})
+		rounded(track,2)
+		rounded(progressFill,2)
+		self._themeBinder:bind(track, "BackgroundColor3", "rail")
+		self._themeBinder:bind(progressFill, "BackgroundColor3", "accent")
+		instance.setRole(contentRoot,"ProgressFill",progressFill)
+	end
+	return { progressFill = progressFill, slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
 end
 
 function notification:_show(props: any)
@@ -3077,6 +3145,7 @@ function notification:_show(props: any)
 	local function update(newProps: any)
 		if record.closed or self._destroyed then return handle end
 		local merged = copyProps(record.props)
+		if newProps and newProps.Value ~= nil and newProps.Progress == nil then merged.Progress=nil end
 		for key, value in pairs(newProps or {}) do merged[key] = value end
 		local wasActions = typeof(record.props.Actions) == "table" and #record.props.Actions > 0
 		local nextActions = typeof(merged.Actions) == "table" and #merged.Actions > 0
@@ -3128,8 +3197,9 @@ function notification:_show(props: any)
 	function handle.IsActive() return not record.closed and not self._destroyed end
 	function handle.SetProgress(_, fraction)
 		if record.closed or self._destroyed then return end
-		local clamped = math.clamp(tonumber(fraction) or 0, 0, 1)
-		record.progress = clamped
+		local clamped = progressValue({Progress=fraction})
+		if not record.rendering.progressFill then return update({ProgressBar=true,Progress=clamped,Max=1}) end
+		record.props.Progress, record.props.Max = clamped, 1
 		if record.rendering and record.rendering.progressFill then
 			runtime.tween(record.rendering.progressFill, runtime.makeTweenInfo(0.14, "Quad", "Out"), {
 				Size = UDim2.fromScale(clamped, 1),
@@ -3154,10 +3224,32 @@ function notification:Notify(props: NotifyInput)
 	if #self._records + self._closing >= 4 or #self._queue > 0 then
 		local ticket: any = { props = normalized }
 
-		function ticket.Update(_, values) for key, value in pairs(values or {}) do ticket.props[key] = value end; if ticket.handle then ticket.handle:Update(values) end; return ticket end
-		function ticket.Dismiss() local i = table.find(self._queue, ticket); if i then table.remove(self._queue, i) elseif ticket.handle then ticket.handle:Dismiss() end end
-		function ticket.IsActive() return table.find(self._queue, ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
-		ticket.Complete = ticket.Dismiss
+		function ticket.Update(_,values)
+			if ticket.handle then ticket.handle:Update(values)
+			elseif table.find(self._queue,ticket) then
+				if values and values.Value ~= nil and values.Progress == nil then ticket.props.Progress=nil end
+				for k,v in pairs(values or {}) do ticket.props[k]=v end
+			end
+			return ticket
+		end
+		function ticket.SetProgress(_,value)
+			if ticket.handle then ticket.handle:SetProgress(value)
+			else ticket:Update({ProgressBar=true,Progress=fraction(value),Max=1}) end
+		end
+		local function remove(reason)
+			if ticket.handle then
+				if reason == "complete" then ticket.handle:Complete() else ticket.handle:Dismiss() end
+				return
+			end
+			local i=table.find(self._queue,ticket)
+			if not i then return end
+			table.remove(self._queue,i)
+			if typeof(ticket.props.OnDismiss)=="function" then pcall(ticket.props.OnDismiss,reason) end
+		end
+		ticket._remove=remove
+		function ticket.Dismiss() remove("programmatic") end
+		function ticket.Complete() remove("complete") end
+		function ticket.IsActive() return table.find(self._queue,ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
 		if #self._queue >= 64 then
 			if typeof(normalized.OnDismiss) == "function" then pcall(normalized.OnDismiss, "queue_full") end
 		else
@@ -3176,8 +3268,7 @@ function notification:Destroy()
 		record.dismiss("destroy")
 	end
 	for _, ticket in ipairs(table.clone(self._queue)) do
-		ticket:Dismiss()
-		if typeof(ticket.props.OnDismiss) == "function" then pcall(ticket.props.OnDismiss, "destroy") end
+		ticket._remove("destroy")
 	end
 	self._scope:clean()
 	if self._holder then runtime.cancelTweensRecursive(self._holder); if self._holder.Parent then pcall(function() self._holder:Destroy() end) end end
@@ -5492,8 +5583,8 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     self._attached=self._attached or setmetatable({},{__mode="k"})
     local existing=self._attached[target]
     if existing then
-        existing.text=text
-        if self._activeTarget==target then self:Hide(false) end
+        if self._activeTarget==target or self._pendingTarget==target then self:Hide(false) end
+        existing.configure(text, opts)
         return
     end
     if not text or text == "" then return end
@@ -5528,6 +5619,7 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     -- Click activation (default) + Touch long-press
     local touchInput
     instance.own(target, function()
+        self._attached[target] = nil
         if self._pendingTarget == target then self:_cancelPending() end
     end)
     instance.own(target, target.InputBegan:Connect(function(inp)
@@ -5563,15 +5655,22 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
         end
     end))
 
-    -- Hover trigger when configured
-    if triggerMode == "hover" or triggerMode == "both" then
-        instance.own(target, target.MouseEnter:Connect(function()
-            scheduleShow(baseDelay)
-        end))
-        instance.own(target, target.MouseLeave:Connect(function()
-            self:Hide(true)
-        end))
+    local hoverBound = false
+    data.configure = function(nextText, nextOptions)
+        data.text, opts = nextText, nextOptions
+        triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
+        baseDelay = if opts and typeof(opts.delay)=="number" then opts.delay else 0.50
+        if not hoverBound and (triggerMode=="hover" or triggerMode=="both") then
+            hoverBound = true
+            instance.own(target, target.MouseEnter:Connect(function()
+                if triggerMode=="hover" or triggerMode=="both" then scheduleShow(baseDelay) end
+            end))
+            instance.own(target, target.MouseLeave:Connect(function()
+                if (triggerMode=="hover" or triggerMode=="both") and (self._pendingTarget==target or self._activeTarget==target) then self:Hide(true) end
+            end))
+        end
     end
+    data.configure(text,opts)
 
     -- Keyboard focus trigger
     if self._style.focus == "enabled" then
@@ -6055,7 +6154,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
     end
 
-    local currentAlpha = defaultAlpha
+    local currentAlpha = if opacityEnabled then tonumber(registry:get(alphaFlag)) or defaultAlpha else defaultAlpha
+    local syncEditor
+    if props._api and not props._mirror then props._api.props.Alpha = currentAlpha end
     local activeFormat = string.upper(tostring(resolved.format or "HEX"))
     if activeFormat ~= "HEX" and activeFormat ~= "RGB" and activeFormat ~= "HSV" then
         activeFormat = "HEX"
@@ -6098,7 +6199,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
 
     local syncingAlphaReg = false
     local function setAlphaInternal(nextAlpha: number, notify: boolean)
+        if typeof(nextAlpha) ~= "number" or math.abs(nextAlpha) >= math.huge or nextAlpha ~= nextAlpha then return end
         local clamped = math.clamp(nextAlpha, 0, 1)
+        if opacityEnabled then clamped = registry:validate(registry:getSpec(alphaFlag), clamped) end
         if clamped==currentAlpha then return end
         currentAlpha = clamped
         self._alpha = clamped
@@ -6108,6 +6211,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             syncingAlphaReg = false
         end
         syncClosedVisuals(toColor3(registry:get(flag)))
+        if syncEditor then syncEditor(toColor3(registry:get(flag))) end
         local api=props._api
         if api and not api.changingAlpha then
             api.changingAlpha=true
@@ -6209,6 +6313,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         local dragConns: { RBXScriptConnection } = {}
         local activeCancelFns: { () -> () } = {}
         local function clearDrags()
+            syncEditor = nil
             for _, cancelFn in ipairs(activeCancelFns) do cancelFn() end
             table.clear(activeCancelFns)
             for _, c in ipairs(dragConns) do c:Disconnect() end
@@ -6478,7 +6583,10 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
 
             local function syncInputs(col: Color3)
                 updatingUI = true
-                h, s, v = col:ToHSV()
+                local hue, saturation, value = col:ToHSV()
+                if saturation > 0 and value > 0 then h = hue end
+                if value > 0 then s = saturation end
+                v = value
                 svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
                 svKnob.Position = UDim2.fromScale(s, 1 - v)
                 hueKnob.Position = UDim2.fromScale(h, 0.5)
@@ -6509,6 +6617,13 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     activeChannelBoxes.A.Text = tostring(math.round(currentAlpha * 100))
                 end
                 updatingUI = false
+            end
+
+            syncEditor = syncInputs
+            local function channel(key, max)
+                local n = tonumber(activeChannelBoxes[key].Text)
+                if not n or not (math.abs(n) < math.huge) then return nil end
+                return math.clamp(math.round(n), 0, max)
             end
 
             local function addChannelColumn(key: string, xScale: number, wScale: number, initVal: string, onCommit: (string) -> ())
@@ -6565,7 +6680,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if ch:IsA("GuiObject") then ch:Destroy() end
                 end
                 local col = toColor3(registry:get(flag))
-                local chH, chS, chV = col:ToHSV()
+                local chH, chS, chV = h, s, v
 
                 if activeFormat == "HEX" then
                     local hexWScale = if opacityEnabled then 0.7 else 1.0
@@ -6582,7 +6697,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if opacityEnabled then
                         addChannelColumn("A", 0.7, 0.3, tostring(math.round(currentAlpha * 100)), function(txt)
                             local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
+                            if n and math.abs(n) < math.huge then
                                 setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
                             end
                             syncInputs(toColor3(registry:get(flag)))
@@ -6592,9 +6707,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     local cols = if opacityEnabled then 4 else 3
                     local stepW = 1 / cols
                     local function commitRGB()
-                        local r = math.clamp(math.round(tonumber(activeChannelBoxes.R.Text) or 0), 0, 255)
-                        local g = math.clamp(math.round(tonumber(activeChannelBoxes.G.Text) or 0), 0, 255)
-                        local b = math.clamp(math.round(tonumber(activeChannelBoxes.B.Text) or 0), 0, 255)
+                        local r, g, b = channel("R",255), channel("G",255), channel("B",255)
+                        if not r or not g or not b then syncInputs(toColor3(registry:get(flag))); return end
                         local nextCol = Color3.fromRGB(r, g, b)
                         registry:set(flag, nextCol)
                         syncInputs(nextCol)
@@ -6605,7 +6719,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if opacityEnabled then
                         addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
                             local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
+                            if n and math.abs(n) < math.huge then
                                 setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
                             end
                             syncInputs(toColor3(registry:get(flag)))
@@ -6615,10 +6729,10 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     local cols = if opacityEnabled then 4 else 3
                     local stepW = 1 / cols
                     local function commitHSV()
-                        local nh = math.clamp(math.round(tonumber(activeChannelBoxes.H.Text) or 0), 0, 360) / 360
-                        local ns = math.clamp(math.round(tonumber(activeChannelBoxes.S.Text) or 0), 0, 100) / 100
-                        local nv = math.clamp(math.round(tonumber(activeChannelBoxes.V.Text) or 0), 0, 100) / 100
-                        local nextCol = Color3.fromHSV(math.min(0.9999, nh), ns, nv)
+                        local nh, ns, nv = channel("H",360), channel("S",100), channel("V",100)
+                        if not nh or not ns or not nv then syncInputs(toColor3(registry:get(flag))); return end
+                        h, s, v = math.min(0.9999, nh / 360), ns / 100, nv / 100
+                        local nextCol = Color3.fromHSV(h, s, v)
                         registry:set(flag, nextCol)
                         syncInputs(nextCol)
                     end
@@ -6628,7 +6742,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if opacityEnabled then
                         addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
                             local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
+                            if n and math.abs(n) < math.huge then
                                 setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
                             end
                             syncInputs(toColor3(registry:get(flag)))
@@ -6797,6 +6911,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     instance.own(row, registry:on(flag, function(val, old, meta)
         local col = toColor3(val)
         syncClosedVisuals(col)
+        if syncEditor then syncEditor(col) end
         if not (meta and meta.silentCallback) then
             pcall(self._callback, col, old)
         end
@@ -8234,6 +8349,9 @@ function tagInput.new(group: any, p: any)
     local reg, tb = win._registry, win._themeBinder
     local flag = p.Flag or p.flag or group:_widgetFlag("tags", p)
     local title = p.Title or p.Name or "Tags"
+    local limit = tonumber(p.MaxTags) or 24
+    assert(limit>=1 and limit<math.huge,"MaxTags must be positive and finite")
+    limit=math.floor(limit)
     local function normalize(values)
         local list = {}
         if typeof(values) == "table" then
@@ -8241,7 +8359,7 @@ function tagInput.new(group: any, p: any)
                 if typeof(value) ~= "string" then continue end
                 local tag = value:match("^%s*(.-)%s*$")
                 if tag ~= "" and not table.find(list, tag) then table.insert(list, tag) end
-                if #list >= (p.MaxTags or 24) then break end
+                if #list >= limit then break end
             end
         end
         return list
@@ -8288,12 +8406,25 @@ function tagInput.new(group: any, p: any)
         end
         for i = #values + 1, #rows do rows[i].Visible = false end
     end
+    local feedback = instance.create("TextLabel", {
+        Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1,
+        Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=1, Parent=row.controlSlot,
+    })
+    tb:bind(feedback,"TextColor3","muted")
+    box:GetPropertyChangedSignal("Text"):Connect(function() feedback.Visible=false end)
     box.FocusLost:Connect(function(enter)
         if enter and instance.isInteractive(box) then
             local values = self:Get()
-            table.insert(values, box.Text)
-            box.Text = ""
+            local tag = box.Text:match("^%s*(.-)%s*$")
+            local reason = if tag=="" then "Enter a tag" elseif table.find(values,tag) then "Tag already added"
+                elseif #values>=limit then "Tag limit reached" else nil
+            if reason then
+                feedback.Text, feedback.Visible = reason, true
+                return
+            end
+            table.insert(values, tag)
             reg:set(flag,values)
+            box.Text = ""
         end
     end)
     instance.own(row.row, reg:on(flag, function(value, old, meta)
@@ -12564,21 +12695,13 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         _hovered = false,
     }
 
-    catObj._syncActiveDot = function()
-        local anyActive = false
-        for _, t in ipairs(catObj._tabs) do
-            for _, grp in ipairs(t._groups or {}) do
-                for _, el in ipairs(grp._elements or {}) do
-                    if el._statusDot and el._flag and self._registry:get(el._flag) == true then
-                        anyActive = true
-                        break
-                    end
-                end
-                if anyActive then break end
-            end
-            if anyActive then break end
-        end
-        catActiveDot.BackgroundColor3 = tb:get("statusActive")
+    catObj._activeCount = 0
+    tb:bind(catActiveDot, "BackgroundColor3", "statusActive")
+    catObj._syncActiveDot = function(delta)
+        local wasActive = catObj._activeCount > 0
+        catObj._activeCount += delta
+        local anyActive = catObj._activeCount > 0
+        if wasActive == anyActive then return end
         runtime.tween(catActiveDot, runtime.Presets.Toggle, {
             BackgroundTransparency = if anyActive then 0 else 1,
         }, self._animations)
@@ -13610,12 +13733,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
         local n = tonumber((minInput.Text:gsub("%s+", "")))
-        if n then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) else updateDisplay(cur) end
+        if n and math.abs(n)<math.huge then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) end
+        updateDisplay(registry:get(flag))
     end)
     maxInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
         local n = tonumber((maxInput.Text:gsub("%s+", "")))
-        if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
+        if n and math.abs(n)<math.huge then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) end
+        updateDisplay(registry:get(flag))
     end)
 
     function self:_bounds(spec)
@@ -15567,18 +15692,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
                                     optBtn.Position = UDim2.fromOffset(0, clampedY - top)
 
-                                    local visibleSelected = {}
-                                    for _, item in ipairs(rowItems) do
-                                        if table.find(workingOrder, item.opt) then table.insert(visibleSelected, item.opt) end
+                                    local visibleSelected, visibleRows = {}, {}
+                                    for _, item in ipairs(rowItems) do visibleRows[item.opt] = item end
+                                    for _, option in ipairs(workingOrder) do
+                                        if visibleRows[option] then table.insert(visibleSelected, option) end
                                     end
-                                    local target = 1
-                                    for index, option in ipairs(visibleSelected) do
-                                        local item = nil
-                                        for _, candidate in ipairs(rowItems) do
-                                            if candidate.opt == option then item = candidate; break end
-                                        end
-                                        if item and item.btn ~= optBtn and clampedY > item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y * 0.5 then target = index + 1 end
-                                    end
+                                    local target = math.clamp(1 + math.round((clampedY - top) / (rowH + 2)), 1, #visibleSelected)
                                     local currentIndex = table.find(visibleSelected, opt)
                                     if currentIndex and target ~= currentIndex then
                                         table.remove(visibleSelected, currentIndex)
@@ -15594,9 +15713,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         updateRanks(workingOrder)
                                         local orderedItems = {}
                                         for _, option in ipairs(workingOrder) do
-                                            for _, item in ipairs(rowItems) do
-                                                if item.opt == option then table.insert(orderedItems, item); break end
-                                            end
+                                            if visibleRows[option] then table.insert(orderedItems, visibleRows[option]) end
                                         end
                                         for _, item in ipairs(rowItems) do
                                             if not table.find(workingOrder, item.opt) then table.insert(orderedItems, item) end
@@ -16523,6 +16640,16 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         return if val then onTrack else offTrack, if val then thumbOn else thumbOff
     end
 
+    local category = if hasStatusDot and not props._mirror then parentGroup._tab._category else nil
+    local counted = false
+    local function syncCategory(active)
+        if category and category._syncActiveDot and active ~= counted then
+            counted = active
+            category._syncActiveDot(if active then 1 else -1)
+        end
+    end
+    if category then instance.own(rowMeta.row, function() syncCategory(false) end) end
+
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
         local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
@@ -16537,9 +16664,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         }, anim)
         if hasStatusDot and rowMeta.setStatusActive then
             rowMeta.setStatusActive(val)
-            if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
-                parentGroup._tab._category._syncActiveDot()
-            end
+            syncCategory(val == true)
         end
     end
 
@@ -25558,18 +25683,16 @@ local function resolveLocalLucidePng(icon: (string | number)?): string?
 end
 
 function icons.setIcon(inst: Instance?, icon: (string | number)?)
-    if not inst or icon == nil then return end
+    if not inst then return end
     if inst:IsA("TextLabel") then
-        (inst :: TextLabel).Text = icons.getGlyph(icon)
+        (inst :: TextLabel).Text = if icon == nil then "" else icons.getGlyph(icon)
     elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
         local asset = icons.get(icon)
         local sec = runtime.Security
         if runtime.isZeroAsset(nil, inst) and sec and typeof(sec.isExternalAsset) == "function" and sec.isExternalAsset(asset) then
             asset = resolveLocalLucidePng(icon)
         end
-        if asset then
-            (inst :: any).Image = asset
-        end
+        (inst :: any).Image = asset or ""
     end
 end
 

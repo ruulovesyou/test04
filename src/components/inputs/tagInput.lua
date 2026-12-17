@@ -11,6 +11,9 @@ function tagInput.new(group: any, p: any)
     local reg, tb = win._registry, win._themeBinder
     local flag = p.Flag or p.flag or group:_widgetFlag("tags", p)
     local title = p.Title or p.Name or "Tags"
+    local limit = tonumber(p.MaxTags) or 24
+    assert(limit>=1 and limit<math.huge,"MaxTags must be positive and finite")
+    limit=math.floor(limit)
     local function normalize(values)
         local list = {}
         if typeof(values) == "table" then
@@ -18,7 +21,7 @@ function tagInput.new(group: any, p: any)
                 if typeof(value) ~= "string" then continue end
                 local tag = value:match("^%s*(.-)%s*$")
                 if tag ~= "" and not table.find(list, tag) then table.insert(list, tag) end
-                if #list >= (p.MaxTags or 24) then break end
+                if #list >= limit then break end
             end
         end
         return list
@@ -65,12 +68,25 @@ function tagInput.new(group: any, p: any)
         end
         for i = #values + 1, #rows do rows[i].Visible = false end
     end
+    local feedback = instance.create("TextLabel", {
+        Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1,
+        Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=1, Parent=row.controlSlot,
+    })
+    tb:bind(feedback,"TextColor3","muted")
+    box:GetPropertyChangedSignal("Text"):Connect(function() feedback.Visible=false end)
     box.FocusLost:Connect(function(enter)
         if enter and instance.isInteractive(box) then
             local values = self:Get()
-            table.insert(values, box.Text)
-            box.Text = ""
+            local tag = box.Text:match("^%s*(.-)%s*$")
+            local reason = if tag=="" then "Enter a tag" elseif table.find(values,tag) then "Tag already added"
+                elseif #values>=limit then "Tag limit reached" else nil
+            if reason then
+                feedback.Text, feedback.Visible = reason, true
+                return
+            end
+            table.insert(values, tag)
             reg:set(flag,values)
+            box.Text = ""
         end
     end)
     instance.own(row.row, reg:on(flag, function(value, old, meta)

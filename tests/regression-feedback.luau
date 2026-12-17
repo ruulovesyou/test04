@@ -1,0 +1,77 @@
+local win=SubUI:CreateWindow({Name="Feedback", Animations=false,AllowRobloxAssets=true})
+local stack=win._notification
+local reasons={}
+local list={}
+for i=1,6 do
+    list[i]=win:Notify({Title=tostring(i),Variant="progress",Value=3,Max=4,Persistent=true,
+        OnDismiss=function(reason) assert(not reasons[i]); reasons[i]=reason end})
+end
+local fill=stack._records[1].rendering.progressFill
+assert(fill and fill.Size.X.Scale==0.75,"rendered progress")
+list[1]:SetProgress(0.35)
+list[1]:Update({Title="Next"})
+assert(stack._records[1].rendering.progressFill.Size.X.Scale==0.35)
+list[5]:SetProgress(1.2)
+list[6]:Complete()
+list[1]:Complete()
+assert(reasons[1]=="complete" and reasons[6]=="complete")
+assert(not list[6]:IsActive() and list[5]:IsActive())
+assert(#stack._records==4 and stack._records[4].rendering.progressFill.Size.X.Scale==1)
+list[5]:SetProgress(0.6)
+assert(stack._records[4].rendering.progressFill.Size.X.Scale==0.6)
+list[5]:Complete()
+assert(reasons[5]=="complete")
+local cat=win:CreateCategory("Primary")
+local tab=cat:CreateTab("Main")
+tab:Select()
+local x=tab:CreateToggle({Flag="x",StatusDot=true,Default=true})
+local y=tab:CreateToggle({Flag="y",StatusDot=true,Default=false})
+assert(cat._activeDot.BackgroundTransparency==0)
+y:Set(true)
+x:Destroy()
+assert(cat._activeDot.BackgroundTransparency==0)
+y:Set(false)
+assert(cat._activeDot.BackgroundTransparency==1)
+local progress=tab:CreateProgress({Default=42,Indeterminate=true})
+progress:Set(42)
+assert(progress._fill.Size.X.Scale==0.42 and progress._fill.Position.X.Scale==0 and not progress:GetProperties().Indeterminate)
+local viewer=tab:CreateImageViewer({Asset=123,MinZoom=2,MaxZoom=3})
+local img=descRole(viewer._row,"PreviewImage")
+local zoom=descRole(viewer._row,"Zoom")
+assert(img.Size.X.Scale==2)
+viewer:SetZoom(3)
+assert(zoom.Text=="−")
+img.IsLoaded=false
+viewer:SetImage(234)
+viewer:SetImage(345)
+img.IsLoaded=true
+pumpTasks(10)
+assert(not viewer:IsPlaceholder() and img.Visible)
+img.IsLoaded=false
+viewer:SetImage(456)
+pumpTasks(10)
+assert(viewer:IsPlaceholder() and not zoom.Visible and not img.Visible)
+assert(img:GetPropertyChangedSignal("IsLoaded"):Count()==0)
+local icon=Instance.new("ImageLabel")
+icon.Parent=win._mainFrame
+icon.Image="previous"
+SubUI.Icons.setIcon(icon,"not-a-registered-icon-zzz")
+assert(icon.Image=="")
+local tip=win._tooltip
+local t=Instance.new("TextButton")
+t.Parent=win._mainFrame
+tip:Attach(t,"first",{trigger="click",delay=1})
+t.InputBegan:Fire({UserInputType=Enum.UserInputType.MouseButton1})
+tip:Attach(t,"second",{trigger="hover",delay=0,shortcut="Ctrl"})
+pumpTasks(2)
+assert(not tip._frame.Visible)
+t.MouseEnter:Fire()
+assert(tip._frame.Visible and tip._label.Text:find("second",1,true))
+tip:Hide(false)
+local btn=tab:CreateButton({ButtonText="Clear",InlineConfirm=true})
+btn._btn.MouseButton1Click:Fire()
+assert(btn._btn.Text=="Confirm?")
+pumpTasks(4.1)
+assert(btn._btn.Text=="Clear")
+win:Destroy()
+print("PASS live and queued progress, category state, image timeout, tooltip refresh, confirmation expiry")

@@ -30,6 +30,16 @@ local function copyProps(source: any): { [string]: any }
 	return result
 end
 
+local function fraction(value)
+    local n = tonumber(value) or 0
+    return if n == n then math.clamp(n, 0, 1) else 0
+end
+
+local function progressValue(props)
+    local max = tonumber(props.Max) or 1
+    return fraction((tonumber(props.Progress or props.Value) or 0) / (if max > 0 then max else 1))
+end
+
 local function rounded(gui: Instance, radius: number)
 	return instance.create("UICorner", {
 		CornerRadius = UDim.new(0, radius),
@@ -117,7 +127,8 @@ function notification:_makeToast(props: any)
 	local bodyBounds = if content ~= "" then runtime.getTextSize(content, 11, Enum.Font.Gotham, Vector2.new(messageWidth, 1000)) else Vector2.zero
 	local textHeight = math.ceil((if title ~= "" then math.max(15, titleBounds.Y) else 0) + (if content ~= "" then (if title ~= "" then 2 else 0) + math.max(14, bodyBounds.Y) else 0))
 	local mainHeight = math.max(26, textHeight)
-	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0)
+	local progress = props.ProgressBar == true or props.Progress ~= nil or tostring(props.Type or props.Variant):lower() == "progress"
+	local height = 16 + mainHeight + (if #actions > 0 then 6 + hitHeight else 0) + (if progress then 6 else 0)
 	local slot = instance.create("Frame", { Name = "ToastSlot", Size = UDim2.new(1, 0, 0, height), Position = UDim2.new(0, 0, 1, -height), BackgroundTransparency = 1, ZIndex = 100, Parent = self._holder })
 	local toast = instance.create("Frame", { Name = "Toast", Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 0), BackgroundColor3 = self._themeBinder:get("panel"), BackgroundTransparency = 0, BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 101, Parent = slot })
 	rounded(toast, 6)
@@ -194,7 +205,23 @@ function notification:_makeToast(props: any)
 			table.insert(buttons, { button = button, action = action })
 		end
 	end
-	return { slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+	local progressFill
+	if progress then
+		local track = instance.create("Frame", {
+			Name="ProgressRail", Position=UDim2.new(0,10,1,-9), Size=UDim2.new(1,-20,0,3),
+			BackgroundColor3=self._themeBinder:get("rail"), ZIndex=103, Parent=contentRoot,
+		})
+		progressFill = instance.create("Frame", {
+			Name="ProgressFill", Size=UDim2.fromScale(progressValue(props),1),
+			BackgroundColor3=self._themeBinder:get("accent"), ZIndex=104, Parent=track,
+		})
+		rounded(track,2)
+		rounded(progressFill,2)
+		self._themeBinder:bind(track, "BackgroundColor3", "rail")
+		self._themeBinder:bind(progressFill, "BackgroundColor3", "accent")
+		instance.setRole(contentRoot,"ProgressFill",progressFill)
+	end
+	return { progressFill = progressFill, slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
 end
 
 function notification:_show(props: any)
@@ -258,6 +285,7 @@ function notification:_show(props: any)
 	local function update(newProps: any)
 		if record.closed or self._destroyed then return handle end
 		local merged = copyProps(record.props)
+		if newProps and newProps.Value ~= nil and newProps.Progress == nil then merged.Progress=nil end
 		for key, value in pairs(newProps or {}) do merged[key] = value end
 		local wasActions = typeof(record.props.Actions) == "table" and #record.props.Actions > 0
 		local nextActions = typeof(merged.Actions) == "table" and #merged.Actions > 0
@@ -309,8 +337,9 @@ function notification:_show(props: any)
 	function handle.IsActive() return not record.closed and not self._destroyed end
 	function handle.SetProgress(_, fraction)
 		if record.closed or self._destroyed then return end
-		local clamped = math.clamp(tonumber(fraction) or 0, 0, 1)
-		record.progress = clamped
+		local clamped = progressValue({Progress=fraction})
+		if not record.rendering.progressFill then return update({ProgressBar=true,Progress=clamped,Max=1}) end
+		record.props.Progress, record.props.Max = clamped, 1
 		if record.rendering and record.rendering.progressFill then
 			runtime.tween(record.rendering.progressFill, runtime.makeTweenInfo(0.14, "Quad", "Out"), {
 				Size = UDim2.fromScale(clamped, 1),
@@ -335,10 +364,32 @@ function notification:Notify(props: NotifyInput)
 	if #self._records + self._closing >= 4 or #self._queue > 0 then
 		local ticket: any = { props = normalized }
 
-		function ticket.Update(_, values) for key, value in pairs(values or {}) do ticket.props[key] = value end; if ticket.handle then ticket.handle:Update(values) end; return ticket end
-		function ticket.Dismiss() local i = table.find(self._queue, ticket); if i then table.remove(self._queue, i) elseif ticket.handle then ticket.handle:Dismiss() end end
-		function ticket.IsActive() return table.find(self._queue, ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
-		ticket.Complete = ticket.Dismiss
+		function ticket.Update(_,values)
+			if ticket.handle then ticket.handle:Update(values)
+			elseif table.find(self._queue,ticket) then
+				if values and values.Value ~= nil and values.Progress == nil then ticket.props.Progress=nil end
+				for k,v in pairs(values or {}) do ticket.props[k]=v end
+			end
+			return ticket
+		end
+		function ticket.SetProgress(_,value)
+			if ticket.handle then ticket.handle:SetProgress(value)
+			else ticket:Update({ProgressBar=true,Progress=fraction(value),Max=1}) end
+		end
+		local function remove(reason)
+			if ticket.handle then
+				if reason == "complete" then ticket.handle:Complete() else ticket.handle:Dismiss() end
+				return
+			end
+			local i=table.find(self._queue,ticket)
+			if not i then return end
+			table.remove(self._queue,i)
+			if typeof(ticket.props.OnDismiss)=="function" then pcall(ticket.props.OnDismiss,reason) end
+		end
+		ticket._remove=remove
+		function ticket.Dismiss() remove("programmatic") end
+		function ticket.Complete() remove("complete") end
+		function ticket.IsActive() return table.find(self._queue,ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
 		if #self._queue >= 64 then
 			if typeof(normalized.OnDismiss) == "function" then pcall(normalized.OnDismiss, "queue_full") end
 		else
@@ -357,8 +408,7 @@ function notification:Destroy()
 		record.dismiss("destroy")
 	end
 	for _, ticket in ipairs(table.clone(self._queue)) do
-		ticket:Dismiss()
-		if typeof(ticket.props.OnDismiss) == "function" then pcall(ticket.props.OnDismiss, "destroy") end
+		ticket._remove("destroy")
 	end
 	self._scope:clean()
 	if self._holder then runtime.cancelTweensRecursive(self._holder); if self._holder.Parent then pcall(function() self._holder:Destroy() end) end end

@@ -975,18 +975,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                     local clampedY = math.clamp(y - rowH * 0.5, top, bottom)
                                     optBtn.Position = UDim2.fromOffset(0, clampedY - top)
 
-                                    local visibleSelected = {}
-                                    for _, item in ipairs(rowItems) do
-                                        if table.find(workingOrder, item.opt) then table.insert(visibleSelected, item.opt) end
+                                    local visibleSelected, visibleRows = {}, {}
+                                    for _, item in ipairs(rowItems) do visibleRows[item.opt] = item end
+                                    for _, option in ipairs(workingOrder) do
+                                        if visibleRows[option] then table.insert(visibleSelected, option) end
                                     end
-                                    local target = 1
-                                    for index, option in ipairs(visibleSelected) do
-                                        local item = nil
-                                        for _, candidate in ipairs(rowItems) do
-                                            if candidate.opt == option then item = candidate; break end
-                                        end
-                                        if item and item.btn ~= optBtn and clampedY > item.btn.AbsolutePosition.Y + item.btn.AbsoluteSize.Y * 0.5 then target = index + 1 end
-                                    end
+                                    local target = math.clamp(1 + math.round((clampedY - top) / (rowH + 2)), 1, #visibleSelected)
                                     local currentIndex = table.find(visibleSelected, opt)
                                     if currentIndex and target ~= currentIndex then
                                         table.remove(visibleSelected, currentIndex)
@@ -1002,9 +996,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         updateRanks(workingOrder)
                                         local orderedItems = {}
                                         for _, option in ipairs(workingOrder) do
-                                            for _, item in ipairs(rowItems) do
-                                                if item.opt == option then table.insert(orderedItems, item); break end
-                                            end
+                                            if visibleRows[option] then table.insert(orderedItems, visibleRows[option]) end
                                         end
                                         for _, item in ipairs(rowItems) do
                                             if not table.find(workingOrder, item.opt) then table.insert(orderedItems, item) end

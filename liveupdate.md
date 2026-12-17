@@ -7,6 +7,7 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Widget feedback and editor state:** Progress survives notification updates and queuing. Color editing preserves hue, invalid entries stay recoverable, and image and confirmation controls reflect their current state.
 - **Fixed — Component ownership and validated properties:** Custom rows follow group lifecycle and activation. Failed construction releases its claims. Review panels compare values by type, and property snapshots reflect applied limits.
 - **Fixed — Text editing, gestures and search:** Masked input supports UTF-8 edits and selection. Controls respect focus loss and final gesture samples, provider requests coalesce and search exposes more results.
 - **Fixed — Modal cleanup and repeat submissions:** Replacing or closing a dialog reliably releases its mask. Validation ignores duplicate submissions and anchored overlays track parent changes.

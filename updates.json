@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Widget feedback and editor state",
+          "Description": "Progress survives notification updates and queuing. Color editing preserves hue, invalid entries stay recoverable, and image and confirmation controls reflect their current state."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Component ownership and validated properties",
           "Description": "Custom rows follow group lifecycle and activation. Failed construction releases its claims. Review panels compare values by type, and property snapshots reflect applied limits."
         },

@@ -61,7 +61,7 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         Name = "PreviewImage",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromScale(1, 1),
+        Size = UDim2.fromScale(zoom, zoom),
         BackgroundTransparency = 1,
         Image = if okAsset and resolvedAsset then resolvedAsset else "",
         ScaleType = Enum.ScaleType.Fit,
@@ -85,19 +85,21 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         _window = win,
         _isPlaceholder = not okAsset,
     }, imageViewer)
+    local zoomButton
     function self:SetZoom(z: number)
         assert(typeof(z)=="number" and math.abs(z)<math.huge, "Invalid Zoom")
         if zoom==math.clamp(z,minZoom,maxZoom) then return end
         zoom = math.clamp(z, minZoom, maxZoom)
+        zoomButton.Text = if zoom >= maxZoom then "−" else "+"
         runtime.tween(img, runtime.Presets.Component, {Size = UDim2.fromScale(zoom, zoom)}, win._animations)
         if p.Callback then pcall(p.Callback, zoom) end
     end
     function self:GetZoom(): number return zoom end
-    function self:IsPlaceholder(): boolean return not okAsset end
+    function self:IsPlaceholder(): boolean return self._isPlaceholder end
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
     function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
-    local zoomButton = instance.create("TextButton", {
-            Name = "Zoom", Text = "+", TextSize = 16, BorderSizePixel = 0,
+    zoomButton = instance.create("TextButton", {
+        Name = "Zoom", Text = if zoom >= maxZoom then "−" else "+", TextSize = 16, BorderSizePixel = 0,
             Position = UDim2.new(1, -30, 0, 4), Size = UDim2.fromOffset(26, 26), Parent = card,
         })
         instance.corner(zoomButton, 6)
@@ -106,18 +108,42 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
         zoomButton.MouseButton1Click:Connect(function()
             if not instance.isInteractive(rowMeta.row) then return end
             self:SetZoom(if zoom >= maxZoom then minZoom else zoom + 1)
-            zoomButton.Text = if zoom >= maxZoom then "−" else "+"
         end)
-    zoomButton.Visible=okAsset
+    local loadRevision, loadConn, cancelTimeout = 0, nil, nil
+    local function stopLoad()
+        loadRevision += 1
+        if loadConn then loadConn:Disconnect(); loadConn = nil end
+        if cancelTimeout then cancelTimeout(); cancelTimeout = nil end
+    end
+    instance.own(rowMeta.row, stopLoad)
+    local function showImage(visible)
+        self._isPlaceholder = not visible
+        img.Visible, ph.Visible, zoomButton.Visible = visible, not visible, visible
+        if not visible then ph.Text = "Image unavailable" end
+    end
+    local function watchLoad()
+        showImage(okAsset)
+        if not okAsset then return end
+        local supported, loaded = pcall(function() return img.IsLoaded end)
+        if not supported or loaded ~= false then return end
+        local ticket = loadRevision
+        loadConn = img:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+            if loadRevision == ticket and img.IsLoaded then stopLoad() end
+        end)
+        cancelTimeout = win._scope:delay(8, function()
+            if ticket ~= loadRevision or not img.Parent then return end
+            cancelTimeout = nil
+            showImage(img.IsLoaded)
+            stopLoad()
+        end)
+    end
     function self:SetImage(asset)
+        stopLoad()
         okAsset,resolvedAsset=sanitizeAsset(asset,runtime.isZeroAsset(win._zeroAsset))
         img.Image=if okAsset then resolvedAsset else ""
-        self._isPlaceholder=not okAsset
-        img.Visible=okAsset
-        ph.Text="Image unavailable ("..tostring(resolvedAsset)..")"
-        ph.Visible=not okAsset
-        zoomButton.Visible=okAsset
+        watchLoad()
     end
+    watchLoad()
     parentGroup:_registerElement(self, p.Flag, title, "ImageViewer", p)
     return self
 end

@@ -303,8 +303,8 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     self._attached=self._attached or setmetatable({},{__mode="k"})
     local existing=self._attached[target]
     if existing then
-        existing.text=text
-        if self._activeTarget==target then self:Hide(false) end
+        if self._activeTarget==target or self._pendingTarget==target then self:Hide(false) end
+        existing.configure(text, opts)
         return
     end
     if not text or text == "" then return end
@@ -339,6 +339,7 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
     -- Click activation (default) + Touch long-press
     local touchInput
     instance.own(target, function()
+        self._attached[target] = nil
         if self._pendingTarget == target then self:_cancelPending() end
     end)
     instance.own(target, target.InputBegan:Connect(function(inp)
@@ -374,15 +375,22 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
         end
     end))
 
-    -- Hover trigger when configured
-    if triggerMode == "hover" or triggerMode == "both" then
-        instance.own(target, target.MouseEnter:Connect(function()
-            scheduleShow(baseDelay)
-        end))
-        instance.own(target, target.MouseLeave:Connect(function()
-            self:Hide(true)
-        end))
+    local hoverBound = false
+    data.configure = function(nextText, nextOptions)
+        data.text, opts = nextText, nextOptions
+        triggerMode = (opts and opts.trigger) or self._style.trigger or "click"
+        baseDelay = if opts and typeof(opts.delay)=="number" then opts.delay else 0.50
+        if not hoverBound and (triggerMode=="hover" or triggerMode=="both") then
+            hoverBound = true
+            instance.own(target, target.MouseEnter:Connect(function()
+                if triggerMode=="hover" or triggerMode=="both" then scheduleShow(baseDelay) end
+            end))
+            instance.own(target, target.MouseLeave:Connect(function()
+                if (triggerMode=="hover" or triggerMode=="both") and (self._pendingTarget==target or self._activeTarget==target) then self:Hide(true) end
+            end))
+        end
     end
+    data.configure(text,opts)
 
     -- Keyboard focus trigger
     if self._style.focus == "enabled" then

@@ -231,6 +231,16 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         return if val then onTrack else offTrack, if val then thumbOn else thumbOff
     end
 
+    local category = if hasStatusDot and not props._mirror then parentGroup._tab._category else nil
+    local counted = false
+    local function syncCategory(active)
+        if category and category._syncActiveDot and active ~= counted then
+            counted = active
+            category._syncActiveDot(if active then 1 else -1)
+        end
+    end
+    if category then instance.own(rowMeta.row, function() syncCategory(false) end) end
+
     local function updateVisual(val: boolean, animate: boolean?)
         local anim = if animate ~= nil then (animate and window._animations) else false
         local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
@@ -245,9 +255,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         }, anim)
         if hasStatusDot and rowMeta.setStatusActive then
             rowMeta.setStatusActive(val)
-            if parentGroup and parentGroup._tab and parentGroup._tab._category and parentGroup._tab._category._syncActiveDot then
-                parentGroup._tab._category._syncActiveDot()
-            end
+            syncCategory(val == true)
         end
     end
 

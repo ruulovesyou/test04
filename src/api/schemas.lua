@@ -71,6 +71,7 @@ local function dimensions(family,p)
         number("Height",48,math.huge)
         number("MaxLines",10,math.huge,true)
     elseif family=="TagInput" then
+        if p.MaxTags~=nil then assert(tonumber(p.MaxTags) and tonumber(p.MaxTags)>=1, "MaxTags must be positive") end
         number("MaxTags",1,math.huge,true)
     elseif family=="Progress" then
         number("Steps",0,math.huge,true)

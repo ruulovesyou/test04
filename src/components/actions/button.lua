@@ -205,10 +205,13 @@ function button.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local armedAt: number? = nil
+    local expiry
     local function cancelInline()
+        if expiry then expiry(); expiry = nil end
         if armedAt then armedAt = nil; btn.Text = savedText; paintButton(true) end
     end
     btn.MouseLeave:Connect(cancelInline)
+    if props.InlineConfirm then instance.own(rowMeta.row, function() if expiry then expiry(); expiry=nil end end) end
     local function click(programmatic)
         if disabled or (not programmatic and (not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row))) then
             return
@@ -219,7 +222,12 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         if props.InlineConfirm then
             local now = os.clock()
             if not armedAt or now - armedAt > 4 then
+                cancelInline()
                 armedAt = now
+                expiry = window._scope:delay(4, function()
+                    expiry = nil
+                    if armedAt == now and btn.Parent then cancelInline() end
+                end)
                 btn.Text = props.ConfirmText or "Confirm?"
                 runtime.tween(btn, runtime.Presets.Component, { BackgroundColor3 = tb:get("hover") }, window._animations)
                 return

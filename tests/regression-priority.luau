@@ -3,7 +3,7 @@ local dd=win:CreateTab("Order"):CreateDropdown({Flag="order",Priority=true,Optio
 local advance=controlledTime()
 dd._trigger.MouseButton1Click:Fire()
 advance(1)
-local function drop()
+local function drop(back)
     local body=win._popover._popBody
     local btn=descRole(body,"Opt_1")
     btn.Parent.AbsoluteSize=Vector2.new(200,130)
@@ -11,9 +11,15 @@ local function drop()
     local press={UserInputType=Enum.UserInputType.MouseButton1,Position=Vector2.new(0,24)}
     btn.InputBegan:Fire(press)
     uisChanged:Fire({UserInputType=Enum.UserInputType.MouseMovement,Position=Vector2.new(0,118)})
+    if back then
+        uisChanged:Fire({UserInputType=Enum.UserInputType.MouseMovement,Position=Vector2.new(0,20)})
+    end
     uisEnded:Fire(press)
     return btn
 end
+drop(true)
+advance(0.5)
+assert(table.concat(dd:Get(),",")=="one,two,three","return across two ranks")
 local btn=drop()
 dd:Set({"two","one","three"})
 advance(0.5)

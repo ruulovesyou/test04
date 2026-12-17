@@ -214,7 +214,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
     end
 
-    local currentAlpha = defaultAlpha
+    local currentAlpha = if opacityEnabled then tonumber(registry:get(alphaFlag)) or defaultAlpha else defaultAlpha
+    local syncEditor
+    if props._api and not props._mirror then props._api.props.Alpha = currentAlpha end
     local activeFormat = string.upper(tostring(resolved.format or "HEX"))
     if activeFormat ~= "HEX" and activeFormat ~= "RGB" and activeFormat ~= "HSV" then
         activeFormat = "HEX"
@@ -257,7 +259,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
 
     local syncingAlphaReg = false
     local function setAlphaInternal(nextAlpha: number, notify: boolean)
+        if typeof(nextAlpha) ~= "number" or math.abs(nextAlpha) >= math.huge or nextAlpha ~= nextAlpha then return end
         local clamped = math.clamp(nextAlpha, 0, 1)
+        if opacityEnabled then clamped = registry:validate(registry:getSpec(alphaFlag), clamped) end
         if clamped==currentAlpha then return end
         currentAlpha = clamped
         self._alpha = clamped
@@ -267,6 +271,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             syncingAlphaReg = false
         end
         syncClosedVisuals(toColor3(registry:get(flag)))
+        if syncEditor then syncEditor(toColor3(registry:get(flag))) end
         local api=props._api
         if api and not api.changingAlpha then
             api.changingAlpha=true
@@ -368,6 +373,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         local dragConns: { RBXScriptConnection } = {}
         local activeCancelFns: { () -> () } = {}
         local function clearDrags()
+            syncEditor = nil
             for _, cancelFn in ipairs(activeCancelFns) do cancelFn() end
             table.clear(activeCancelFns)
             for _, c in ipairs(dragConns) do c:Disconnect() end
@@ -637,7 +643,10 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
 
             local function syncInputs(col: Color3)
                 updatingUI = true
-                h, s, v = col:ToHSV()
+                local hue, saturation, value = col:ToHSV()
+                if saturation > 0 and value > 0 then h = hue end
+                if value > 0 then s = saturation end
+                v = value
                 svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
                 svKnob.Position = UDim2.fromScale(s, 1 - v)
                 hueKnob.Position = UDim2.fromScale(h, 0.5)
@@ -668,6 +677,13 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     activeChannelBoxes.A.Text = tostring(math.round(currentAlpha * 100))
                 end
                 updatingUI = false
+            end
+
+            syncEditor = syncInputs
+            local function channel(key, max)
+                local n = tonumber(activeChannelBoxes[key].Text)
+                if not n or not (math.abs(n) < math.huge) then return nil end
+                return math.clamp(math.round(n), 0, max)
             end
 
             local function addChannelColumn(key: string, xScale: number, wScale: number, initVal: string, onCommit: (string) -> ())
@@ -724,7 +740,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if ch:IsA("GuiObject") then ch:Destroy() end
                 end
                 local col = toColor3(registry:get(flag))
-                local chH, chS, chV = col:ToHSV()
+                local chH, chS, chV = h, s, v
 
                 if activeFormat == "HEX" then
                     local hexWScale = if opacityEnabled then 0.7 else 1.0
@@ -741,7 +757,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if opacityEnabled then
                         addChannelColumn("A", 0.7, 0.3, tostring(math.round(currentAlpha * 100)), function(txt)
                             local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
+                            if n and math.abs(n) < math.huge then
                                 setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
                             end
                             syncInputs(toColor3(registry:get(flag)))
@@ -751,9 +767,8 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     local cols = if opacityEnabled then 4 else 3
                     local stepW = 1 / cols
                     local function commitRGB()
-                        local r = math.clamp(math.round(tonumber(activeChannelBoxes.R.Text) or 0), 0, 255)
-                        local g = math.clamp(math.round(tonumber(activeChannelBoxes.G.Text) or 0), 0, 255)
-                        local b = math.clamp(math.round(tonumber(activeChannelBoxes.B.Text) or 0), 0, 255)
+                        local r, g, b = channel("R",255), channel("G",255), channel("B",255)
+                        if not r or not g or not b then syncInputs(toColor3(registry:get(flag))); return end
                         local nextCol = Color3.fromRGB(r, g, b)
                         registry:set(flag, nextCol)
                         syncInputs(nextCol)
@@ -764,7 +779,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if opacityEnabled then
                         addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
                             local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
+                            if n and math.abs(n) < math.huge then
                                 setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
                             end
                             syncInputs(toColor3(registry:get(flag)))
@@ -774,10 +789,10 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     local cols = if opacityEnabled then 4 else 3
                     local stepW = 1 / cols
                     local function commitHSV()
-                        local nh = math.clamp(math.round(tonumber(activeChannelBoxes.H.Text) or 0), 0, 360) / 360
-                        local ns = math.clamp(math.round(tonumber(activeChannelBoxes.S.Text) or 0), 0, 100) / 100
-                        local nv = math.clamp(math.round(tonumber(activeChannelBoxes.V.Text) or 0), 0, 100) / 100
-                        local nextCol = Color3.fromHSV(math.min(0.9999, nh), ns, nv)
+                        local nh, ns, nv = channel("H",360), channel("S",100), channel("V",100)
+                        if not nh or not ns or not nv then syncInputs(toColor3(registry:get(flag))); return end
+                        h, s, v = math.min(0.9999, nh / 360), ns / 100, nv / 100
+                        local nextCol = Color3.fromHSV(h, s, v)
                         registry:set(flag, nextCol)
                         syncInputs(nextCol)
                     end
@@ -787,7 +802,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
                     if opacityEnabled then
                         addChannelColumn("A", stepW * 3, stepW, tostring(math.round(currentAlpha * 100)), function(txt)
                             local n = tonumber((txt:gsub("%%", ""):gsub("%s+", "")))
-                            if n then
+                            if n and math.abs(n) < math.huge then
                                 setAlphaInternal(math.clamp(math.round(n), 0, 100) / 100, true)
                             end
                             syncInputs(toColor3(registry:get(flag)))
@@ -956,6 +971,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     instance.own(row, registry:on(flag, function(val, old, meta)
         local col = toColor3(val)
         syncClosedVisuals(col)
+        if syncEditor then syncEditor(col) end
         if not (meta and meta.silentCallback) then
             pcall(self._callback, col, old)
         end

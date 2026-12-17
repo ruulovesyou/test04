@@ -2202,21 +2202,13 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         _hovered = false,
     }
 
-    catObj._syncActiveDot = function()
-        local anyActive = false
-        for _, t in ipairs(catObj._tabs) do
-            for _, grp in ipairs(t._groups or {}) do
-                for _, el in ipairs(grp._elements or {}) do
-                    if el._statusDot and el._flag and self._registry:get(el._flag) == true then
-                        anyActive = true
-                        break
-                    end
-                end
-                if anyActive then break end
-            end
-            if anyActive then break end
-        end
-        catActiveDot.BackgroundColor3 = tb:get("statusActive")
+    catObj._activeCount = 0
+    tb:bind(catActiveDot, "BackgroundColor3", "statusActive")
+    catObj._syncActiveDot = function(delta)
+        local wasActive = catObj._activeCount > 0
+        catObj._activeCount += delta
+        local anyActive = catObj._activeCount > 0
+        if wasActive == anyActive then return end
         runtime.tween(catActiveDot, runtime.Presets.Toggle, {
             BackgroundTransparency = if anyActive then 0 else 1,
         }, self._animations)

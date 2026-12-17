@@ -347,12 +347,14 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
         local n = tonumber((minInput.Text:gsub("%s+", "")))
-        if n then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) else updateDisplay(cur) end
+        if n and math.abs(n)<math.huge then registry:set(flag, { math.min(snap(n), cur[2]), cur[2] }) end
+        updateDisplay(registry:get(flag))
     end)
     maxInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
         local n = tonumber((maxInput.Text:gsub("%s+", "")))
-        if n then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) else updateDisplay(cur) end
+        if n and math.abs(n)<math.huge then registry:set(flag, { cur[1], math.max(snap(n), cur[1]) }) end
+        updateDisplay(registry:get(flag))
     end)
 
     function self:_bounds(spec)
