@@ -47,7 +47,7 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 	})
 	local self = setmetatable({
 		_holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
-		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {},
+		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {}, _closing = 0,
 	}, notification)
 	local function syncHolderSize()
 		if self._destroyed or not holder.Parent then return end
@@ -93,9 +93,13 @@ function notification:_releaseSlot(record: any)
 	if record.contentScope then record.contentScope:clean(); record.contentScope = nil end
 	local idx = table.find(self._records, record)
 	if idx then table.remove(self._records, idx) end
-	self:_reflow(true)
-	local nextTicket = table.remove(self._queue, 1)
-	if nextTicket and not self._destroyed then nextTicket.handle = self:_show(nextTicket.props) end
+end
+
+function notification:_drain()
+	while not self._destroyed and #self._records + self._closing < 4 and #self._queue > 0 do
+		local ticket = table.remove(self._queue, 1)
+		ticket.handle = self:_show(ticket.props)
+	end
 end
 
 function notification:_makeToast(props: any)
@@ -235,23 +239,21 @@ function notification:_show(props: any)
 	end
 	local function dismiss(reason: string?)
 		if record.closed then return end
-		local animate = self:_animationsEnabled(record.props)
-		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
-		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
-		record.closed = true
-		local idx = table.find(self._records, record); if idx then table.remove(self._records, idx) end
-		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
-		self:_reflow(true)
-		if animate and rendered.slot.Parent then
+		local animate = not self._destroyed and self:_animationsEnabled(record.props) and rendered.slot.Parent ~= nil
+		self:_releaseSlot(record)
+		if animate then self._closing += 1 end
+		local function finish()
+			if rendered.slot.Parent then rendered.slot:Destroy() end
+			if animate then self._closing -= 1 end
+			self:_drain()
+		end
+		if not self._destroyed then self:_reflow(true) end
+		if animate then
 			runtime.tween(rendered.toast, runtime.makeTweenInfo(0.15, "Quad", "In"), { Position = UDim2.fromOffset(20, 0), BackgroundTransparency = 1 }, true)
 			runtime.tween(scale, runtime.makeTweenInfo(0.15, "Quad", "In"), { Scale = 0.97 }, true)
-			self._scope:delay(0.16, function() if rendered.slot.Parent then rendered.slot:Destroy() end end)
-		elseif rendered.slot.Parent then rendered.slot:Destroy() end
-		local function showQueued()
-			local ticket = table.remove(self._queue, 1)
-			if ticket and not self._destroyed then ticket.handle = self:_show(ticket.props) end
-		end
-		if animate and rendered.slot.Parent then self._scope:delay(0.16, showQueued) else showQueued() end
+			self._scope:delay(0.16, finish)
+		else finish() end
+		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
 	end
 	local function update(newProps: any)
 		if record.closed or self._destroyed then return handle end
@@ -330,13 +332,19 @@ end
 function notification:Notify(props: NotifyInput)
 	if self._destroyed or props == nil then return nil end
 	local normalized = copyProps(props)
-	if #self._records >= 4 then
+	if #self._records + self._closing >= 4 or #self._queue > 0 then
 		local ticket: any = { props = normalized }
-		table.insert(self._queue, ticket)
+
 		function ticket.Update(_, values) for key, value in pairs(values or {}) do ticket.props[key] = value end; if ticket.handle then ticket.handle:Update(values) end; return ticket end
 		function ticket.Dismiss() local i = table.find(self._queue, ticket); if i then table.remove(self._queue, i) elseif ticket.handle then ticket.handle:Dismiss() end end
 		function ticket.IsActive() return table.find(self._queue, ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
 		ticket.Complete = ticket.Dismiss
+		if #self._queue >= 64 then
+			if typeof(normalized.OnDismiss) == "function" then pcall(normalized.OnDismiss, "queue_full") end
+		else
+			table.insert(self._queue, ticket)
+			self:_drain()
+		end
 		return ticket
 	end
 	return self:_show(normalized)
@@ -346,7 +354,11 @@ function notification:Destroy()
 	if self._destroyed then return end
 	self._destroyed = true
 	for _, record in ipairs(table.clone(self._records)) do
-		if not record.closed then record.closed = true; if record.stopTimer then record.stopTimer() end; if record.contentScope then record.contentScope:clean() end; if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end) end; if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, "destroy") end end
+		record.dismiss("destroy")
+	end
+	for _, ticket in ipairs(table.clone(self._queue)) do
+		ticket:Dismiss()
+		if typeof(ticket.props.OnDismiss) == "function" then pcall(ticket.props.OnDismiss, "destroy") end
 	end
 	self._scope:clean()
 	if self._holder then runtime.cancelTweensRecursive(self._holder); if self._holder.Parent then pcall(function() self._holder:Destroy() end) end end

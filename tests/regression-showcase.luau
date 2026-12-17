@@ -1,7 +1,9 @@
 local demo = launch(SubUI)
-assert(#demo._tabs >= 5 and #demo._controlEntries >= 38)
-demo:Set("pages", 35)
-assert(demo:Get("pages") == 35)
+assert(#demo._tabs == 8, "gallery tabs")
+print("gallery entries", #demo._controlEntries)
+assert(#demo._controlEntries >= 38, "gallery entries")
+demo:Set("numeric.single", 35)
+assert(demo:Get("numeric.single") == 35)
 demo:SetVisible(false)
 demo:SetVisible(true)
 for _, tab in ipairs(demo._tabs) do tab:Select(true) end

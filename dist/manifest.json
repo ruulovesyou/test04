@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "885f9a9830a0ee6c42b7b3c888f2609118709ff60d98ca61239d426ff1ad9432",
+  "showcaseSha256": "3ab0f2f04c45b766633a755e7820931d9342879a652293b1e452603ceb453065",
   "version": "20.3",
-  "bundleSha256": "caf12acc4eae68d378f3fbffb127d6433e6ee92467dc2f25064bb45ee1c57080",
+  "bundleSha256": "9a34f6668fee4476f7466d4c5316d1da3ab3fe6f86af23e86e31120364651063",
   "modules": [
     {
       "id": "src/api/factory",
@@ -89,7 +89,7 @@
     },
     {
       "id": "src/components/feedback/notification",
-      "sha256": "4a1267a3355ed739f4a2cd3b1bb14e3fcf313dd8426b55ccd40a6f52786af792",
+      "sha256": "071c0d9006db8a2d0977fc7e93cc5708e360521d25b08277310a783458e9c6fc",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -263,7 +263,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "bbf9c67fa82e582fea3ad2dd2f8ec60f0931576f5a0715a4342b42a197632101",
+      "sha256": "6bd296fa9d8ddf6adb11faa3f909f71622505c0698462b30d928b0965d4171e8",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -437,7 +437,7 @@
     },
     {
       "id": "src",
-      "sha256": "03334d75fda6cdc8de6d36ea5cdc6744a58cc7ade56db912de13e83a23405c87",
+      "sha256": "d04e67871509ecc64580f3f6aefb8376530d0cc771ef7fe3ad7c9c485123ef80",
       "requires": [
         "src/api/schemas",
         "src/components/actions/button",
@@ -654,7 +654,7 @@
     },
     {
       "id": "src/utility/lifecycle",
-      "sha256": "29b9d3db7011e11bdb5c10260a081c3cc15fbe5d3327b3f27f52e74d2eb02556",
+      "sha256": "6a1fdf4b1759d3bb1102877d6cebf427ad359fbadb3fef0737dcc01dbcc54b67",
       "requires": [
         "src/utility/security"
       ]
@@ -700,14 +700,14 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "27397f4658fe6c2181bef083db40eb30a1cc6d439060d4b5f251a118be23c332",
+      "sha256": "d5dde54e0f7e4e8f48011b030f29b31c228eec6391192ea9465f3dedb6ddfe69",
       "requires": [
         "src/utility/security"
       ]
     },
     {
       "id": "src/utility/security",
-      "sha256": "9395e2c3fbfbb991ebee1276b9a3da25ab3b0d1db1c8f36cdf0b3846c01828c8",
+      "sha256": "31d9ad71390e7db91d47a6b989d1653c6350faadeb1578c1f42916a9ee914872",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",
@@ -717,7 +717,7 @@
     },
     {
       "id": "src/utility/signal",
-      "sha256": "f9ca26183954b381698df42b207362b699193d0531b24d88e93d91ed1dc9f1f7",
+      "sha256": "9a05304130adc56ea9a6ae5b89e8f316ccf2b0bcee2cc2d18e207b5116aada84",
       "requires": [
         "src/utility/security"
       ]

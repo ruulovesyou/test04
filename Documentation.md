@@ -83,7 +83,7 @@ Window:SetVisible(true)
 | `Progress / Value` | number | 0 | No |
 | `Max` | number | 1 | No |
 
-Variants include success, warning, error, progress, action, grouped and paragraph. Actions receive no arguments and dismiss by default. Use `:SetProgress(fraction)` with 0–1, `:IsActive()`, `:Complete()` or `:Dismiss()`.
+Variants include success, warning, error, progress, action, grouped and paragraph. Actions receive no arguments and dismiss by default. Four slots can be active or closing at once. Up to 64 additional notifications wait in order. Excess notifications return an inactive handle and invoke `OnDismiss("queue_full")` when provided. Use `:SetProgress(fraction)` with 0–1, `:IsActive()`, `:Complete()` or `:Dismiss()`.
 
 ```luau
 local toast = Window:Toast({Title = "Import", Content = "Reading list", Variant = "progress", Persistent = true})

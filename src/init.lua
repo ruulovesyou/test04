@@ -156,16 +156,17 @@ local function clearSessionHandle()
 end
 
 function SubUI:Destroy()
-    for _, win in ipairs(table.clone(self._windows)) do
-        pcall(function()
-            if typeof(win.Destroy) == "function" then
-                win:Destroy()
-            end
-        end)
+    local failures = {}
+    for i, win in ipairs(table.clone(self._windows)) do
+        local ok, result, stages = pcall(function() return win:Destroy() end)
+        if not ok or result == false then
+            table.insert(failures, { index = i, stages = if ok then stages else { "window" } })
+        else
+            self:_unregisterWindow(win)
+        end
     end
-    table.clear(self._windows)
-    self._activeWindow = nil
-    clearSessionHandle()
+    if #self._windows == 0 then clearSessionHandle() end
+    return #failures == 0, failures
 end
 
 function SubUI:CreateWindow(props: { [string]: any }?)

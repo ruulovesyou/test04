@@ -1320,8 +1320,9 @@ function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: 
             local dc
             dc = (destSig :: any):Connect(function()
                 watched[inst] = nil
-                if dc then pcall(function() dc:Disconnect() end) end
+                if dc then table.insert(conns, dc) end
                 for _, c in ipairs(conns) do
+                    if scope and scope.forget then scope:forget(c) end
                     pcall(function() c:Disconnect() end)
                 end
                 table.clear(conns)

@@ -2789,7 +2789,7 @@ function notification.new(parentGui: Instance, themeBinder: any, animatedFn: (()
 	})
 	local self = setmetatable({
 		_holder = holder, _themeBinder = themeBinder, _animatedFn = animatedFn,
-		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {},
+		_scope = lifecycle.new(secCtx), _destroyed = false, _records = {}, _queue = {}, _closing = 0,
 	}, notification)
 	local function syncHolderSize()
 		if self._destroyed or not holder.Parent then return end
@@ -2835,9 +2835,13 @@ function notification:_releaseSlot(record: any)
 	if record.contentScope then record.contentScope:clean(); record.contentScope = nil end
 	local idx = table.find(self._records, record)
 	if idx then table.remove(self._records, idx) end
-	self:_reflow(true)
-	local nextTicket = table.remove(self._queue, 1)
-	if nextTicket and not self._destroyed then nextTicket.handle = self:_show(nextTicket.props) end
+end
+
+function notification:_drain()
+	while not self._destroyed and #self._records + self._closing < 4 and #self._queue > 0 do
+		local ticket = table.remove(self._queue, 1)
+		ticket.handle = self:_show(ticket.props)
+	end
 end
 
 function notification:_makeToast(props: any)
@@ -2977,23 +2981,21 @@ function notification:_show(props: any)
 	end
 	local function dismiss(reason: string?)
 		if record.closed then return end
-		local animate = self:_animationsEnabled(record.props)
-		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
-		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
-		record.closed = true
-		local idx = table.find(self._records, record); if idx then table.remove(self._records, idx) end
-		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
-		self:_reflow(true)
-		if animate and rendered.slot.Parent then
+		local animate = not self._destroyed and self:_animationsEnabled(record.props) and rendered.slot.Parent ~= nil
+		self:_releaseSlot(record)
+		if animate then self._closing += 1 end
+		local function finish()
+			if rendered.slot.Parent then rendered.slot:Destroy() end
+			if animate then self._closing -= 1 end
+			self:_drain()
+		end
+		if not self._destroyed then self:_reflow(true) end
+		if animate then
 			runtime.tween(rendered.toast, runtime.makeTweenInfo(0.15, "Quad", "In"), { Position = UDim2.fromOffset(20, 0), BackgroundTransparency = 1 }, true)
 			runtime.tween(scale, runtime.makeTweenInfo(0.15, "Quad", "In"), { Scale = 0.97 }, true)
-			self._scope:delay(0.16, function() if rendered.slot.Parent then rendered.slot:Destroy() end end)
-		elseif rendered.slot.Parent then rendered.slot:Destroy() end
-		local function showQueued()
-			local ticket = table.remove(self._queue, 1)
-			if ticket and not self._destroyed then ticket.handle = self:_show(ticket.props) end
-		end
-		if animate and rendered.slot.Parent then self._scope:delay(0.16, showQueued) else showQueued() end
+			self._scope:delay(0.16, finish)
+		else finish() end
+		if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, reason or "programmatic") end
 	end
 	local function update(newProps: any)
 		if record.closed or self._destroyed then return handle end
@@ -3072,13 +3074,19 @@ end
 function notification:Notify(props: NotifyInput)
 	if self._destroyed or props == nil then return nil end
 	local normalized = copyProps(props)
-	if #self._records >= 4 then
+	if #self._records + self._closing >= 4 or #self._queue > 0 then
 		local ticket: any = { props = normalized }
-		table.insert(self._queue, ticket)
+
 		function ticket.Update(_, values) for key, value in pairs(values or {}) do ticket.props[key] = value end; if ticket.handle then ticket.handle:Update(values) end; return ticket end
 		function ticket.Dismiss() local i = table.find(self._queue, ticket); if i then table.remove(self._queue, i) elseif ticket.handle then ticket.handle:Dismiss() end end
 		function ticket.IsActive() return table.find(self._queue, ticket) ~= nil or (ticket.handle and ticket.handle:IsActive()) or false end
 		ticket.Complete = ticket.Dismiss
+		if #self._queue >= 64 then
+			if typeof(normalized.OnDismiss) == "function" then pcall(normalized.OnDismiss, "queue_full") end
+		else
+			table.insert(self._queue, ticket)
+			self:_drain()
+		end
 		return ticket
 	end
 	return self:_show(normalized)
@@ -3088,7 +3096,11 @@ function notification:Destroy()
 	if self._destroyed then return end
 	self._destroyed = true
 	for _, record in ipairs(table.clone(self._records)) do
-		if not record.closed then record.closed = true; if record.stopTimer then record.stopTimer() end; if record.contentScope then record.contentScope:clean() end; if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end) end; if typeof(record.props.OnDismiss) == "function" then pcall(record.props.OnDismiss, "destroy") end end
+		record.dismiss("destroy")
+	end
+	for _, ticket in ipairs(table.clone(self._queue)) do
+		ticket:Dismiss()
+		if typeof(ticket.props.OnDismiss) == "function" then pcall(ticket.props.OnDismiss, "destroy") end
 	end
 	self._scope:clean()
 	if self._holder then runtime.cancelTweensRecursive(self._holder); if self._holder.Parent then pcall(function() self._holder:Destroy() end) end end
@@ -12932,67 +12944,73 @@ function window:Destroy()
     if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
         return
     end
-    if self._stopGesture then self._stopGesture() end
     self._state = "disposing"
     self._destroyed = true
     self.Unloaded = true
     self._detached = true
+    local failures = {}
+    local function cleanup(stage: string, fn: () -> ())
+        if not pcall(fn) then table.insert(failures, stage) end
+    end
+    if self._stopGesture then cleanup("gesture", self._stopGesture) end
+    for _, command in ipairs(self._commands) do command.callback = nil end
+    table.clear(self._commands)
 
     if self._configManager then
-        pcall(function() self._configManager:Destroy() end)
+        cleanup("configManager", function() self._configManager:Destroy() end)
         self._configManager = nil
     end
-    for _,t in ipairs(self._tabs) do
+    for _,t in ipairs(table.clone(self._tabs)) do
         for _,grp in ipairs(table.clone(t._groups or {})) do
-            if grp.Destroy then grp:Destroy() end
+            if grp.Destroy then cleanup("group", function() grp:Destroy() end) end
         end
     end
     if self._gui then
-        runtime.cancelTweensRecursive(self._gui)
+        cleanup("tweens", function() runtime.cancelTweensRecursive(self._gui) end)
     end
     if self._scope then
-        pcall(function() self._scope:clean() end)
+        cleanup("scope", function() self._scope:clean() end)
     end
     if self._cleanupDrag then
-        pcall(self._cleanupDrag)
+        cleanup("cleanupDrag", self._cleanupDrag)
         self._cleanupDrag = nil
     end
     if self._cleanupResize then
-        pcall(self._cleanupResize)
+        cleanup("cleanupResize", self._cleanupResize)
         self._cleanupResize = nil
     end
     if self._toggleKeyConn then
-        pcall(function() self._toggleKeyConn:Disconnect() end)
+        cleanup("toggleKeyConn", function() self._toggleKeyConn:Disconnect() end)
         self._toggleKeyConn = nil
     end
     if self._vpConn then
-        pcall(function() self._vpConn:Disconnect() end)
+        cleanup("vpConn", function() self._vpConn:Disconnect() end)
         self._vpConn = nil
     end
     if self._camConn then
-        pcall(function() self._camConn:Disconnect() end)
+        cleanup("camConn", function() self._camConn:Disconnect() end)
         self._camConn = nil
     end
     for _, conn in ipairs(self._connections) do
-        pcall(function() conn:Disconnect() end)
+        cleanup("connection", function() conn:Disconnect() end)
     end
     table.clear(self._connections)
 
-    if self._popover then pcall(function() self._popover:Destroy() end) end
-    if self._tooltip then pcall(function() self._tooltip:Destroy() end) end
-    if self._layoutSignal then pcall(function() self._layoutSignal:Destroy() end) end
-    if self._themeBinder then pcall(function() self._themeBinder:destroy() end) end
-    if self._registry then pcall(function() self._registry:destroy() end) end
-    if self._notification then pcall(function() self._notification:Destroy() end) end
+    if self._popover then cleanup("popover", function() self._popover:Destroy() end) end
+    if self._tooltip then cleanup("tooltip", function() self._tooltip:Destroy() end) end
+    if self._layoutSignal then cleanup("layoutSignal", function() self._layoutSignal:Destroy() end) end
+    if self._themeBinder then cleanup("themeBinder", function() self._themeBinder:destroy() end) end
+    if self._registry then cleanup("registry", function() self._registry:destroy() end) end
+    if self._notification then cleanup("notification", function() self._notification:Destroy() end) end
     if self._framework and self._framework._unregisterWindow then
-        pcall(function() self._framework:_unregisterWindow(self) end)
+        cleanup("framework", function() self._framework:_unregisterWindow(self) end)
     end
 
-    security.releaseSlot(self._slotTx)
-    security.unregisterContext(self._gui)
+    cleanup("slot", function() security.releaseSlot(self._slotTx) end)
+    cleanup("context", function() security.unregisterContext(self._gui) end)
 
     if self._gui then
-        pcall(function() self._gui:Destroy() end)
+        cleanup("gui", function() self._gui:Destroy() end)
     end
 
     -- Release internal reference tables to prevent retained cycles
@@ -13006,6 +13024,7 @@ function window:Destroy()
     if self._keybinds then table.clear(self._keybinds) end
 
     self._state = "disposed"
+    return #failures == 0, failures
 end
 
 return window
@@ -18850,16 +18869,17 @@ local function clearSessionHandle()
 end
 
 function SubUI:Destroy()
-    for _, win in ipairs(table.clone(self._windows)) do
-        pcall(function()
-            if typeof(win.Destroy) == "function" then
-                win:Destroy()
-            end
-        end)
+    local failures = {}
+    for i, win in ipairs(table.clone(self._windows)) do
+        local ok, result, stages = pcall(function() return win:Destroy() end)
+        if not ok or result == false then
+            table.insert(failures, { index = i, stages = if ok then stages else { "window" } })
+        else
+            self:_unregisterWindow(win)
+        end
     end
-    table.clear(self._windows)
-    self._activeWindow = nil
-    clearSessionHandle()
+    if #self._windows == 0 then clearSessionHandle() end
+    return #failures == 0, failures
 end
 
 function SubUI:CreateWindow(props: { [string]: any }?)
@@ -26517,6 +26537,7 @@ lifecycle.__index = lifecycle
 
 export type Scope = {
     add: (self: Scope, resource: any) -> any,
+    forget: (self: Scope, resource: any) -> (),
     connect: (self: Scope, signal: any, fn: (...any) -> ()) -> any,
     delay: (self: Scope, seconds: number, fn: () -> ()) -> () -> (),
     spawn: (self: Scope, fn: () -> ()) -> () -> (),
@@ -26545,9 +26566,7 @@ local function disposeResource(resource: any)
         end)
     elseif t == "Instance" then
         pcall(function()
-            if resource.Parent ~= nil then
-                resource:Destroy()
-            end
+            resource:Destroy()
         end)
     elseif t == "table" then
         if typeof(resource.Disconnect) == "function" then
@@ -26568,7 +26587,8 @@ function lifecycle.new(securityCtx: any?, name: string?): Scope
         _children = nil :: { any }?,
         _parent = nil :: any,
         _name = name,
-        _tracked = nil :: { [any]: string }?,
+        _tracked = {} :: { [any]: { kind: string, index: number } },
+        _holes = 0,
         _destroyed = false,
         _boundConn = nil :: any,
         _securityCtx = securityCtx,
@@ -26599,14 +26619,37 @@ function lifecycle:track(kind: string, resource: any): any
         disposeResource(resource)
         return resource
     end
-    local tracked = self._tracked
-    if not tracked then
-        tracked = {}
-        self._tracked = tracked
+    if not self._tracked[resource] then
+        table.insert(self._items, resource)
+        self._tracked[resource] = { kind = kind, index = #self._items }
     end
-    tracked[resource] = kind
-    table.insert(self._items, resource)
     return resource
+end
+
+-- Preserve reverse disposal order. Compact only when empty slots dominate.
+function lifecycle:forget(resource: any)
+    local entry = self._tracked[resource]
+    if not entry or self._destroyed then return end
+    self._tracked[resource] = nil
+    local items = self._items
+    items[entry.index] = false
+    self._holes += 1
+    while #items > 0 and items[#items] == false do
+        items[#items] = nil
+        self._holes -= 1
+    end
+    if self._holes > 16 and self._holes * 2 >= #items then
+        local n = 0
+        for _, item in ipairs(items) do
+            if item ~= false then
+                n += 1
+                items[n] = item
+                self._tracked[item].index = n
+            end
+        end
+        for i = #items, n+1, -1 do items[i] = nil end
+        self._holes = 0
+    end
 end
 
 function lifecycle:counts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
@@ -26615,14 +26658,17 @@ function lifecycle:counts(): { connections: number, instances: number, timers: n
         return c
     end
     if self._tracked then
-        for _, kind in pairs(self._tracked :: { [any]: string }) do
-            if kind == "connection" then c.connections += 1
+        for resource, entry in pairs(self._tracked) do
+            local kind = entry.kind
+            if kind == "connection" then
+                if resource.Connected ~= false then c.connections += 1 end
             elseif kind == "instance" then c.instances += 1
             elseif kind == "timer" then c.timers += 1
             elseif kind == "tween" then c.tweens += 1
             end
         end
     end
+    if self._boundConn and self._boundConn.Connected ~= false then c.connections += 1 end
     if self._children then
         for _, childScope in ipairs(self._children :: { any }) do
             if not childScope._destroyed then
@@ -26648,15 +26694,12 @@ function lifecycle:isDestroyed(): boolean
 end
 
 function lifecycle:add(resource: any): any
-    if resource == nil then
-        return nil
-    end
-    if self._destroyed then
-        disposeResource(resource)
-        return resource
-    end
-    table.insert(self._items, resource)
-    return resource
+    local t = typeof(resource)
+    local kind = if t == "Instance" then "instance"
+        elseif t == "thread" then "timer"
+        elseif t == "RBXScriptConnection" or (t == "table" and typeof(resource.Disconnect) == "function") then "connection"
+        else "cleanup"
+    return self:track(kind, resource)
 end
 
 function lifecycle:connect(signal: any, fn: (...any) -> ()): any
@@ -26667,82 +26710,42 @@ function lifecycle:connect(signal: any, fn: (...any) -> ()): any
     return self:track("connection", conn)
 end
 
-function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
-    if self._destroyed then
-        return function() end
-    end
-    local cancelled = false
-    local handle: any = nil
-    local cancel: () -> ()
-    local function removeItem()
-        local idx = table.find(self._items, cancel)
-        if idx then
-            local n = #self._items
-            if idx ~= n then
-                self._items[idx] = self._items[n]
-            end
-            self._items[n] = nil
-        end
+local function schedule(scope: any, seconds: number?, fn: () -> ()): () -> ()
+    if scope._destroyed then return function() end end
+    local bound = security.bindCallback(fn, scope._securityCtx)
+    local handle: any
+    local cancel
+    local function release()
+        scope:forget(cancel)
+        bound, handle, scope = nil, nil, nil
     end
     cancel = function()
-        if cancelled then return end
-        cancelled = true
-        removeItem()
-        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
-            pcall((task :: any).cancel, handle)
-        end
+        if not scope then return end
+        local thread = handle
+        release()
+        if thread and thread ~= coroutine.running() and task.cancel then pcall(task.cancel, thread) end
     end
-    self:track("timer", cancel)
-    local boundFn = security.bindCallback(fn, self._securityCtx)
-    handle = task.delay(seconds, function()
-        if cancelled or self._destroyed then
-            return
-        end
-        cancelled = true
-        removeItem()
-        boundFn()
-    end)
+    scope:track("timer", cancel)
+    local function run()
+        if not scope or scope._destroyed then return end
+        local ok, err = pcall(bound)
+        if scope then release() end
+        if not ok then error(err, 0) end
+    end
+    local ok, result
+    if seconds == nil then ok, result = pcall(task.spawn, run)
+    else ok, result = pcall(task.delay, seconds, run) end
+    if not ok then cancel(); error(result, 0) end
+    if scope then handle = result end
     return cancel
 end
 
+function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
+    return schedule(self, seconds, fn)
+end
+
 function lifecycle:spawn(fn: () -> ()): () -> ()
-    if self._destroyed then
-        return function() end
-    end
-    local cancelled = false
-    local handle: any = nil
-    local cancel: () -> ()
-    local function removeItem()
-        local idx = table.find(self._items, cancel)
-        if idx then
-            local n = #self._items
-            if idx ~= n then
-                self._items[idx] = self._items[n]
-            end
-            self._items[n] = nil
-        end
-    end
-    cancel = function()
-        if cancelled then return end
-        cancelled = true
-        removeItem()
-        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
-            pcall((task :: any).cancel, handle)
-        end
-    end
-    self:track("timer", cancel)
-    local boundFn = security.bindCallback(fn, self._securityCtx)
-    handle = task.spawn(function()
-        if cancelled or self._destroyed then
-            return
-        end
-        boundFn()
-        if not cancelled then
-            cancelled = true
-            removeItem()
-        end
-    end)
-    return cancel
+    return schedule(self, nil, fn)
 end
 
 function lifecycle:bindToInstance(inst: Instance)
@@ -26778,6 +26781,7 @@ function lifecycle:clean()
         self._boundConn = nil
         disposeResource(bc)
     end
+    self._securityCtx = nil
     local chList = self._children
     if chList then
         for i = #chList, 1, -1 do
@@ -26794,7 +26798,7 @@ function lifecycle:clean()
         disposeResource(item)
     end
     if self._tracked then
-        table.clear(self._tracked :: { [any]: string })
+        table.clear(self._tracked)
     end
 end
 
@@ -29608,6 +29612,12 @@ function runtime.frameThrottle(
     local argCount = 0
     local activeConn: RBXScriptConnection? = nil
 
+    local function deliver(...: any)
+        table.clear(latestArgs)
+        argCount = 0
+        fn(...)
+    end
+
     local function flush()
         if not scheduled then
             return
@@ -29617,7 +29627,7 @@ function runtime.frameThrottle(
             pcall(function() activeConn:Disconnect() end)
             activeConn = nil
         end
-        fn(table.unpack(latestArgs, 1, argCount))
+        deliver(table.unpack(latestArgs, 1, argCount))
     end
 
     local function cancel()
@@ -29629,6 +29639,8 @@ function runtime.frameThrottle(
             return
         end
         scheduled = false
+        table.clear(latestArgs)
+        argCount = 0
         if activeConn then
             pcall(function() activeConn:Disconnect() end)
             activeConn = nil
@@ -29640,6 +29652,7 @@ function runtime.frameThrottle(
     end
 
     local throttled = function(...: any)
+        if argCount > 0 then table.clear(latestArgs) end
         argCount = select("#", ...)
         for i = 1, argCount do
             latestArgs[i] = select(i, ...)
@@ -29648,14 +29661,7 @@ function runtime.frameThrottle(
             return
         end
         scheduled = true
-        activeConn = stepSignal:Connect(function()
-            if activeConn then
-                pcall(function() activeConn:Disconnect() end)
-                activeConn = nil
-            end
-            scheduled = false
-            fn(table.unpack(latestArgs, 1, argCount))
-        end)
+        activeConn = stepSignal:Connect(flush)
     end
 
     return throttled, { flush = flush, cancel = cancel }
@@ -30987,8 +30993,9 @@ function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: 
             local dc
             dc = (destSig :: any):Connect(function()
                 watched[inst] = nil
-                if dc then pcall(function() dc:Disconnect() end) end
+                if dc then table.insert(conns, dc) end
                 for _, c in ipairs(conns) do
+                    if scope and scope.forget then scope:forget(c) end
                     pcall(function() c:Disconnect() end)
                 end
                 table.clear(conns)
@@ -31294,24 +31301,19 @@ function signal.new(): Signal
     return (self :: any) :: Signal
 end
 
+local function disconnect(conn: any)
+    if not conn.Connected then return end
+    local list = conn.list
+    conn.Connected, conn.callback, conn.list, conn.waiter = false, nil, nil, nil
+    local index = table.find(list, conn)
+    if index then table.remove(list, index) end
+end
+
 function signal:Connect(fn: (...any) -> ()): Connection
-    local listeners = self._listeners
-    local connection: Connection
-    connection = {
-        Connected = true,
-        Disconnect = function(conn)
-            if not conn.Connected then return end
-            conn.Connected = false
-            for i, registered in ipairs(listeners) do
-                if registered == fn then
-                    table.remove(listeners, i)
-                    break
-                end
-            end
-        end,
-    }
-    table.insert(listeners, fn)
-    return connection
+    if not self._active then return { Connected = false, Disconnect = disconnect } end
+    local conn = { Connected = true, Disconnect = disconnect, callback = fn, list = self._listeners }
+    table.insert(self._listeners, conn)
+    return conn
 end
 
 function signal:Once(fn: (...any) -> ()): Connection
@@ -31330,8 +31332,9 @@ end
 function signal:Fire(...: any)
     if not self:HasListeners() then return end
     local copy = table.clone(self._listeners)
-    for _, fn in ipairs(copy) do
-        local ok, err = pcall(fn, ...)
+    for _, conn in ipairs(copy) do
+        if not conn.Connected then continue end
+        local ok, err = pcall(conn.callback, ...)
         if not ok then
             if not security.isSecureMode(nil, nil) then
                 warn("[Signal Error]: " .. tostring(err))
@@ -31341,16 +31344,23 @@ function signal:Fire(...: any)
 end
 
 function signal:Wait(): ...any
+    if not self._active then return nil, "destroyed" end
     local thread = coroutine.running()
-    self:Once(function(...)
+    local conn: any = self:Once(function(...)
         task.spawn(thread, ...)
     end)
+    conn.waiter = thread
     return coroutine.yield()
 end
 
 function signal:Destroy()
     self._active = false
-    table.clear(self._listeners)
+    while #self._listeners > 0 do
+        local conn = table.remove(self._listeners)
+        local thread = conn.waiter
+        conn.Connected, conn.callback, conn.list, conn.waiter = false, nil, nil, nil
+        if thread and coroutine.status(thread) == "suspended" then task.spawn(thread, nil, "destroyed") end
+    end
 end
 
 return signal

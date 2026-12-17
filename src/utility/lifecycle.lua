@@ -9,6 +9,7 @@ lifecycle.__index = lifecycle
 
 export type Scope = {
     add: (self: Scope, resource: any) -> any,
+    forget: (self: Scope, resource: any) -> (),
     connect: (self: Scope, signal: any, fn: (...any) -> ()) -> any,
     delay: (self: Scope, seconds: number, fn: () -> ()) -> () -> (),
     spawn: (self: Scope, fn: () -> ()) -> () -> (),
@@ -37,9 +38,7 @@ local function disposeResource(resource: any)
         end)
     elseif t == "Instance" then
         pcall(function()
-            if resource.Parent ~= nil then
-                resource:Destroy()
-            end
+            resource:Destroy()
         end)
     elseif t == "table" then
         if typeof(resource.Disconnect) == "function" then
@@ -60,7 +59,8 @@ function lifecycle.new(securityCtx: any?, name: string?): Scope
         _children = nil :: { any }?,
         _parent = nil :: any,
         _name = name,
-        _tracked = nil :: { [any]: string }?,
+        _tracked = {} :: { [any]: { kind: string, index: number } },
+        _holes = 0,
         _destroyed = false,
         _boundConn = nil :: any,
         _securityCtx = securityCtx,
@@ -91,14 +91,37 @@ function lifecycle:track(kind: string, resource: any): any
         disposeResource(resource)
         return resource
     end
-    local tracked = self._tracked
-    if not tracked then
-        tracked = {}
-        self._tracked = tracked
+    if not self._tracked[resource] then
+        table.insert(self._items, resource)
+        self._tracked[resource] = { kind = kind, index = #self._items }
     end
-    tracked[resource] = kind
-    table.insert(self._items, resource)
     return resource
+end
+
+-- Preserve reverse disposal order. Compact only when empty slots dominate.
+function lifecycle:forget(resource: any)
+    local entry = self._tracked[resource]
+    if not entry or self._destroyed then return end
+    self._tracked[resource] = nil
+    local items = self._items
+    items[entry.index] = false
+    self._holes += 1
+    while #items > 0 and items[#items] == false do
+        items[#items] = nil
+        self._holes -= 1
+    end
+    if self._holes > 16 and self._holes * 2 >= #items then
+        local n = 0
+        for _, item in ipairs(items) do
+            if item ~= false then
+                n += 1
+                items[n] = item
+                self._tracked[item].index = n
+            end
+        end
+        for i = #items, n+1, -1 do items[i] = nil end
+        self._holes = 0
+    end
 end
 
 function lifecycle:counts(): { connections: number, instances: number, timers: number, tweens: number, children: number }
@@ -107,14 +130,17 @@ function lifecycle:counts(): { connections: number, instances: number, timers: n
         return c
     end
     if self._tracked then
-        for _, kind in pairs(self._tracked :: { [any]: string }) do
-            if kind == "connection" then c.connections += 1
+        for resource, entry in pairs(self._tracked) do
+            local kind = entry.kind
+            if kind == "connection" then
+                if resource.Connected ~= false then c.connections += 1 end
             elseif kind == "instance" then c.instances += 1
             elseif kind == "timer" then c.timers += 1
             elseif kind == "tween" then c.tweens += 1
             end
         end
     end
+    if self._boundConn and self._boundConn.Connected ~= false then c.connections += 1 end
     if self._children then
         for _, childScope in ipairs(self._children :: { any }) do
             if not childScope._destroyed then
@@ -140,15 +166,12 @@ function lifecycle:isDestroyed(): boolean
 end
 
 function lifecycle:add(resource: any): any
-    if resource == nil then
-        return nil
-    end
-    if self._destroyed then
-        disposeResource(resource)
-        return resource
-    end
-    table.insert(self._items, resource)
-    return resource
+    local t = typeof(resource)
+    local kind = if t == "Instance" then "instance"
+        elseif t == "thread" then "timer"
+        elseif t == "RBXScriptConnection" or (t == "table" and typeof(resource.Disconnect) == "function") then "connection"
+        else "cleanup"
+    return self:track(kind, resource)
 end
 
 function lifecycle:connect(signal: any, fn: (...any) -> ()): any
@@ -159,82 +182,42 @@ function lifecycle:connect(signal: any, fn: (...any) -> ()): any
     return self:track("connection", conn)
 end
 
-function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
-    if self._destroyed then
-        return function() end
-    end
-    local cancelled = false
-    local handle: any = nil
-    local cancel: () -> ()
-    local function removeItem()
-        local idx = table.find(self._items, cancel)
-        if idx then
-            local n = #self._items
-            if idx ~= n then
-                self._items[idx] = self._items[n]
-            end
-            self._items[n] = nil
-        end
+local function schedule(scope: any, seconds: number?, fn: () -> ()): () -> ()
+    if scope._destroyed then return function() end end
+    local bound = security.bindCallback(fn, scope._securityCtx)
+    local handle: any
+    local cancel
+    local function release()
+        scope:forget(cancel)
+        bound, handle, scope = nil, nil, nil
     end
     cancel = function()
-        if cancelled then return end
-        cancelled = true
-        removeItem()
-        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
-            pcall((task :: any).cancel, handle)
-        end
+        if not scope then return end
+        local thread = handle
+        release()
+        if thread and thread ~= coroutine.running() and task.cancel then pcall(task.cancel, thread) end
     end
-    self:track("timer", cancel)
-    local boundFn = security.bindCallback(fn, self._securityCtx)
-    handle = task.delay(seconds, function()
-        if cancelled or self._destroyed then
-            return
-        end
-        cancelled = true
-        removeItem()
-        boundFn()
-    end)
+    scope:track("timer", cancel)
+    local function run()
+        if not scope or scope._destroyed then return end
+        local ok, err = pcall(bound)
+        if scope then release() end
+        if not ok then error(err, 0) end
+    end
+    local ok, result
+    if seconds == nil then ok, result = pcall(task.spawn, run)
+    else ok, result = pcall(task.delay, seconds, run) end
+    if not ok then cancel(); error(result, 0) end
+    if scope then handle = result end
     return cancel
 end
 
+function lifecycle:delay(seconds: number, fn: () -> ()): () -> ()
+    return schedule(self, seconds, fn)
+end
+
 function lifecycle:spawn(fn: () -> ()): () -> ()
-    if self._destroyed then
-        return function() end
-    end
-    local cancelled = false
-    local handle: any = nil
-    local cancel: () -> ()
-    local function removeItem()
-        local idx = table.find(self._items, cancel)
-        if idx then
-            local n = #self._items
-            if idx ~= n then
-                self._items[idx] = self._items[n]
-            end
-            self._items[n] = nil
-        end
-    end
-    cancel = function()
-        if cancelled then return end
-        cancelled = true
-        removeItem()
-        if handle ~= nil and task and typeof((task :: any).cancel) == "function" then
-            pcall((task :: any).cancel, handle)
-        end
-    end
-    self:track("timer", cancel)
-    local boundFn = security.bindCallback(fn, self._securityCtx)
-    handle = task.spawn(function()
-        if cancelled or self._destroyed then
-            return
-        end
-        boundFn()
-        if not cancelled then
-            cancelled = true
-            removeItem()
-        end
-    end)
-    return cancel
+    return schedule(self, nil, fn)
 end
 
 function lifecycle:bindToInstance(inst: Instance)
@@ -270,6 +253,7 @@ function lifecycle:clean()
         self._boundConn = nil
         disposeResource(bc)
     end
+    self._securityCtx = nil
     local chList = self._children
     if chList then
         for i = #chList, 1, -1 do
@@ -286,7 +270,7 @@ function lifecycle:clean()
         disposeResource(item)
     end
     if self._tracked then
-        table.clear(self._tracked :: { [any]: string })
+        table.clear(self._tracked)
     end
 end
 

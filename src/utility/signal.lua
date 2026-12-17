@@ -29,24 +29,19 @@ function signal.new(): Signal
     return (self :: any) :: Signal
 end
 
+local function disconnect(conn: any)
+    if not conn.Connected then return end
+    local list = conn.list
+    conn.Connected, conn.callback, conn.list, conn.waiter = false, nil, nil, nil
+    local index = table.find(list, conn)
+    if index then table.remove(list, index) end
+end
+
 function signal:Connect(fn: (...any) -> ()): Connection
-    local listeners = self._listeners
-    local connection: Connection
-    connection = {
-        Connected = true,
-        Disconnect = function(conn)
-            if not conn.Connected then return end
-            conn.Connected = false
-            for i, registered in ipairs(listeners) do
-                if registered == fn then
-                    table.remove(listeners, i)
-                    break
-                end
-            end
-        end,
-    }
-    table.insert(listeners, fn)
-    return connection
+    if not self._active then return { Connected = false, Disconnect = disconnect } end
+    local conn = { Connected = true, Disconnect = disconnect, callback = fn, list = self._listeners }
+    table.insert(self._listeners, conn)
+    return conn
 end
 
 function signal:Once(fn: (...any) -> ()): Connection
@@ -65,8 +60,9 @@ end
 function signal:Fire(...: any)
     if not self:HasListeners() then return end
     local copy = table.clone(self._listeners)
-    for _, fn in ipairs(copy) do
-        local ok, err = pcall(fn, ...)
+    for _, conn in ipairs(copy) do
+        if not conn.Connected then continue end
+        local ok, err = pcall(conn.callback, ...)
         if not ok then
             if not security.isSecureMode(nil, nil) then
                 warn("[Signal Error]: " .. tostring(err))
@@ -76,16 +72,23 @@ function signal:Fire(...: any)
 end
 
 function signal:Wait(): ...any
+    if not self._active then return nil, "destroyed" end
     local thread = coroutine.running()
-    self:Once(function(...)
+    local conn: any = self:Once(function(...)
         task.spawn(thread, ...)
     end)
+    conn.waiter = thread
     return coroutine.yield()
 end
 
 function signal:Destroy()
     self._active = false
-    table.clear(self._listeners)
+    while #self._listeners > 0 do
+        local conn = table.remove(self._listeners)
+        local thread = conn.waiter
+        conn.Connected, conn.callback, conn.list, conn.waiter = false, nil, nil, nil
+        if thread and coroutine.status(thread) == "suspended" then task.spawn(thread, nil, "destroyed") end
+    end
 end
 
 return signal

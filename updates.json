@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Resource cleanup and notification limits",
+          "Description": "Completed tasks, disconnected observers, toast handlers and image watchers release their references. A failed cleanup step no longer stops other windows from closing."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Module and issue report checks",
           "Description": "The loader detects recursive initialization. Diagnostic exports now list the fields actually included and flag partial results."
         },

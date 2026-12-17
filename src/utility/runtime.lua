@@ -530,6 +530,12 @@ function runtime.frameThrottle(
     local argCount = 0
     local activeConn: RBXScriptConnection? = nil
 
+    local function deliver(...: any)
+        table.clear(latestArgs)
+        argCount = 0
+        fn(...)
+    end
+
     local function flush()
         if not scheduled then
             return
@@ -539,7 +545,7 @@ function runtime.frameThrottle(
             pcall(function() activeConn:Disconnect() end)
             activeConn = nil
         end
-        fn(table.unpack(latestArgs, 1, argCount))
+        deliver(table.unpack(latestArgs, 1, argCount))
     end
 
     local function cancel()
@@ -551,6 +557,8 @@ function runtime.frameThrottle(
             return
         end
         scheduled = false
+        table.clear(latestArgs)
+        argCount = 0
         if activeConn then
             pcall(function() activeConn:Disconnect() end)
             activeConn = nil
@@ -562,6 +570,7 @@ function runtime.frameThrottle(
     end
 
     local throttled = function(...: any)
+        if argCount > 0 then table.clear(latestArgs) end
         argCount = select("#", ...)
         for i = 1, argCount do
             latestArgs[i] = select(i, ...)
@@ -570,14 +579,7 @@ function runtime.frameThrottle(
             return
         end
         scheduled = true
-        activeConn = stepSignal:Connect(function()
-            if activeConn then
-                pcall(function() activeConn:Disconnect() end)
-                activeConn = nil
-            end
-            scheduled = false
-            fn(table.unpack(latestArgs, 1, argCount))
-        end)
+        activeConn = stepSignal:Connect(flush)
     end
 
     return throttled, { flush = flush, cancel = cancel }

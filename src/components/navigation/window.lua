@@ -2766,67 +2766,73 @@ function window:Destroy()
     if self._destroyed or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed" then
         return
     end
-    if self._stopGesture then self._stopGesture() end
     self._state = "disposing"
     self._destroyed = true
     self.Unloaded = true
     self._detached = true
+    local failures = {}
+    local function cleanup(stage: string, fn: () -> ())
+        if not pcall(fn) then table.insert(failures, stage) end
+    end
+    if self._stopGesture then cleanup("gesture", self._stopGesture) end
+    for _, command in ipairs(self._commands) do command.callback = nil end
+    table.clear(self._commands)
 
     if self._configManager then
-        pcall(function() self._configManager:Destroy() end)
+        cleanup("configManager", function() self._configManager:Destroy() end)
         self._configManager = nil
     end
-    for _,t in ipairs(self._tabs) do
+    for _,t in ipairs(table.clone(self._tabs)) do
         for _,grp in ipairs(table.clone(t._groups or {})) do
-            if grp.Destroy then grp:Destroy() end
+            if grp.Destroy then cleanup("group", function() grp:Destroy() end) end
         end
     end
     if self._gui then
-        runtime.cancelTweensRecursive(self._gui)
+        cleanup("tweens", function() runtime.cancelTweensRecursive(self._gui) end)
     end
     if self._scope then
-        pcall(function() self._scope:clean() end)
+        cleanup("scope", function() self._scope:clean() end)
     end
     if self._cleanupDrag then
-        pcall(self._cleanupDrag)
+        cleanup("cleanupDrag", self._cleanupDrag)
         self._cleanupDrag = nil
     end
     if self._cleanupResize then
-        pcall(self._cleanupResize)
+        cleanup("cleanupResize", self._cleanupResize)
         self._cleanupResize = nil
     end
     if self._toggleKeyConn then
-        pcall(function() self._toggleKeyConn:Disconnect() end)
+        cleanup("toggleKeyConn", function() self._toggleKeyConn:Disconnect() end)
         self._toggleKeyConn = nil
     end
     if self._vpConn then
-        pcall(function() self._vpConn:Disconnect() end)
+        cleanup("vpConn", function() self._vpConn:Disconnect() end)
         self._vpConn = nil
     end
     if self._camConn then
-        pcall(function() self._camConn:Disconnect() end)
+        cleanup("camConn", function() self._camConn:Disconnect() end)
         self._camConn = nil
     end
     for _, conn in ipairs(self._connections) do
-        pcall(function() conn:Disconnect() end)
+        cleanup("connection", function() conn:Disconnect() end)
     end
     table.clear(self._connections)
 
-    if self._popover then pcall(function() self._popover:Destroy() end) end
-    if self._tooltip then pcall(function() self._tooltip:Destroy() end) end
-    if self._layoutSignal then pcall(function() self._layoutSignal:Destroy() end) end
-    if self._themeBinder then pcall(function() self._themeBinder:destroy() end) end
-    if self._registry then pcall(function() self._registry:destroy() end) end
-    if self._notification then pcall(function() self._notification:Destroy() end) end
+    if self._popover then cleanup("popover", function() self._popover:Destroy() end) end
+    if self._tooltip then cleanup("tooltip", function() self._tooltip:Destroy() end) end
+    if self._layoutSignal then cleanup("layoutSignal", function() self._layoutSignal:Destroy() end) end
+    if self._themeBinder then cleanup("themeBinder", function() self._themeBinder:destroy() end) end
+    if self._registry then cleanup("registry", function() self._registry:destroy() end) end
+    if self._notification then cleanup("notification", function() self._notification:Destroy() end) end
     if self._framework and self._framework._unregisterWindow then
-        pcall(function() self._framework:_unregisterWindow(self) end)
+        cleanup("framework", function() self._framework:_unregisterWindow(self) end)
     end
 
-    security.releaseSlot(self._slotTx)
-    security.unregisterContext(self._gui)
+    cleanup("slot", function() security.releaseSlot(self._slotTx) end)
+    cleanup("context", function() security.unregisterContext(self._gui) end)
 
     if self._gui then
-        pcall(function() self._gui:Destroy() end)
+        cleanup("gui", function() self._gui:Destroy() end)
     end
 
     -- Release internal reference tables to prevent retained cycles
@@ -2840,6 +2846,7 @@ function window:Destroy()
     if self._keybinds then table.clear(self._keybinds) end
 
     self._state = "disposed"
+    return #failures == 0, failures
 end
 
 return window
