@@ -509,6 +509,7 @@ local globalFailures: { { timestamp: number, stage: string, profile: string, rea
 local globalFailureTotal = 0
 
 function security.recordFailure(stage: string, profile: string, reason: string, ctx: SecurityContext?)
+    stage, profile, reason = trustEngine.bounded(stage, 64), trustEngine.bounded(profile, 64), trustEngine.bounded(reason, 512)
     globalFailureTotal += 1
     local entry = {
         timestamp = os.clock(),
@@ -1564,7 +1565,7 @@ local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityRepo
     snap.storagePolicy = storageGuardian.getStatus()
     snap.policyViolations = trustEngine.getViolations()
     snap.unsupportedCapabilities = unsupported
-    snap.limitations = integrityEngine.CLIENT_LIMITATIONS
+    snap.limitations = table.clone(integrityEngine.CLIENT_LIMITATIONS)
 end
 
 -- Deep-cloned read-only diagnostics snapshots

@@ -217,11 +217,11 @@ function handles.state(win,p,family,view,claimed)
                         flag = p.Flag,
                         family = family,
                         mode = p.Mode,
-                        error = tostring(err),
+                        error = if p.Password or p.Sensitive or p.password or p.sensitive then "Sensitive callback failed" else tostring(err),
                         timestamp = os.clock(),
                     })
                 end
-                runtime.warn(tostring(err))
+                runtime.warn("Component callback failed")
             end
         end
         if family=="Button" then state.emit("Clicked",state.source or "User") end
@@ -306,7 +306,7 @@ function handles.attach(item,owner,state)
     win._apiRows[root]=state
     if spec then
         spec.apiOwner=state
-        if p.Persist~=nil and not (p.Password or p.Sensitive) then spec.persist=p.Persist end
+        if p.Persist~=nil and not (spec.sensitive or p.Password or p.Sensitive) then spec.persist=p.Persist end
         p.Persist=spec.persist
         if p.Default==nil then p.Default=copy(spec.default) end
         if spec.min then p.Min=spec.min p.Max=spec.max p.Step=spec.step end
@@ -462,7 +462,7 @@ function handles.attach(item,owner,state)
     local allowed={Title=family~="Divider" and family~="Container" and family~="Nested",
         Description=not layout and family~="Divider", Tooltip=true, Visible=true, Disabled=true,
         LayoutOrder=true, Default=events.Changed, Callback=events.Changed or events.Clicked or family=="ImageViewer",
-        Persist=spec~=nil and not (p.Password or p.Sensitive), Options=options, Min=family=="Slider" or family=="Progress",
+        Persist=spec~=nil and not (spec.sensitive or p.Password or p.Sensitive), Options=options, Min=family=="Slider" or family=="Progress",
         Max=family=="Slider" or family=="Progress", Step=family=="Slider",
         Text=family=="Paragraph" or family=="Progress" or family=="Console", Badge=family=="Paragraph",
         ButtonText=family=="Button", Height=family=="Console", MaxLines=family=="Console",
@@ -2593,6 +2593,11 @@ local instance = require(script.Parent.Parent.Parent.utility.instance)
 local copyValue = require(script.Parent.Parent.Parent.utility.registry).copyValue
 local review = {}
 
+local function sensitive(win, key)
+    local spec = win._registry:getSpec(key)
+    return spec and spec.sensitive
+end
+
 local function describe(value: any, depth: number?): string
     if typeof(value) ~= "table" then return if value == nil then "∅" else tostring(value) end
     if (depth or 0) >= 8 then return "…" end
@@ -2623,7 +2628,9 @@ function review.livePreview(group, p)
     function ui:Get() return current end
     local function update()
         local values = {}
-        for _, flag in ipairs(flags) do values[flag] = win:Get(flag) end
+        for _, flag in ipairs(flags) do
+            if not sensitive(win, flag) then values[flag] = win:Get(flag) end
+        end
         current = if p.Format then tostring(p.Format(values)) else describe(values)
         ui:Display(current)
     end
@@ -2643,6 +2650,7 @@ function review.historyPanel(group, p)
     ui:Clear()
     instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
         for _, flag in ipairs(changed) do
+            if sensitive(group._window, flag) then continue end
             table.insert(items, 1, flag .. " → " .. describe(values[flag]))
         end
         while #items > math.max(1, p.Limit or 8) do table.remove(items) end
@@ -2662,6 +2670,7 @@ function review.diffViewer(group, p)
         table.sort(keys)
         table.clear(changes)
         for _, key in ipairs(keys) do
+            if sensitive(group._window, key) then continue end
             local a, b = describe(before[key]), describe(after[key])
             if a ~= b then
                 table.insert(changes, {Flag = key, Before = copyValue(before[key]), After = copyValue(after[key])})
@@ -2676,6 +2685,7 @@ end
 
 function review.snapshotCompare(group, p)
     local baseline = copyValue(p.Before or group._window:Snapshot())
+    for key in pairs(baseline) do if sensitive(group._window, key) then baseline[key] = nil end end
     local ui = review.diffViewer(group, p)
     function ui:GetType() return "SnapshotCompare" end
     function ui:Capture(reset)
@@ -5585,7 +5595,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     local maxResults = if typeof(p.MaxResults) == "number" then math.max(1, math.floor(p.MaxResults)) else 8
     local cb = p.Callback or p.callback
 
-    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), persist = p.Persist ~= false and p.persist ~= false })
+    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), sensitive = p.Password == true or p.Sensitive == true or p.password == true or p.sensitive == true, persist = p.Persist ~= false and p.persist ~= false })
 
     local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
     instance.list(rowMeta.controlSlot, { Padding = UDim.new(0, 3) })
@@ -6825,6 +6835,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         max = if isNumeric then max else nil,
         step = if isNumeric then step else nil,
         persist = shouldPersist,
+        sensitive = isSensitive,
     })
 
     if settingsSpec ~= nil and settingsSpec ~= false then
@@ -10183,6 +10194,7 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local security = require(utility.security)
+local trust = require(utility.trustEngine)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
@@ -12567,11 +12579,17 @@ function window:_recordDiagnostic(entry: { [string]: any })
     if #self._diagnostics >= 64 then
         table.remove(self._diagnostics, 1)
     end
-    table.insert(self._diagnostics, entry)
+    local spec = entry.flag and self._registry:getSpec(entry.flag)
+    table.insert(self._diagnostics, {
+        flag = if entry.flag then trust.bounded(entry.flag, 96) else nil,
+        family = trust.bounded(entry.family, 64), mode = trust.bounded(entry.mode, 64),
+        timestamp = entry.timestamp or os.clock(),
+        error = if spec and spec.sensitive then "Sensitive callback failed" else trust.bounded(entry.error, 1024),
+    })
 end
 
 function window:GetDiagnostics(): { any }
-    return table.clone(self._diagnostics or {})
+    return registry.copyValue(self._diagnostics or {})
 end
 
 function window:ClearDiagnostics()
@@ -12822,7 +12840,9 @@ function window:GetFlag(flag: string): any return self._registry:get(flag) end
 function window:SetFlag(flag: string, value: any, silent: boolean?): any return self:Set(flag, value, silent) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
-function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
+function window:Snapshot(options: { IncludeSensitive: boolean? }?): { [string]: any }
+    return self._registry:snapshot(false, typeof(options) == "table" and options.IncludeSensitive == true)
+end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
 function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)
@@ -26160,7 +26180,7 @@ function integrityEngine.checkRuntime(getServiceFn: (string) -> any): { ok: bool
     return {
         ok = (#issues == 0),
         issues = issues,
-        limitations = integrityEngine.CLIENT_LIMITATIONS,
+        limitations = table.clone(integrityEngine.CLIENT_LIMITATIONS),
     }
 end
 
@@ -28408,6 +28428,7 @@ export type ControlSpec = {
     options: { string }?,
     unit: string?,
     persist: boolean?,
+    sensitive: boolean?,
     normalize: ((any) -> any)?,
 }
 
@@ -28436,7 +28457,7 @@ export type Registry = {
     setPendingValues: (self: Registry, data: { [string]: any }?) -> (),
     getPendingValues: (self: Registry) -> { [string]: any },
     clearPendingValues: (self: Registry) -> (),
-    snapshot: (self: Registry, persistedOnly: boolean?) -> { [string]: any },
+    snapshot: (self: Registry, persistedOnly: boolean?, includeSensitive: boolean?) -> { [string]: any },
     restore: (self: Registry, data: { [string]: any }, opts: RestoreOptions?) -> (),
     destroy: (self: Registry) -> (),
 }
@@ -28656,6 +28677,7 @@ function registry:register(spec: ControlSpec)
     -- A secondary view subscribes to the owner's spec without replacing it.
     if self._controls[flag] and self._controls[flag].apiOwner then return end
     local normalized: ControlSpec = table.clone(spec)
+    if normalized.sensitive then normalized.persist = false end
     if normalized.persist == nil then
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
     end
@@ -28824,11 +28846,11 @@ function registry:clearPendingValues()
     table.clear(self._pendingValues)
 end
 
-function registry:snapshot(persistedOnly: boolean?): { [string]: any }
+function registry:snapshot(persistedOnly: boolean?, includeSensitive: boolean?): { [string]: any }
     local snap = {}
     for k, v in pairs(self._values) do
         local spec = self._controls[k]
-        if not persistedOnly or (spec and spec.persist ~= false) then
+        if (not spec or not spec.sensitive or includeSensitive == true) and (not persistedOnly or (spec and spec.persist ~= false and not spec.sensitive)) then
             snap[k] = cloneValue(v)
         end
     end
@@ -28888,7 +28910,7 @@ function registry:_notify(changedSet: { [string]: boolean })
                 end
             end
             if #hitFlags > 0 then
-                pcall(sub.fn, vals, hitFlags)
+                if not pcall(sub.fn, vals, hitFlags) then runtime.warn("Subscriber callback failed") end
             end
         end
     end
@@ -29086,6 +29108,7 @@ function registry:computed(deps: { string }, computeFn: (values: { [string]: any
             vals[d] = self:get(d)
         end
         local ok, res = pcall(selfComp._fn, vals)
+        if not ok then runtime.warn("Computed callback failed") end
         if ok and not valuesEqual(selfComp._value, res) then
             local old = selfComp._value
             selfComp._value = res
@@ -29131,6 +29154,7 @@ __modules["src/utility/runtime"] = function(script, require)
 
 local security = require(script.Parent.security)
 
+local trust = require(script.Parent.trustEngine)
 local runtime = {}
 runtime.Security = security
 
@@ -29187,6 +29211,8 @@ end
 -- while critical initialization/fail-closed errors remain intact.
 function runtime.warn(msg: string, contextInst: Instance?)
     if security.isSecureMode(nil, contextInst) then
+        local category = msg:match("^%[SubUI ([%a ]+) Error%]") or msg:match("^([%a]+) callback failed$")
+        trust.recordViolation("runtime", "warning", category or "internal")
         return
     end
     warn(msg)
@@ -30227,6 +30253,7 @@ local globalFailures: { { timestamp: number, stage: string, profile: string, rea
 local globalFailureTotal = 0
 
 function security.recordFailure(stage: string, profile: string, reason: string, ctx: SecurityContext?)
+    stage, profile, reason = trustEngine.bounded(stage, 64), trustEngine.bounded(profile, 64), trustEngine.bounded(reason, 512)
     globalFailureTotal += 1
     local entry = {
         timestamp = os.clock(),
@@ -31282,7 +31309,7 @@ local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityRepo
     snap.storagePolicy = storageGuardian.getStatus()
     snap.policyViolations = trustEngine.getViolations()
     snap.unsupportedCapabilities = unsupported
-    snap.limitations = integrityEngine.CLIENT_LIMITATIONS
+    snap.limitations = table.clone(integrityEngine.CLIENT_LIMITATIONS)
 end
 
 -- Deep-cloned read-only diagnostics snapshots
@@ -31319,7 +31346,7 @@ __modules["src/utility/signal"] = function(script, require)
 -- src/utility/signal.lua
 -- Pure Lua signal implementation
 
-local security = require(script.Parent.security)
+local trust = require(script.Parent.trustEngine)
 
 local signal = {}
 signal.__index = signal
@@ -31379,12 +31406,7 @@ function signal:Fire(...: any)
     local copy = table.clone(self._listeners)
     for _, conn in ipairs(copy) do
         if not conn.Connected then continue end
-        local ok, err = pcall(conn.callback, ...)
-        if not ok then
-            if not security.isSecureMode(nil, nil) then
-                warn("[Signal Error]: " .. tostring(err))
-            end
-        end
+        if not pcall(conn.callback, ...) then trust.recordViolation("callback", "signal_error") end
     end
 end
 
@@ -32372,6 +32394,15 @@ function trustEngine.redact(text: any): string
     return s
 end
 
+function trustEngine.bounded(text: any, limit: number): string
+    local raw = tostring(text or "")
+    if #raw > 4096 then return "[oversized diagnostic]" end
+    local safe = trustEngine.redact(raw)
+    if #safe <= limit then return safe end
+    local cut = utf8.offset(safe, 0, limit + 1) or limit + 1
+    return safe:sub(1, cut - 1)
+end
+
 function trustEngine.recordViolation(domain: string, code: string, detail: string?)
     _totalViolations += 1
     if #_policyViolations >= MAX_VIOLATIONS then
@@ -32379,9 +32410,9 @@ function trustEngine.recordViolation(domain: string, code: string, detail: strin
     end
     table.insert(_policyViolations, {
         timestamp = os.clock(),
-        domain = domain,
-        code = code,
-        detail = trustEngine.redact(detail or ""),
+        domain = trustEngine.bounded(domain, 64),
+        code = trustEngine.bounded(code, 96),
+        detail = trustEngine.bounded(detail, 512),
     })
 end
 
@@ -32469,6 +32500,14 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
     return report
 end
 
+local function scrub(value: any): any
+    if typeof(value) == "string" then return trustEngine.bounded(value, 512) end
+    if typeof(value) ~= "table" then return value end
+    local safe = {}
+    for key, field in pairs(value) do safe[key] = scrub(field) end
+    return safe
+end
+
 function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boolean?, Filename: string? }?): (boolean, any)
     local o = opts or {}
     local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
@@ -32485,7 +32524,7 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
 
     local okEnc, jsonStr = pcall(function()
         local http = runtime.HttpService
-        return if http then http:JSONEncode(payload) else nil
+        return if http then http:JSONEncode(scrub(payload)) else nil
     end)
     local fields = {}
     local partial = not okEnc or typeof(jsonStr) ~= "string"
@@ -32497,10 +32536,9 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
         for key in pairs(payload) do table.insert(fields, key) end
         table.sort(fields)
     end
-    local redacted = trustEngine.redact(jsonStr)
 
     if o.PreviewOnly == true then
-        return true, { json = redacted, fields = fields, partial = partial }
+        return true, { json = jsonStr, fields = fields, partial = partial }
     end
 
     local filename = o.Filename or "subui_issue_bundle.json"
@@ -32509,11 +32547,11 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
         return false, relErr or "invalid_path"
     end
     local adapter = storage.resolve(nil)
-    local okW, wErr = adapter:write(filename, redacted)
+    local okW, wErr = adapter:write(filename, jsonStr)
     if not okW then
         return false, wErr or "write_failed"
     end
-    return true, { json = redacted, path = filename, fields = fields, partial = partial }
+    return true, { json = jsonStr, path = filename, fields = fields, partial = partial }
 end
 
 return uiDiagnostics

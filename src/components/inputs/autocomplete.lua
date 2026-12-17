@@ -21,7 +21,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     local maxResults = if typeof(p.MaxResults) == "number" then math.max(1, math.floor(p.MaxResults)) else 8
     local cb = p.Callback or p.callback
 
-    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), persist = p.Persist ~= false and p.persist ~= false })
+    reg:register({ flag = flag, type = "text", default = tostring(p.Default or p.default or ""), sensitive = p.Password == true or p.Sensitive == true or p.password == true or p.sensitive == true, persist = p.Persist ~= false and p.persist ~= false })
 
     local rowMeta = componentRow.create(win, parentGroup._container, p, { flag = flag, title = title, stacked = true })
     instance.list(rowMeta.controlSlot, { Padding = UDim.new(0, 3) })

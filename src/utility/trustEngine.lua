@@ -25,6 +25,15 @@ function trustEngine.redact(text: any): string
     return s
 end
 
+function trustEngine.bounded(text: any, limit: number): string
+    local raw = tostring(text or "")
+    if #raw > 4096 then return "[oversized diagnostic]" end
+    local safe = trustEngine.redact(raw)
+    if #safe <= limit then return safe end
+    local cut = utf8.offset(safe, 0, limit + 1) or limit + 1
+    return safe:sub(1, cut - 1)
+end
+
 function trustEngine.recordViolation(domain: string, code: string, detail: string?)
     _totalViolations += 1
     if #_policyViolations >= MAX_VIOLATIONS then
@@ -32,9 +41,9 @@ function trustEngine.recordViolation(domain: string, code: string, detail: strin
     end
     table.insert(_policyViolations, {
         timestamp = os.clock(),
-        domain = domain,
-        code = code,
-        detail = trustEngine.redact(detail or ""),
+        domain = trustEngine.bounded(domain, 64),
+        code = trustEngine.bounded(code, 96),
+        detail = trustEngine.bounded(detail, 512),
     })
 end
 

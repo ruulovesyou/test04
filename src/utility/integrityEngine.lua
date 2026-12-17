@@ -65,7 +65,7 @@ function integrityEngine.checkRuntime(getServiceFn: (string) -> any): { ok: bool
     return {
         ok = (#issues == 0),
         issues = issues,
-        limitations = integrityEngine.CLIENT_LIMITATIONS,
+        limitations = table.clone(integrityEngine.CLIENT_LIMITATIONS),
     }
 end
 

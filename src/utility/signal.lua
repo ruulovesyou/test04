@@ -2,7 +2,7 @@
 -- src/utility/signal.lua
 -- Pure Lua signal implementation
 
-local security = if script and script.Parent then require(script.Parent.security) else require("./security")
+local trust = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
 
 local signal = {}
 signal.__index = signal
@@ -62,12 +62,7 @@ function signal:Fire(...: any)
     local copy = table.clone(self._listeners)
     for _, conn in ipairs(copy) do
         if not conn.Connected then continue end
-        local ok, err = pcall(conn.callback, ...)
-        if not ok then
-            if not security.isSecureMode(nil, nil) then
-                warn("[Signal Error]: " .. tostring(err))
-            end
-        end
+        if not pcall(conn.callback, ...) then trust.recordViolation("callback", "signal_error") end
     end
 end
 

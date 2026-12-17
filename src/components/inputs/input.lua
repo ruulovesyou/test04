@@ -70,6 +70,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
         max = if isNumeric then max else nil,
         step = if isNumeric then step else nil,
         persist = shouldPersist,
+        sensitive = isSensitive,
     })
 
     if settingsSpec ~= nil and settingsSpec ~= false then

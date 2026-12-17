@@ -57,6 +57,14 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
     return report
 end
 
+local function scrub(value: any): any
+    if typeof(value) == "string" then return trustEngine.bounded(value, 512) end
+    if typeof(value) ~= "table" then return value end
+    local safe = {}
+    for key, field in pairs(value) do safe[key] = scrub(field) end
+    return safe
+end
+
 function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boolean?, Filename: string? }?): (boolean, any)
     local o = opts or {}
     local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
@@ -73,7 +81,7 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
 
     local okEnc, jsonStr = pcall(function()
         local http = runtime.HttpService
-        return if http then http:JSONEncode(payload) else nil
+        return if http then http:JSONEncode(scrub(payload)) else nil
     end)
     local fields = {}
     local partial = not okEnc or typeof(jsonStr) ~= "string"
@@ -85,10 +93,9 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
         for key in pairs(payload) do table.insert(fields, key) end
         table.sort(fields)
     end
-    local redacted = trustEngine.redact(jsonStr)
 
     if o.PreviewOnly == true then
-        return true, { json = redacted, fields = fields, partial = partial }
+        return true, { json = jsonStr, fields = fields, partial = partial }
     end
 
     local filename = o.Filename or "subui_issue_bundle.json"
@@ -97,11 +104,11 @@ function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boole
         return false, relErr or "invalid_path"
     end
     local adapter = storage.resolve(nil)
-    local okW, wErr = adapter:write(filename, redacted)
+    local okW, wErr = adapter:write(filename, jsonStr)
     if not okW then
         return false, wErr or "write_failed"
     end
-    return true, { json = redacted, path = filename, fields = fields, partial = partial }
+    return true, { json = jsonStr, path = filename, fields = fields, partial = partial }
 end
 
 return uiDiagnostics

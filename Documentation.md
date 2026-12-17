@@ -869,7 +869,7 @@ custom:Destroy()
 | `Set(flag,value,silent?)`, `SetFlag(flag,value,silent?)` | Update the registry. Silent defaults to false. |
 | `Reset(flag)` | Restore the registered default. |
 | `SetControlVisible(flag,visible)`, `SetControlDisabled(flag,disabled)` | Change the registered row. |
-| `Snapshot()`, `Restore(data)` | Capture or restore a map of flags. |
+| `Snapshot()`, `Restore(data)` | Capture or restore a map of flags. Password and sensitive values are omitted by default and excluded from review tools and persistence. Use `Get(flag)` or explicitly call `Snapshot({IncludeSensitive = true})` for private application use. |
 | `On(flag,fn)` | Connect a listener for value, old value and optional metadata. Disconnect the returned connection. |
 | `Subscribe(flags,fn)` | Receive a values map and the changed flags. Returns an unsubscribe function. |
 | `Transaction(fn)` | Stage tx:Set(flag,value) and tx:Reset(flag). Use only the transaction object for writes inside this non-yielding function. Returns success and optional error. |
@@ -1004,7 +1004,7 @@ There is no guarantee that a client UI is undetectable. This library does not gr
 
 SubUI uses a unified always-on `"Protected"` UI security layer (isolated mount, randomized DOM names, weak-table role registry, zero `SubUI*` attributes, and Studio-only `PlayerGui` fallback). Configure asset policy with `SubUI:SetZeroAsset(boolean?)` or window props `ZeroAsset`, `AllowRobloxAssets`, `SingletonKey`, and `ReexecutionPolicy`.
 
-`SubUI:GetSecurityDiagnostics(window?)`, `Window:GetSecurityDiagnostics()`, `:AuditAssets()`, `:GetResourceCounts()`, `:CollectUIDiagnostics(options?)` and `:ExportIssueBundle(options?)` support troubleshooting. Review diagnostic output before sharing. The layout inspector reports up to 64 locally visible, zero-size GUI descendants in the main frame, excluding scrolling frames and intentional overlays. Check clipping, overlaps, scroll bounds and detached windows in a client. Issue exports include a `fields` list. If JSON encoding fails, `partial = true` indicates that only the version and two counts were exported.
+`SubUI:GetSecurityDiagnostics(window?)`, `Window:GetSecurityDiagnostics()`, `:AuditAssets()`, `:GetResourceCounts()`, `:CollectUIDiagnostics(options?)` and `:ExportIssueBundle(options?)` support troubleshooting. Host capability probes report availability only. A client cannot establish the authenticity of its own host. Callback diagnostics stay local. Review diagnostic output before sharing. The layout inspector reports up to 64 locally visible, zero-size GUI descendants in the main frame, excluding scrolling frames and intentional overlays. Check clipping, overlaps, scroll bounds and detached windows in a client. Issue exports include a `fields` list. If JSON encoding fails, `partial = true` indicates that only the version and two counts were exported.
 
 ```luau
 local counts = Window:GetResourceCounts()

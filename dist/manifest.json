@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "8daec67b1607d2cb8c9ec39bc3b931b0c3318d422e7383f2089b8af2f68cc56e",
+  "showcaseSha256": "688e6322eac21f550fc04a91705e1efb414e550e4322550b1c7d224a78c1d087",
   "version": "20.3",
-  "bundleSha256": "9bc17ce0eb4cbfe2ab674844348ae390e0af8e5162e6415ec86c8675b2647889",
+  "bundleSha256": "1a660f768b94146cb9b81d22cce56020eac58f60e84baf0a49c896cbf852a970",
   "modules": [
     {
       "id": "src/api/factory",
@@ -14,7 +14,7 @@
     },
     {
       "id": "src/api/handle",
-      "sha256": "15c081b707e7e7993f619a3c97320f73bffc7901dca68df519d82a06ae873a51",
+      "sha256": "29f671a2bccecda57999fd8636184b02d29e78fb1f0c18ea2262e79064f5ba6e",
       "requires": [
         "src/api/schemas",
         "src/utility/icons",
@@ -82,7 +82,7 @@
     },
     {
       "id": "src/components/display/reviewTools",
-      "sha256": "bf21c6cfd21622e60bad305cb5b0019baec785f37aaf2814630d9b3194dfac42",
+      "sha256": "afe6f1c41db263acf289de4a3dcc91d63ca225666ed859d7cf1e7c0f5a91ac4b",
       "requires": [
         "src/utility/instance",
         "src/utility/registry"
@@ -129,7 +129,7 @@
     },
     {
       "id": "src/components/inputs/autocomplete",
-      "sha256": "f5b0feb7d10ffa587d5d6c629a48794d99c15687a5e87b08836bb46de93b64ed",
+      "sha256": "65cb2f9eaa690483295e1788f7a32414a7b5564bd81e729c21322bfab52c3938",
       "requires": [
         "src/utility/componentRow",
         "src/utility/instance",
@@ -152,7 +152,7 @@
     },
     {
       "id": "src/components/inputs/input",
-      "sha256": "cda07e7244b7cddf9ffbf036798267661e4c96e4ecfe20bc3d4b1ab029003d0b",
+      "sha256": "e3f78da5bcfa0818bf7ba8907fb01fb3f0e2362ec9a40507386756f44369ed51",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -264,7 +264,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "6bd296fa9d8ddf6adb11faa3f909f71622505c0698462b30d928b0965d4171e8",
+      "sha256": "98501fb2b50439dd735e3f9d416ceb085ab4a79664affbfc8080c4e96520cd60",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -291,6 +291,7 @@
         "src/utility/signal",
         "src/utility/style",
         "src/utility/themeBinder",
+        "src/utility/trustEngine",
         "src/utility/uiDiagnostics"
       ]
     },
@@ -641,7 +642,7 @@
     },
     {
       "id": "src/utility/integrityEngine",
-      "sha256": "6b947f5bac8514f202eec0dff6d9f58a579779dc36ae315703d7b78fdcce3d86",
+      "sha256": "96143fde62f8d2ed51418303df082dd76b36e7c473ce1c268efc0f5779bb7075",
       "requires": [
         "src/utility/trustEngine"
       ]
@@ -693,7 +694,7 @@
     },
     {
       "id": "src/utility/registry",
-      "sha256": "e54e9e3e3fc16b2282fca95591e64d4026e1099b2e80a5de6445e37a72ebfd29",
+      "sha256": "61283d10cc770411cfb9846ed79c0916a27e89cac75ee5343c8d6a4e4226f8ef",
       "requires": [
         "src/utility/runtime",
         "src/utility/signal"
@@ -701,14 +702,15 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "d5dde54e0f7e4e8f48011b030f29b31c228eec6391192ea9465f3dedb6ddfe69",
+      "sha256": "e070b8f953ca3111eccbc65c0704b5813a95922c5fd03a475538fa7153363ac6",
       "requires": [
-        "src/utility/security"
+        "src/utility/security",
+        "src/utility/trustEngine"
       ]
     },
     {
       "id": "src/utility/security",
-      "sha256": "31d9ad71390e7db91d47a6b989d1653c6350faadeb1578c1f42916a9ee914872",
+      "sha256": "810b636e492a830dfb36580dd9cc3030911cead2642f44bd45ef37d84e081387",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",
@@ -718,9 +720,9 @@
     },
     {
       "id": "src/utility/signal",
-      "sha256": "9a05304130adc56ea9a6ae5b89e8f316ccf2b0bcee2cc2d18e207b5116aada84",
+      "sha256": "6f202931a5d21d03a254bf73de3df083976611a1a1a12fc8295f4d3fbad894b4",
       "requires": [
-        "src/utility/security"
+        "src/utility/trustEngine"
       ]
     },
     {
@@ -759,12 +761,12 @@
     },
     {
       "id": "src/utility/trustEngine",
-      "sha256": "898cc87a126ca292b7aa80c2c663e7a5b87ed39bdd6790c80c2e67f16e1ae35a",
+      "sha256": "8233080def5a3b29d13765963e31b68362157837bba46817e7606f2f89fb020e",
       "requires": []
     },
     {
       "id": "src/utility/uiDiagnostics",
-      "sha256": "b64bebf5320791ba64d60294ff8ff78894a57385b37f14abab0b99d81225f571",
+      "sha256": "dfc54cd5e13235f3a80df9530df67cac1646d9ef078532de77d632c82e0dd00e",
       "requires": [
         "src/utility/runtime",
         "src/utility/storage",

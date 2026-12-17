@@ -18,6 +18,7 @@ export type ControlSpec = {
     options: { string }?,
     unit: string?,
     persist: boolean?,
+    sensitive: boolean?,
     normalize: ((any) -> any)?,
 }
 
@@ -46,7 +47,7 @@ export type Registry = {
     setPendingValues: (self: Registry, data: { [string]: any }?) -> (),
     getPendingValues: (self: Registry) -> { [string]: any },
     clearPendingValues: (self: Registry) -> (),
-    snapshot: (self: Registry, persistedOnly: boolean?) -> { [string]: any },
+    snapshot: (self: Registry, persistedOnly: boolean?, includeSensitive: boolean?) -> { [string]: any },
     restore: (self: Registry, data: { [string]: any }, opts: RestoreOptions?) -> (),
     destroy: (self: Registry) -> (),
 }
@@ -266,6 +267,7 @@ function registry:register(spec: ControlSpec)
     -- A secondary view subscribes to the owner's spec without replacing it.
     if self._controls[flag] and self._controls[flag].apiOwner then return end
     local normalized: ControlSpec = table.clone(spec)
+    if normalized.sensitive then normalized.persist = false end
     if normalized.persist == nil then
         normalized.persist = (normalized.type ~= "progress" and normalized.type ~= "status")
     end
@@ -434,11 +436,11 @@ function registry:clearPendingValues()
     table.clear(self._pendingValues)
 end
 
-function registry:snapshot(persistedOnly: boolean?): { [string]: any }
+function registry:snapshot(persistedOnly: boolean?, includeSensitive: boolean?): { [string]: any }
     local snap = {}
     for k, v in pairs(self._values) do
         local spec = self._controls[k]
-        if not persistedOnly or (spec and spec.persist ~= false) then
+        if (not spec or not spec.sensitive or includeSensitive == true) and (not persistedOnly or (spec and spec.persist ~= false and not spec.sensitive)) then
             snap[k] = cloneValue(v)
         end
     end
@@ -498,7 +500,7 @@ function registry:_notify(changedSet: { [string]: boolean })
                 end
             end
             if #hitFlags > 0 then
-                pcall(sub.fn, vals, hitFlags)
+                if not pcall(sub.fn, vals, hitFlags) then runtime.warn("Subscriber callback failed") end
             end
         end
     end
@@ -696,6 +698,7 @@ function registry:computed(deps: { string }, computeFn: (values: { [string]: any
             vals[d] = self:get(d)
         end
         local ok, res = pcall(selfComp._fn, vals)
+        if not ok then runtime.warn("Computed callback failed") end
         if ok and not valuesEqual(selfComp._value, res) then
             local old = selfComp._value
             selfComp._value = res

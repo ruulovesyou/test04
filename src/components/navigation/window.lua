@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local security = require(utility.security)
+local trust = require(utility.trustEngine)
 local themeBinder = require(utility.themeBinder)
 local registry = require(utility.registry)
 local drag = require(utility.drag)
@@ -2390,11 +2391,17 @@ function window:_recordDiagnostic(entry: { [string]: any })
     if #self._diagnostics >= 64 then
         table.remove(self._diagnostics, 1)
     end
-    table.insert(self._diagnostics, entry)
+    local spec = entry.flag and self._registry:getSpec(entry.flag)
+    table.insert(self._diagnostics, {
+        flag = if entry.flag then trust.bounded(entry.flag, 96) else nil,
+        family = trust.bounded(entry.family, 64), mode = trust.bounded(entry.mode, 64),
+        timestamp = entry.timestamp or os.clock(),
+        error = if spec and spec.sensitive then "Sensitive callback failed" else trust.bounded(entry.error, 1024),
+    })
 end
 
 function window:GetDiagnostics(): { any }
-    return table.clone(self._diagnostics or {})
+    return registry.copyValue(self._diagnostics or {})
 end
 
 function window:ClearDiagnostics()
@@ -2645,7 +2652,9 @@ function window:GetFlag(flag: string): any return self._registry:get(flag) end
 function window:SetFlag(flag: string, value: any, silent: boolean?): any return self:Set(flag, value, silent) end
 function window:On(flag: string, callback: (val: any, old: any) -> ()): any return self._registry:on(flag, callback) end
 function window:Reset(flag: string): any return self._registry:reset(flag) end
-function window:Snapshot(): { [string]: any } return self._registry:snapshot() end
+function window:Snapshot(options: { IncludeSensitive: boolean? }?): { [string]: any }
+    return self._registry:snapshot(false, typeof(options) == "table" and options.IncludeSensitive == true)
+end
 function window:Restore(data: { [string]: any }) self._registry:restore(data) end
 
 function window:Transaction(fn: (tx: any) -> ()): (boolean, string?)

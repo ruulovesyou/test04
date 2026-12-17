@@ -4,6 +4,7 @@
 
 local security = if script and script.Parent then require(script.Parent.security) else require("./security")
 
+local trust = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
 local runtime = {}
 runtime.Security = security
 
@@ -60,6 +61,8 @@ end
 -- while critical initialization/fail-closed errors remain intact.
 function runtime.warn(msg: string, contextInst: Instance?)
     if security.isSecureMode(nil, contextInst) then
+        local category = msg:match("^%[SubUI ([%a ]+) Error%]") or msg:match("^([%a]+) callback failed$")
+        trust.recordViolation("runtime", "warning", category or "internal")
         return
     end
     warn(msg)

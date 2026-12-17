@@ -4,6 +4,11 @@ local instance = require(script.Parent.Parent.Parent.utility.instance)
 local copyValue = require(script.Parent.Parent.Parent.utility.registry).copyValue
 local review = {}
 
+local function sensitive(win, key)
+    local spec = win._registry:getSpec(key)
+    return spec and spec.sensitive
+end
+
 local function describe(value: any, depth: number?): string
     if typeof(value) ~= "table" then return if value == nil then "∅" else tostring(value) end
     if (depth or 0) >= 8 then return "…" end
@@ -34,7 +39,9 @@ function review.livePreview(group, p)
     function ui:Get() return current end
     local function update()
         local values = {}
-        for _, flag in ipairs(flags) do values[flag] = win:Get(flag) end
+        for _, flag in ipairs(flags) do
+            if not sensitive(win, flag) then values[flag] = win:Get(flag) end
+        end
         current = if p.Format then tostring(p.Format(values)) else describe(values)
         ui:Display(current)
     end
@@ -54,6 +61,7 @@ function review.historyPanel(group, p)
     ui:Clear()
     instance.own(ui._row, group._window:Subscribe(p.Flags or {}, function(values, changed)
         for _, flag in ipairs(changed) do
+            if sensitive(group._window, flag) then continue end
             table.insert(items, 1, flag .. " → " .. describe(values[flag]))
         end
         while #items > math.max(1, p.Limit or 8) do table.remove(items) end
@@ -73,6 +81,7 @@ function review.diffViewer(group, p)
         table.sort(keys)
         table.clear(changes)
         for _, key in ipairs(keys) do
+            if sensitive(group._window, key) then continue end
             local a, b = describe(before[key]), describe(after[key])
             if a ~= b then
                 table.insert(changes, {Flag = key, Before = copyValue(before[key]), After = copyValue(after[key])})
@@ -87,6 +96,7 @@ end
 
 function review.snapshotCompare(group, p)
     local baseline = copyValue(p.Before or group._window:Snapshot())
+    for key in pairs(baseline) do if sensitive(group._window, key) then baseline[key] = nil end end
     local ui = review.diffViewer(group, p)
     function ui:GetType() return "SnapshotCompare" end
     function ui:Capture(reset)

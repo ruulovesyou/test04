@@ -39,11 +39,11 @@ function handles.state(win,p,family,view,claimed)
                         flag = p.Flag,
                         family = family,
                         mode = p.Mode,
-                        error = tostring(err),
+                        error = if p.Password or p.Sensitive or p.password or p.sensitive then "Sensitive callback failed" else tostring(err),
                         timestamp = os.clock(),
                     })
                 end
-                runtime.warn(tostring(err))
+                runtime.warn("Component callback failed")
             end
         end
         if family=="Button" then state.emit("Clicked",state.source or "User") end
@@ -128,7 +128,7 @@ function handles.attach(item,owner,state)
     win._apiRows[root]=state
     if spec then
         spec.apiOwner=state
-        if p.Persist~=nil and not (p.Password or p.Sensitive) then spec.persist=p.Persist end
+        if p.Persist~=nil and not (spec.sensitive or p.Password or p.Sensitive) then spec.persist=p.Persist end
         p.Persist=spec.persist
         if p.Default==nil then p.Default=copy(spec.default) end
         if spec.min then p.Min=spec.min p.Max=spec.max p.Step=spec.step end
@@ -284,7 +284,7 @@ function handles.attach(item,owner,state)
     local allowed={Title=family~="Divider" and family~="Container" and family~="Nested",
         Description=not layout and family~="Divider", Tooltip=true, Visible=true, Disabled=true,
         LayoutOrder=true, Default=events.Changed, Callback=events.Changed or events.Clicked or family=="ImageViewer",
-        Persist=spec~=nil and not (p.Password or p.Sensitive), Options=options, Min=family=="Slider" or family=="Progress",
+        Persist=spec~=nil and not (spec.sensitive or p.Password or p.Sensitive), Options=options, Min=family=="Slider" or family=="Progress",
         Max=family=="Slider" or family=="Progress", Step=family=="Slider",
         Text=family=="Paragraph" or family=="Progress" or family=="Console", Badge=family=="Paragraph",
         ButtonText=family=="Button", Height=family=="Console", MaxLines=family=="Console",

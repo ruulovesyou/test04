@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Sensitive input privacy",
+          "Description": "Default snapshots and review views exclude private inputs. Issue reports redact fields before encoding, and local error histories have bounded sizes."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Transactional state and unit conversion",
           "Description": "Failed transactions leave registered values unchanged. Listeners receive separate snapshots and group resets report failures. Numeric inputs reject overflowing unit conversions."
         },
