@@ -141,6 +141,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Resize Curve Fallback",
+          "Description": "The resize grip keeps a visible curve glyph when a client exposes Path2D without rendering its native stroke."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Stable Window Scaling and Resize Controls",
           "Description": "Fixed UI scale slider feedback by holding drag bounds constant, preserved window screen anchoring and Auto Scale mode transitions, restored adaptive scale after Mobile Mode is disabled, disabled all desktop resize hitboxes on mobile, and added axis-specific edge resizing with a viewport-aligned external corner grip."
         },

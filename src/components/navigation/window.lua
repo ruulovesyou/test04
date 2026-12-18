@@ -815,6 +815,20 @@ function window.new(framework: any, props: { [string]: any }?)
                 Color3 = tb:get("muted"), Thickness = 1.5, Visible = true,
                 Closed = false, ZIndex = 102, Parent = group,
             })
+            instance.create("TextLabel", {
+                Name = "ResizeCurveGlyph",
+                Text = "◜",
+                Font = Enum.Font.Gotham,
+                TextSize = 12,
+                TextColor3 = tb:get("muted"),
+                TextTransparency = 0,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(14, 14),
+                Position = UDim2.fromOffset(7, 7),
+                Rotation = 180,
+                ZIndex = 103,
+                Parent = group,
+            })
             local function cap()
                 local dot = instance.create("Frame", {
                     AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(1.5 / 28, 1.5 / 28),
