@@ -412,4 +412,23 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
     end)
 end
 
+local activations = setmetatable({}, {__mode="k"})
+
+function instance.connectClick(button, callback)
+    activations[button] = callback
+    instance.own(button, function() activations[button] = nil end)
+    return button.MouseButton1Click:Connect(callback)
+end
+
+function instance.hasActivation(button)
+    return activations[button] ~= nil
+end
+
+function instance.activate(button)
+    local callback = activations[button]
+    if not callback then return false end
+    callback()
+    return true
+end
+
 return instance

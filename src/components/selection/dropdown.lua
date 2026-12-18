@@ -290,7 +290,7 @@ function dropdown.openSingleMenu(
                             paintRows()
                         end
                     end)
-                    optBtn.MouseButton1Click:Connect(function()
+                    instance.connectClick(optBtn, function()
                         onSelect(opt)
                         if resolved.close ~= "manual" then
                             if nested then
@@ -631,7 +631,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(clearBtn, function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             if isMulti then
                 registry:set(flag, {})
@@ -770,7 +770,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     Parent = bulkBar,
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
-                selAllBtn.MouseButton1Click:Connect(function()
+                instance.connectClick(selAllBtn, function()
                     if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
                     for _, option in ipairs(self._options) do
@@ -795,7 +795,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     Parent = bulkBar,
                 })
                 tb:bind(clrAllBtn, "TextColor3", "muted")
-                clrAllBtn.MouseButton1Click:Connect(function()
+                instance.connectClick(clrAllBtn, function()
                     if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     registry:set(flag, {})
                     if self._isPriority and rerender then rerender() else syncRows() end
@@ -893,7 +893,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                 syncRows()
                             end
                         end)
-                        optBtn.MouseButton1Click:Connect(function()
+                        instance.connectClick(optBtn, function()
                             if self._isPriority and suppressClick then
                                 suppressClick = false
                                 return
@@ -1152,7 +1152,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     end
 
     self._open=openPopover
-    if props.InlinePriority then openPopover() else trigger.MouseButton1Click:Connect(openPopover) end
+    if props.InlinePriority then openPopover() else instance.connectClick(trigger, openPopover) end
 
     instance.own(row, registry:on(flag, function(val, old, meta)
         paintTrigger()

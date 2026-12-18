@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "c7fe31a04a6e9b8801badafc066771ccc38a74f1d958e43b40bbd3dcaeea07e2",
+  "showcaseSha256": "cfc3e94b84425b430be30d67a4c9cb73231a21ca811dc5086268e447b27ac37d",
   "version": "20.3",
-  "bundleSha256": "e170fdc73bd071dc0d09b080d747ef25c62e9b9e3c8c2c86aed74f98d5074b7f",
+  "bundleSha256": "f270f51edd26fa3d4d9e5bca06d2091ccf8bd09c9dc864d967f4cf26bca6bf21",
   "modules": [
     {
       "id": "src/api/factory",
@@ -32,7 +32,7 @@
     },
     {
       "id": "src/components/actions/button",
-      "sha256": "42d2ca9aab02f3c6beb8cb95c11d119f56709035419ca3c2c902dbed56e90d1c",
+      "sha256": "a696e2406558bb6c7635448aa584e0c5a2e44607a5329c38abca6cd749767e65",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -103,7 +103,7 @@
     },
     {
       "id": "src/components/feedback/popover",
-      "sha256": "18fd8643f19783c0a1e7fc32170e2c9cc57b1ffc7fbf2f9a4a44d56c33e577ca",
+      "sha256": "9c540aac1fbc2838fd1b3bd11315930738e14b4fc6621cf659543b4ccd153439",
       "requires": [
         "src/components/settings/settingsModal",
         "src/components/settings/updatesModal",
@@ -266,7 +266,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "bc68138ff86aeb523209c718e284f88e80910c39d92535b661b3d03400f9b9eb",
+      "sha256": "84311121a0f368278c9afccfade0bd042cb2233ca07b6cb4709120f83fa8a6a7",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -324,7 +324,7 @@
     },
     {
       "id": "src/components/selection/checkbox",
-      "sha256": "5a9dd3c839618b1fa29a1d43c0669bc78b657dc4db32e610555937fb0a7b2b58",
+      "sha256": "3756857eef22bdd7d2f9a0f01b94b034c3643adb0a9478d94cea49e4bc4e87fa",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -336,7 +336,7 @@
     },
     {
       "id": "src/components/selection/checkboxGroup",
-      "sha256": "1c237cbf55e1926b46e2aa6ed5b5672a67580072562f3e4b6ef950ddf580b989",
+      "sha256": "09e72fedc97e892ea9aa3991981118a1f19053846d4328d35e465d6220bd0c62",
       "requires": [
         "src/utility/componentRow",
         "src/utility/instance",
@@ -346,7 +346,7 @@
     },
     {
       "id": "src/components/selection/dropdown",
-      "sha256": "30bde027da4225dee9387ddcd9d87721e957b8106aa35704e96345a3cab4af1e",
+      "sha256": "169f5213ee111ad88706711b1a4d2e7a14994352fb889d5c3eedbe99043365bf",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -359,7 +359,7 @@
     },
     {
       "id": "src/components/selection/radioGroup",
-      "sha256": "1c1690e48484c104adaac5543a884dc21649a2822cbca9c1db905ba4e8cd95e6",
+      "sha256": "6945cb2ffe2e6479945a9daa3715a89b7958d2260e9d7f02819f3c42120963fe",
       "requires": [
         "src/utility/componentRow",
         "src/utility/instance",
@@ -369,7 +369,7 @@
     },
     {
       "id": "src/components/selection/segmented",
-      "sha256": "2d25315e01fdc63839dac179f6b2ff03ceab797dc9cb254d85d3b9a54103a249",
+      "sha256": "9bf3de016be87abd3d436350e867e162aa0d840791700afb8a0a8f8026c66011",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -381,7 +381,7 @@
     },
     {
       "id": "src/components/selection/toggle",
-      "sha256": "ef5bf078e4acc9585a6e485e20522263990303f8d314565f95ae64e7250762ac",
+      "sha256": "6c2ff2754c2f5d6a8877127a3c4befdf7a2c9e508b231065af9bea110033c409",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -542,7 +542,7 @@
     },
     {
       "id": "src/utility/componentDescriptor",
-      "sha256": "f1244f8984091264aeb38306a04653b8e65679e2522cd5b2d3dd1bf0b2c1f137",
+      "sha256": "42824312bbbffcf7758f424f8d3871320e6b2b80cc5447a8cb39ee0a9a543200",
       "requires": [
         "src/utility/instance"
       ]
@@ -585,7 +585,7 @@
     },
     {
       "id": "src/utility/focusNavigator",
-      "sha256": "633aab91ae74130f6b41d59b03c9228c37d07a6cab99a71ceab69945532903d5",
+      "sha256": "acb0146c962c84eb78e13819e0aa6f54d3ea1cd54dddf80c023b574715d81a7f",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime",
@@ -637,7 +637,7 @@
     },
     {
       "id": "src/utility/instance",
-      "sha256": "7a97805f47d52f22f849233c498478f0a0351e7790b449ba7fce819444bdd8d9",
+      "sha256": "5c372d75685c10709557b015f6992cc7b312dd0251f16c94c1e50587bc3fc7bb",
       "requires": [
         "src/utility/security"
       ]

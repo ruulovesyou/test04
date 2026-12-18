@@ -1102,7 +1102,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
     end
     self._click=function() click(true) end
-    btn.MouseButton1Click:Connect(function() click(false) end)
+    instance.connectClick(btn, function() click(false) end)
 
     instance.own(rowMeta.row, tb:onChange(function()
         paintButton(false)
@@ -1124,7 +1124,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(splitBtn, "BackgroundColor3", "row")
         tb:bind(splitBtn, "TextColor3", "muted")
         btn.Size = UDim2.new(1, -26, 0, 28)
-        splitBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(splitBtn, function()
             if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end
             local menuItems = {}
             for _, act in ipairs(secondaryActions) do
@@ -3598,10 +3598,10 @@ function popover.new(window: any)
         pcall(function() object.InputSink = Enum.InputSink.All end)
     end
 
-    cancelBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(cancelBtn, function()
         self:_closeDialog()
     end)
-    confirmBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(confirmBtn, function()
         local fn = self._confirmFn
         self:_closeDialog()
         if fn then
@@ -3694,6 +3694,7 @@ function popover:_refreshDimmer()
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
     self:_syncInput(anyActive, searchOnly)
+    if self._window._keyboardNavigation then self._window._focusNavigator:SyncOverlays(self) end
 
     if minTrans ~= nil and anyActive then
         self._dimmer.Visible = true
@@ -4260,7 +4261,7 @@ function popover:Open(
         token = 0,
     }
 
-    popClose.MouseButton1Click:Connect(function()
+    instance.connectClick(popClose, function()
         if isNested then
             self:CloseTop()
         else
@@ -4517,7 +4518,7 @@ function popover:OpenContextMenu(
                     if isElementMenu then paintMenuFocus() end
                 end
             end)
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 invokeItem(item)
             end)
         end
@@ -4986,16 +4987,16 @@ function popover:CreateModal(options: { [string]: any })
         if not ok and not modalState._closed then modalState:SetError("Confirmation failed") end
     end
 
-    cancelBtnModal.MouseButton1Click:Connect(function()
+    instance.connectClick(cancelBtnModal, function()
         modalState:Close(true)
     end)
-    closeBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(closeBtn, function()
         modalState:Close(true)
     end)
     mask.MouseButton1Click:Connect(function()
         modalState:Close(true)
     end)
-    confirmBtnModal.MouseButton1Click:Connect(submitModal)
+    instance.connectClick(confirmBtnModal, submitModal)
     if inputBox then
         inputBox.FocusLost:Connect(function(enterPressed)
             if enterPressed and not modalState._closed then
@@ -5220,13 +5221,13 @@ function popover:ConfirmTextOnly(
     bindModalLifecycle(self, modalState, cardScale, themeConn, nil, onCancel,
         runtime.Presets.Modal, motionEngine.MODAL_DURATION, nil, nil)
 
-    cancelBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(cancelBtn, function()
         modalState:Close(true)
     end)
     mask.MouseButton1Click:Connect(function()
         modalState:Close(true)
     end)
-    resetBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(resetBtn, function()
         if modalState._closed then return end
         modalState:Close(false)
         if onConfirm then
@@ -11909,7 +11910,8 @@ function window.new(framework: any, props: { [string]: any }?)
                     return
                 end
             end
-            if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
+            -- Popover owns Escape, including the top level of a nested stack.
+            if self._keyboardNavigation and input.KeyCode ~= Enum.KeyCode.Escape and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
                 for _, kb in ipairs(table.clone(self._keybinds)) do
@@ -12157,6 +12159,9 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     }
     table.insert(self._controlEntries, entry)
     instance.own(row, function()
+        local nav = self._focusNavigator
+        local current = nav and nav:GetFocused()
+        if current and (current == row or current:IsDescendantOf(row)) then nav:SetFocus(nil) end
         local recent = table.find(self._recentSearches, entry)
         if recent then table.remove(self._recentSearches, recent) end
         local idx = table.find(self._controlEntries, entry)
@@ -12274,7 +12279,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             entry._syncStar = function()
                 syncFav(self._pins[flag] == true)
             end
-            rMeta.favBtn.MouseButton1Click:Connect(function()
+            entry.toggleFavorite = function()
                 if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
                 if self._pins[flag] then
                     self._pins[flag] = nil
@@ -12284,7 +12289,8 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 syncFav(self._pins[flag] == true)
                 if self._configManager then self._configManager:MarkDirty() end
                 if self._favActive then self:_renderFavorites() end
-            end)
+            end
+            rMeta.favBtn.MouseButton1Click:Connect(entry.toggleFavorite)
         end
 
         -- Preserve explicitly configured context menu functionality (default ellipsis removed)
@@ -13275,6 +13281,25 @@ function window:EnableKeyboardNavigation()
     if not self._keyboardNavigation then
         self._keyboardNavigation = true
         for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
+        nav._onSwitchTab = function(delta)
+            for index, t in ipairs(self._tabs) do
+                if t._selected then
+                    local target = self._tabs[(index - 1 + delta) % #self._tabs + 1]
+                    target:Select()
+                    nav:SetFocus(target._navBtn)
+                    return
+                end
+            end
+        end
+        nav._onToggleFavorite = function(target)
+            for _, entry in ipairs(self._controlEntries) do
+                if entry.toggleFavorite and target:IsDescendantOf(entry.row) then entry.toggleFavorite(); return end
+            end
+        end
+        nav._onOpenSearch = function()
+            if self._popover:CanInteract(self._searchBox) then self._searchBox:CaptureFocus() end
+        end
+        nav:SyncOverlays(self._popover)
     end
     return nav
 end
@@ -14585,7 +14610,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-    box.MouseButton1Click:Connect(function()
+    instance.connectClick(box, function()
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         registry:set(flag, not registry:get(flag))
     end)
@@ -14714,7 +14739,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
             end
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
                 local cur = normalizeList(reg:get(flag), validSet)
                 local idx = table.find(cur, opt.Id)
@@ -15060,7 +15085,7 @@ function dropdown.openSingleMenu(
                             paintRows()
                         end
                     end)
-                    optBtn.MouseButton1Click:Connect(function()
+                    instance.connectClick(optBtn, function()
                         onSelect(opt)
                         if resolved.close ~= "manual" then
                             if nested then
@@ -15401,7 +15426,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(clearBtn, function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             if isMulti then
                 registry:set(flag, {})
@@ -15540,7 +15565,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     Parent = bulkBar,
                 })
                 tb:bind(selAllBtn, "TextColor3", "muted")
-                selAllBtn.MouseButton1Click:Connect(function()
+                instance.connectClick(selAllBtn, function()
                     if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
                     for _, option in ipairs(self._options) do
@@ -15565,7 +15590,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     Parent = bulkBar,
                 })
                 tb:bind(clrAllBtn, "TextColor3", "muted")
-                clrAllBtn.MouseButton1Click:Connect(function()
+                instance.connectClick(clrAllBtn, function()
                     if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     registry:set(flag, {})
                     if self._isPriority and rerender then rerender() else syncRows() end
@@ -15663,7 +15688,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                 syncRows()
                             end
                         end)
-                        optBtn.MouseButton1Click:Connect(function()
+                        instance.connectClick(optBtn, function()
                             if self._isPriority and suppressClick then
                                 suppressClick = false
                                 return
@@ -15922,7 +15947,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
     end
 
     self._open=openPopover
-    if props.InlinePriority then openPopover() else trigger.MouseButton1Click:Connect(openPopover) end
+    if props.InlinePriority then openPopover() else instance.connectClick(trigger, openPopover) end
 
     instance.own(row, registry:on(flag, function(val, old, meta)
         paintTrigger()
@@ -16079,7 +16104,7 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
             }) :: TextButton
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
                 local cur = reg:get(flag)
                 if cur == opt.Id and allowNone then
@@ -16240,7 +16265,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
                 Parent = btnRow,
             }) :: TextButton
             optionBtns[i] = btn
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
                 registry:set(flag, opt)
             end)
@@ -16410,7 +16435,7 @@ function segmented.newNested(parentGroup: any, props: { [string]: any }?)
         instance.list(subPage, { Padding = UDim.new(0, 6) })
         pages[tName] = subPage
 
-        btn.MouseButton1Click:Connect(function()
+        instance.connectClick(btn, function()
             selectSubTab(tName, true)
         end)
     end
@@ -16729,7 +16754,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-    switchHit.MouseButton1Click:Connect(function()
+    instance.connectClick(switchHit, function()
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
             return
         end
@@ -19941,9 +19966,6 @@ function componentDescriptor.mountWithBoundary(
             end
             view = result
             scope:track("instance", result.root)
-            if ctx.focusNavigator and result.focusables and ctx.focusNavigator.RegisterGroup then
-                ctx.focusNavigator:RegisterGroup(scope, result.focusables)
-            end
         end)
         if destroyed then return false end
         if ok then
@@ -19974,6 +19996,7 @@ function componentDescriptor.mountWithBoundary(
         _getState = function() return state end,
         _reportCallbackError = function(msg) report("callback", msg) end,
     }
+    function handle._focusables() return if view then view.focusables or {} else {} end
     function handle:GetType() return "Custom" end
     function handle:Set(value)
         assert(not destroyed, "Destroyed component")
@@ -23499,6 +23522,18 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
         end)
     end
 
+    if scope and runtime.UserInputService then
+        scope:add(runtime.UserInputService.InputChanged:Connect(function(input)
+            if input.KeyCode ~= Enum.KeyCode.Thumbstick1 or not window._keyboardNavigation then return end
+            local x, y = input.Position.X, input.Position.Y
+            if math.max(math.abs(x), math.abs(y)) < THUMBSTICK_DEADZONE then self._stickHeld = false; return end
+            if self._stickHeld or runtime.focusedBox() or window._capturingKey or not window._mainFrame.Visible then return end
+            self._stickHeld = true
+            if math.abs(x) > math.abs(y) then self:MoveSpatial(math.sign(x),0) else self:MoveSpatial(0,-math.sign(y)) end
+        end))
+        scope:add(function() self:SetFocus(nil) end)
+    end
+    syncGamepadSink()
     return self
 end
 
@@ -23584,21 +23619,87 @@ function focusNavigator:SetFocus(target: GuiObject?)
     self:_syncRingBounds()
 end
 
+function focusNavigator:SyncOverlays(pm)
+    local roots = {}
+    local function add(root, close)
+        table.insert(roots, {root=root, close=close})
+    end
+    for _, entry in ipairs(pm._stack) do add(entry.panel, function() pm:CloseTop() end) end
+    if pm._menu.Visible then add(pm._menu, function() pm:CloseContextMenu() end) end
+    if pm._dialogMask.Visible then add(pm._dialogMask, function() pm:_closeDialog() end) end
+    if pm._activeModal then add(pm._activeModal._mask, function() pm._activeModal:Close(true) end) end
+    if #roots == 0 and #pm._closing > 0 then
+        self:SetFocus(nil)
+        return
+    end
+    local common = 0
+    while roots[common+1] and self._overlayStack[common+1] and roots[common+1].root == self._overlayStack[common+1].root do
+        common += 1
+    end
+    while #self._overlayStack > common do self:PopOverlay() end
+    for i=common+1,#roots do
+        self:PushOverlay(roots[i].root, roots[i].close)
+        self:SetFocus(nil)
+    end
+end
+
 function focusNavigator:GetCandidates(): { GuiObject }
-    local out: { GuiObject } = {}
-    local topOverlay = self._overlayStack[#self._overlayStack]
+    local out, seen = {}, {}
+    local overlay = self._overlayStack[#self._overlayStack]
+    local function add(item)
+        if not seen[item] and isTargetValid(item) and (not overlay or item:IsDescendantOf(overlay.root)) then
+            seen[item] = true
+            table.insert(out, item)
+        end
+    end
     for _, grp in ipairs(self._groups) do
         if not (grp.scope and grp.scope:isDestroyed()) then
-            for _, item in ipairs(grp.items) do
-                if isTargetValid(item) then
-                    if not topOverlay or item:IsDescendantOf(topOverlay.root) then
-                        table.insert(out, item)
-                    end
+            for _, item in ipairs(grp.items) do add(item) end
+        end
+    end
+    local function collect(root)
+        for _, item in ipairs(root:GetDescendants()) do
+            if instance.hasActivation(item) or item:IsA("TextBox") then add(item) end
+        end
+    end
+    if overlay then
+        collect(overlay.root)
+    elseif self._window._keyboardNavigation then
+        for _, entry in ipairs(self._window._controlEntries) do
+            if isTargetValid(entry.row) then
+                local elem = entry.elem
+                if elem._focusables then
+                    for _, item in ipairs(elem._focusables()) do add(item) end
+                else
+                    collect(entry.row)
                 end
             end
         end
     end
     return out
+end
+
+function focusNavigator:MoveSpatial(dx, dy)
+    local current = self._current
+    local delta = dx + dy
+    if not isTargetValid(current) then return self:Move(delta) end
+    local function center(item)
+        local pos, size = item.AbsolutePosition, item.AbsoluteSize
+        return pos.X + size.X/2, pos.Y + size.Y/2
+    end
+    local x, y = center(current)
+    local best, distance = nil, math.huge
+    for _, item in ipairs(self:GetCandidates()) do
+        local px, py = center(item)
+        local forward = (px-x)*dx + (py-y)*dy
+        local across = math.abs((px-x)*dy - (py-y)*dx)
+        local score = forward + across*2
+        if forward > 0 and score < distance then best, distance = item, score end
+    end
+    if not best then return self:Move(delta) end
+    self:SetRingVisible(true)
+    self:SetFocus(best)
+    return best
 end
 
 function focusNavigator:Move(delta: number): GuiObject?
@@ -23619,24 +23720,24 @@ function focusNavigator:HandleInput(inp: any): boolean
     if not inp or runtime.focusedBox() or self._window._capturingKey or not self._window._mainFrame.Visible then return false end
     local kc = inp.KeyCode
     local kcName = if kc then kc.Name else ""
-    if kcName == "Tab" or kcName == "Down" or kcName == "DPadDown" or kcName == "Right" or kcName == "DPadRight" then
-        self:Move(1)
+    if #self._overlayStack > 0 and (kcName == "ButtonL1" or kcName == "ButtonR1" or kcName == "ButtonX" or kcName == "ButtonY") then return false end
+    if kcName == "Tab" then
+        local uis = runtime.UserInputService
+        local shift = uis and (uis:IsKeyDown(Enum.KeyCode.LeftShift) or uis:IsKeyDown(Enum.KeyCode.RightShift))
+        self:Move(if shift then -1 else 1)
         return true
-    elseif kcName == "Up" or kcName == "DPadUp" or kcName == "Left" or kcName == "DPadLeft" then
-        self:Move(-1)
-        return true
+    elseif kcName == "Down" or kcName == "DPadDown" then self:MoveSpatial(0,1); return true
+    elseif kcName == "Up" or kcName == "DPadUp" then self:MoveSpatial(0,-1); return true
+    elseif kcName == "Right" or kcName == "DPadRight" then self:MoveSpatial(1,0); return true
+    elseif kcName == "Left" or kcName == "DPadLeft" then self:MoveSpatial(-1,0); return true
     elseif kcName == "Return" or kcName == "Space" or kcName == "ButtonA" then
         if self._current and isTargetValid(self._current) then
             for _, tab in ipairs(self._window._tabs) do
                 if tab._navBtn == self._current then tab:Select(); return true end
             end
-            local btn = self._current :: any
-            if typeof(btn.MouseButton1Click) == "table" or typeof(btn.MouseButton1Click) == "RBXScriptSignal" then
-                pcall(function()
-                    if btn.Activate then btn:Activate() end
-                end)
-            end
-            return true
+            local btn = self._current
+            if btn:IsA("TextBox") then btn:CaptureFocus(); return true end
+            return instance.activate(btn)
         end
     elseif kcName == "Escape" or kcName == "ButtonB" then
         local topOverlay = self._overlayStack[#self._overlayStack]
@@ -26518,6 +26619,25 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
             }, true)
         end
     end)
+end
+
+local activations = setmetatable({}, {__mode="k"})
+
+function instance.connectClick(button, callback)
+    activations[button] = callback
+    instance.own(button, function() activations[button] = nil end)
+    return button.MouseButton1Click:Connect(callback)
+end
+
+function instance.hasActivation(button)
+    return activations[button] ~= nil
+end
+
+function instance.activate(button)
+    local callback = activations[button]
+    if not callback then return false end
+    callback()
+    return true
 end
 
 return instance

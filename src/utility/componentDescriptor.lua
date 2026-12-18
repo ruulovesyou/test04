@@ -203,9 +203,6 @@ function componentDescriptor.mountWithBoundary(
             end
             view = result
             scope:track("instance", result.root)
-            if ctx.focusNavigator and result.focusables and ctx.focusNavigator.RegisterGroup then
-                ctx.focusNavigator:RegisterGroup(scope, result.focusables)
-            end
         end)
         if destroyed then return false end
         if ok then
@@ -236,6 +233,7 @@ function componentDescriptor.mountWithBoundary(
         _getState = function() return state end,
         _reportCallbackError = function(msg) report("callback", msg) end,
     }
+    function handle._focusables() return if view then view.focusables or {} else {} end
     function handle:GetType() return "Custom" end
     function handle:Set(value)
         assert(not destroyed, "Destroyed component")

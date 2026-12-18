@@ -1372,7 +1372,8 @@ function window.new(framework: any, props: { [string]: any }?)
                     return
                 end
             end
-            if self._keyboardNavigation and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
+            -- Popover owns Escape, including the top level of a nested stack.
+            if self._keyboardNavigation and input.KeyCode ~= Enum.KeyCode.Escape and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
                 for _, kb in ipairs(table.clone(self._keybinds)) do
@@ -1620,6 +1621,9 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
     }
     table.insert(self._controlEntries, entry)
     instance.own(row, function()
+        local nav = self._focusNavigator
+        local current = nav and nav:GetFocused()
+        if current and (current == row or current:IsDescendantOf(row)) then nav:SetFocus(nil) end
         local recent = table.find(self._recentSearches, entry)
         if recent then table.remove(self._recentSearches, recent) end
         local idx = table.find(self._controlEntries, entry)
@@ -1737,7 +1741,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             entry._syncStar = function()
                 syncFav(self._pins[flag] == true)
             end
-            rMeta.favBtn.MouseButton1Click:Connect(function()
+            entry.toggleFavorite = function()
                 if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
                 if self._pins[flag] then
                     self._pins[flag] = nil
@@ -1747,7 +1751,8 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 syncFav(self._pins[flag] == true)
                 if self._configManager then self._configManager:MarkDirty() end
                 if self._favActive then self:_renderFavorites() end
-            end)
+            end
+            rMeta.favBtn.MouseButton1Click:Connect(entry.toggleFavorite)
         end
 
         -- Preserve explicitly configured context menu functionality (default ellipsis removed)
@@ -2738,6 +2743,25 @@ function window:EnableKeyboardNavigation()
     if not self._keyboardNavigation then
         self._keyboardNavigation = true
         for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
+        nav._onSwitchTab = function(delta)
+            for index, t in ipairs(self._tabs) do
+                if t._selected then
+                    local target = self._tabs[(index - 1 + delta) % #self._tabs + 1]
+                    target:Select()
+                    nav:SetFocus(target._navBtn)
+                    return
+                end
+            end
+        end
+        nav._onToggleFavorite = function(target)
+            for _, entry in ipairs(self._controlEntries) do
+                if entry.toggleFavorite and target:IsDescendantOf(entry.row) then entry.toggleFavorite(); return end
+            end
+        end
+        nav._onOpenSearch = function()
+            if self._popover:CanInteract(self._searchBox) then self._searchBox:CaptureFocus() end
+        end
+        nav:SyncOverlays(self._popover)
     end
     return nav
 end

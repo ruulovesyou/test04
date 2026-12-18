@@ -104,7 +104,7 @@ function checkbox.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-    box.MouseButton1Click:Connect(function()
+    instance.connectClick(box, function()
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
         registry:set(flag, not registry:get(flag))
     end)

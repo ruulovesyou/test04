@@ -101,7 +101,7 @@ function segmented.new(parentGroup: any, props: { [string]: any }?)
                 Parent = btnRow,
             }) :: TextButton
             optionBtns[i] = btn
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then return end
                 registry:set(flag, opt)
             end)
@@ -271,7 +271,7 @@ function segmented.newNested(parentGroup: any, props: { [string]: any }?)
         instance.list(subPage, { Padding = UDim.new(0, 6) })
         pages[tName] = subPage
 
-        btn.MouseButton1Click:Connect(function()
+        instance.connectClick(btn, function()
             selectSubTab(tName, true)
         end)
     end

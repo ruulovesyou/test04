@@ -91,7 +91,7 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
             }) :: TextButton
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
                 local cur = reg:get(flag)
                 if cur == opt.Id and allowNone then

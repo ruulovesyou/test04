@@ -100,7 +100,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
             end
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 if not instance.isInteractive(rowMeta.row) or not win._popover:CanInteract(rowMeta.row) then return end
                 local cur = normalizeList(reg:get(flag), validSet)
                 local idx = table.find(cur, opt.Id)

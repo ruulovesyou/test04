@@ -292,10 +292,10 @@ function popover.new(window: any)
         pcall(function() object.InputSink = Enum.InputSink.All end)
     end
 
-    cancelBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(cancelBtn, function()
         self:_closeDialog()
     end)
-    confirmBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(confirmBtn, function()
         local fn = self._confirmFn
         self:_closeDialog()
         if fn then
@@ -388,6 +388,7 @@ function popover:_refreshDimmer()
     self._backdrop.ZIndex = layer - 1
     self._backdrop.Visible = anyActive
     self:_syncInput(anyActive, searchOnly)
+    if self._window._keyboardNavigation then self._window._focusNavigator:SyncOverlays(self) end
 
     if minTrans ~= nil and anyActive then
         self._dimmer.Visible = true
@@ -954,7 +955,7 @@ function popover:Open(
         token = 0,
     }
 
-    popClose.MouseButton1Click:Connect(function()
+    instance.connectClick(popClose, function()
         if isNested then
             self:CloseTop()
         else
@@ -1211,7 +1212,7 @@ function popover:OpenContextMenu(
                     if isElementMenu then paintMenuFocus() end
                 end
             end)
-            btn.MouseButton1Click:Connect(function()
+            instance.connectClick(btn, function()
                 invokeItem(item)
             end)
         end
@@ -1680,16 +1681,16 @@ function popover:CreateModal(options: { [string]: any })
         if not ok and not modalState._closed then modalState:SetError("Confirmation failed") end
     end
 
-    cancelBtnModal.MouseButton1Click:Connect(function()
+    instance.connectClick(cancelBtnModal, function()
         modalState:Close(true)
     end)
-    closeBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(closeBtn, function()
         modalState:Close(true)
     end)
     mask.MouseButton1Click:Connect(function()
         modalState:Close(true)
     end)
-    confirmBtnModal.MouseButton1Click:Connect(submitModal)
+    instance.connectClick(confirmBtnModal, submitModal)
     if inputBox then
         inputBox.FocusLost:Connect(function(enterPressed)
             if enterPressed and not modalState._closed then
@@ -1914,13 +1915,13 @@ function popover:ConfirmTextOnly(
     bindModalLifecycle(self, modalState, cardScale, themeConn, nil, onCancel,
         runtime.Presets.Modal, motionEngine.MODAL_DURATION, nil, nil)
 
-    cancelBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(cancelBtn, function()
         modalState:Close(true)
     end)
     mask.MouseButton1Click:Connect(function()
         modalState:Close(true)
     end)
-    resetBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(resetBtn, function()
         if modalState._closed then return end
         modalState:Close(false)
         if onConfirm then

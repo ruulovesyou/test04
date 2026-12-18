@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Keyboard and gamepad focus",
+          "Description": "Directional navigation follows control positions and restores focus after nested overlays close."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Update feed ordering and recovery",
           "Description": "Newer data survives delayed responses. Duplicate refreshes share one request and timeouts retain the last successful feed."
         },

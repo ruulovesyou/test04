@@ -259,7 +259,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
-    switchHit.MouseButton1Click:Connect(function()
+    instance.connectClick(switchHit, function()
         if not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row) then
             return
         end

@@ -254,7 +254,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
     end
     self._click=function() click(true) end
-    btn.MouseButton1Click:Connect(function() click(false) end)
+    instance.connectClick(btn, function() click(false) end)
 
     instance.own(rowMeta.row, tb:onChange(function()
         paintButton(false)
@@ -276,7 +276,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(splitBtn, "BackgroundColor3", "row")
         tb:bind(splitBtn, "TextColor3", "muted")
         btn.Size = UDim2.new(1, -26, 0, 28)
-        splitBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(splitBtn, function()
             if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end
             local menuItems = {}
             for _, act in ipairs(secondaryActions) do
