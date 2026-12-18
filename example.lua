@@ -1,7 +1,7 @@
--- SubUI V20.3 · Component API V2
+-- SubUI V20.4 · Component API V2
 -- Pass the matching library as the first argument, or run dist/Showcase.lua.
 local SubUI = ...
-assert(SubUI and SubUI.Version == "20.3", "Pass the matching SubUI library")
+assert(SubUI and SubUI.Version == "20.4", "Pass the matching SubUI library")
 local Window = SubUI:CreateWindow({
     Name = "SubUI Component Gallery", Logo = "layout-grid", Theme = "Original",
     ToggleKey = Enum.KeyCode.RightShift,

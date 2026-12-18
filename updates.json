@@ -1,6 +1,43 @@
 {
-  "Latest": "20.3",
+  "Latest": "20.4",
   "Releases": [
+    {
+      "Version": "20.4",
+      "Date": "2026-12-18",
+      "Summary": "Stable UI scaling, refined resize controls, and synchronized release metadata",
+      "Changes": [
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Stable UI scale gestures",
+          "Description": "Scale changes preserve the window's screen center, synchronize the overlay before frame geometry, capture rail bounds at gesture start, and defer dependent reflow and persistence until the gesture ends."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Settings viewport fit",
+          "Description": "The Settings content area is constrained to the available popover height and scrolls within the viewport at reduced window scales."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Themed Short Curve resize grip",
+          "Description": "The external corner curve uses the muted theme token, a 3px stroke gap, 50% idle opacity, a larger transparent hit area, and full opacity during hover or drag; Mobile Mode hides and disables desktop resize controls."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Updates modal spacing",
+          "Description": "Removed the status badge and manual refresh control, and reduced the footer to the installed version while preserving automatic feed refresh, version history, search, and filters."
+        },
+        {
+          "Type": "Added",
+          "Scope": "Build",
+          "Title": "Idempotent release synchronization",
+          "Description": "A manifest-driven release command synchronizes version constants, categorized feed history, changelog, and generated bundles; retries reuse the same version and ordinary builds do not increment it."
+        }
+      ]
+    },
     {
       "Version": "20.3",
       "Date": "2026-12-16",

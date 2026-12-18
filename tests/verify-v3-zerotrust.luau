@@ -60,7 +60,7 @@ getgenv = function() return {} end
 local SubUI = require("./dist/SubUI")
 
 print("[1/5] Testing version constants...")
-assertEq(SubUI.Version, "20.3", "SubUI.Version == 20.3")
+assertEq(SubUI.Version, "20.4", "SubUI.Version == 20.4")
 assertEq(SubUI.Security.VERSION, "3.0", "SubUI.Security.VERSION == 3.0")
 
 print("[2/5] Testing StorageGuardian path traversal & schema validation...")
@@ -196,7 +196,7 @@ assertEq(okM3, false, "Oversized title rejected")
 print("[5/5] Testing extended V3 SecurityDiagnostics...")
 local diag = SubUI:GetSecurityDiagnostics()
 assertEq(diag.securityVersion, "3.0", "diag.securityVersion == 3.0")
-assertEq(diag.subuiVersion, "20.3", "diag.subuiVersion == 20.3")
+assertEq(diag.subuiVersion, "20.4", "diag.subuiVersion == 20.4")
 assertTrue(type(diag.networkPolicy) == "table", "diag.networkPolicy present")
 assertTrue(type(diag.storagePolicy) == "table", "diag.storagePolicy present")
 assertTrue(type(diag.policyViolations) == "table" and diag.policyViolations.total >= 4, "diag.policyViolations tracked")
@@ -231,13 +231,13 @@ assertTrue(um ~= nil, "SubUI.UpdateManager is available")
 um.setFetcher(nil)
 local origHttpGet = (getfenv() :: any).game.HttpGet;
 (getfenv() :: any).game.HttpGet = function(_self: any, _url: string)
-    return "Version: 20.3\nTitle: Fixture\n\n- ok"
+    return "Version: 20.4\nTitle: Fixture\n\n- ok"
 end
 local prevNgRej = SubUI:GetSecurityDiagnostics().policyViolations.total
 um.checkUpdates({ force = true })
 local umState = um.getState();
 (getfenv() :: any).game.HttpGet = origHttpGet
-assertEq(umState.remoteVersion, "20.3", "Compatible string transport parses release metadata")
+assertEq(umState.remoteVersion, "20.4", "Compatible string transport parses release metadata")
 assertEq(umState.error, nil, "No transport error for a valid feed")
 
 -- Positive control: NetworkGuardian.fetch succeeds with verified redirect URL

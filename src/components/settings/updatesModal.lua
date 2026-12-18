@@ -162,50 +162,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
 
-        local statusPill = instance.create("TextLabel", {
-            Name = "UpdateStatusPill",
-            Text = "",
-            Font = Enum.Font.GothamMedium,
-            TextSize = 10,
-            TextColor3 = tb:get("text"),
-            BackgroundColor3 = tb:get("filledSection"),
-            BackgroundTransparency = 0,
-            BorderSizePixel = 0,
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, math.ceil(titleWidth) + selectorWidth(selectedVersion) + 12, 0, 12),
-            Size = UDim2.fromOffset(82, 20),
-            ZIndex = 65,
-            Parent = header,
-        })
-        instance.corner(statusPill, 5)
-        tb:bind(statusPill, "BackgroundColor3", "filledSection")
-        local function syncStatusPill()
-            local cmp = if data.Latest ~= "" and localVer ~= "" then manager.compareVersions(data.Latest, localVer) else nil
-            if cmp == 1 then
-                statusPill.Text = "Update ready"
-                statusPill.TextColor3 = latestVersionColor
-            elseif data.Latest ~= "" then
-                statusPill.Text = "Up to date"
-                statusPill.TextColor3 = tb:get("muted")
-            else
-                statusPill.Text = "Offline"
-                statusPill.TextColor3 = tb:get("muted")
-            end
-            statusPill.Position = UDim2.new(0, math.ceil(titleWidth) + selectorWidth(selectedVersion) + 12, 0, 12)
-        end
-        syncStatusPill()
-
         local headerTween = runtime.makeTweenInfo(0.14, "Quad", "Out")
-        local refreshBtn = instance.create("TextButton", { Name = "RefreshBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -28, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
-        local refreshIcon = icons.create("refresh-cw", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(13, 13), ZIndex = 67, Parent = refreshBtn })
-        if refreshIcon then tb:bind(refreshIcon, "ImageColor3", "muted") end
-        refreshBtn.MouseEnter:Connect(function() if refreshIcon then runtime.tween(refreshIcon, headerTween, { ImageColor3 = tb:get("text") }, true) end end)
-        refreshBtn.MouseLeave:Connect(function() if refreshIcon then runtime.tween(refreshIcon, headerTween, { ImageColor3 = tb:get("muted") }, true) end end)
-        refreshBtn.MouseButton1Click:Connect(function()
-            if manager.refreshStructured then manager.refreshStructured({ force = true }) end
-            if manager.checkUpdates then manager.checkUpdates({ force = true }) end
-        end)
-
         local close = instance.create("TextButton", { Name = "CloseBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
         local closeIcon = icons.create("x", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(15, 15), ZIndex = 67, Parent = close })
         if closeIcon then tb:bind(closeIcon, "ImageColor3", "muted") end
@@ -249,7 +206,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(list, "BackgroundColor3", "filledSection")
 
         local footer = instance.create("Frame", { Name = "Footer", Position = UDim2.new(0, 0, 1, -28), Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 65, Parent = body })
-        local verSummary = if localVer ~= "" and data.Latest ~= "" then ("v" .. localVer .. " • Latest v" .. data.Latest) elseif data.Latest ~= "" then ("Latest: v" .. data.Latest) else "Latest: unavailable"
+        local verSummary = if localVer ~= "" then ("v" .. localVer) else "v—"
         local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = verSummary, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(0.48, 0, 1, 0), ZIndex = 66, Parent = footer })
         tb:bind(latest, "TextColor3", "muted")
         local read = instance.create("TextButton", { Name = "MarkReadBtn", Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -65, 0, 1), Size = UDim2.fromOffset(92, 26), ZIndex = 66, Parent = footer })
@@ -435,8 +392,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         refreshFeed = function()
             local nextData = normalize(manager.getStructuredUpdates())
             data = nextData
-            latest.Text = if localVer ~= "" and data.Latest ~= "" then ("v" .. localVer .. " • Latest v" .. data.Latest) elseif data.Latest ~= "" then ("Latest: v" .. data.Latest) else "Latest: unavailable"
-            syncStatusPill()
+            latest.Text = if localVer ~= "" then ("v" .. localVer) else "v—"
             closeVersionMenu()
             local nextRelease = data.Releases[1]
             for _, release in ipairs(data.Releases) do

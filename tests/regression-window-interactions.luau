@@ -56,7 +56,8 @@ win:OpenSettings("UI Settings")
 local body = assert(win._popover._popBody,"Settings")
 local role = SubUI.Utility.Instance.getRole
 local rail, track = role(body,"ScaleRail"),role(body,"ScaleTrack")
-assert(rail and track,"scale roles")
+local settingsScroll = role(body,"SettingsScroll")
+assert(rail and track and settingsScroll,"settings roles")
 rail.AbsolutePosition, rail.AbsoluteSize = Vector2.new(100,0),Vector2.new(200,5)
 local slider = press(track,200)
 move(250,200)
@@ -66,6 +67,13 @@ rail.AbsolutePosition,rail.AbsoluteSize = Vector2.new(250,0),Vector2.new(400,5)
 move(200,200)
 uisEnded:Fire(slider)
 assert(math.abs(win._scale-1)<0.001 and (win:_scaleCenter()-center).Magnitude<=1,"fixed bounds and release flush")
+local settingsPop = win._popover._pop
+local oldViewport = camera.ViewportSize
+camera.ViewportSize = Vector2.new(360,240)
+win._popover:Reflow()
+assert(settingsPop.Size.X.Offset * win._scale <= 360 and settingsPop.Size.Y.Offset * win._scale <= 240,"settings popover exceeds small viewport")
+assert(settingsScroll.Size.Y.Offset <= math.min(210,math.max(56,body.AbsoluteSize.Y / win._uiScale.Scale - 80))+0.01,"settings content exceeds available viewport")
+camera.ViewportSize = oldViewport
 win._popover:Close()
 assert(uisChanged:Count()==changed and uisEnded:Count()==ended,"settings listeners")
 camera.ViewportSize=Vector2.new(700,400)
@@ -75,6 +83,16 @@ assert(main.Size.X.Offset==win._baseW and main.Size.Y.Offset==win._baseH)
 print("PASS scale and cleanup")
 
 local handles = {win._resizeGrip}
+local curve = assert(role(win._resizeGrip,"ResizeCurve"),"resize curve role")
+local function curveTransparency()
+    return if curve:IsA("CanvasGroup") then curve.GroupTransparency else curve.TextTransparency
+end
+local gripPress = press(win._resizeGrip,200)
+assert(curveTransparency()==0,"resize curve must emphasize during drag")
+win._resizeGrip.MouseLeave:Fire()
+assert(curveTransparency()==0,"resize curve faded while pointer left during drag")
+uisEnded:Fire(gripPress)
+assert(curveTransparency()==0.5,"resize curve idle opacity")
 for _,corner in ipairs(win._cornerResizeGrips) do table.insert(handles,corner.btn) end
 for _,edge in ipairs(win._edgeResizeGrips) do table.insert(handles,edge) end
 local axes = {{1,1},{-1,-1},{1,-1},{-1,1},{0,-1},{0,1},{1,0},{-1,0}}

@@ -800,10 +800,11 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 100,
         Parent = screenGui,
     })
-    -- One cubic arc in screen pixels. The hitbox centers on the arc midpoint,
-    -- so changing UIScale changes the corner radius but never the stroke width.
+    -- One cubic arc in screen pixels, separated from the window by a 3px gap.
+    -- The hitbox stays fixed while UIScale changes only the visible radius.
     local resizeCurve, redrawCurve
     local opacityKey = "GroupTransparency"
+    local curveStroke, curveGap = 1.5, 3
     if Path2DControlPoint then
         local group
         local ok = pcall(function()
@@ -812,7 +813,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 Size = UDim2.fromScale(1, 1), ZIndex = 101, Parent = resizeGrip,
             })
             local path = instance.create("Path2D", {
-                Color3 = tb:get("muted"), Thickness = 1.5, Visible = true,
+                Color3 = tb:get("muted"), Thickness = curveStroke, Visible = true,
                 Closed = false, ZIndex = 102, Parent = group,
             })
             instance.create("TextLabel", {
@@ -831,7 +832,7 @@ function window.new(framework: any, props: { [string]: any }?)
             })
             local function cap()
                 local dot = instance.create("Frame", {
-                    AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(1.5 / 28, 1.5 / 28),
+                    AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(curveStroke / 28, curveStroke / 28),
                     BackgroundColor3 = tb:get("muted"), ZIndex = 102, Parent = group,
                 })
                 instance.corner(dot, 1)
@@ -940,14 +941,14 @@ function window.new(framework: any, props: { [string]: any }?)
         Scale = startScale,
         Parent = overlayRoot,
     }) :: UIScale
-    initScope:add(uiScale:GetPropertyChangedSignal("Scale"):Connect(function()
-        local actual = uiScale.Scale
+    local function syncScaleGeometry(actual: number)
         if overlayScale.Scale ~= actual then overlayScale.Scale = actual end
-        if overlayRoot.Size.X.Scale ~= 1 / actual then
-            overlayRoot.Size = UDim2.fromScale(1 / actual, 1 / actual)
+        local inverse = 1 / actual
+        if overlayRoot.Size.X.Scale ~= inverse or overlayRoot.Size.Y.Scale ~= inverse then
+            overlayRoot.Size = UDim2.fromScale(inverse, inverse)
         end
-    end))
-    overlayRoot.Size = UDim2.fromScale(1 / startScale, 1 / startScale)
+    end
+    syncScaleGeometry(startScale)
     -- Drive all top-bar geometry from the animated sidebar width, including
     -- the narrow layout where a fully expanded brand would cover the input.
     local function alignHeader()
@@ -999,6 +1000,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _reopenBtn = reopen,
         _reopenScale = reopenScale,
         _overlayRoot = overlayRoot,
+        _syncScaleGeometry = syncScaleGeometry,
         _brand = brand,
         _brandPad = brandPad,
         _brandIcon = brandIcon,
@@ -1109,10 +1111,11 @@ function window.new(framework: any, props: { [string]: any }?)
         if not visible then return end
         local p, size, origin = main.AbsolutePosition, main.AbsoluteSize, overlayRoot.AbsolutePosition
         local radius = style.Radii.MainWindow * uiScale.Scale
-        local inset = radius - (radius + 1.5) / math.sqrt(2) + 14
+        local curveRadius = radius + curveGap + curveStroke / 2
+        local inset = radius - curveRadius / math.sqrt(2) + 14
         if redrawCurve and radius ~= lastRadius then
             lastRadius = radius
-            redrawCurve(radius + 1.5)
+            redrawCurve(curveRadius)
             local subPixel = (math.round(inset) - inset) / 28
             resizeCurve.Position = UDim2.fromScale(subPixel, subPixel)
         end
@@ -1128,11 +1131,16 @@ function window.new(framework: any, props: { [string]: any }?)
     initScope:connect(main:GetPropertyChangedSignal("Visible"), alignResizeGrip)
     initScope:connect(overlayRoot:GetPropertyChangedSignal("AbsolutePosition"), alignResizeGrip)
     initScope:connect(uiScale:GetPropertyChangedSignal("Scale"), alignResizeGrip)
-    local hovering = false
+    local hoveringGrip, draggingGrip = false, false
+    local function syncGripOpacity()
+        if not resizeGrip.Parent then return end
+        local emphasized = hoveringGrip or draggingGrip
+        runtime.tween(resizeCurve, runtime.Presets.Fast, { [opacityKey] = if emphasized then 0 else 0.5 }, self._animations)
+    end
     local function paintGrip(hover)
-        if hovering == hover then return end
-        hovering = hover
-        runtime.tween(resizeCurve, runtime.Presets.Fast, { [opacityKey] = if hover then 0 else 0.5 }, self._animations)
+        if hoveringGrip == hover then return end
+        hoveringGrip = hover
+        syncGripOpacity()
     end
     initScope:connect(resizeGrip.MouseEnter, function() paintGrip(true) end)
     initScope:connect(resizeGrip.MouseLeave, function() paintGrip(false) end)
@@ -1215,13 +1223,20 @@ function window.new(framework: any, props: { [string]: any }?)
                 return not self._stopGesture and not self._touch and main.Visible
                     and instance.isInteractive(grip) and popMgr:CanInteract(grip)
             end,
-            onGesture = beginGesture,
-            onCancel = function() self._stopGesture = nil end,
+            onGesture = function(stop)
+                beginGesture(stop)
+                if grip == resizeGrip then draggingGrip = true; syncGripOpacity() end
+            end,
+            onCancel = function()
+                self._stopGesture = nil
+                if grip == resizeGrip then draggingGrip = false; syncGripOpacity() end
+            end,
             onResize = function()
                 if next(self._panelManager._panels) then self._panelManager:Reflow() end
             end,
             onEnd = function()
                 self._stopGesture = nil
+                if grip == resizeGrip then draggingGrip = false; syncGripOpacity() end
                 if self._destroyed then return end
                 if resizeX ~= false then self._baseW = math.max(380, main.Size.X.Offset) end
                 if resizeY ~= false then self._baseH = math.max(280, main.Size.Y.Offset) end
@@ -2507,9 +2522,11 @@ function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boole
         y = if edge == "Top" then 0 elseif edge == "Bottom" then vh - h else math.round((vh - h) / 2)
     end
     self._scale, self._autoScale = nextScale, scale == nil
+    -- Set scale before logical geometry so both roots render from one settled scale.
+    if math.abs(self._uiScale.Scale - nextScale) > 0.00001 then self._uiScale.Scale = nextScale end
+    self._syncScaleGeometry(nextScale)
     if frame.Size.X.Offset ~= w or frame.Size.Y.Offset ~= h then frame.Size = UDim2.fromOffset(w, h) end
     if frame.Position.X.Offset ~= x or frame.Position.Y.Offset ~= y then frame.Position = UDim2.fromOffset(x, y) end
-    if math.abs(self._uiScale.Scale - nextScale) > 0.00001 then self._uiScale.Scale = nextScale end
     if self._syncScaleVisual then self._syncScaleVisual(false) end
     return true
 end

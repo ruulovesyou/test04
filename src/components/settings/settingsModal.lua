@@ -78,6 +78,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Parent = body,
         })
         tb:bind(contentScroll, "ScrollBarImageColor3", "muted")
+        instance.setRole(body, "SettingsScroll", contentScroll)
         local function fitSettingsScroll()
             local scale = math.max(0.5, win._uiScale.Scale)
             local available = math.max(56, body.AbsoluteSize.Y / scale - 80)
@@ -313,8 +314,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         })
 
         local scaleRail = instance.create("Frame", {
-            Position = UDim2.new(0, 4, 0.5, -2),
-            Size = UDim2.new(1, -8, 0, 5),
+            Position = UDim2.new(0, 4, 0.5, -1.5),
+            Size = UDim2.new(1, -8, 0, 3),
             BackgroundColor3 = tb:get("overlayTrack"),
             BorderSizePixel = 0,
             ZIndex = 65,
@@ -336,7 +337,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local scaleHandle = instance.create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(8, 14),
+            Size = UDim2.fromOffset(10, 16),
             BackgroundColor3 = tb:get("accent"),
             BorderSizePixel = 0,
             ZIndex = 67,
@@ -381,14 +382,14 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         syncScale = syncScaleVisual
         win._syncScaleVisual = syncScale
         local activeScaleInput: InputObject? = nil
-        local left, width = 0, 1
+        local left, width, capturedCenter = 0, 1, Vector2.zero
         local center: Vector2? = nil
         local dirty = false
         local updateScaleFromX, throttle = runtime.frameThrottle(function(x: number)
             if not activeScaleInput or win._autoScale or win._destroyed then return end
             local pct = math.clamp((x - left) / width, 0, 1)
             local value = MIN_SCALE + math.round(pct * (MAX_SCALE - MIN_SCALE) / STEP_SCALE) * STEP_SCALE
-            if win:_applyScale(value, center) then dirty = true end
+            if win:_applyScale(value, capturedCenter) then dirty = true end
         end)
 
         local function stopScaleDrag(closing: boolean?)
@@ -419,8 +420,9 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             syncScaleVisual(false)
             activeScaleInput = input
             win._stopGesture = stopScaleDrag
-            left, width = scaleRail.AbsolutePosition.X, scaleRail.AbsoluteSize.X
             center = win:_scaleCenter()
+            capturedCenter = center
+            left, width = scaleRail.AbsolutePosition.X, scaleRail.AbsoluteSize.X
             updateScaleFromX(input.Position.X)
             table.insert(dragConns, uis.InputEnded:Connect(function(ended)
                 if ended == input or (mouse and ended.UserInputType == Enum.UserInputType.MouseButton1) then
