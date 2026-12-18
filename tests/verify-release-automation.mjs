@@ -22,9 +22,9 @@ const manifest = {
 };
 const releases = [previous];
 
-const actualManifestPath = process.env.SUBUI_RELEASE_MANIFEST || "release-manifests/v20.4.json";
-const actualManifest = JSON.parse(fs.readFileSync(actualManifestPath,"utf8"));
 const actualFeed = JSON.parse(fs.readFileSync("updates.json","utf8"));
+const actualManifestPath = process.env.SUBUI_RELEASE_MANIFEST || `release-manifests/v${actualFeed.Latest}.json`;
+const actualManifest = JSON.parse(fs.readFileSync(actualManifestPath,"utf8"));
 const actualVersion = actualManifest.Version;
 assert.equal(actualFeed.Latest,actualVersion);
 assert.equal(actualFeed.Releases.filter(release => release.Version===actualVersion).length,1);
@@ -93,7 +93,7 @@ const root = process.cwd();
 const guarded = ["src/init.lua","src/utility/security.lua","updates.json","liveupdate.md","CHANGELOG.md",
   "README.md","Documentation.md","example.lua", "dist/SubUI.lua","dist/Showcase.lua","dist/manifest.json"];
 const beforeFailure = new Map(guarded.map(file => [file,fs.readFileSync(file)]));
-assert.throws(() => prepareRelease(root,"release-manifests/v20.4.json",{
+assert.throws(() => prepareRelease(root,actualManifestPath,{
   runCandidate: () => { throw Error("injected candidate failure"); },
 }), /injected candidate failure/);
 for (const [file, bytes] of beforeFailure) assert.deepEqual(fs.readFileSync(file),bytes,`failed candidate modified ${file}`);

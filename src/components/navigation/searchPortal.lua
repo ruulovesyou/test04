@@ -198,9 +198,8 @@ function searchPortal.attach(win: any, initScope: any)
     local function highlightSearchSlot(idx: number, refresh: boolean?)
         local previous = activeSearchIdx
         activeSearchIdx = idx
-        for i = 1, MAX_SEARCH_SLOTS do
+        for i, slot in ipairs(searchPool) do
             if not refresh and i ~= previous and i ~= idx then continue end
-            local slot = searchPool[i]
             if slot.btn.Visible then
                 local isSel = (i == activeSearchIdx)
                 slot.btn.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
@@ -254,7 +253,7 @@ function searchPortal.attach(win: any, initScope: any)
         end
     end
 
-    for slotIdx = 1, MAX_SEARCH_SLOTS do
+    local function createSlot(slotIdx: number)
         local resBtn = instance.create("TextButton", {
             Name = "ResultSlot_" .. tostring(slotIdx),
             Text = "",
@@ -350,9 +349,9 @@ function searchPortal.attach(win: any, initScope: any)
         if #matches == 0 then
             searchHeader.Visible = false
             searchEmpty.Visible = true
-            for i = 1, MAX_SEARCH_SLOTS do
-                searchPool[i].btn.Visible = false
-                searchPool[i].targetEntry = nil
+            for _, slot in ipairs(searchPool) do
+                slot.btn.Visible = false
+                slot.targetEntry = nil
             end
             searchPop.ScrollBarThickness = 0
             placeSearch(48)
@@ -367,8 +366,9 @@ function searchPortal.attach(win: any, initScope: any)
             searchHdrCount.Text = string.format("%d–%d / %d",offset+1,offset+currentMatchCount,#matches)
         end
 
-        for i = 1, MAX_SEARCH_SLOTS do
-            local slot = searchPool[i]
+        -- Grow to the largest page actually shown, then reuse those rows.
+        for i = #searchPool + 1, currentMatchCount do createSlot(i) end
+        for i, slot in ipairs(searchPool) do
             local entry = matches[i+offset]
             if entry then
                 slot.targetEntry = entry

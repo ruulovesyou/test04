@@ -360,16 +360,22 @@ function runtime.getLocalPlayer(): Player?
     return nil
 end
 
-function runtime.getViewportSize(): Vector2
+function runtime.tryViewportSize(): Vector2?
     local ok, viewport = pcall(function()
         local ws = runtime.Workspace or safeGetService("Workspace")
         local cam = ws and ws.CurrentCamera
         return if cam then cam.ViewportSize else nil
     end)
-    if ok and viewport then
+    -- Cameras can report a placeholder viewport before the first rendered frame.
+    if ok and viewport and viewport.X > 1 and viewport.Y > 1
+        and viewport.X < math.huge and viewport.Y < math.huge then
         return viewport
     end
-    return Vector2.new(1920, 1080)
+    return nil
+end
+
+function runtime.getViewportSize(): Vector2
+    return runtime.tryViewportSize() or Vector2.new(1920, 1080)
 end
 
 function runtime.getTextSize(text: string, textSize: number, font: any, frameSize: Vector2): Vector2

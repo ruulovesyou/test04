@@ -2112,6 +2112,7 @@ end
 local LOCAL_ICON_DIR = "SubUI/icons"
 
 local localIcons, assetCount = {}, 0
+local missingIcons, missCount = {}, 0
 local function resolveLocalLucidePng(icon: (string | number)?): string?
     if typeof(icon) ~= "string" or icon == "" then
         return nil
@@ -2125,18 +2126,25 @@ local function resolveLocalLucidePng(icon: (string | number)?): string?
         return nil
     end
     if localIcons[key] then return localIcons[key] end
-    local direct = sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. key .. ".png", true)
-    if direct then
-        if assetCount >= 256 then table.clear(localIcons); assetCount = 0 end
-        localIcons[key] = direct
-        assetCount += 1
-        return direct
-    end
+    -- A batch of rows often asks for the same absent PNG. Retry later so
+    -- installing an icon while a window is open still takes effect.
+    local now = os.clock()
+    if missingIcons[key] and now < missingIcons[key] then return nil end
+    local asset = sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. key .. ".png", true)
     local aliased = aliases[key]
-    if aliased and aliased ~= key and not aliased:find("[^%w_%-]") then
-        return sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. aliased .. ".png", true)
+    if not asset and aliased and aliased ~= key and not aliased:find("[^%w_%-]") then
+        asset = sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. aliased .. ".png", true)
     end
-    return nil
+    if asset then
+        if assetCount >= 256 then table.clear(localIcons); assetCount = 0 end
+        localIcons[key] = asset
+        assetCount += 1
+    else
+        if missCount >= 256 then table.clear(missingIcons); missCount = 0 end
+        if not missingIcons[key] then missCount += 1 end
+        missingIcons[key] = now + 1
+    end
+    return asset
 end
 
 function icons.setIcon(inst: Instance?, icon: (string | number)?)

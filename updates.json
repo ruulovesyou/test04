@@ -1,6 +1,31 @@
 {
-  "Latest": "20.4",
+  "Latest": "20.5",
   "Releases": [
+    {
+      "Version": "20.5",
+      "Date": "2026-12-18",
+      "Summary": "Cleaner window reloads and less work for inactive tabs",
+      "Changes": [
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Window startup and reloads",
+          "Description": "Reloading the bundle releases the previous window and its listeners. Windows can open without debug.traceback."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Component and tab performance",
+          "Description": "Inactive pages keep their state outside the live UI tree. Search rows and loading indicators load on demand. The UI skips repeated icon checks and redundant layout work during camera changes."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Build",
+          "Title": "Release rollback test",
+          "Description": "The rollback test checks the active release manifest so it can verify that a failed build leaves the candidate files unchanged."
+        }
+      ]
+    },
     {
       "Version": "20.4",
       "Date": "2026-12-18",

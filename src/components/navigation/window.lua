@@ -81,6 +81,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local slotTx = security.prepareSlot(securityCtx)
     local initScope = lifecycle.new(securityCtx)
     local screenGui: ScreenGui? = nil
+    local trace = if typeof(debug) == "table" and typeof(debug.traceback) == "function"
+        then debug.traceback else tostring
     local buildOk, builtOrErr = xpcall(function()
     return security.withContext(securityCtx, function()
     local isSizeObj = (typeof(initialSize) == "UDim2" or typeof(initialSize) == "table")
@@ -102,6 +104,16 @@ function window.new(framework: any, props: { [string]: any }?)
     }) :: ScreenGui
     security.registerContext(screenGui :: ScreenGui, securityCtx)
     security.mountGui(screenGui :: ScreenGui, securityCtx, preferredParent)
+
+    -- Retain controls and their bindings without leaving inactive pages in
+    -- the live GUI hierarchy. Both trees share one security context.
+    local inactiveRoot = instance.create("Folder")
+    security.registerContext(inactiveRoot, securityCtx)
+    initScope:add(function()
+        runtime.cancelTweensRecursive(inactiveRoot)
+        security.unregisterContext(inactiveRoot)
+        inactiveRoot:Destroy()
+    end)
 
     local tb = initScope:add(themeBinder.new())
     local reg = initScope:add(registry.new())
@@ -783,7 +795,7 @@ function window.new(framework: any, props: { [string]: any }?)
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
-        Parent = contentArea,
+        Parent = inactiveRoot,
     })
     tb:bind(favPage, "ScrollBarImageColor3", "muted")
     instance.padding(favPage, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
@@ -1031,6 +1043,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _favActive = false,
         _identityHolder = identityHolder,
         _contentArea = contentArea,
+        _windowRoot = windowRoot,
+        _inactiveRoot = inactiveRoot,
         _themeBinder = tb,
         _registry = reg,
         _apiFlags = {},
@@ -1074,6 +1088,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _diagnostics = {} :: { any },
     }, window)
     runtime._setMotion(self._animations, self._gui)
+    runtime._setMotion(self._animations, inactiveRoot)
 
     for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
@@ -1156,9 +1171,13 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
         if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
     end)
+    local lastViewport = vp
     local function onViewportChanged()
-        clampRestore()
         if self._destroyed then return end
+        local viewport = runtime.tryViewportSize()
+        if not viewport or (viewport.X == lastViewport.X and viewport.Y == lastViewport.Y) then return end
+        lastViewport = viewport
+        clampRestore()
         if self._stopGesture then self._stopGesture() end
         self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._panelManager:Reflow()
@@ -1512,7 +1531,7 @@ function window.new(framework: any, props: { [string]: any }?)
     end
 
     -- Attach dynamic ZeroAsset guard (Layers 2 & 3) and lifecycle-only respawn persistence
-    security.attachAssetGuard(screenGui :: ScreenGui, securityCtx, initScope)
+    security.attachAssetGuard(screenGui :: ScreenGui, securityCtx, initScope, inactiveRoot)
     security.attachRespawnPersistence(screenGui :: ScreenGui, securityCtx, initScope, {
         isDestroyed = function()
             return self._destroyed == true or self._state == "disposing" or self._state == "rolling_back" or self._state == "disposed"
@@ -1570,7 +1589,7 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     return self
     end)
-    end, debug.traceback)
+    end, trace)
 
     if not buildOk then
         -- Atomic idempotent rollback: leave any prior window untouched and flush nothing to disk
@@ -1907,8 +1926,10 @@ function window:SetControlDisabled(flag: string, disabled: boolean, entryOverrid
 end
 
 function window:_setFavoritesActive(active: boolean)
-    if self._favPage.Visible ~= active then self._favPage.Visible = active end
     if self._favActive == active then return end
+    if not active then self._favPage.Visible = false end
+    self._favPage.Parent = if active then self._contentArea else self._inactiveRoot
+    if active then self._favPage.Visible = true end
     self._favActive = active
     if self._paintFav then self._paintFav(self._mainFrame.Visible) end
 end
@@ -2485,6 +2506,7 @@ function window:SetAnimations(enabled: boolean)
     local changed = self._animations ~= (enabled == true)
     self._animations = enabled == true
     runtime._setMotion(self._animations, self._gui)
+    runtime._setMotion(self._animations, self._inactiveRoot)
     if changed then self._motionSignal:Fire() end
     if self._configManager then self._configManager:MarkDirty() end
 end
@@ -2591,6 +2613,7 @@ function window:SetVisible(visible: boolean)
     if visible then
         local wasHidden = not self._mainFrame.Visible
         self._reopenBtn.Visible = false
+        self._windowRoot.Parent = self._gui
         self._mainFrame.Visible = true
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         if wasHidden then
@@ -2607,6 +2630,7 @@ function window:SetVisible(visible: boolean)
     else
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
+        self._windowRoot.Parent = self._inactiveRoot
         self._clampRestore()
         self._reopenBtn.Visible = true
         self._reopenScale.Scale = if self._animations then 0.92 else 1
@@ -2846,7 +2870,7 @@ function window:AuditAssets(): { clean: boolean, count: number, violations: { an
     if not self._gui then
         return { clean = true, count = 0, violations = {} }
     end
-    return security.auditAssets(self._gui, self._security, self._zeroAsset == true)
+    return security.auditAssets(self._gui, self._security, self._zeroAsset == true, self._inactiveRoot)
 end
 
 function window:Detach()

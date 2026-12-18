@@ -205,13 +205,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         Parent = keyDisplay,
     }) :: UIScale
 
-    local recordDots = if resolved.recordIndicator == "dots"
-        then cs.createAnimatedDots(keyDisplay, tb, "text", 3)
-        else nil
-    if recordDots then
-        recordDots.frame.AnchorPoint = Vector2.new(1, 0.5)
-        recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
-    end
+    local recordDots
 
     local clearBtn: TextButton? = nil
     if showClear then
@@ -394,6 +388,11 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         capturing = true
         window._capturingKey = true
         keyDisplay.Text = "Press a key..."
+        if not recordDots and resolved.recordIndicator == "dots" then
+            recordDots = cs.createAnimatedDots(keyDisplay, tb, "text", 3)
+            recordDots.frame.AnchorPoint = Vector2.new(1, 0.5)
+            recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
+        end
         keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
         if recordDots then
             recordDots.start()

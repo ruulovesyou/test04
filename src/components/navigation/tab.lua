@@ -90,7 +90,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
-        Parent = window._contentArea,
+        Parent = window._inactiveRoot,
     }) :: ScrollingFrame
     tb:bind(page, "ScrollBarImageColor3", "muted")
     instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
@@ -362,7 +362,7 @@ function tab:Detach(opts: any?)
         self._floatingHost = {
             _panel = self._page, _title = self._name, _panelId = "page_" .. self._id,
             _onReattach = function()
-                self._page.Visible = self._selected == true
+                self:_syncPage()
                 self:Reflow()
             end,
         }
@@ -463,11 +463,19 @@ function tab:Select(noAnimation: boolean?)
     end
 end
 
+function tab:_syncPage()
+    if self:IsDetached() then return end
+    local page, win = self._page, self._window
+    local parent = if self._selected then win._contentArea else win._inactiveRoot
+    if not self._selected and page.Visible then page.Visible = false end
+    if page.Parent ~= parent then page.Parent = parent end
+    if self._selected and not page.Visible then page.Visible = true end
+end
+
 function tab:_setSelected(selected: boolean, noAnimation: boolean?)
     local changed = self._selected ~= selected
     self._selected = selected
-    local visible = selected or self:IsDetached()
-    if self._page.Visible ~= visible then self._page.Visible = visible end
+    if changed then self:_syncPage() end
     if changed then self._applyNavVisual(not noAnimation and self._window._mainFrame.Visible) end
 end
 

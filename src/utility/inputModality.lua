@@ -44,7 +44,7 @@ function inputModality.new(window: any, scope: any, userInputService: any?)
         _mode = initial :: Modality,
         _window = window,
         _changed = signal.new(),
-        _lastMousePos = nil :: Vector2?,
+        _lastMousePos = nil :: (Vector2 | Vector3)?,
     }, inputModality)
 
     if scope and typeof(scope.add) == "function" then
@@ -64,6 +64,10 @@ function inputModality.new(window: any, scope: any, userInputService: any?)
     local function processInput(inp: any, isMove: boolean)
         if not inp then return end
         local it = inp.UserInputType
+        if isMove and self._mode == "MouseKeyboard" and it == Enum.UserInputType.MouseMovement then
+            self._lastMousePos = inp.Position
+            return
+        end
         if isTouchType(it) then
             setMode("Touch")
             return
@@ -84,14 +88,14 @@ function inputModality.new(window: any, scope: any, userInputService: any?)
             if isMove and (it :: any).Name == "MouseMovement" then
                 local pos = inp.Position
                 if pos then
-                    local v = Vector2.new(pos.X or 0, pos.Y or 0)
-                    if self._lastMousePos then
-                        local delta = (v - self._lastMousePos).Magnitude
-                        if delta < MOUSE_JITTER_PX then
+                    local previous = self._lastMousePos
+                    if previous then
+                        local dx, dy = pos.X - previous.X, pos.Y - previous.Y
+                        if dx*dx + dy*dy < MOUSE_JITTER_PX*MOUSE_JITTER_PX then
                             return
                         end
                     end
-                    self._lastMousePos = v
+                    self._lastMousePos = pos
                 end
             end
             setMode("MouseKeyboard")

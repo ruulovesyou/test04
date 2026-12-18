@@ -66,10 +66,6 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         Parent = btn,
     }) :: UIScale
 
-    local dots = if resolved.loading ~= "none" and resolved.loading ~= false
-        then cs.createAnimatedDots(btn, tb, "text", 4)
-        else nil
-
     local hovered = false
     local focused = false
     local loading = false
@@ -135,7 +131,6 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         _label = rowMeta.nameLabel,
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
-        _dots = dots,
         _style = resolved,
         _props = props,
         _setLoading = nil :: ((boolean) -> ())?,
@@ -152,8 +147,11 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local function setLoadingState(state: boolean)
         loading = state
-        if dots then
-            dots.setVisible(state)
+        if state and not self._dots and resolved.loading ~= "none" and resolved.loading ~= false and btn.Parent then
+            self._dots = cs.createAnimatedDots(btn, tb, "text", 4)
+        end
+        if self._dots then
+            self._dots.setVisible(state)
         end
         btn.Text = if state then "" else savedText
         paintButton(true)
@@ -190,7 +188,9 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         if resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
             setLoadingState(true)
             task.spawn(function()
-                local ok, err = xpcall(callback, debug.traceback)
+                local trace = if typeof(debug) == "table" and typeof(debug.traceback) == "function"
+                    then debug.traceback else tostring
+                local ok, err = xpcall(callback, trace)
                 if not ok then
                     runtime.warn("[SubUI Button Error]: " .. tostring(err), rowMeta.row)
                 end

@@ -1,3 +1,16 @@
+# SubUI V20.5
+
+Cleaner window reloads and less work for inactive tabs
+
+## Improved
+
+- **Component and tab performance (UI):** Inactive pages keep their state outside the live UI tree. Search rows and loading indicators load on demand. The UI skips repeated icon checks and redundant layout work during camera changes.
+
+## Fixed
+
+- **Window startup and reloads (UI):** Reloading the bundle releases the previous window and its listeners. Windows can open without debug.traceback.
+- **Release rollback test (Build):** The rollback test checks the active release manifest so it can verify that a failed build leaves the candidate files unchanged.
+
 # SubUI V20.4
 
 Stable UI scaling, refined resize controls, and synchronized release metadata

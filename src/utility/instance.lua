@@ -140,7 +140,10 @@ function instance.create(className: string, props: { [string]: any }?, children:
     end
     local deferredParent: Instance? = nil
     local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
-    inst.Name = security.randomName(12)
+    -- sanitizeCreateProps already replaces an explicitly supplied Name.
+    if not effectiveProps or effectiveProps.Name == nil then
+        inst.Name = security.randomName(12)
+    end
 
     if effectiveProps then
         for k, v in pairs(effectiveProps) do

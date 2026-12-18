@@ -64,7 +64,7 @@ export type SecurityContext = {
 
 export type SlotTransaction = {
     slotKey: string,
-    token: number,
+    token: {},
     policy: "replace" | "allow",
     committed: boolean,
     aborted: boolean,
@@ -1240,18 +1240,20 @@ local function inspectInstanceAssets(inst: Instance, ctx: SecurityContext?, neut
     end
 end
 
-function security.auditAssets(root: Instance, ctx: SecurityContext?, neutralize: boolean?): { clean: boolean, count: number, violations: { any } }
+function security.auditAssets(root: Instance, ctx: SecurityContext?, neutralize: boolean?, inactiveRoot: Instance?): { clean: boolean, count: number, violations: { any } }
     local violations: { any } = {}
     local doNeutralize = neutralize == true
-    if isInstanceLike(root) then
-        inspectInstanceAssets(root, ctx, doNeutralize, "audit", violations)
-        local okDesc, descs = pcall(function() return (root :: any):GetDescendants() end)
+    local function inspectTree(tree: Instance)
+        inspectInstanceAssets(tree, ctx, doNeutralize, "audit", violations)
+        local okDesc, descs = pcall(function() return tree:GetDescendants() end)
         if okDesc and typeof(descs) == "table" then
             for _, d in ipairs(descs) do
                 inspectInstanceAssets(d, ctx, doNeutralize, "audit", violations)
             end
         end
     end
+    if isInstanceLike(root) then inspectTree(root) end
+    if inactiveRoot then inspectTree(inactiveRoot) end
     local remaining = 0
     for _, v in ipairs(violations) do
         if not v.neutralized then
@@ -1269,7 +1271,7 @@ function security.auditAssets(root: Instance, ctx: SecurityContext?, neutralize:
 end
 
 -- Layers 2 & 3: Dynamic DescendantAdded + targeted GetPropertyChangedSignal ONLY on asset-capable classes
-function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: any)
+function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: any, inactiveRoot: Instance?)
     if not ctx.zeroAsset or not isInstanceLike(root) then
         return
     end
@@ -1342,19 +1344,19 @@ function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: 
         end
     end
 
-    local okAdd, addSig = pcall(function() return (root :: any).DescendantAdded end)
-    if okAdd and addSig and typeof((addSig :: any).Connect) == "function" then
-        local conn = (addSig :: any):Connect(watchInstance)
-        if scope and typeof(scope.add) == "function" then
-            scope:add(conn)
+    -- Share the watcher map so moving a page never duplicates subscriptions.
+    for _, tree in ipairs({root, inactiveRoot}) do
+        local okAdd, addSig = pcall(function() return (tree :: any).DescendantAdded end)
+        if okAdd and addSig and typeof((addSig :: any).Connect) == "function" then
+            local conn = (addSig :: any):Connect(watchInstance)
+            if scope and typeof(scope.add) == "function" then scope:add(conn) end
         end
     end
 end
 
 -- Transactional Two-Phase Re-execution Registry (opaque non-fingerprinted host key)
 local REGISTRY_KEY = "__s_reg_v2_9f4c"
-local localSlotRegistry: { [string]: { token: number, destroy: (() -> ())?, gui: Instance? } } = {}
-local txCounter = 0
+local localSlotRegistry: { [string]: { token: {}, destroy: (() -> ())?, gui: Instance? } } = {}
 
 local function getSlotRegistry(): { [string]: any }
     local genv, _ = getHostTables()
@@ -1384,10 +1386,11 @@ local function getSlotRegistry(): { [string]: any }
 end
 
 function security.prepareSlot(ctx: SecurityContext): SlotTransaction
-    txCounter += 1
     return {
         slotKey = ctx.slotKey,
-        token = txCounter,
+        -- Each fresh bundle starts its own counters but shares the host registry.
+        -- Object identity also prevents late cleanup from clearing a newer slot.
+        token = {},
         policy = ctx.reexecutionPolicy,
         committed = false,
         aborted = false,
@@ -1560,7 +1563,7 @@ local function attachV3Diagnostics(snap: { [string]: any }, caps: CapabilityRepo
     end
     table.sort(unsupported)
     snap.securityVersion = security.VERSION
-    snap.subuiVersion = "20.4"
+    snap.subuiVersion = "20.5"
     snap.networkPolicy = networkGuardian.getPolicyStatus()
     snap.storagePolicy = storageGuardian.getStatus()
     snap.policyViolations = trustEngine.getViolations()
