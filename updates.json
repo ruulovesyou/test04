@@ -7,6 +7,12 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Compact Updates version selector",
+          "Description": "The release version dropdown uses tighter spacing and no longer shows a checkmark beside the active version."
+        },
+        {
           "Type": "Fixed",
           "Scope": "UI",
           "Title": "Release selector nil call",

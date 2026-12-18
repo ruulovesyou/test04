@@ -19052,7 +19052,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local selectedCategory = "All"
     local searchQuery = ""
     local function selectorWidth(version: string): number
-        return math.clamp(58 + #version * 6, 82, 126)
+        return math.clamp(48 + #version * 6, 72, 96)
     end
     local generation = (popMgr._updatesGeneration or 0) + 1
     popMgr._updatesGeneration = generation
@@ -19256,7 +19256,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             local menuWidth = versionButton.AbsoluteSize.X / scale
             local bodyWidth = body.AbsoluteSize.X / scale
             local bodyHeight = body.AbsoluteSize.Y / scale
-            local menuHeight = math.min(180, #data.Releases * 30 + 8, math.max(0, bodyHeight - 16))
+            local menuHeight = math.min(156, #data.Releases * 26 + 6, math.max(0, bodyHeight - 16))
             local bodyPos, triggerPos = body.AbsolutePosition, versionButton.AbsolutePosition
             local x = math.clamp((triggerPos.X - bodyPos.X) / scale, 8, math.max(8, bodyWidth - menuWidth - 8))
             local belowY = (triggerPos.Y - bodyPos.Y) / scale + versionButton.AbsoluteSize.Y / scale + 4
@@ -19278,23 +19278,19 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 Parent = body,
             }) :: ScrollingFrame
             instance.corner(versionMenu, 7)
-            instance.padding(versionMenu, 4, 4, 4, 4)
-            instance.list(versionMenu, { Padding = UDim.new(0, 2) })
+            instance.padding(versionMenu, 3, 3, 3, 3)
+            instance.list(versionMenu, { Padding = UDim.new(0, 1) })
             tb:bind(versionMenu, "BackgroundColor3", "pop")
             tb:bind(versionMenu, "ScrollBarImageColor3", "muted")
             for index, release in ipairs(data.Releases) do
                 local selected = release.Version == selectedVersion
                 local restingTrans = if selected then 0.55 else 1
-                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 tb:bind(item, "BackgroundColor3", "hover")
                 instance.corner(item, 4)
-                instance.padding(item, 0, 8, 0, 8)
+                instance.padding(item, 0, 6, 0, 6)
                 item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.35 end)
                 item.MouseLeave:Connect(function() item.BackgroundTransparency = restingTrans end)
-                if selected then
-                    local check = instance.create("TextLabel", { Name = "SelectedCheck", Text = "✓", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = latestVersionColor, TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.fromOffset(16, 28), ZIndex = 82, Parent = item })
-                    check.Active = false
-                end
                 item.MouseButton1Click:Connect(function() closeVersionMenu(); selectRelease(release) end)
             end
             runtime.tween(versionMenu, runtime.makeTweenInfo(0.15, "Quad", "Out"), {
