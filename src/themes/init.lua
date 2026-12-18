@@ -23,12 +23,12 @@ local themes: { [string]: any } = {
 local themeManager = {}
 
 function themeManager.get(name: string): { [string]: any }
-    return themes[name] or themes.Original
+    return table.clone(themes[name] or themes.Original)
 end
 
 function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [string]: any }
     if typeof(themeOrName) == "string" then
-        return themes[themeOrName] or themes.Original
+        return themeManager.get(themeOrName)
     elseif typeof(themeOrName) == "table" then
         local base = table.clone(themes.Original)
         for k, v in pairs(themeOrName) do
@@ -36,7 +36,7 @@ function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [st
         end
         return base
     end
-    return themes.Original
+    return table.clone(themes.Original)
 end
 
 function themeManager.list(): { string }
@@ -44,5 +44,7 @@ function themeManager.list(): { string }
 end
 
 return setmetatable(themeManager, {
-    __index = themes,
+    __index = function(_, key)
+        return if themes[key] then table.clone(themes[key]) else nil
+    end,
 })

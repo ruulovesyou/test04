@@ -72,9 +72,13 @@ function themeTools.generateHarmony(baseHex: string, mode: string): { accent: st
 end
 
 local function colorToRgb(col: any): (number?, number?, number?)
-    if typeof(col) == "string" then
+    if typeof(col) == "string" and col:match("^#?%x%x%x%x%x%x$") then
         return hexToRgb(col)
-    elseif typeof(col) == "Color3" or (typeof(col) == "table" and typeof(col.R) == "number") then
+    elseif typeof(col) == "Color3" or typeof(col) == "table" then
+        for _, key in ipairs({"R", "G", "B"}) do
+            local v = col[key]
+            if typeof(v) ~= "number" or not (v >= 0 and v <= 1) then return nil end
+        end
         return col.R, col.G, col.B
     end
     return nil
@@ -101,13 +105,13 @@ end
 local PAIRS = {
     { fg = "text", bg = "panel", min = 4.5 },
     { fg = "text", bg = "main", min = 4.5 },
-    { fg = "muted", bg = "panel", min = 3.0 },
+    { fg = "muted", bg = "panel", min = 4.5 },
     { fg = "text", bg = "input", min = 4.5 },
     { fg = "ink", bg = "accent", min = 4.5 },
     { fg = "text", bg = "selected", min = 4.5 },
 }
 
-function themeTools.auditContrast(palette: { [string]: any }): { issues: { any }, uncertain: { any } }
+function themeTools.auditContrast(palette: { [string]: any }): { issues: { any }, uncertain: { any }, estimateOnly: boolean }
     local issues = {}
     local uncertain = {}
     for _, pair in ipairs(PAIRS) do
@@ -123,7 +127,7 @@ function themeTools.auditContrast(palette: { [string]: any }): { issues: { any }
             })
         end
     end
-    return { issues = issues, uncertain = uncertain }
+    return { issues = issues, uncertain = uncertain, estimateOnly = true }
 end
 
 return themeTools

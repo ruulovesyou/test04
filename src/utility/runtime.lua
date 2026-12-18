@@ -92,8 +92,9 @@ function runtime.isTweenActive(inst: Instance, tw: Tween): boolean
     return false
 end
 
-function runtime.hasActiveTweens(inst: Instance?): boolean
-    return inst ~= nil and activeTweens[inst] ~= nil
+function runtime.hasActiveTweens(inst: Instance?, property: string?): boolean
+    local active = if inst then activeTweens[inst] else nil
+    return active ~= nil and (property == nil or active[property] ~= nil)
 end
 
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)

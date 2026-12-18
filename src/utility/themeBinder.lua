@@ -159,37 +159,21 @@ end
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     self._currentPalette = palette
     local bindings = self._bindings
-    local n = #bindings
-    local i = 1
     local tweenInfo = runtime.Presets.Spring
     local visCache: { [Instance]: boolean }? = if animated then {} else nil
 
-    while i <= n do
-        local b = bindings[i]
-        if b.instance and b.instance.Parent ~= nil then
-            local color = palette[b.token]
-            if color and ((b.instance :: any)[b.property] ~= color or runtime.hasActiveTweens(b.instance)) then
-                if animated and visCache and isEffectivelyVisible(b.instance, visCache) then
-                    runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
-                else
-                    if runtime.hasActiveTweens(b.instance) then
-                        runtime.cancelTweens(b.instance, { [b.property] = true })
-                    end
-                    (b.instance :: any)[b.property] = color
-                end
+    -- Destroying owns removal. Detached controls still receive the latest palette.
+    for _, b in ipairs(bindings) do
+        local color = palette[b.token]
+        local active = runtime.hasActiveTweens(b.instance, b.property)
+        if color and ((b.instance :: any)[b.property] ~= color or active) then
+            if animated and visCache and b.instance.Parent and isEffectivelyVisible(b.instance, visCache) then
+                runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
+            else
+                if active then runtime.cancelTweens(b.instance, { [b.property] = true }) end
+                local target: any = b.instance
+                target[b.property] = color
             end
-            i += 1
-        else
-            -- O(1) swap-remove dead binding
-            if b.cleanup then b.cleanup:Disconnect(); b.cleanup = nil end
-            b._idx = nil
-            if i ~= n then
-                local last = bindings[n]
-                bindings[i] = last
-                last._idx = i
-            end
-            bindings[n] = nil
-            n -= 1
         end
     end
 
@@ -202,6 +186,7 @@ function themeBinder:destroy()
     for _, binding in ipairs(self._bindings) do
         if binding.cleanup then binding.cleanup:Disconnect() end
     end
+    table.clear(self._instCleanups)
     table.clear(self._byInstance)
     table.clear(self._bindings)
     table.clear(self._callbacks)

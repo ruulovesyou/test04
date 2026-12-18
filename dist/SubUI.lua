@@ -12487,6 +12487,7 @@ function window:_applyProfileValues(profileData, opts)
     if ws.customTheme then
         local palette = table.clone(themes.get(ws.customTheme.base))
         for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
+        self._themeRevision = (self._themeRevision or 0) + 1
         self._savedTheme, self._customTheme = ws.customTheme, palette
         self._themeBinder:apply(palette, false)
     end
@@ -13112,12 +13113,9 @@ end
 
 function window:SetTheme(themeNameOrTable: any)
     self._customTheme, self._savedTheme = nil, nil
-    if typeof(themeNameOrTable) == "string" then
-        self._themeName = themeNameOrTable
-    else
-        self._themeName = "Custom"
-    end
+    self._themeRevision = (self._themeRevision or 0) + 1
     local palette = themes.resolve(themeNameOrTable)
+    self._themeName = if typeof(themeNameOrTable) == "table" then "Custom" else palette.name
     local shouldAnimate = self._themeInitialized == true and self._animations == true
     self._themeInitialized = true
     self._themeBinder:apply(palette, shouldAnimate)
@@ -18648,20 +18646,26 @@ local themeStudio = {}
 local function toHex(c: any): string?
     if typeof(c) == "string" and c:match("^#%x%x%x%x%x%x$") then return string.upper(c) end
     if typeof(c) ~= "Color3" and typeof(c) ~= "table" then return nil end
-    if not c.R or not c.G or not c.B then return nil end
+    for _, key in ipairs({"R", "G", "B"}) do
+        local v = c[key]
+        if typeof(v) ~= "number" or not (math.abs(v) < math.huge) then return nil end
+    end
     local function channel(v) return math.round(math.clamp(v, 0, 1) * 255) end
     return string.format("#%02X%02X%02X", channel(c.R), channel(c.G), channel(c.B))
 end
 
 function themeStudio.open(window: any)
-    if window._studio then window._studio.Tab:Select(); return window._studio end
+    if window._studio then
+        if window._studio._revision == window._themeRevision then window._studio.Tab:Select(); return window._studio end
+        window._studio:Cancel()
+    end
     local tb = window._themeBinder
     local original = table.clone(tb:palette())
     local draft = table.clone(original)
     local previous
     for _, tab in ipairs(window._tabs) do if tab._selected then previous = tab end end
     local tab = window:CreateTab({Title = "Theme Studio", Id = "__studio", Icon = "palette"})
-    local session: any = { Tab = tab }
+    local session: any = { Tab = tab, _revision = window._themeRevision }
     window._studio = session
     local keys = {}
     for key, value in pairs(draft) do if toHex(value) then table.insert(keys, key) end end
@@ -18676,7 +18680,7 @@ function themeStudio.open(window: any)
     function session:GetDraft() return table.clone(draft) end
     function session:SetToken(key, value)
         local hex = toHex(value)
-        if window._studio ~= self or not hex or not table.find(keys, key) then return false end
+        if window._studio ~= self or self._revision ~= window._themeRevision or not hex or not table.find(keys, key) then return false end
         draft[key] = color.fromHex(hex)
         tb:apply(draft, false)
         if editor and key == selected and editor:Get() ~= hex then editor:Set(hex, true) end
@@ -18685,17 +18689,20 @@ function themeStudio.open(window: any)
     function session:GenerateHarmony(baseHex, mode) return themeTools.generateHarmony(baseHex, mode) end
     function session:AuditContrast() return themeTools.auditContrast(draft) end
     function session:Apply()
-        if window._studio ~= self then return false end
+        if window._studio ~= self or self._revision ~= window._themeRevision then return false end
         local tokens = {}
         for _, key in ipairs(keys) do tokens[key] = toHex(draft[key]) end
         if not window._configManager:SetCustomTheme({base = original.name or "Original", tokens = tokens}) then return false end
+        window._themeRevision += 1
         window._customTheme = table.clone(draft)
         tb:apply(window._customTheme, window._animations)
         close()
         return true
     end
     function session:Cancel()
-        if window._studio == self then tb:apply(original, window._animations); close() end
+        if window._studio ~= self then return end
+        if self._revision == window._themeRevision then tb:apply(original, window._animations) end
+        close()
     end
     local group = tab:CreateSection({Title = "Live colors", Column = "Full"})
     group:CreateDropdown({Title = "Color", Flag = "__studio_key", Options = keys, Default = selected, Persist = false,
@@ -19508,12 +19515,12 @@ local themes: { [string]: any } = {
 local themeManager = {}
 
 function themeManager.get(name: string): { [string]: any }
-    return themes[name] or themes.Original
+    return table.clone(themes[name] or themes.Original)
 end
 
 function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [string]: any }
     if typeof(themeOrName) == "string" then
-        return themes[themeOrName] or themes.Original
+        return themeManager.get(themeOrName)
     elseif typeof(themeOrName) == "table" then
         local base = table.clone(themes.Original)
         for k, v in pairs(themeOrName) do
@@ -19521,7 +19528,7 @@ function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [st
         end
         return base
     end
-    return themes.Original
+    return table.clone(themes.Original)
 end
 
 function themeManager.list(): { string }
@@ -19529,7 +19536,9 @@ function themeManager.list(): { string }
 end
 
 return setmetatable(themeManager, {
-    __index = themes,
+    __index = function(_, key)
+        return if themes[key] then table.clone(themes[key]) else nil
+    end,
 })
 end
 
@@ -21181,30 +21190,29 @@ local globalOverrides: { [string]: any } = {}
 local componentOverrides: { [string]: { [string]: any } } = {}
 local namedStyles: { [string]: { [string]: any } } = {}
 
-local function cloneTable(src: any): any
-    if typeof(src) ~= "table" then
-        return src
-    end
-    local out = {}
+local function mergeInto(dest, src, depth: number?, path: any?)
+    if typeof(src) ~= "table" then return end
+    local level = depth or 0
+    local seen = path or {}
+    assert(level < 32 and not seen[src], "Style must be acyclic and at most 32 levels deep")
+    seen[src] = true
     for k, v in pairs(src) do
-        out[k] = cloneTable(v)
-    end
-    return out
-end
-
-local function mergeInto(dest: { [string]: any }, src: { [string]: any }?)
-    if typeof(src) ~= "table" then
-        return
-    end
-    for k, v in pairs(src) do
-        if typeof(v) == "table" and typeof(dest[k]) == "table" and typeof(v) ~= "Color3" then
-            local nested = cloneTable(dest[k])
-            mergeInto(nested, v)
+        if typeof(v) == "table" then
+            local nested = if typeof(dest[k]) == "table" then dest[k] else {}
+            mergeInto(nested, v, level + 1, seen)
             dest[k] = nested
         else
             dest[k] = v
         end
     end
+    seen[src] = nil
+end
+
+local function cloneTable(src: any): any
+    if typeof(src) ~= "table" then return src end
+    local copy = {}
+    mergeInto(copy, src)
+    return copy
 end
 
 local styleVersion = 0
@@ -21289,6 +21297,9 @@ function componentStyle.resolve(window: any?, componentName: string, props: { [s
             baseStyleCache[key] = cached
         end
         resolved = table.clone(cached)
+        for k, v in pairs(cached) do
+            if typeof(v) == "table" then resolved[k] = cloneTable(v) end
+        end
     else
         resolved = cloneTable(globalDefaults)
         mergeInto(resolved, globalOverrides)
@@ -21304,19 +21315,12 @@ function componentStyle.resolve(window: any?, componentName: string, props: { [s
 
     if typeof(props) == "table" then
         local styleProp = props.Style or props.style
-        if typeof(styleProp) == "string" then
-            mergeInto(resolved, namedStyles[styleProp])
-            if window and typeof(window._namedStyles) == "table" then
-                mergeInto(resolved, window._namedStyles[styleProp])
-            end
-        elseif typeof(styleProp) == "table" then
-            if typeof(styleProp.Name) == "string" then
-                mergeInto(resolved, namedStyles[styleProp.Name])
-            elseif typeof(styleProp.name) == "string" then
-                mergeInto(resolved, namedStyles[styleProp.name])
-            end
-            mergeInto(resolved, styleProp)
+        local name = if typeof(styleProp) == "table" then styleProp.Name or styleProp.name else styleProp
+        if typeof(name) == "string" then
+            mergeInto(resolved, namedStyles[name])
+            if window and typeof(window._namedStyles) == "table" then mergeInto(resolved, window._namedStyles[name]) end
         end
+        if typeof(styleProp) == "table" then mergeInto(resolved, styleProp) end
 
         local overridesProp = props.StyleOverrides or props.styleOverrides
         if typeof(overridesProp) == "table" then
@@ -21385,9 +21389,15 @@ function componentStyle.resolveFont(weight: any): Enum.Font
     return Enum.Font.Gotham
 end
 
+local function bounded(value, fallback, low, high)
+    if typeof(value) ~= "number" or not (math.abs(value) < math.huge) then return fallback end
+    return math.clamp(value, low, high)
+end
+
 function componentStyle.resolveRadius(val: any, defaultPx: number): UDim
+    defaultPx = bounded(defaultPx, 0, 0, 4096)
     if typeof(val) == "number" then
-        return UDim.new(0, math.max(0, val))
+        return UDim.new(0, bounded(val, defaultPx, 0, 4096))
     end
     local s = string.lower(tostring(val or ""))
     if s == "none" then
@@ -21403,8 +21413,9 @@ function componentStyle.resolveRadius(val: any, defaultPx: number): UDim
 end
 
 function componentStyle.resolveTextSize(val: any, defaultPx: number): number
+    defaultPx = bounded(defaultPx, 11, 8, 256)
     if typeof(val) == "number" then
-        return math.max(8, val)
+        return bounded(val, defaultPx, 8, 256)
     end
     local s = string.lower(tostring(val or ""))
     if s == "description" or s == "meta" or s == "tiny" then
@@ -21424,7 +21435,7 @@ end
 function componentStyle.resolveDuration(resolved: { [string]: any }, overrideVal: any?): number
     local raw = if overrideVal ~= nil and overrideVal ~= "inherit" then overrideVal else resolved.duration
     if typeof(raw) == "number" then
-        return math.max(0, raw)
+        return bounded(raw, 0.24, 0, 60)
     end
     local s = string.lower(tostring(raw or "inherit"))
     if s == "fast" then
@@ -21435,7 +21446,7 @@ function componentStyle.resolveDuration(resolved: { [string]: any }, overrideVal
         return 0
     end
     local gDur = resolved.globalDuration or globalOverrides.duration or globalDefaults.duration
-    return if typeof(gDur) == "number" then gDur else 0.24
+    return bounded(gDur, 0.24, 0, 60)
 end
 
 function componentStyle.resolveEasing(resolved: { [string]: any }, overrideVal: any?): (string, string)
@@ -29618,8 +29629,9 @@ function runtime.isTweenActive(inst: Instance, tw: Tween): boolean
     return false
 end
 
-function runtime.hasActiveTweens(inst: Instance?): boolean
-    return inst ~= nil and activeTweens[inst] ~= nil
+function runtime.hasActiveTweens(inst: Instance?, property: string?): boolean
+    local active = if inst then activeTweens[inst] else nil
+    return active ~= nil and (property == nil or active[property] ~= nil)
 end
 
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
@@ -32682,37 +32694,21 @@ end
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     self._currentPalette = palette
     local bindings = self._bindings
-    local n = #bindings
-    local i = 1
     local tweenInfo = runtime.Presets.Spring
     local visCache: { [Instance]: boolean }? = if animated then {} else nil
 
-    while i <= n do
-        local b = bindings[i]
-        if b.instance and b.instance.Parent ~= nil then
-            local color = palette[b.token]
-            if color and ((b.instance :: any)[b.property] ~= color or runtime.hasActiveTweens(b.instance)) then
-                if animated and visCache and isEffectivelyVisible(b.instance, visCache) then
-                    runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
-                else
-                    if runtime.hasActiveTweens(b.instance) then
-                        runtime.cancelTweens(b.instance, { [b.property] = true })
-                    end
-                    (b.instance :: any)[b.property] = color
-                end
+    -- Destroying owns removal. Detached controls still receive the latest palette.
+    for _, b in ipairs(bindings) do
+        local color = palette[b.token]
+        local active = runtime.hasActiveTweens(b.instance, b.property)
+        if color and ((b.instance :: any)[b.property] ~= color or active) then
+            if animated and visCache and b.instance.Parent and isEffectivelyVisible(b.instance, visCache) then
+                runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
+            else
+                if active then runtime.cancelTweens(b.instance, { [b.property] = true }) end
+                local target: any = b.instance
+                target[b.property] = color
             end
-            i += 1
-        else
-            -- O(1) swap-remove dead binding
-            if b.cleanup then b.cleanup:Disconnect(); b.cleanup = nil end
-            b._idx = nil
-            if i ~= n then
-                local last = bindings[n]
-                bindings[i] = last
-                last._idx = i
-            end
-            bindings[n] = nil
-            n -= 1
         end
     end
 
@@ -32725,6 +32721,7 @@ function themeBinder:destroy()
     for _, binding in ipairs(self._bindings) do
         if binding.cleanup then binding.cleanup:Disconnect() end
     end
+    table.clear(self._instCleanups)
     table.clear(self._byInstance)
     table.clear(self._bindings)
     table.clear(self._callbacks)
@@ -32809,9 +32806,13 @@ function themeTools.generateHarmony(baseHex: string, mode: string): { accent: st
 end
 
 local function colorToRgb(col: any): (number?, number?, number?)
-    if typeof(col) == "string" then
+    if typeof(col) == "string" and col:match("^#?%x%x%x%x%x%x$") then
         return hexToRgb(col)
-    elseif typeof(col) == "Color3" or (typeof(col) == "table" and typeof(col.R) == "number") then
+    elseif typeof(col) == "Color3" or typeof(col) == "table" then
+        for _, key in ipairs({"R", "G", "B"}) do
+            local v = col[key]
+            if typeof(v) ~= "number" or not (v >= 0 and v <= 1) then return nil end
+        end
         return col.R, col.G, col.B
     end
     return nil
@@ -32838,13 +32839,13 @@ end
 local PAIRS = {
     { fg = "text", bg = "panel", min = 4.5 },
     { fg = "text", bg = "main", min = 4.5 },
-    { fg = "muted", bg = "panel", min = 3.0 },
+    { fg = "muted", bg = "panel", min = 4.5 },
     { fg = "text", bg = "input", min = 4.5 },
     { fg = "ink", bg = "accent", min = 4.5 },
     { fg = "text", bg = "selected", min = 4.5 },
 }
 
-function themeTools.auditContrast(palette: { [string]: any }): { issues: { any }, uncertain: { any } }
+function themeTools.auditContrast(palette: { [string]: any }): { issues: { any }, uncertain: { any }, estimateOnly: boolean }
     local issues = {}
     local uncertain = {}
     for _, pair in ipairs(PAIRS) do
@@ -32860,7 +32861,7 @@ function themeTools.auditContrast(palette: { [string]: any }): { issues: { any }
             })
         end
     end
-    return { issues = issues, uncertain = uncertain }
+    return { issues = issues, uncertain = uncertain, estimateOnly = true }
 end
 
 return themeTools

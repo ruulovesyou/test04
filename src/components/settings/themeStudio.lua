@@ -8,20 +8,26 @@ local themeStudio = {}
 local function toHex(c: any): string?
     if typeof(c) == "string" and c:match("^#%x%x%x%x%x%x$") then return string.upper(c) end
     if typeof(c) ~= "Color3" and typeof(c) ~= "table" then return nil end
-    if not c.R or not c.G or not c.B then return nil end
+    for _, key in ipairs({"R", "G", "B"}) do
+        local v = c[key]
+        if typeof(v) ~= "number" or not (math.abs(v) < math.huge) then return nil end
+    end
     local function channel(v) return math.round(math.clamp(v, 0, 1) * 255) end
     return string.format("#%02X%02X%02X", channel(c.R), channel(c.G), channel(c.B))
 end
 
 function themeStudio.open(window: any)
-    if window._studio then window._studio.Tab:Select(); return window._studio end
+    if window._studio then
+        if window._studio._revision == window._themeRevision then window._studio.Tab:Select(); return window._studio end
+        window._studio:Cancel()
+    end
     local tb = window._themeBinder
     local original = table.clone(tb:palette())
     local draft = table.clone(original)
     local previous
     for _, tab in ipairs(window._tabs) do if tab._selected then previous = tab end end
     local tab = window:CreateTab({Title = "Theme Studio", Id = "__studio", Icon = "palette"})
-    local session: any = { Tab = tab }
+    local session: any = { Tab = tab, _revision = window._themeRevision }
     window._studio = session
     local keys = {}
     for key, value in pairs(draft) do if toHex(value) then table.insert(keys, key) end end
@@ -36,7 +42,7 @@ function themeStudio.open(window: any)
     function session:GetDraft() return table.clone(draft) end
     function session:SetToken(key, value)
         local hex = toHex(value)
-        if window._studio ~= self or not hex or not table.find(keys, key) then return false end
+        if window._studio ~= self or self._revision ~= window._themeRevision or not hex or not table.find(keys, key) then return false end
         draft[key] = color.fromHex(hex)
         tb:apply(draft, false)
         if editor and key == selected and editor:Get() ~= hex then editor:Set(hex, true) end
@@ -45,17 +51,20 @@ function themeStudio.open(window: any)
     function session:GenerateHarmony(baseHex, mode) return themeTools.generateHarmony(baseHex, mode) end
     function session:AuditContrast() return themeTools.auditContrast(draft) end
     function session:Apply()
-        if window._studio ~= self then return false end
+        if window._studio ~= self or self._revision ~= window._themeRevision then return false end
         local tokens = {}
         for _, key in ipairs(keys) do tokens[key] = toHex(draft[key]) end
         if not window._configManager:SetCustomTheme({base = original.name or "Original", tokens = tokens}) then return false end
+        window._themeRevision += 1
         window._customTheme = table.clone(draft)
         tb:apply(window._customTheme, window._animations)
         close()
         return true
     end
     function session:Cancel()
-        if window._studio == self then tb:apply(original, window._animations); close() end
+        if window._studio ~= self then return end
+        if self._revision == window._themeRevision then tb:apply(original, window._animations) end
+        close()
     end
     local group = tab:CreateSection({Title = "Live colors", Column = "Full"})
     group:CreateDropdown({Title = "Color", Flag = "__studio_key", Options = keys, Default = selected, Persist = false,

@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Theme preview ownership",
+          "Description": "Choosing a new theme protects it from stale previews. Detached controls retain their current colors."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Scaled layouts, panels and notifications",
           "Description": "Panels retain their preferred size, rows honor width and density, and popups and notification actions fit smaller viewports."
         },

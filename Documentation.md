@@ -984,7 +984,7 @@ icon:Destroy()
 
 `SubUI.Themes.list()` lists Original, Obsidian, Graphite, Midnight, Titanium and Porcelain. `SubUI.Themes.get(name)` falls back to Original. `SubUI.Themes.resolve(nameOrTable)` resolves a palette. Apply it with `Window:SetTheme(nameOrTable)` or `:ChangeTheme(nameOrTable)`.
 
-`Window:OpenThemeStudio()` returns a session with Tab, `:GetDraft()`, `:SetToken(key,value)`, `:GenerateHarmony(baseHex,mode)`, `:AuditContrast()`, `:Apply()` and `:Cancel()`. Apply stores the draft, while Cancel restores the earlier colors.
+`Window:OpenThemeStudio()` returns a session with Tab, `:GetDraft()`, `:SetToken(key,value)`, `:GenerateHarmony(baseHex,mode)`, `:AuditContrast()`, `:Apply()` and `:Cancel()`. Apply stores the draft. Cancel restores the earlier colors only while the draft still owns the preview. Choosing another theme invalidates that draft. Contrast results are palette estimates (`estimateOnly = true`) and exclude glass compositing, opacity and rendered font size.
 
 ```luau
 Window:ChangeTheme("Graphite")

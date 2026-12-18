@@ -483,30 +483,29 @@ local globalOverrides: { [string]: any } = {}
 local componentOverrides: { [string]: { [string]: any } } = {}
 local namedStyles: { [string]: { [string]: any } } = {}
 
-local function cloneTable(src: any): any
-    if typeof(src) ~= "table" then
-        return src
-    end
-    local out = {}
+local function mergeInto(dest, src, depth: number?, path: any?)
+    if typeof(src) ~= "table" then return end
+    local level = depth or 0
+    local seen = path or {}
+    assert(level < 32 and not seen[src], "Style must be acyclic and at most 32 levels deep")
+    seen[src] = true
     for k, v in pairs(src) do
-        out[k] = cloneTable(v)
-    end
-    return out
-end
-
-local function mergeInto(dest: { [string]: any }, src: { [string]: any }?)
-    if typeof(src) ~= "table" then
-        return
-    end
-    for k, v in pairs(src) do
-        if typeof(v) == "table" and typeof(dest[k]) == "table" and typeof(v) ~= "Color3" then
-            local nested = cloneTable(dest[k])
-            mergeInto(nested, v)
+        if typeof(v) == "table" then
+            local nested = if typeof(dest[k]) == "table" then dest[k] else {}
+            mergeInto(nested, v, level + 1, seen)
             dest[k] = nested
         else
             dest[k] = v
         end
     end
+    seen[src] = nil
+end
+
+local function cloneTable(src: any): any
+    if typeof(src) ~= "table" then return src end
+    local copy = {}
+    mergeInto(copy, src)
+    return copy
 end
 
 local styleVersion = 0
@@ -591,6 +590,9 @@ function componentStyle.resolve(window: any?, componentName: string, props: { [s
             baseStyleCache[key] = cached
         end
         resolved = table.clone(cached)
+        for k, v in pairs(cached) do
+            if typeof(v) == "table" then resolved[k] = cloneTable(v) end
+        end
     else
         resolved = cloneTable(globalDefaults)
         mergeInto(resolved, globalOverrides)
@@ -606,19 +608,12 @@ function componentStyle.resolve(window: any?, componentName: string, props: { [s
 
     if typeof(props) == "table" then
         local styleProp = props.Style or props.style
-        if typeof(styleProp) == "string" then
-            mergeInto(resolved, namedStyles[styleProp])
-            if window and typeof(window._namedStyles) == "table" then
-                mergeInto(resolved, window._namedStyles[styleProp])
-            end
-        elseif typeof(styleProp) == "table" then
-            if typeof(styleProp.Name) == "string" then
-                mergeInto(resolved, namedStyles[styleProp.Name])
-            elseif typeof(styleProp.name) == "string" then
-                mergeInto(resolved, namedStyles[styleProp.name])
-            end
-            mergeInto(resolved, styleProp)
+        local name = if typeof(styleProp) == "table" then styleProp.Name or styleProp.name else styleProp
+        if typeof(name) == "string" then
+            mergeInto(resolved, namedStyles[name])
+            if window and typeof(window._namedStyles) == "table" then mergeInto(resolved, window._namedStyles[name]) end
         end
+        if typeof(styleProp) == "table" then mergeInto(resolved, styleProp) end
 
         local overridesProp = props.StyleOverrides or props.styleOverrides
         if typeof(overridesProp) == "table" then
@@ -687,9 +682,15 @@ function componentStyle.resolveFont(weight: any): Enum.Font
     return Enum.Font.Gotham
 end
 
+local function bounded(value, fallback, low, high)
+    if typeof(value) ~= "number" or not (math.abs(value) < math.huge) then return fallback end
+    return math.clamp(value, low, high)
+end
+
 function componentStyle.resolveRadius(val: any, defaultPx: number): UDim
+    defaultPx = bounded(defaultPx, 0, 0, 4096)
     if typeof(val) == "number" then
-        return UDim.new(0, math.max(0, val))
+        return UDim.new(0, bounded(val, defaultPx, 0, 4096))
     end
     local s = string.lower(tostring(val or ""))
     if s == "none" then
@@ -705,8 +706,9 @@ function componentStyle.resolveRadius(val: any, defaultPx: number): UDim
 end
 
 function componentStyle.resolveTextSize(val: any, defaultPx: number): number
+    defaultPx = bounded(defaultPx, 11, 8, 256)
     if typeof(val) == "number" then
-        return math.max(8, val)
+        return bounded(val, defaultPx, 8, 256)
     end
     local s = string.lower(tostring(val or ""))
     if s == "description" or s == "meta" or s == "tiny" then
@@ -726,7 +728,7 @@ end
 function componentStyle.resolveDuration(resolved: { [string]: any }, overrideVal: any?): number
     local raw = if overrideVal ~= nil and overrideVal ~= "inherit" then overrideVal else resolved.duration
     if typeof(raw) == "number" then
-        return math.max(0, raw)
+        return bounded(raw, 0.24, 0, 60)
     end
     local s = string.lower(tostring(raw or "inherit"))
     if s == "fast" then
@@ -737,7 +739,7 @@ function componentStyle.resolveDuration(resolved: { [string]: any }, overrideVal
         return 0
     end
     local gDur = resolved.globalDuration or globalOverrides.duration or globalDefaults.duration
-    return if typeof(gDur) == "number" then gDur else 0.24
+    return bounded(gDur, 0.24, 0, 60)
 end
 
 function componentStyle.resolveEasing(resolved: { [string]: any }, overrideVal: any?): (string, string)

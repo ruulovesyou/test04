@@ -1952,6 +1952,7 @@ function window:_applyProfileValues(profileData, opts)
     if ws.customTheme then
         local palette = table.clone(themes.get(ws.customTheme.base))
         for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
+        self._themeRevision = (self._themeRevision or 0) + 1
         self._savedTheme, self._customTheme = ws.customTheme, palette
         self._themeBinder:apply(palette, false)
     end
@@ -2577,12 +2578,9 @@ end
 
 function window:SetTheme(themeNameOrTable: any)
     self._customTheme, self._savedTheme = nil, nil
-    if typeof(themeNameOrTable) == "string" then
-        self._themeName = themeNameOrTable
-    else
-        self._themeName = "Custom"
-    end
+    self._themeRevision = (self._themeRevision or 0) + 1
     local palette = themes.resolve(themeNameOrTable)
+    self._themeName = if typeof(themeNameOrTable) == "table" then "Custom" else palette.name
     local shouldAnimate = self._themeInitialized == true and self._animations == true
     self._themeInitialized = true
     self._themeBinder:apply(palette, shouldAnimate)

@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "b5fa0adf459aff1bdd9e6ea93f9110903cb94e05d29ac1a0becc245e47798cc0",
+  "showcaseSha256": "96c3cd5162d3fca1b9abed93972f14d71840c3e0112b827186c2b23afdf574bf",
   "version": "20.3",
-  "bundleSha256": "602a28dca5baa340cb0d608d5881d70ce46c0a5fe3efa15a3370d1a7c6a941c2",
+  "bundleSha256": "123b5be25a3e2f0c887fd40170ac25cfce01ddcb7add431ad8252530c2eb4507",
   "modules": [
     {
       "id": "src/api/factory",
@@ -266,7 +266,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "da97376d2b4d7320b046667f9f6c9f8fc0d9a32f7c93979cd10cc4900823e7ae",
+      "sha256": "bc68138ff86aeb523209c718e284f88e80910c39d92535b661b3d03400f9b9eb",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -423,7 +423,7 @@
     },
     {
       "id": "src/components/settings/themeStudio",
-      "sha256": "50838f94865e4813dd7f76a88864b9ef8fa5ccbe1b8b6247aac885e45b618403",
+      "sha256": "cb9f97bc5ac1266aadeb9ea41f342c651e0ad0497b611c5904c199c05e9b2dea",
       "requires": [
         "src/themes/color",
         "src/utility/themeTools"
@@ -495,7 +495,7 @@
     },
     {
       "id": "src/themes",
-      "sha256": "b6e85fa3ba20765fac9ef0b95796584ff8afaa96ef90773ed4f725e234f77605",
+      "sha256": "c01ad9ff5f003fadc45564ed2e4c644626ef93490bcfb87217de58da7ebe38bc",
       "requires": [
         "src/themes/graphite",
         "src/themes/midnight",
@@ -560,7 +560,7 @@
     },
     {
       "id": "src/utility/componentStyle",
-      "sha256": "78343f96d9cd604fd711417fd85c8265d372126675f80e3da7b249542cae2985",
+      "sha256": "7bda7c4a243ecaf3b48da0f7ae9ac5162c068e854a30b28d561025f8b9290dfe",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime"
@@ -704,7 +704,7 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "abdfec57093eb831656e56c2174b681205fa2b32cd2bbd05a73c0124e3a615c7",
+      "sha256": "011c51d57c8f21945b609261daad5eb41a14fa50fcf48e65894c4d2325e718cd",
       "requires": [
         "src/utility/security",
         "src/utility/trustEngine"
@@ -751,14 +751,14 @@
     },
     {
       "id": "src/utility/themeBinder",
-      "sha256": "063864f087db6ae5b9b3a4230d3e80f7be5cb158e55be7978c67f6e0151ee0df",
+      "sha256": "fbd8781574fd1ba0505da3bf0429b5f352dede89c3cb19d9e544414b7c2c6ae3",
       "requires": [
         "src/utility/runtime"
       ]
     },
     {
       "id": "src/utility/themeTools",
-      "sha256": "5183c3f181d5e2cb809e887a8a77d4ead24b74fc918335980112b460efe760d9",
+      "sha256": "5feb65e9e82ddc3271fe304793fbac3f7b929da50ce7d8fac6b22191c44f6065",
       "requires": []
     },
     {

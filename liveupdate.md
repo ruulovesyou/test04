@@ -7,6 +7,7 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Theme preview ownership:** Choosing a new theme protects it from stale previews. Detached controls retain their current colors.
 - **Fixed — Scaled layouts, panels and notifications:** Panels retain their preferred size, rows honor width and density, and popups and notification actions fit smaller viewports.
 - **Fixed — Widget feedback and editor state:** Progress survives notification updates and queuing. Color editing preserves hue, invalid entries stay recoverable, and image and confirmation controls reflect their current state.
 - **Fixed — Component ownership and validated properties:** Custom rows follow group lifecycle and activation. Failed construction releases its claims. Review panels compare values by type, and property snapshots reflect applied limits.
