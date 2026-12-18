@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "dcd861e08f041b4d80e3610a5090f242c234887529a41bc8a37465c24e949c91",
+  "showcaseSha256": "4adf86b2531b8e7d7335cafbc0f036d71f91afae4255cb1e5d999e7ebdff48a9",
   "version": "20.3",
-  "bundleSha256": "2a4224c671ceb840714c890458142ac829454c612b9d62064e7a44a3872535f1",
+  "bundleSha256": "0ade86c8dfddbf52154a6ed53e2fa1bf964ba20e2761b5fa2f06b1f34d0ff8bb",
   "modules": [
     {
       "id": "src/api/factory",
@@ -191,7 +191,7 @@
     },
     {
       "id": "src/components/layout/container",
-      "sha256": "93130122d3568c581bbcc63b2df6dd941b4369b7c1e860a6e5e71b4633441552",
+      "sha256": "576ac277a7e036a6f19360f4e4262ed6dc641d3bb3e040d02642a1f05e1f17e8",
       "requires": [
         "src/utility/instance",
         "src/utility/layoutEngine"
@@ -651,7 +651,7 @@
     },
     {
       "id": "src/utility/layoutEngine",
-      "sha256": "7d529c63e362de5fb5414a5f0ca042569c046b5ca9a53f7dc94aaea73af58b89",
+      "sha256": "754f71ec10d5c833f172588bcf4eeea528c6103ea555ad380022232e469e6cd5",
       "requires": [
         "src/utility/instance"
       ]

@@ -132,7 +132,9 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
             for child in pairs(watchers) do forget(child) end
         end)
     end
-    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, listLayout)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, listLayout, nil, function()
+        return proxy._window._scale or 1
+    end)
     if p.Wrap == true then
         pcall(function()
             (listLayout :: any).Wraps = true
@@ -166,7 +168,9 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = frame,
     }) :: UIGridLayout
-    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, gridLayout :: any)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, gridLayout :: any, nil, function()
+        return parentGroup._window._scale or 1
+    end)
 
     local function reflowGrid()
         local w = frame.AbsoluteSize.X / math.max(0.5, parentGroup._window._scale or 1)

@@ -8641,7 +8641,9 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
             for child in pairs(watchers) do forget(child) end
         end)
     end
-    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, listLayout)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, listLayout, nil, function()
+        return proxy._window._scale or 1
+    end)
     if p.Wrap == true then
         pcall(function()
             (listLayout :: any).Wraps = true
@@ -8675,7 +8677,9 @@ function container.newGrid(parentGroup: any, props: { [string]: any }?)
         SortOrder = Enum.SortOrder.LayoutOrder,
         Parent = frame,
     }) :: UIGridLayout
-    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, gridLayout :: any)
+    local syncFrameHeight = if overflow == "Scroll" then nil else layoutEngine.bindVerticalContent(frame, gridLayout :: any, nil, function()
+        return parentGroup._window._scale or 1
+    end)
 
     local function reflowGrid()
         local w = frame.AbsoluteSize.X / math.max(0.5, parentGroup._window._scale or 1)
@@ -26886,7 +26890,7 @@ end
 -- Resolve vertical content once at the layout boundary. AutomaticSize on every
 -- ancestor creates a feedback loop when a row changes width or visibility.
 -- This helper leaves X sizing untouched and owns only the Y offset.
-function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListLayout, paddingY: number?): () -> ()
+function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListLayout, paddingY: number?, scaleProvider: (() -> number)?): () -> ()
     local pad = math.max(0, paddingY or 0)
     local syncing = false
     local syncScheduled = false
@@ -26911,7 +26915,8 @@ function layoutEngine.bindVerticalContent(target: GuiObject, listLayout: UIListL
         if destroyed or syncing or not target then return end
         syncing = true
         local listSize = listLayout.AbsoluteContentSize
-        local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y else 0
+        local scale = if scaleProvider then math.max(0.5, scaleProvider()) else 1
+        local measured = if listSize and typeof(listSize.Y) == "number" then listSize.Y / scale else 0
         local content = if target.Visible then (measured + pad) else 0
         -- A native measurement already excludes hidden rows. Only estimate
         -- while the engine has not yet measured this layout.

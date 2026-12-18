@@ -15,6 +15,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Scaled stack and grid measurements",
+          "Description": "Native content measurements are normalized before container heights are applied across window scales."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Bundle verification",
           "Description": "The full build now checks an isolated candidate before promoting its three distribution files."
         },

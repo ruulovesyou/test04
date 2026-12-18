@@ -149,10 +149,13 @@ return function(source)
             task.wait(0.4)
             local cols = math.clamp(math.floor((host.AbsoluteSize.X / scale + 6) / 126),1,3)
             local height = math.ceil(5 / cols) * 38 - 6
+            local listLogical = list.AbsoluteContentSize.Y / scale
+            local gridLogical = layout.AbsoluteContentSize.Y / scale
+            local hostLogical = host.AbsoluteSize.Y / scale
             local observation = string.format("scale %.2f, list %.2f, grid %.2f, host %.2f, expected logical %d",scale,
-                list.AbsoluteContentSize.Y,layout.AbsoluteContentSize.Y,host.AbsoluteSize.Y,height)
+                listLogical,gridLogical,hostLogical,height)
             print(observation)
-            if math.abs(list.AbsoluteContentSize.Y - 70) > 2 or math.abs(host.AbsoluteSize.Y / scale - height) > 2
+            if math.abs(listLogical - 70) > 2 or math.abs(gridLogical - 70) > 2 or math.abs(hostLogical - height) > 2
                 or layout.FillDirectionMaxCells ~= cols then table.insert(errors,observation) end
         end
         assert(#errors == 0, table.concat(errors," / "))
