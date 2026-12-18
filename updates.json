@@ -142,7 +142,7 @@
           "Type": "Fixed",
           "Scope": "UI",
           "Title": "Resize Curve Fallback",
-          "Description": "The resize grip keeps a visible curve glyph when a client exposes Path2D without rendering its native stroke."
+          "Description": "The resize grip uses a larger bold curve glyph when a client exposes Path2D without rendering its native stroke."
         },
         {
           "Type": "Fixed",
