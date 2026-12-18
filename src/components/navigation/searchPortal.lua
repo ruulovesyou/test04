@@ -195,9 +195,11 @@ function searchPortal.attach(win: any, initScope: any)
         if disconnectAnchor then disconnectAnchor(); disconnectAnchor = nil end
     end)
 
-    local function highlightSearchSlot(idx: number)
+    local function highlightSearchSlot(idx: number, refresh: boolean?)
+        local previous = activeSearchIdx
         activeSearchIdx = idx
         for i = 1, MAX_SEARCH_SLOTS do
+            if not refresh and i ~= previous and i ~= idx then continue end
             local slot = searchPool[i]
             if slot.btn.Visible then
                 local isSel = (i == activeSearchIdx)
@@ -384,7 +386,7 @@ function searchPortal.attach(win: any, initScope: any)
                 slot.targetEntry = nil
             end
         end
-        highlightSearchSlot(if selectLast then currentMatchCount else 1)
+        highlightSearchSlot(if selectLast then currentMatchCount else 1, true)
 
         local contentH = (currentMatchCount * 38) + math.max(0, currentMatchCount - 1) * 2 + 16 + (if searchHeader.Visible then 22 else 0)
         local h = math.min(174, contentH)
@@ -433,11 +435,15 @@ function searchPortal.attach(win: any, initScope: any)
                     })
                 end
             end
-            for _, entry in ipairs(win:_orderedEntries()) do
+            for _, entry in ipairs(win._controlEntries) do
                 if entry.row and entry.row.Parent and entry.row.Visible ~= false then
                     local catName = if entry.tab._category then entry.tab._category._name else ""
-                    local hay = (entry.label .. " " .. entry.tab._name .. " " .. entry.group._title .. " " .. catName):lower()
-                    if hay:find(q, 1, true) then
+                    local tabName, groupName = entry.tab._name, entry.group._title
+                    if entry.searchLabel ~= entry.label or entry.searchTab ~= tabName or entry.searchGroup ~= groupName or entry.searchCategory ~= catName then
+                        entry.searchLabel, entry.searchTab, entry.searchGroup, entry.searchCategory = entry.label, tabName, groupName, catName
+                        entry.searchText = (entry.label .. " " .. tabName .. " " .. groupName .. " " .. catName):lower()
+                    end
+                    if entry.searchText:find(q, 1, true) then
 
                             table.insert(matches, entry)
                     end

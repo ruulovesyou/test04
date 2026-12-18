@@ -1935,6 +1935,7 @@ local glyphs: { [string]: string } = {
 }
 
 local normalizedCache: { [string]: string } = {}
+local normalizedCount = 0
 local function normalizeName(name: string): string
     local cached = normalizedCache[name]
     if cached then
@@ -1943,7 +1944,11 @@ local function normalizeName(name: string): string
     local cleaned = name:gsub("^lucide%-", "")
     cleaned = cleaned:gsub("(%l)(%u)", "%1-%2"):gsub("(%u+)(%u%l)", "%1-%2")
     cleaned = cleaned:gsub("[_%s]+", "-"):lower()
-    normalizedCache[name] = cleaned
+    if #name <= 128 then
+        if normalizedCount >= 512 then table.clear(normalizedCache); normalizedCount = 0 end
+        normalizedCache[name] = cleaned
+        normalizedCount += 1
+    end
     return cleaned
 end
 
@@ -2106,6 +2111,7 @@ end
 
 local LOCAL_ICON_DIR = "SubUI/icons"
 
+local localIcons, assetCount = {}, 0
 local function resolveLocalLucidePng(icon: (string | number)?): string?
     if typeof(icon) ~= "string" or icon == "" then
         return nil
@@ -2118,8 +2124,12 @@ local function resolveLocalLucidePng(icon: (string | number)?): string?
     if key == "" or key:find("[^%w_%-]") then
         return nil
     end
+    if localIcons[key] then return localIcons[key] end
     local direct = sec.resolveCustomAsset(LOCAL_ICON_DIR .. "/" .. key .. ".png", true)
     if direct then
+        if assetCount >= 256 then table.clear(localIcons); assetCount = 0 end
+        localIcons[key] = direct
+        assetCount += 1
         return direct
     end
     local aliased = aliases[key]

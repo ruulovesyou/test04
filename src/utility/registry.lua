@@ -60,6 +60,8 @@ function registry.new(): Registry
         _signals = {} :: { [string]: any },
         _globalSignal = signal.new(),
         _subscribers = {} :: { any },
+        _byDependency = {},
+        _nextSubscriber = 0,
         _computeds = {} :: { any },
         _inTx = false,
         _dispatching = false,
@@ -512,20 +514,24 @@ function registry:_notify(changedSet: { [string]: boolean })
     end
 
     -- Notify Subscribe callbacks once per transaction
-    for _, sub in ipairs(table.clone(self._subscribers)) do
-        if not sub._destroyed then
-            local hitFlags: { string } = {}
-            local vals: { [string]: any } = {}
-            for _, f in ipairs(sub.flags) do
-                vals[f] = cloneValue(self._values[f])
-                if changedSet[f] then
-                    table.insert(hitFlags, f)
-                end
-            end
-            if #hitFlags > 0 then
-                if not pcall(sub.fn, vals, hitFlags) then runtime.warn("Subscriber callback failed") end
+    local pending, seen = {}, {}
+    for flag in pairs(changedSet) do
+        local bucket = self._byDependency[flag]
+        if bucket then
+            for sub in pairs(bucket) do
+                if not seen[sub] then seen[sub] = true; table.insert(pending, sub) end
             end
         end
+    end
+    if #pending > 1 then table.sort(pending, function(a,b) return a.order < b.order end) end
+    for _, sub in ipairs(pending) do
+        if sub._destroyed then continue end
+        local hitFlags, vals = {}, {}
+        for _, f in ipairs(sub.flags) do
+            vals[f] = cloneValue(self._values[f])
+            if changedSet[f] then table.insert(hitFlags, f) end
+        end
+        if not pcall(sub.fn, vals, hitFlags) then runtime.warn("Subscriber callback failed") end
     end
     self._notifying = false
 end
@@ -687,10 +693,24 @@ function registry:subscribe(flags: { string }, fn: (values: { [string]: any }, c
             error("subscription_cycle:" .. tostring(f))
         end
     end
-    local sub = { flags = table.clone(flags), fn = fn, _destroyed = false }
+    self._nextSubscriber += 1
+    local sub = { flags = table.clone(flags), fn = fn, _destroyed = false, order = self._nextSubscriber }
+    for _, flag in ipairs(flags) do
+        local bucket = self._byDependency[flag] or {}
+        self._byDependency[flag] = bucket
+        bucket[sub] = true
+    end
     table.insert(self._subscribers, sub)
     return function()
+        if sub._destroyed then return end
         sub._destroyed = true
+        for _, flag in ipairs(sub.flags) do
+            local bucket = self._byDependency[flag]
+            if bucket then
+                bucket[sub] = nil
+                if not next(bucket) then self._byDependency[flag] = nil end
+            end
+        end
         local idx = table.find(self._subscribers, sub)
         if idx then table.remove(self._subscribers, idx) end
     end
@@ -746,6 +766,7 @@ function registry:destroy()
     for _, comp in ipairs(self._computeds) do comp._sig:Destroy() end
     table.clear(self._computeds)
     table.clear(self._subscribers)
+    table.clear(self._byDependency)
     table.clear(self._reentrantQueue)
     for _, sig in pairs(self._signals) do
         sig:Destroy()

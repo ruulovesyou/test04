@@ -34,7 +34,7 @@ do
         local w = SubUI:CreateWindow({ Name = "Cycle " .. i })
         local t = w:CreateTab("Main")
         local g = t:CreateGroup("Controls")
-        g:AddToggle("tog_" .. i, "Toggle", false)
+        g:CreateToggle({Flag="tog_" .. i, Title="Toggle", Default=false})
         w:Destroy()
         local counts = w:GetResourceCounts()
         assertEq(counts.connections, 0, "cycle connections zero")

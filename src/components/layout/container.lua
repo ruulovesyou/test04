@@ -96,10 +96,19 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
                 end
             end
         end
+        local pending, disposed = false, false
+        local function schedule()
+            if pending or disposed then return end
+            pending = true
+            task.defer(function()
+                pending = false
+                if not disposed then distribute() end
+            end)
+        end
         function proxy._preferWidth(child, width)
             if typeof(width) == "number" and width > 0 and width < math.huge and child.Parent == frame then
                 preferences[child] = width
-                distribute()
+                schedule()
             end
         end
         local watchers = {}
@@ -112,13 +121,14 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
             forget(child)
             if child.Size.X.Scale == 0 and child.Size.X.Offset > 0 then preferences[child] = child.Size.X.Offset end
             watchers[child] = child:GetPropertyChangedSignal("Visible"):Connect(distribute)
-            distribute()
+            schedule()
         end))
         instance.own(frame, frame.ChildRemoved:Connect(function(child)
             forget(child)
-            distribute()
+            schedule()
         end))
         instance.own(frame, function()
+            disposed = true
             for child in pairs(watchers) do forget(child) end
         end)
     end

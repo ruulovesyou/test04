@@ -236,6 +236,8 @@ function dropdown.openSingleMenu(
 
             for idx, opt in ipairs(options) do
                 local pooled = optPool[idx]
+                local matched = q == "" or opt:lower():find(q, 1, true) ~= nil
+                if not pooled and not matched then continue end
                 if not pooled then
                     local selected = (current == opt)
                     local optBtn = instance.create("TextButton", {
@@ -304,7 +306,6 @@ function dropdown.openSingleMenu(
                     end)
                 end
 
-                local matched = (q == "" or opt:lower():find(q, 1, true) ~= nil)
                 pooled.btn.Visible = matched
                 if matched then
                     table.insert(visibleBtns, pooled)
@@ -713,11 +714,17 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             local gestureRevision = 0
             local rerender: (() -> ())? = nil
 
+            local function ranks(list)
+                local index = {}
+                for i, value in ipairs(list) do index[value] = i end
+                return index
+            end
+
             local function syncRows()
                 local current = registry:get(flag)
-                local priorityNow = normalizePriority(current, self._options)
+                local priorityNow = ranks(normalizePriority(current, self._options))
                 for idx, item in ipairs(rowItems) do
-                    local selected = typeof(current) == "table" and table.find(current, item.opt) ~= nil
+                    local selected = priorityNow[item.opt] ~= nil
                     local isFocused = (idx == focusIdx)
                     if selected then
                         item.btn.BackgroundColor3 = tb:get("selected")
@@ -731,7 +738,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                     end
                     item.label.TextColor3 = if selected or isFocused then tb:get("text") else tb:get("muted")
                     if self._isPriority then
-                        local rank = table.find(priorityNow, item.opt)
+                        local rank = priorityNow[item.opt]
                         item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
                     end
                     if item.ringStroke then
@@ -773,11 +780,12 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 instance.connectClick(selAllBtn, function()
                     if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     local nextList = if self._isPriority then normalizePriority(registry:get(flag), self._options) else {}
+                    local present = ranks(nextList)
                     for _, option in ipairs(self._options) do
-                        if not table.find(nextList, option) then table.insert(nextList, option) end
+                        if not present[option] then table.insert(nextList, option); present[option] = true end
                     end
                     registry:set(flag, nextList)
-                    if self._isPriority and rerender then rerender() else syncRows() end
+                    if not self._isPriority then syncRows() end
                 end)
 
                 local clrAllBtn = instance.create("TextButton", {
@@ -798,7 +806,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 instance.connectClick(clrAllBtn, function()
                     if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
                     registry:set(flag, {})
-                    if self._isPriority and rerender then rerender() else syncRows() end
+                if not self._isPriority then syncRows() end
                 end)
             end
 
@@ -821,7 +829,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 local existing = table.find(nextList, opt)
                 if existing then table.remove(nextList, existing) else table.insert(nextList, opt) end
                 registry:set(flag, nextList)
-                if self._isPriority and rerender then rerender() else syncRows() end
+                if not self._isPriority then syncRows() end
             end
 
             rerender = function()
@@ -836,13 +844,14 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                 local orderedOptions = {}
                 local priority = normalizePriority(current, self._options)
+                local rankByOption = ranks(priority)
                 if self._isPriority then
                     for _, opt in ipairs(priority) do table.insert(orderedOptions, opt) end
-                    for _, opt in ipairs(self._options) do if not table.find(priority, opt) then table.insert(orderedOptions, opt) end end
+                    for _, opt in ipairs(self._options) do if not rankByOption[opt] then table.insert(orderedOptions, opt) end end
                 else orderedOptions = self._options end
                 for idx, opt in ipairs(orderedOptions) do
                     if q == "" or opt:lower():find(q, 1, true) then
-                        local selected = typeof(current) == "table" and table.find(current, opt) ~= nil
+                        local selected = rankByOption[opt] ~= nil
                         local optBtn = instance.create("TextButton", {
                             Name = "Opt_" .. tostring(idx),
                             Text = "",
@@ -868,7 +877,6 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                         local oLbl = instance.create("TextLabel", {
                             Name = "OptLabel",
-                            Text = if self._isPriority and selected then tostring(table.find(priority, opt)) .. ". " .. opt else opt,
                             Font = Enum.Font.Gotham,
                             TextSize = 11,
                             TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -924,8 +932,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             end
 
                             local function updateRanks(order: { string })
+                                local byOption = ranks(order)
                                 for _, item in ipairs(rowItems) do
-                                    local rank = table.find(order, item.opt)
+                                    local rank = byOption[item.opt]
                                     item.label.Text = if rank then tostring(rank) .. ". " .. item.opt else item.opt
                                 end
                             end
@@ -989,7 +998,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         table.insert(visibleSelected, target, opt)
                                         local cursor = 0
                                         for index, option in ipairs(workingOrder) do
-                                            if table.find(visibleSelected, option) then
+                                            if visibleRows[option] then
                                                 cursor += 1
                                                 workingOrder[index] = visibleSelected[cursor]
                                             end
@@ -999,8 +1008,9 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                                         for _, option in ipairs(workingOrder) do
                                             if visibleRows[option] then table.insert(orderedItems, visibleRows[option]) end
                                         end
+                                        local workingRanks = ranks(workingOrder)
                                         for _, item in ipairs(rowItems) do
-                                            if not table.find(workingOrder, item.opt) then table.insert(orderedItems, item) end
+                                            if not workingRanks[item.opt] then table.insert(orderedItems, item) end
                                         end
                                         for index, item in ipairs(orderedItems) do
                                             item.btn.LayoutOrder = index

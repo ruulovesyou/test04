@@ -924,6 +924,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             for _, entry in ipairs(rowEntries) do
                 local isSel = (selectedConfig == entry.name)
                 local isAuto = al.enabled and (al.config == entry.name)
+                if animated and entry.selected == isSel and entry.autoload == isAuto then continue end
+                entry.selected, entry.autoload = isSel, isAuto
                 if entry.zap then
                     entry.zap.Visible = isAuto
                 end
@@ -1225,11 +1227,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         end
 
         rebuildConfigsList = function(animated: boolean?)
-            for _, child in ipairs(configScroll:GetChildren()) do
-                if child:IsA("GuiObject") then
-                    child:Destroy()
-                end
-            end
+            local oldRows = {}
+            for _, entry in ipairs(rowEntries) do oldRows[entry.name] = entry end
             table.clear(rowEntries)
 
             local configs = getConfigNames()
@@ -1243,6 +1242,13 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
             local al = getAutoloadState()
             for idx, cfgName in ipairs(configs) do
+                local existing = oldRows[cfgName]
+                if existing then
+                    existing.row.LayoutOrder = idx
+                    table.insert(rowEntries, existing)
+                    oldRows[cfgName] = nil
+                    continue
+                end
                 local isSel = (selectedConfig == cfgName)
                 local isAuto = al.enabled and (al.config == cfgName)
 
@@ -1349,6 +1355,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
                 table.insert(rowEntries, {
                     name = cfgName,
+                    selected = isSel, autoload = isAuto,
                     row = row,
                     label = nameLbl,
                     zap = zapIcon,
@@ -1356,6 +1363,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 })
             end
 
+            for _, entry in pairs(oldRows) do entry.row:Destroy() end
+            updateRowSelectionVisuals(true)
             updateScrollBarVisibility()
             updateAutoloadVisuals(animated == true)
 

@@ -266,8 +266,17 @@ function positionEngine.bindAnchorLifecycle(
         onReposition()
     end
 
-    table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
-    table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+    local scheduled = false
+    local function requestReposition()
+        if scheduled or not active then return end
+        scheduled = true
+        task.defer(function()
+            scheduled = false
+            safeReposition()
+        end)
+    end
+    table.insert(conns, anchor:GetPropertyChangedSignal("AbsolutePosition"):Connect(requestReposition))
+    table.insert(conns, anchor:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestReposition))
     local function bindVisibility()
         disconnect(visibility)
         local ancestor: Instance? = anchor
@@ -281,15 +290,15 @@ function positionEngine.bindAnchorLifecycle(
     end
     bindVisibility()
     if root then
-        table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
-        table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+        table.insert(conns, root:GetPropertyChangedSignal("AbsolutePosition"):Connect(requestReposition))
+        table.insert(conns, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestReposition))
     end
     if watchRoot then
-        table.insert(conns, watchRoot:GetPropertyChangedSignal("AbsolutePosition"):Connect(safeReposition))
-        table.insert(conns, watchRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(safeReposition))
+        table.insert(conns, watchRoot:GetPropertyChangedSignal("AbsolutePosition"):Connect(requestReposition))
+        table.insert(conns, watchRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestReposition))
     end
     if scaleObj then
-        table.insert(conns, scaleObj:GetPropertyChangedSignal("Scale"):Connect(safeReposition))
+        table.insert(conns, scaleObj:GetPropertyChangedSignal("Scale"):Connect(requestReposition))
     end
     if typeof((anchor :: any).AncestryChanged) ~= "nil" then
         table.insert(conns, (anchor :: any).AncestryChanged:Connect(function()

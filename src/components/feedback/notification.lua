@@ -310,40 +310,54 @@ function notification:_show(props: any)
 		if not wasActions and not nextActions and (merged.Title or merged.Content or merged.Message) then
 			if merged.Content == nil and merged.Message == nil then merged.Content = (record.props.Content or record.props.Message or "") end
 		end
-		local oldRoot, oldToast = record.root, record.toast
-		local replacement = self:_makeToast(merged)
-		if not oldToast.Parent then replacement.slot:Destroy(); return handle end
-		replacement.root.Parent = oldToast
-		replacement.slot:Destroy()
-		if oldRoot.Parent then oldRoot:Destroy() end
-		record.root = replacement.root
-		record.rendering = replacement
-		record.height, record.props = replacement.height, merged
-		record.generation += 1
-		record.slot.Size = UDim2.new(1, 0, 0, record.height)
-		bindInteractions(replacement)
-		if not remeasure then self:_reflow(true) end
-		local animate = not remeasure and self:_animationsEnabled(merged)
-		if animate then
-			for _, child in ipairs(record.root:GetDescendants()) do
-				if child:IsA("TextLabel") then
-					local target = child.TextTransparency
-					child.TextTransparency = 1
-					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { TextTransparency = target }, true)
-				elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
-					local target = child.ImageTransparency
-					child.ImageTransparency = 1
-					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { ImageTransparency = target }, true)
-				elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
-					local target = child.BackgroundTransparency
-					child.BackgroundTransparency = 1
-					runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { BackgroundTransparency = target }, true)
+		local body = record.rendering.body
+		local simple = not remeasure and body and typeof(newProps) == "table" and typeof(newProps.Content) == "string" and newProps.Content ~= ""
+		if simple then
+			for key in pairs(newProps) do if key ~= "Content" then simple = false; break end end
+		end
+		if simple then
+			local bounds = runtime.getTextSize(newProps.Content, 11, Enum.Font.Gotham, Vector2.new(math.max(1,self._holder.Size.X.Offset-84),1000))
+			simple = math.max(14,math.ceil(bounds.Y)) == body.Size.Y.Offset
+		end
+		if simple then
+			body.Text = newProps.Content
+			record.props = merged
+		else
+			local oldRoot, oldToast = record.root, record.toast
+			local replacement = self:_makeToast(merged)
+			if not oldToast.Parent then replacement.slot:Destroy(); return handle end
+			replacement.root.Parent = oldToast
+			replacement.slot:Destroy()
+			if oldRoot.Parent then oldRoot:Destroy() end
+			record.root = replacement.root
+			record.rendering = replacement
+			record.height, record.props = replacement.height, merged
+			record.generation += 1
+			record.slot.Size = UDim2.new(1, 0, 0, record.height)
+			bindInteractions(replacement)
+			if not remeasure then self:_reflow(true) end
+			local animate = not remeasure and self:_animationsEnabled(merged)
+			if animate then
+				for _, child in ipairs(record.root:GetDescendants()) do
+					if child:IsA("TextLabel") then
+						local target = child.TextTransparency
+						child.TextTransparency = 1
+						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { TextTransparency = target }, true)
+					elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
+						local target = child.ImageTransparency
+						child.ImageTransparency = 1
+						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { ImageTransparency = target }, true)
+					elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
+						local target = child.BackgroundTransparency
+						child.BackgroundTransparency = 1
+						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { BackgroundTransparency = target }, true)
+					end
 				end
 			end
+			if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
+			if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end
+			if remeasure then return handle end
 		end
-		if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
-		if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end
-		if remeasure then return handle end
 		if record.stopTimer then record.stopTimer(); record.stopTimer = nil end
 		local typ = tostring(merged.Type or merged.Variant or ""):lower()
 		local interactive = typ == "loading" or (typeof(merged.Actions) == "table" and #merged.Actions > 0)

@@ -443,6 +443,8 @@ bind:Set({key = "F7", mode = "Press"}, true)
 
 ## Text and display
 
+Console output keeps up to 16,384 UTF-8 bytes per line, including a truncation mark, and 262,144 bytes total including line breaks. Oldest lines are evicted first. The configured line limit still applies.
+
 ### CreateParagraph
 
 `Group:CreateParagraph(props: table?)` · Display explanatory text.

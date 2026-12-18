@@ -82,6 +82,7 @@ local a=stack:CreateToggle({Flag="a",Width=84})
 local b=stack:CreateSlider({Flag="b",Min=0,Max=10})
 local r=group:CreateSelection({Mode="Radio",Flag="radio",Options={"a","b"}})
 local c=group:CreateCheckbox({Mode="Group",Flag="checks",Options={"a","b"}})
+pumpTasks(0)
 local ra,cb=descRole(r._row,"Radio_a"),descRole(c._row,"Check_a")
 for _,mode in ipairs({"Standard","Compact","Touch","Standard"}) do
     w:SetTouch(mode=="Touch")

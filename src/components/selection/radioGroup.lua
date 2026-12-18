@@ -69,13 +69,15 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
     instance.list(listFrame, { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) })
 
     local buttons: { [string]: TextButton } = {}
+    local function paintOne(id, selected)
+        local btn = buttons[id]
+        if not btn then return end
+        tb:bind(btn, "BackgroundColor3", if selected then "selected" else "hover")
+        runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if selected then 0 else 0.32}, win._animations and instance.isInteractive(btn))
+        tb:bind(btn, "TextColor3", if selected then "text" else "muted")
+    end
     local function paint(selectedId: any)
-        for id, btn in pairs(buttons) do
-            local isSel = (id == selectedId)
-            tb:bind(btn, "BackgroundColor3", if isSel then "selected" else "hover")
-            runtime.tween(btn, runtime.Presets.Component, {BackgroundTransparency = if isSel then 0 else 0.32}, win._animations)
-            tb:bind(btn, "TextColor3", if isSel then "text" else "muted")
-        end
+        for id in pairs(buttons) do paintOne(id, id == selectedId) end
     end
 
     local function buildOptions()
@@ -112,7 +114,8 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
     end))
 
     instance.own(rowMeta.row, reg:on(flag, function(val, old, meta)
-        paint(val)
+        paintOne(old, false)
+        paintOne(val, true)
         if cb and not (meta and meta.silentCallback) then
             pcall(cb, val, old)
         end

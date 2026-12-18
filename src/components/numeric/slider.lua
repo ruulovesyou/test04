@@ -454,9 +454,9 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             syncingInput = true
             valueInput.Text = formatted
             syncingInput = false
-            local neededW = math.max(baseNumW, (#formatted * 7) + unitW + 14)
+            local neededW = math.min(96, math.max(baseNumW, (#formatted * 7) + unitW + 14))
             if neededW ~= currentNumW then
-                currentNumW = math.min(96, neededW)
+                currentNumW = neededW
                 numBox.Size = UDim2.fromOffset(currentNumW, 24)
                 track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
             end

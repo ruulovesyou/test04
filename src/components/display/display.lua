@@ -256,6 +256,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         return tostring(math.round(pct * 100)) .. "%"
     end
 
+    local lastCount
     local function renderProgress(val: number, animated: boolean?)
         local clamped = math.clamp(tonumber(val) or self._min, self._min, self._max)
         self._val = clamped
@@ -264,11 +265,15 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         self.progress = pct
         pctLabel.Text = formatReadout(clamped, pct)
 
-        local anim = if animated ~= nil then (animated and window._animations) else window._animations
+        local anim = animated ~= false and window._animations and instance.isInteractive(row) and runtime.allowDecorative()
         if self._steps >= 2 then
             stopIndeterminate()
             local activeCount = math.round(pct * self._steps)
-            for i, seg in ipairs(stepBars) do
+            local lo = if lastCount then math.min(activeCount,lastCount) + 1 else 1
+            local hi = if lastCount then math.max(activeCount,lastCount) else #stepBars
+            lastCount = activeCount
+            for i = lo, hi do
+                local seg = stepBars[i]
                 local col = if i <= activeCount then tb:get("accent") else tb:get("rail")
                 runtime.tween(seg, runtime.Presets.Fast, { BackgroundColor3 = col }, anim)
             end
@@ -313,6 +318,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
 
     function self:SetText(txt: string?)
         self._customText = txt
+        lastCount = nil
         renderProgress(self._val, false)
     end
 
@@ -442,14 +448,16 @@ function display.newStatus(parentGroup: any, props: { [string]: any }?)
         local isLive = if active ~= nil then active elseif lastActive ~= nil then lastActive else (str ~= "Idle" and str ~= "Off")
         local dotCol = if isLive then tb:get("accent") else tb:get("muted")
         local txtCol = if isLive then tb:get("text") else tb:get("muted")
-        runtime.tween(dot, runtime.Presets.Fast, { BackgroundColor3 = dotCol }, window._animations)
-        runtime.tween(statusText, runtime.Presets.Fast, { TextColor3 = txtCol }, window._animations)
+        local animate = window._animations and instance.isInteractive(row)
+        runtime.tween(dot, runtime.Presets.Fast, { BackgroundColor3 = dotCol }, animate)
+        runtime.tween(statusText, runtime.Presets.Fast, { TextColor3 = txtCol }, animate)
     end
 
     function self:Set(text: string, active: boolean?)
+        local oldActive, oldText = lastActive, registry:get(self._flag)
         lastActive = active
-        local str = tostring(registry:set(self._flag, tostring(text)))
-        applyStatusVisual(str, active)
+        local str = registry:set(self._flag, tostring(text))
+        if oldText == str and oldActive ~= active then applyStatusVisual(str, active) end
     end
 
     function self:Get(): string

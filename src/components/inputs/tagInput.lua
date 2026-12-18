@@ -15,12 +15,12 @@ function tagInput.new(group: any, p: any)
     assert(limit>=1 and limit<math.huge,"MaxTags must be positive and finite")
     limit=math.floor(limit)
     local function normalize(values)
-        local list = {}
+        local list, seen = {}, {}
         if typeof(values) == "table" then
             for _, value in ipairs(values) do
                 if typeof(value) ~= "string" then continue end
                 local tag = value:match("^%s*(.-)%s*$")
-                if tag ~= "" and not table.find(list, tag) then table.insert(list, tag) end
+                if tag ~= "" and not seen[tag] then seen[tag] = true; table.insert(list, tag) end
                 if #list >= limit then break end
             end
         end
@@ -62,10 +62,12 @@ function tagInput.new(group: any, p: any)
                     if instance.isInteractive(item) then self:RemoveTag(self:Get()[i]) end
                 end)
             end
+            if rows[i].Visible and rows[i].Text == "×  " .. value then continue end
             rows[i].Visible = true
             rows[i].Text = "×  " .. value
             runtime.tween(rows[i], runtime.Presets.Component, {BackgroundTransparency = 0.3}, win._animations)
         end
+        for i = #rows, #values + 17, -1 do rows[i]:Destroy(); rows[i] = nil end
         for i = #values + 1, #rows do rows[i].Visible = false end
     end
     local feedback = instance.create("TextLabel", {

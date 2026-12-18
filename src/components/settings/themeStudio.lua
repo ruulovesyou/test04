@@ -43,6 +43,7 @@ function themeStudio.open(window: any)
     function session:SetToken(key, value)
         local hex = toHex(value)
         if window._studio ~= self or self._revision ~= window._themeRevision or not hex or not table.find(keys, key) then return false end
+        if toHex(draft[key]) == hex then return true end
         draft[key] = color.fromHex(hex)
         tb:apply(draft, false)
         if editor and key == selected and editor:Get() ~= hex then editor:Set(hex, true) end

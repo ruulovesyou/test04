@@ -2390,7 +2390,9 @@ function window:SetCollapsed(collapsed: boolean)
 end
 
 function window:SetDensity(density: string)
-    self._density = if density == "Compact" then "Compact" else "Standard"
+    local nextDensity = if density == "Compact" then "Compact" else "Standard"
+    if nextDensity == self._density then return end
+    self._density = nextDensity
     self._layoutSignal:Fire()
     if self._configManager then self._configManager:MarkDirty() end
 end

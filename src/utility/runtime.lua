@@ -148,6 +148,16 @@ end
 
 local adaptiveFpsEnabled = true
 local smoothedFps = 60
+local frameBudget
+local frameTimes, frameCursor, stalls = {}, 0, 0
+function runtime.frameStats()
+    local sorted = table.clone(frameTimes)
+    table.sort(sorted)
+    return { samples=#sorted, stalls=stalls, p95=sorted[math.ceil(#sorted*0.95)] or 0 }
+end
+function runtime.allowDecorative()
+    return not adaptiveFpsEnabled or not frameBudget or frameBudget.allowDecorative()
+end
 
 local sampler: RBXScriptConnection? = nil
 local owners = 0
@@ -167,9 +177,12 @@ local function syncFpsSampler()
     if sig and typeof((sig :: any).Connect) == "function" then
         pcall(function()
             sampler = (sig :: any):Connect(function(dt: number)
-                if typeof(dt) == "number" and dt > 0.001 and dt < 0.25 then
-                    local instFps = math.clamp(1 / dt, 20, 120)
-                    smoothedFps = smoothedFps * 0.9 + instFps * 0.1
+                if typeof(dt) == "number" and dt > 0 and dt < math.huge then
+                    frameCursor = frameCursor % 120 + 1
+                    frameTimes[frameCursor] = dt
+                    if dt >= 0.25 then stalls += 1 end
+                    if not frameBudget then frameBudget = runtime.motionBudget() end
+                    frameBudget.sampleFrame(dt)
                 end
             end)
         end)
@@ -501,8 +514,8 @@ function runtime.motionBudget(window: any?)
         if typeof(dt) ~= "number" or dt <= 0 or dt ~= dt then
             return
         end
-        avgDt = avgDt * 0.8 + dt * 0.2
-        smoothedFps = math.clamp(1 / math.max(0.004, avgDt), 20, 120)
+        avgDt = avgDt * 0.8 + math.min(dt, 1) * 0.2
+        smoothedFps = math.min(1 / avgDt, 120)
         if not degraded then
             if avgDt > 0.028 then
                 highCount += 1

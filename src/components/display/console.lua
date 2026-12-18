@@ -206,6 +206,8 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     local ringCap = maxLines
     local ringHead = 1
     local ringCount = 0
+    local retainedBytes = 0
+    local MAX_LINE_BYTES, MAX_BYTES = 16384, 262144
     local snapshot: string? = ""
     -- Raw reads and view formatting never overlap. Reuse one scratch array.
     local formatted = rawLines
@@ -225,6 +227,16 @@ function console.new(parentGroup: any, props: { [string]: any }?)
 
     local function pushLine(lineStr: string, level: string, timestamp: boolean)
         local textOut = if timestamp then ("[" .. formatTimestamp() .. "] " .. lineStr) else lineStr
+        if #textOut > MAX_LINE_BYTES then
+            local cut = utf8.offset(textOut, 0, MAX_LINE_BYTES - 2) or MAX_LINE_BYTES - 2
+            textOut = textOut:sub(1, cut - 1) .. "…"
+        end
+        while ringCount > 0 and retainedBytes + #textOut + ringCount > MAX_BYTES do
+            retainedBytes -= #lines[ringHead].raw
+            lines[ringHead] = nil
+            ringHead = ringHead % ringCap + 1
+            ringCount -= 1
+        end
         local writeIdx
         if ringCount < ringCap then
             writeIdx = ((ringHead - 1 + ringCount) % ringCap) + 1
@@ -234,6 +246,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             ringHead = (ringHead % ringCap) + 1
         end
         local entry = lines[writeIdx]
+        retainedBytes += #textOut - (if entry then #entry.raw else 0)
         if entry then
             entry.raw, entry.level, entry.formatted = textOut, level, nil
         else
@@ -294,7 +307,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
 
     function self:Set(text: string)
         ringHead = 1
-        ringCount = 0
+        ringCount, retainedBytes = 0, 0
         table.clear(lines)
         snapshot = ""
         local str = tostring(text or "")
@@ -356,7 +369,11 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         if cap == ringCap then return end
         local count = math.min(ringCount, cap)
         local kept = table.create(count)
-        for i = 1, count do kept[i] = at(ringCount - count + i) end
+        retainedBytes = 0
+        for i = 1, count do
+            kept[i] = at(ringCount - count + i)
+            retainedBytes += #kept[i].raw
+        end
         lines = kept
         self._lines, self._maxLines = lines, cap
         ringHead, ringCount, ringCap = 1, count, cap

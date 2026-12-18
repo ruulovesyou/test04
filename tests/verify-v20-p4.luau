@@ -51,7 +51,7 @@ assertEq(motion.MODAL_DURATION, 0.44, "Dialog duration")
 local win = SubUI:CreateWindow({ Name = "V20 P4 Test", Theme = "Obsidian" })
 local tab = win:CreateTab("P4")
 local grp = tab:CreateGroup("Controls")
-local groupLabel = grp._header:FindFirstChild("HeaderLabel")
+local groupLabel = childRole(grp._header, "HeaderLabel")
 assertEq(groupLabel.TextSize, style.Text.GroupTitle, "group title uses compact typography token")
 
 -- 1. Split Action Button (#21)

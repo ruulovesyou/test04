@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Lower refresh and layout overhead",
+          "Description": "Repeated selections and hidden controls avoid redundant animation work. Console output has per-line and total byte limits."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Keyboard and gamepad focus",
           "Description": "Directional navigation follows control positions and restores focus after nested overlays close."
         },

@@ -267,9 +267,18 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             if onRead then pcall(onRead) end
         end)
 
-        local rows = {}
+        local rows, byChange, normalized = {}, {}, {}
+        local displayedRelease, emptyLabel
         local function render()
-            for _, row in ipairs(rows) do row:Destroy() end
+            if displayedRelease ~= selectedRelease then
+                for _, row in pairs(byChange) do row:Destroy() end
+                table.clear(rows)
+                table.clear(byChange)
+                table.clear(normalized)
+                displayedRelease = selectedRelease
+            end
+            if emptyLabel then emptyLabel:Destroy(); emptyLabel = nil end
+            for _, row in ipairs(rows) do row.Visible = false end
             table.clear(rows)
             local placeId = 0
             pcall(function() placeId = game.PlaceId end)
@@ -280,19 +289,21 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 local placeIds = change.PlaceIds
                 local applies = typeof(placeIds) ~= "table" or #placeIds == 0 or table.find(placeIds, placeId) ~= nil
                 if applies then
-                    local titleStr = plainMarkdown(text(change.Title))
-                    local descStr = plainMarkdown(text(change.Description))
-                    local scopeStr = text(change.Scope, "Library")
-                    local matchesQuery = (q == "")
-                        or string.lower(titleStr):find(q, 1, true) ~= nil
-                        or string.lower(descStr):find(q, 1, true) ~= nil
-                        or string.lower(scopeStr):find(q, 1, true) ~= nil
+                    local info = normalized[change]
+                    if not info then
+                        local title = plainMarkdown(text(change.Title))
+                        local desc = plainMarkdown(text(change.Description))
+                        local scope = text(change.Scope, "Library")
+                        info = {title, desc, scope, string.lower(title .. "\n" .. desc .. "\n" .. scope)}
+                        normalized[change] = info
+                    end
+                    local titleStr, descStr, scopeStr = info[1], info[2], info[3]
+                    local matchesQuery = q == "" or info[4]:find(q, 1, true) ~= nil
                     if matchesQuery then
                         counts.All += 1
                         if counts[category] ~= nil then counts[category] += 1 end
                     end
                     if matchesQuery and (selectedCategory == "All" or selectedCategory == category) then
-                        local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
                         local breaking = category == "Breaking" or category == "Removed"
                         instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = if breaking then Color3.fromRGB(223, 119, 119) else Color3.fromRGB(121, 185, 138), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
                         local words = instance.create("Frame", { Name = "EntryText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })
@@ -303,6 +314,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                             local desc = instance.create("TextLabel", { Name = "EntryDescription", Text = descStr, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
                             tb:bind(desc, "TextColor3", "muted")
                         end
+                        byChange[change] = row
                         table.insert(rows, row)
                     end
                 end
@@ -310,7 +322,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             if #rows == 0 then
                 local empty = instance.create("TextLabel", { Name = "EmptyState", Text = if q ~= "" then ("No matches for \"" .. searchQuery .. "\".") else "No release notes available.", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0, 18), ZIndex = 65, Parent = list })
                 tb:bind(empty, "TextColor3", "muted")
-                table.insert(rows, empty)
+                emptyLabel = empty
             end
             local fx = 0
             for _, cat in ipairs(categories) do
