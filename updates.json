@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Update feed ordering and recovery",
+          "Description": "Newer data survives delayed responses. Duplicate refreshes share one request and timeouts retain the last successful feed."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Theme preview ownership",
           "Description": "Choosing a new theme protects it from stale previews. Detached controls retain their current colors."
         },

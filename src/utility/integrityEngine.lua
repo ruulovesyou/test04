@@ -12,6 +12,8 @@ integrityEngine.CLIENT_LIMITATIONS = {
     "Standard/PlayerGui fallback remains visible to game LocalScripts when isolated containers are unavailable.",
     "Engine-local rbxasset:// textures (e.g. default ScrollBar) are permitted by ZeroAsset.",
     "Opaque string-only HTTP APIs (game:HttpGet / HttpService:GetAsync) do not expose redirect chains; redirect validation applies only to structured HTTP responses.",
+    "The 65536-byte parser limit applies after string transports allocate the response.",
+    "Release metadata checks validate structure only. They cannot authenticate the publisher.",
 }
 
 function integrityEngine.isValidVersion(ver: any): boolean

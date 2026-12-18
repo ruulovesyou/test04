@@ -999,6 +999,8 @@ Use `Style` (a name or table) and `StyleOverrides` (a table) on styled rows to o
 
 ## Security
 
+Update feeds supply display data only. Metadata checks validate structure and version syntax. They cannot authenticate the publisher. The 65,536-byte body limit applies after a string transport returns and allocates its response. `game:HttpGet` supplies no final URL, so redirects remain unverified. Structured responses with a final URL undergo an allowlist check. `getStructuredUpdates()` exposes `Loading` and `Error` alongside the last successful releases. A timeout expires the request’s authority to update the UI and cannot abort a blocking host download.
+
 ### Secure mode and anti-detection limits
 
 There is no guarantee that a client UI is undetectable. This library does not grant permission to run scripts or protect secrets. Use it only in environments where you are authorized. Role labels and PrivacyMode are presentation settings.

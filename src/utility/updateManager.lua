@@ -59,6 +59,15 @@ local _customUrl: string? = nil
 local _structuredUrl: string? = updateManager.DEFAULT_STRUCTURED_URL
 local _structuredCacheUntil = 0
 local _structuredToken = 0
+local _activeUrl, _timeout, _feedError
+local function supersede()
+    _structuredToken += 1
+    _activeUrl, _feedError = nil, nil
+    if _timeout then
+        pcall(task.cancel, _timeout)
+        _timeout = nil
+    end
+end
 local _structuredReleases: { any } = {}
 local _structuredLatest: string? = nil
 local _structuredChanged = signal.new()
@@ -107,7 +116,7 @@ local function formatTimestamp(unixSec: number?): string
 end
 
 -- Parse strict numeric version tuple (optional leading 'v'/'V', 2..4 dot-separated segments, max 32 chars)
-local function parseVersionTuple(ver: any): { number }?
+local function parseVersionTuple(ver: any): { string }?
     if typeof(ver) ~= "string" then
         return nil
     end
@@ -116,9 +125,10 @@ local function parseVersionTuple(ver: any): { number }?
         return nil
     end
     local core = str:gsub("^[vV]", "")
-    local parts: { number } = {}
+    local parts: { string } = {}
     for seg in core:gmatch("%d+") do
-        table.insert(parts, tonumber(seg) or 0)
+        local digits = seg:gsub("^0+", "")
+        table.insert(parts, if digits == "" then "0" else digits)
     end
     if #parts < 2 or #parts > 4 then
         return nil
@@ -135,8 +145,9 @@ function updateManager.compareVersions(a: any, b: any): number?
     end
     local len = math.max(#pa, #pb)
     for i = 1, len do
-        local va = pa[i] or 0
-        local vb = pb[i] or 0
+        local va = pa[i] or "0"
+        local vb = pb[i] or "0"
+        if #va ~= #vb then return if #va > #vb then 1 else -1 end
         if va > vb then
             return 1
         elseif va < vb then
@@ -423,7 +434,7 @@ local function sanitizeFeed(data: any): ({ any }?, string?, string?)
     if typeof(data) ~= "table" or typeof(data.Releases) ~= "table" then return nil, nil, "invalid_releases" end
     local releases, seen = {}, {}
     for _, raw in ipairs(data.Releases) do
-        if typeof(raw) == "table" and typeof(raw.Version) == "string" and raw.Version ~= "" and not seen[raw.Version] then
+        if typeof(raw) == "table" and integrityEngine.isValidVersion(raw.Version) and not seen[raw.Version] then
             seen[raw.Version] = true
             local changes = {}
             if typeof(raw.Changes) == "table" then
@@ -451,7 +462,7 @@ local function sanitizeFeed(data: any): ({ any }?, string?, string?)
     end
     table.sort(releases, function(a, b)
         local cmp = updateManager.compareVersions(a.Version, b.Version)
-        return if cmp == nil then a.Version > b.Version else cmp > 0
+        return if cmp == 0 then a.Version > b.Version else (cmp or 0) > 0
     end)
     if #releases == 0 then return nil, nil, "empty_releases" end
     local latest = if typeof(data.Latest) == "string" and seen[data.Latest] then data.Latest else releases[1].Version
@@ -459,7 +470,7 @@ local function sanitizeFeed(data: any): ({ any }?, string?, string?)
 end
 
 function updateManager.getStructuredUpdates(): any
-    local out = { Latest = _structuredLatest, Releases = {} }
+    local out = { Latest = _structuredLatest, Releases = {}, Error = _feedError, Loading = _activeUrl ~= nil }
     for _, rel in ipairs(_structuredReleases) do
         local copy = { Version = rel.Version, Date = rel.Date, Summary = rel.Summary, Changes = {} }
         for _, ch in ipairs(rel.Changes) do table.insert(copy.Changes, { Type = ch.Type, Scope = ch.Scope, Title = ch.Title, Description = ch.Description, PlaceIds = table.clone(ch.PlaceIds) }) end
@@ -471,6 +482,7 @@ end
 function updateManager.setStructuredUpdates(data: any)
     local releases, latest = sanitizeFeed(data)
     if not releases then return false end
+    supersede()
     _structuredReleases, _structuredLatest = releases, latest
     _structuredCacheUntil = os.time() + updateManager.DEFAULT_CACHE_LIFETIME
     _structuredChanged:Fire(updateManager.getStructuredUpdates())
@@ -478,6 +490,8 @@ function updateManager.setStructuredUpdates(data: any)
 end
 
 function updateManager.setStructuredUrl(url: string?, cacheLifetime: number?)
+    supersede()
+    _structuredCacheUntil = 0
     _structuredUrl = if typeof(url) == "string" and url ~= "" then url else updateManager.DEFAULT_STRUCTURED_URL
     updateManager.DEFAULT_CACHE_LIFETIME = math.max(0, tonumber(cacheLifetime) or updateManager.DEFAULT_CACHE_LIFETIME)
 end
@@ -489,7 +503,7 @@ local function loadStructuredCache(): boolean
     local adapter = storage.resolve(nil)
     if not http or not adapter or not adapter:exists(updateManager.STRUCTURED_CACHE_PATH) then return false end
     local okRead, raw = adapter:read(updateManager.STRUCTURED_CACHE_PATH)
-    if not okRead or typeof(raw) ~= "string" then return false end
+    if not okRead or typeof(raw) ~= "string" or #raw > networkGuardian.MAX_BYTES then return false end
     local okDecode, data = pcall(function() return (http :: any):JSONDecode(raw) end)
     if not okDecode then return false end
     local releases, latest = sanitizeFeed(data)
@@ -499,29 +513,44 @@ local function loadStructuredCache(): boolean
     return true
 end
 
-function updateManager.refreshStructured(opts: { force: boolean?, url: string? }?): boolean
+function updateManager.refreshStructured(opts: { force: boolean?, url: string?, timeoutSec: number? }?): boolean
     local o = opts or {}
     local url = o.url or _structuredUrl
-    if not url then return false end
+    if not url or _activeUrl == url then return false end
     if not o.force and os.time() < _structuredCacheUntil then return false end
-    _structuredToken += 1
+    supersede()
+    _activeUrl = url
     local token = _structuredToken
+    local function fail(reason)
+        if token ~= _structuredToken then return end
+        supersede()
+        _feedError = reason
+        _structuredChanged:Fire(updateManager.getStructuredUpdates())
+    end
+    _timeout = task.delay(o.timeoutSec or updateManager.DEFAULT_TIMEOUT_SEC, function()
+        if token ~= _structuredToken then return end
+        _timeout = nil
+        fail("timeout")
+    end)
     task.spawn(function()
         local okFetch, response = networkGuardian.fetch(url, defaultHttpFetch, 1, { requireRedirectVerification = false })
-        if token ~= _structuredToken or not okFetch then return end
+        if token ~= _structuredToken then return end
+        if not okFetch then fail("fetch_failed"); return end
         local http = security.getService("HttpService")
-        if not http or typeof((http :: any).JSONDecode) ~= "function" then return end
-        local okDecode, data = pcall(function() return (http :: any):JSONDecode(response) end)
-        if not okDecode then return end
-        local releases, latest = sanitizeFeed(data)
-        if not releases or token ~= _structuredToken then return end
-        _structuredReleases, _structuredLatest = releases, latest
-        _structuredCacheUntil = os.time() + updateManager.DEFAULT_CACHE_LIFETIME
+        if not http then fail("decoder_unavailable"); return end
+        local ok, data = pcall(function() return (http :: any):JSONDecode(response) end)
+        if token ~= _structuredToken then return end
+        if not ok or not updateManager.setStructuredUpdates(data) then fail("invalid_feed"); return end
+        if token + 1 ~= _structuredToken then return end
         local adapter = storage.resolve(nil)
         if adapter then
-            pcall(function() adapter:write(updateManager.STRUCTURED_CACHE_PATH, (http :: any):JSONEncode({ Latest = latest, Releases = releases })) end)
+            pcall(function()
+                local payload = (http :: any):JSONEncode({ Latest = _structuredLatest, Releases = _structuredReleases })
+                if token + 1 == _structuredToken and #payload <= networkGuardian.MAX_BYTES then
+                    adapter:write(updateManager.STRUCTURED_CACHE_PATH, payload)
+                end
+            end)
         end
-        _structuredChanged:Fire(updateManager.getStructuredUpdates())
     end)
     return true
 end
@@ -663,7 +692,7 @@ function updateManager._resetForTest(localVersion: string?)
     _inFlight = false
     _requestToken += 1
     _initialized = false
-    _structuredToken += 1
+    supersede()
     _structuredCacheUntil = 0
     _structuredReleases = {}
     _structuredLatest = nil

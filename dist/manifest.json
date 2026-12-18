@@ -1,8 +1,8 @@
 {
   "exampleSha256": "b0bdb87510759a153ac6822f43e84d463b3753ce042a3aeb3df3f841f04ea43a",
-  "showcaseSha256": "96c3cd5162d3fca1b9abed93972f14d71840c3e0112b827186c2b23afdf574bf",
+  "showcaseSha256": "c7fe31a04a6e9b8801badafc066771ccc38a74f1d958e43b40bbd3dcaeea07e2",
   "version": "20.3",
-  "bundleSha256": "123b5be25a3e2f0c887fd40170ac25cfce01ddcb7add431ad8252530c2eb4507",
+  "bundleSha256": "e170fdc73bd071dc0d09b080d747ef25c62e9b9e3c8c2c86aed74f98d5074b7f",
   "modules": [
     {
       "id": "src/api/factory",
@@ -644,7 +644,7 @@
     },
     {
       "id": "src/utility/integrityEngine",
-      "sha256": "96143fde62f8d2ed51418303df082dd76b36e7c473ce1c268efc0f5779bb7075",
+      "sha256": "d18dba16a55fb56e81cc93c0cb6ccb5cd43faa836638cb2c0ace59467f2aac72",
       "requires": [
         "src/utility/trustEngine"
       ]
@@ -784,7 +784,7 @@
     },
     {
       "id": "src/utility/updateManager",
-      "sha256": "2dd882afe235c4a4d117b09b3b21d0e18c1550fc9f00ffb3ef83676cb11707e5",
+      "sha256": "3b7caa96b83c92bd687f4389f6221c284a06c7f65ecf43bfbd1dc8db3d4950d8",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",
