@@ -206,7 +206,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(list, "BackgroundColor3", "filledSection")
 
         local footer = instance.create("Frame", { Name = "Footer", Position = UDim2.new(0, 0, 1, -28), Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 65, Parent = body })
-        local verSummary = if localVer ~= "" then ("v" .. localVer) else "v—"
+        local verSummary = if localVer ~= "" then "v" .. localVer else "v—"
         local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = verSummary, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(0.48, 0, 1, 0), ZIndex = 66, Parent = footer })
         tb:bind(latest, "TextColor3", "muted")
         local read = instance.create("TextButton", { Name = "MarkReadBtn", Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -65, 0, 1), Size = UDim2.fromOffset(92, 26), ZIndex = 66, Parent = footer })
@@ -316,7 +316,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             selectedCategory = "All"
             versionButton.Text = "v" .. selectedVersion
             versionButton.Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26)
-            syncStatusPill()
             date.Text = formatReleaseDate(release.Date)
             releaseTitle.Text = release.Summary
             versionButton.TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor
@@ -392,7 +391,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         refreshFeed = function()
             local nextData = normalize(manager.getStructuredUpdates())
             data = nextData
-            latest.Text = if localVer ~= "" then ("v" .. localVer) else "v—"
+            latest.Text = if localVer ~= "" then "v" .. localVer else "v—"
             closeVersionMenu()
             local nextRelease = data.Releases[1]
             for _, release in ipairs(data.Releases) do

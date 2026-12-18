@@ -9,6 +9,12 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Release selector nil call",
+          "Description": "Selecting a release no longer calls an undefined status-pill updater."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Window startup and reloads",
           "Description": "Reloading the bundle releases the previous window and its listeners. Windows can open without debug.traceback."
         },
