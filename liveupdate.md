@@ -7,6 +7,8 @@ Title: SubUI V20.3 — Pure Component API V2, Unified UI Security & Smart Update
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are now synchronized on every update.
 
 ## Release Notes
+- **Fixed — Priority and release labels:** Ranked choices show their current order and filtered release rows retain their labels.
+- **Fixed — Bundle verification:** The full build now checks an isolated candidate before promoting its three distribution files.
 - **Fixed — Lower refresh and layout overhead:** Repeated selections and hidden controls avoid redundant animation work. Console output has per-line and total byte limits.
 - **Fixed — Keyboard and gamepad focus:** Directional navigation follows control positions and restores focus after nested overlays close.
 - **Fixed — Update feed ordering and recovery:** Newer data survives delayed responses. Duplicate refreshes share one request and timeouts retain the last successful feed.

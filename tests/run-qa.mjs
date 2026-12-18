@@ -262,7 +262,7 @@ function runSubprocessSuite({ name, category, cmd, args, file }) {
 }
 
 function parseBenchmarks(output) {
-  const regex = /^\[(Standard|Balanced|Strict)\]\s+init=([\d.]+)ms\(p95=([\d.]+)ms\)\s+\|\s+100ctrl=([\d.]+)ms\(p95=([\d.]+)ms\)\s+\|\s+6themes=([\d.]+)ms\s+\|\s+100dyn=([\d.]+)ms\s+\|\s+destroy=([\d.]+)ms\(p95=([\d.]+)ms\)\s+\|\s+50cycMemDelta=([-\d.]+)KB/gm;
+  const regex = /^\[(Protected)\]\s+init=([\d.]+)ms\(p95=([\d.]+)ms\)\s+\|\s+100ctrl=([\d.]+)ms\(p95=([\d.]+)ms\)\s+\|\s+6themes=([\d.]+)ms\s+\|\s+100dyn=([\d.]+)ms\s+\|\s+destroy=([\d.]+)ms\(p95=([\d.]+)ms\)\s+\|\s+50cycMemDelta=([-\d.]+)KB/gm;
   let match;
   while ((match = regex.exec(output)) !== null) {
     const [, profile, initMs, initP95, ctrlMs, ctrlP95, themesMs, dynMs, destroyMs, destroyP95, memDeltaKB] = match;
@@ -481,7 +481,7 @@ function generateReports(issues) {
     md.push("");
     md.push("| Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |");
     md.push("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |");
-    for (const p of ["Standard", "Balanced", "Strict"]) {
+    for (const p of ["Protected"]) {
       const b = benchmarks[p];
       if (b) {
         md.push(`| ${p} | ${b.initMs} | ${b.initP95Ms} | ${b.ctrl100Ms} | ${b.themes6Ms} | ${b.destroyMs} | ${b.memDelta50CycKB} |`);
@@ -567,8 +567,8 @@ runStaticAnalysis();
 runSubprocessSuite({
   name: "Core Unit Suite (verify.luau)",
   category: "unit_testing",
-  cmd: luauBin,
-  args: [path.join(rootDir, "tests", "verify.luau")],
+  cmd: process.execPath,
+  args: [path.join(rootDir,"tests/run-fixture.mjs"),"core"],
   file: "tests/verify.luau",
 });
 
@@ -611,7 +611,7 @@ runSubprocessSuite({
   const bundleSrc = fs.existsSync(bundlePath) ? fs.readFileSync(bundlePath, "utf8") : "";
   const updSrc = fs.readFileSync(updPath, "utf8");
   const needle = 'local SubUI = require("./dist/SubUI")';
-  const combined = updSrc.replace(needle, () => `local SubUI = (function()\n${bundleSrc}\nend)()`);
+  const combined = updSrc.replace(needle, () => "local SubUI, fixtureRequire = (function()\n"+bundleSrc.replace("return __require(__getNode('src'))","return __require(__getNode('src')), __require")+"\nend)()\n"+fs.readFileSync(path.join(rootDir,"tests/fixture-roles.luau"),"utf8"));
   const tmpUpd = path.join(os.tmpdir(), `subui-updates-${process.pid}-${Date.now()}.luau`);
   fs.writeFileSync(tmpUpd, combined, "utf8");
   let res;

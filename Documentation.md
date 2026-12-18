@@ -1019,4 +1019,6 @@ Window:GetSecurityDiagnostics()
 
 ## Verification
 
+Run `node bundle.mjs` to test a staged candidate before promotion. `--no-qa` publishes a local unverified candidate. `--check` compares bytes only. An interrupted directory swap recovers from `.subui-previous-dist` on the next build. For a source-only review archive use `git archive --format=zip --output=SubUI-source.zip HEAD src tests docs bundle.mjs module-graph.mjs promote.mjs README.md Documentation.md API.md example.lua testingfeatures.lua testingfeatures_tabs_groups.lua liveupdate.md updates.json`. This excludes Git history, local progress files and generated bundles.
+
 Run `node bundle.mjs --no-qa`, `node tests/check-docs.mjs`, `node tests/run-qa.mjs` and `node bundle.mjs --check`. The examples run in order against the local library with simulated Roblox services and storage. The loader verifies the URL and substitutes that library. It never fetches live code. See [QA results](QA_REPORT.md) for live checks that still need a real client.

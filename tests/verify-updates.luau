@@ -234,6 +234,7 @@ local function makeInstance(className)
         Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(200, 30),
         AnchorPoint = Vector2.zero, ZIndex = 1, LayoutOrder = 0, Scale = 1, TextSize = 12,
         AbsolutePosition = Vector2.new(20, 20), AbsoluteSize = Vector2.new(300, 30),
+        TextBounds = Vector2.new(0, 0),
         BorderSizePixel = 0,
     }
     local children, attrs, propSignals, destroyed, obj = {}, {}, {}, false, nil
@@ -287,8 +288,9 @@ local function makeInstance(className)
     function methods:GetAttribute(k) return attrs[k] end
     function methods:GetAttributes() return table.clone(attrs) end
     function methods:GetAttributeChangedSignal() return makeSignal() end
-    function methods:CaptureFocus() end
-    function methods:ReleaseFocus() end
+    function methods:IsFocused() return self._focused == true end
+    function methods:CaptureFocus() self._focused=true; events.Focused:Fire() end
+    function methods:ReleaseFocus() self._focused=false; events.FocusLost:Fire(true) end
     function methods:Destroy()
         if destroyed then return end
         destroyed = true
@@ -473,14 +475,19 @@ for _, themeName in ipairs({ "Original", "Obsidian", "Graphite", "Midnight", "Ti
     local w = SubUI:CreateWindow({ Name = "Upd_" .. themeName, Theme = themeName })
     w._popover:OpenUpdates(w._mainFrame, "19.0")
     local body = w._popover._popBody
-    local header = body:FindFirstChild("UpdatesHeader")
-    local scroll = body:FindFirstChild("ReleaseNotesScroll")
-    local footer = body:FindFirstChild("Footer")
+    local header = childRole(body, "UpdatesHeader")
+    local scroll = childRole(body, "ReleaseNotesScroll")
+    local footer = childRole(body, "Footer")
     assertTrue(header ~= nil and footer ~= nil, themeName .. ": fixed header and footer exist")
     assertTrue(scroll ~= nil, themeName .. ": ReleaseNotesScroll exists")
-    assertTrue(scroll.Position.Y.Offset == 132 and scroll.Size.Y.Offset == -168, themeName .. ": changelog occupies the content region")
+    assertTrue(scroll.Position.Y.Offset == 136 and scroll.Size.Y.Offset == -172, themeName .. ": changelog occupies the content region")
+    local row = childRole(scroll, "Change_1")
+    assertTrue(row ~= nil, themeName .. ": populated release row")
+    local filters = childRole(body, "CategoryFilters")
+    childRole(filters, "Filter_All").MouseButton1Click:Fire()
+    assertTrue(childRole(scroll, "Change_1") == row and row.Visible, themeName .. ": reused release row")
     assertTrue(footer.Position.Y.Offset == -28, themeName .. ": footer is anchored")
-    local blocker = w._popover._pop and w._popover._pop:FindFirstChild("ClickBlocker")
+    local blocker = w._popover._pop and childRole(w._popover._pop, "ClickBlocker")
     assertTrue(blocker ~= nil and blocker.ZIndex > w._popover._backdrop.ZIndex, themeName .. ": ClickBlocker shields modal above OutsideCatcher")
     if blocker and blocker.MouseButton1Click then
         blocker.MouseButton1Click:Fire()

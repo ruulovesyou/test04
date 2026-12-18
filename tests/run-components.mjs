@@ -29,7 +29,7 @@ if (!testSource.includes(needle)) {
 
 const combined = testSource.replace(
   needle,
-  () => `local SubUI = (function()\n${bundleSource}\nend)()`
+  () => `local SubUI, fixtureRequire = (function()\n${bundleSource.replace("return __require(__getNode('src'))","return __require(__getNode('src')), __require")}\nend)()\n${fs.readFileSync(path.join(rootDir,"tests/fixture-roles.luau"),"utf8")}`
 );
 
 const tmpFile = path.join(os.tmpdir(), `subui-components-${process.pid}-${Date.now()}.luau`);

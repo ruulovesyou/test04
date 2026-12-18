@@ -9,6 +9,18 @@
         {
           "Type": "Fixed",
           "Scope": "UI",
+          "Title": "Priority and release labels",
+          "Description": "Ranked choices show their current order and filtered release rows retain their labels."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Bundle verification",
+          "Description": "The full build now checks an isolated candidate before promoting its three distribution files."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
           "Title": "Lower refresh and layout overhead",
           "Description": "Repeated selections and hidden controls avoid redundant animation work. Console output has per-line and total byte limits."
         },

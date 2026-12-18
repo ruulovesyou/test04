@@ -1,15 +1,16 @@
 {
-  "generatedAt": "2026-12-13T06:50:50.862Z",
-  "project": "SubUI V20.0",
+  "generatedAt": "2026-12-18T07:25:13.011Z",
+  "project": "SubUI V20.3",
   "environment": {
     "node": "v22.23.5",
     "platform": "win32",
-    "luauBin": "C:/dev/Dev/Projec/STT/xxx/.tools/luau/luau.exe"
+    "luauBin": "luau"
   },
   "summary": {
     "totalChecks": 27,
     "passed": 23,
     "failed": 0,
+    "blocked": 0,
     "unverified": 4,
     "totalIssues": 0,
     "confirmedDefects": 0,
@@ -18,165 +19,165 @@
   },
   "checks": [
     {
-      "name": "Static Analysis (72 Luau modules)",
+      "name": "Static Analysis (74 Luau modules)",
       "category": "static_analysis",
       "status": "passed",
-      "details": "Scanned 72 files, confirmed defects=0",
-      "durationMs": 325
+      "details": "Scanned 74 files, confirmed defects=0",
+      "durationMs": 1053
     },
     {
       "name": "Core Unit Suite (verify.luau)",
       "category": "unit_testing",
       "status": "passed",
-      "details": "luau.exe tests\\verify.luau (exit 0)",
-      "durationMs": 250
+      "details": "node.exe tests\\run-fixture.mjs core (exit 0)",
+      "durationMs": 352
     },
     {
       "name": "Overlay & Theme Contract (verify-overlay-contract.ps1)",
       "category": "layout_validation",
       "status": "passed",
       "details": "powershell -ExecutionPolicy Bypass -File tests\\verify-overlay-contract.ps1 (exit 0)",
-      "durationMs": 1042
+      "durationMs": 883
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "passed",
       "details": "node.exe tests\\run-security.mjs (exit 0)",
-      "durationMs": 2632
+      "durationMs": 2239
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "node.exe tests\\run-components.mjs (exit 0)",
-      "durationMs": 420
+      "durationMs": 439
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
       "status": "passed",
       "details": "node.exe tests\\run-persistence.mjs (exit 0)",
-      "durationMs": 732
+      "durationMs": 1050
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "passed",
       "details": "All 6 live update groups passed",
-      "durationMs": 241
+      "durationMs": 337
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
       "status": "passed",
       "details": "All 5 Zero-Trust groups passed",
-      "durationMs": 181
+      "durationMs": 232
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
       "status": "passed",
       "details": "node.exe tests\\run-bench.mjs (exit 0)",
-      "durationMs": 15759
+      "durationMs": 5662
     },
     {
       "name": "Theme Token & Contrast Regression (6 themes)",
       "category": "visual_regression",
       "status": "passed",
       "details": "Checked 6 themes x 21 tokens + WCAG contrast",
-      "durationMs": 386
+      "durationMs": 383
     },
     {
       "name": "Public Legacy & Gen2 API Compatibility",
       "category": "api_compatibility",
       "status": "passed",
       "details": "Checked root, window, and Gen2 tab APIs",
-      "durationMs": 386
+      "durationMs": 383
     },
     {
       "name": "Component Interaction Matrix (13 component groups x 3 profiles x 6 themes)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 386
+      "durationMs": 383
     },
     {
       "name": "Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings)",
       "category": "input_fuzzing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 386
+      "durationMs": 383
     },
     {
       "name": "Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160)",
       "category": "layout_validation",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 386
+      "durationMs": 383
     },
     {
       "name": "Stress Testing (60 cycles + 3x200 controls)",
       "category": "stress_testing",
       "status": "passed",
-      "details": "Completed in 2224.47ms",
-      "durationMs": 386
+      "details": "Completed in 2197.18ms",
+      "durationMs": 383
     },
     {
       "name": "Memory & Connection Leak Detection",
       "category": "memory_leak_detection",
       "status": "passed",
-      "details": "Heap delta=18.0KB, plateau=0.0KB, leaks=0",
-      "durationMs": 386
+      "details": "Heap delta=39.0KB, plateau=0.0KB, leaks=0",
+      "durationMs": 383
     },
     {
       "name": "Dependency graph",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/verify-bundle.mjs (exit 0)",
-      "durationMs": 140
+      "durationMs": 97
     },
     {
       "name": "Hash and version parity",
       "category": "integration",
       "status": "passed",
       "details": "node.exe bundle.mjs --check (exit 0)",
-      "durationMs": 251
+      "durationMs": 249
     },
     {
       "name": "V20 headless features (8 suites)",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0)",
-      "durationMs": 3312
+      "durationMs": 2535
     },
     {
       "name": "Recovery and example",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/run-recovery.mjs (exit 0)",
-      "durationMs": 5839
+      "durationMs": 9301
     },
     {
       "name": "Guide examples and source index",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/check-docs.mjs (exit 0)",
-      "durationMs": 809
+      "durationMs": 507
     },
     {
       "name": "Standalone showcase execution",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/run-standalone.mjs (exit 0)",
-      "durationMs": 340
+      "durationMs": 387
     },
     {
       "name": "Luau syntax",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/check-syntax.mjs (exit 0)",
-      "durationMs": 3726
+      "durationMs": 2490
     },
     {
       "name": "Live graphical rendering and native input",
@@ -208,43 +209,21 @@
     }
   ],
   "benchmarks": {
-    "Standard": {
-      "initMs": 9.908,
-      "initP95Ms": 17.574,
-      "ctrl100Ms": 127.901,
-      "ctrl100P95Ms": 166.132,
-      "themes6Ms": 47.25,
-      "dyn100Ms": 4.968,
-      "destroyMs": 19.279,
-      "destroyP95Ms": 24.378,
-      "memDelta50CycKB": -4
-    },
-    "Balanced": {
-      "initMs": 11.201,
-      "initP95Ms": 16.537,
-      "ctrl100Ms": 136.973,
-      "ctrl100P95Ms": 176.275,
-      "themes6Ms": 41.757,
-      "dyn100Ms": 4.724,
-      "destroyMs": 20.634,
-      "destroyP95Ms": 25.492,
-      "memDelta50CycKB": -3
-    },
-    "Strict": {
-      "initMs": 7.929,
-      "initP95Ms": 13.643,
-      "ctrl100Ms": 132.76,
-      "ctrl100P95Ms": 152.143,
-      "themes6Ms": 40.516,
-      "dyn100Ms": 4.97,
-      "destroyMs": 18.466,
-      "destroyP95Ms": 21.872,
-      "memDelta50CycKB": -2
+    "Protected": {
+      "initMs": 12.775,
+      "initP95Ms": 16.833,
+      "ctrl100Ms": 149.058,
+      "ctrl100P95Ms": 159.022,
+      "themes6Ms": 31.222,
+      "dyn100Ms": 4.331,
+      "destroyMs": 16.813,
+      "destroyP95Ms": 18.286,
+      "memDelta50CycKB": -37
     },
     "qaStress": {
       "dense3CyclePlateauDeltaKB": 0,
-      "stress60CyclesAnd200CtrlMs": 2224.46,
-      "stressHeapDeltaKB": 18
+      "stress60CyclesAnd200CtrlMs": 2197.17,
+      "stressHeapDeltaKB": 39
     }
   },
   "issues": [
@@ -253,16 +232,16 @@
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
-      "component": "colorpicker",
-      "file": "src/components/colorpicker.lua",
+      "component": "popover",
+      "file": "src/components/feedback/popover.lua",
       "line": 1,
-      "summary": "Large module (904 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1998 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
-        "Count lines in src/components/colorpicker.lua"
+        "Count lines in src/components/feedback/popover.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "904 lines",
-      "evidence": "src/components/colorpicker.lua has 904 lines",
+      "actual": "1998 lines",
+      "evidence": "src/components/feedback/popover.lua has 1998 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -272,16 +251,16 @@
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
-      "component": "dropdown",
-      "file": "src/components/dropdown.lua",
+      "component": "colorpicker",
+      "file": "src/components/inputs/colorpicker.lua",
       "line": 1,
-      "summary": "Large module (951 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1010 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
-        "Count lines in src/components/dropdown.lua"
+        "Count lines in src/components/inputs/colorpicker.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "951 lines",
-      "evidence": "src/components/dropdown.lua has 951 lines",
+      "actual": "1010 lines",
+      "evidence": "src/components/inputs/colorpicker.lua has 1010 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -291,16 +270,16 @@
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
-      "component": "popover",
-      "file": "src/components/popover.lua",
+      "component": "window",
+      "file": "src/components/navigation/window.lua",
       "line": 1,
-      "summary": "Large module (1982 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (2919 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
-        "Count lines in src/components/popover.lua"
+        "Count lines in src/components/navigation/window.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1982 lines",
-      "evidence": "src/components/popover.lua has 1982 lines",
+      "actual": "2919 lines",
+      "evidence": "src/components/navigation/window.lua has 2919 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -310,16 +289,16 @@
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
-      "component": "settingsModal",
-      "file": "src/components/settingsModal.lua",
+      "component": "dropdown",
+      "file": "src/components/selection/dropdown.lua",
       "line": 1,
-      "summary": "Large module (1487 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1227 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
-        "Count lines in src/components/settingsModal.lua"
+        "Count lines in src/components/selection/dropdown.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1487 lines",
-      "evidence": "src/components/settingsModal.lua has 1487 lines",
+      "actual": "1227 lines",
+      "evidence": "src/components/selection/dropdown.lua has 1227 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -329,16 +308,16 @@
       "category": "maintainability",
       "severity": "info",
       "classification": "informational",
-      "component": "window",
-      "file": "src/components/window.lua",
+      "component": "settingsModal",
+      "file": "src/components/settings/settingsModal.lua",
       "line": 1,
-      "summary": "Large module (2410 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1530 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
-        "Count lines in src/components/window.lua"
+        "Count lines in src/components/settings/settingsModal.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "2410 lines",
-      "evidence": "src/components/window.lua has 2410 lines",
+      "actual": "1530 lines",
+      "evidence": "src/components/settings/settingsModal.lua has 1530 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -351,13 +330,13 @@
       "component": "componentStyle",
       "file": "src/utility/componentStyle.lua",
       "line": 1,
-      "summary": "Large module (981 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (990 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/utility/componentStyle.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "981 lines",
-      "evidence": "src/utility/componentStyle.lua has 981 lines",
+      "actual": "990 lines",
+      "evidence": "src/utility/componentStyle.lua has 990 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -370,13 +349,13 @@
       "component": "configManager",
       "file": "src/utility/configManager.lua",
       "line": 1,
-      "summary": "Large module (1341 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1360 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/utility/configManager.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1341 lines",
-      "evidence": "src/utility/configManager.lua has 1341 lines",
+      "actual": "1360 lines",
+      "evidence": "src/utility/configManager.lua has 1360 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -389,13 +368,13 @@
       "component": "security",
       "file": "src/utility/security.lua",
       "line": 1,
-      "summary": "Large module (1793 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1598 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/utility/security.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1793 lines",
-      "evidence": "src/utility/security.lua has 1793 lines",
+      "actual": "1598 lines",
+      "evidence": "src/utility/security.lua has 1598 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1

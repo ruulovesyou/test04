@@ -94,6 +94,7 @@ Vector2.__add = function(a, b) return Vector2.new(a.X + b.X, a.Y + b.Y) end
 UDim = { new = function(s, o) return { Scale = s or 0, Offset = o or 0 } end }
 UDim2 = {}
 UDim2.__index = UDim2
+UDim2.__add = function(a,b) return UDim2.new(a.X.Scale+b.X.Scale,a.X.Offset+b.X.Offset,a.Y.Scale+b.Y.Scale,a.Y.Offset+b.Y.Offset) end
 function UDim2.new(xs, xo, ys, yo)
     return setmetatable({
         X = { Scale = xs or 0, Offset = xo or 0 },
@@ -296,8 +297,9 @@ local function makeInstance(className)
         if not attrSignals[k] then attrSignals[k] = makeSignal() end
         return attrSignals[k]
     end
-    function methods:CaptureFocus() events.Focused:Fire() end
-    function methods:ReleaseFocus() events.FocusLost:Fire(true) end
+    function methods:IsFocused() return self._focused == true end
+    function methods:CaptureFocus() self._focused=true; events.Focused:Fire() end
+    function methods:ReleaseFocus() self._focused=false; events.FocusLost:Fire(true) end
     function methods:Destroy()
         if destroyed then return end
         destroyed = true
@@ -535,7 +537,7 @@ recordCheck("Theme Token & Contrast Regression (6 themes)", "visual_regression",
 -- ============================================================================
 local expectedRootMethods = {
     "CreateWindow", "Notify", "SetFlag", "GetFlag", "SetStorageAdapter",
-    "SetSecureMode", "IsSecureMode", "SetSecurityProfile", "GetSecurityProfile",
+    "RegisterStyle", "GetStyle",
     "SetZeroAsset", "IsZeroAsset", "ProbeSecurityCapabilities", "GetSecurityDiagnostics",
     "SetGlobalStyle", "GetGlobalStyle", "SetComponentStyle",
 }
@@ -624,8 +626,7 @@ local fuzzIssues = 0
 
 for _, profile in ipairs(ALL_PROFILES) do
     table.clear(hostGenv)
-    SubUI:SetSecureMode(nil)
-    SubUI:SetSecurityProfile(nil)
+    assert(SubUI.SetSecureMode == nil and SubUI.SetSecurityProfile == nil)
     SubUI:SetZeroAsset(nil)
     SubUI:ProbeSecurityCapabilities(true)
 
@@ -652,7 +653,7 @@ for _, profile in ipairs(ALL_PROFILES) do
             c:Set(false); c:Set(true)
         end },
         { name = "Segmented", file = "src/components/segmented.lua", fn = function()
-            local s = grp:CreateSegmented({ Flag = "qa_seg", Title = "Mode", Options = { "A", "B", "C" }, Default = "A" })
+            local s = grp:CreateSelection({ Mode="Segmented", Flag = "qa_seg", Title = "Mode", Options = { "A", "B", "C" }, Default = "A" })
             s:Set("B"); s:Set("NonExistent")
         end },
         { name = "Input", file = "src/components/input.lua", fn = function()
@@ -693,7 +694,7 @@ for _, profile in ipairs(ALL_PROFILES) do
             end
         end },
         { name = "DualSlider", file = "src/components/dualSlider.lua", fn = function()
-            local ds = grp:CreateDual({ Flag = "qa_ds", Title = "Range", Min = 0, Max = 100, Default = { 20, 80 } })
+            local ds = grp:CreateSlider({ Mode="Range", Flag = "qa_ds", Title = "Range", Min = 0, Max = 100, Default = { 20, 80 } })
             ds:Set({ 90, 10 })
             local v = w:Get("qa_ds")
             if type(v) == "table" and v[1] and v[2] and v[1] > v[2] then
@@ -706,7 +707,7 @@ for _, profile in ipairs(ALL_PROFILES) do
                     file = "src/components/dualSlider.lua",
                     line = 1,
                     summary = "DualSlider:Set({90, 10}) allowed inverted min > max",
-                    reproductionSteps = { "CreateDual({ Min = 0, Max = 100, Default = { 20, 80 } })", "Call ds:Set({ 90, 10 })" },
+                    reproductionSteps = { "CreateSlider({ Mode='Range', Min = 0, Max = 100, Default = { 20, 80 } })", "Call ds:Set({ 90, 10 })" },
                     expected = "min <= max enforced",
                     actual = tostring(v[1]) .. " > " .. tostring(v[2]),
                     evidence = "Profile=" .. profile,
@@ -738,7 +739,7 @@ for _, profile in ipairs(ALL_PROFILES) do
         { name = "Display/Stat/Progress/Divider", file = "src/components/display.lua", fn = function()
             local statusElem = grp:CreateStatus({ Title = "Status", Default = "OK" })
             if statusElem.Set then statusElem:Set("Updated") end
-            local txt = grp:CreateText({ Text = "Plain text line" })
+            local txt = grp:CreateParagraph({ Text = "Plain text line" })
             if txt.Set then txt:Set("Updated text") end
             local st = grp:CreateStat({ Title = "FPS", Value = "60" })
             if st.Set then st:Set("59") end

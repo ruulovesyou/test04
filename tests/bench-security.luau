@@ -1,5 +1,5 @@
 -- tests/bench-security.luau
--- Deterministic performance benchmark comparing Standard, Balanced, and Strict modes
+-- Headless performance benchmark for the unified Protected profile
 
 local function makeSignal()
     local listeners = {}
@@ -192,8 +192,9 @@ local function makeInstance(className)
         if not attrSignals[k] then attrSignals[k] = makeSignal() end
         return attrSignals[k]
     end
-    function methods:CaptureFocus() events.Focused:Fire() end
-    function methods:ReleaseFocus() events.FocusLost:Fire(true) end
+    function methods:IsFocused() return self._focused == true end
+    function methods:CaptureFocus() self._focused=true; events.Focused:Fire() end
+    function methods:ReleaseFocus() self._focused=false; events.FocusLost:Fire(true) end
     function methods:Destroy()
         if destroyed then return end
         destroyed = true
@@ -395,8 +396,4 @@ local function runProfile(label, winProps)
 end
 
 print("=== SubUI Performance Benchmark (20 iters + 50-cycle heap check) ===")
-runProfile("Standard", { Name = "BenchStd", SecureMode = false })
-runProfile("Balanced", { Name = "BenchBal", SecureMode = true })
-if SubUI.Security ~= nil then
-    runProfile("Strict", { Name = "BenchStr", SecureMode = "Strict" })
-end
+runProfile("Protected", { Name = "BenchProtected" })

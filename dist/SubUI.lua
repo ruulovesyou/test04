@@ -15750,6 +15750,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
                         local oLbl = instance.create("TextLabel", {
                             Name = "OptLabel",
+                            Text = if self._isPriority and selected then tostring(rankByOption[opt]) .. ". " .. opt else opt,
                             Font = Enum.Font.Gotham,
                             TextSize = 11,
                             TextColor3 = if selected then tb:get("text") else tb:get("muted"),
@@ -19152,6 +19153,14 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                         if counts[category] ~= nil then counts[category] += 1 end
                     end
                     if matchesQuery and (selectedCategory == "All" or selectedCategory == category) then
+                        local cached = byChange[change]
+                        if cached then
+                            cached.Visible = true
+                            cached.LayoutOrder = #rows + 1
+                            table.insert(rows, cached)
+                            continue
+                        end
+                        local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
                         local breaking = category == "Breaking" or category == "Removed"
                         instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = if breaking then Color3.fromRGB(223, 119, 119) else Color3.fromRGB(121, 185, 138), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
                         local words = instance.create("Frame", { Name = "EntryText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })

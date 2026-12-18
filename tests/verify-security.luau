@@ -51,6 +51,7 @@ Vector2.__add = function(a, b) return Vector2.new(a.X + b.X, a.Y + b.Y) end
 UDim = { new = function(s, o) return { Scale = s or 0, Offset = o or 0 } end }
 UDim2 = {}
 UDim2.__index = UDim2
+UDim2.__add = function(a,b) return UDim2.new(a.X.Scale+b.X.Scale,a.X.Offset+b.X.Offset,a.Y.Scale+b.Y.Scale,a.Y.Offset+b.Y.Offset) end
 function UDim2.new(xs, xo, ys, yo) return setmetatable({ X = { Scale = xs or 0, Offset = xo or 0 }, Y = { Scale = ys or 0, Offset = yo or 0 } }, UDim2) end
 function UDim2.fromOffset(x, y) return UDim2.new(0, x or 0, 0, y or 0) end
 function UDim2.fromScale(x, y) return UDim2.new(x or 0, 0, y or 0, 0) end
@@ -264,8 +265,9 @@ local function makeInstance(className)
         if not attrSignals[k] then attrSignals[k] = makeSignal() end
         return attrSignals[k]
     end
-    function methods:CaptureFocus() events.Focused:Fire() end
-    function methods:ReleaseFocus() events.FocusLost:Fire(true) end
+    function methods:IsFocused() return self._focused == true end
+    function methods:CaptureFocus() self._focused=true; events.Focused:Fire() end
+    function methods:ReleaseFocus() self._focused=false; events.FocusLost:Fire(true) end
     function methods:Destroy()
         if destroyed then return end
         destroyed = true
@@ -425,8 +427,7 @@ local Security = SubUI.Security
 
 local function resetHost()
     table.clear(hostGenv)
-    SubUI:SetSecureMode(nil)
-    SubUI:SetSecurityProfile(nil)
+    assert(SubUI.SetSecureMode == nil and SubUI.SetSecurityProfile == nil)
     SubUI:SetZeroAsset(nil)
     hostState.isStudio = false
     hostState.coreGuiEnabled = true
@@ -515,61 +516,15 @@ wProt:Destroy()
 -- ============================================================================
 print("[2/10] Testing Configuration Precedence & Conflict Resolution...")
 resetHost()
-
--- Precedence: host < library < props
-hostGenv.SecureMode = "Strict"
-assertEq(Security.resolveContext(nil, SubUI).profile, "Strict", "Tier 4 getgenv Strict resolved")
-SubUI:SetSecurityProfile("Balanced")
-assertEq(Security.resolveContext(nil, SubUI).profile, "Balanced", "Tier 3 library overrides Tier 4 host")
-local ctxProp = Security.resolveContext({ SecurityProfile = "Standard" }, SubUI)
-assertEq(ctxProp.profile, "Standard", "Tier 2 props overrides Tier 3 library")
-
--- Conflict 1: SecureMode = false overrides SecurityProfile = "Strict"
 resetHost()
-local ctxC1 = Security.resolveContext({ SecureMode = false, SecurityProfile = "Strict" }, SubUI)
-assertEq(ctxC1.profile, "Standard", "SecureMode=false overrides SecurityProfile")
-assertEq(ctxC1.enabled, false, "SecureMode disabled")
-assertTrue(table.find(ctxC1._diag.configConflicts, "conflict:SecureMode=false_overrides_SecurityProfile") ~= nil, "Conflict logged")
-
--- Conflict 2: SecurityProfile overrides SecureMode string
-local ctxC2 = Security.resolveContext({ SecureMode = "Strict", SecurityProfile = "Balanced" }, SubUI)
-assertEq(ctxC2.profile, "Balanced", "SecurityProfile wins over SecureMode string")
-assertTrue(table.find(ctxC2._diag.configConflicts, "conflict:SecurityProfile_overrides_SecureMode_string") ~= nil, "String conflict logged")
-
--- Conflict 3: Strict + ZeroAsset = false -> fail-closed abort when FailClosed=true, enforces ZeroAsset=true when FailClosed=false
-local okStrictZero, errStrictZero = pcall(function()
-    return SubUI:CreateWindow({ Name = "BadStrict", SecureMode = "Strict", ZeroAsset = false })
-end)
-assertEq(okStrictZero, false, "Strict + ZeroAsset=false fails closed")
-assertTrue(tostring(errStrictZero):find("ZeroAsset", 1, true) ~= nil, "Clear conflict message reported")
-
-local wStrictNoFail = SubUI:CreateWindow({ Name = "StrictSoft", SecureMode = "Strict", ZeroAsset = false, FailClosed = false })
-assertEq(wStrictNoFail._zeroAsset, true, "Strict enforces ZeroAsset=true even with FailClosed=false")
-assertTrue(table.find(wStrictNoFail:GetSecurityDiagnostics().configConflicts, "conflict:Strict_enforces_ZeroAsset") ~= nil, "Conflict logged")
-wStrictNoFail:Destroy()
-
--- Conflict 4: Strict + AllowPlayerGui = true allowed with fallback override logged
-local ctxAllowPg = Security.resolveContext({ SecureMode = "Strict", AllowPlayerGui = true }, SubUI)
-assertEq(ctxAllowPg.allowPlayerGui, true, "Explicit AllowPlayerGui respected")
-assertTrue(table.find(ctxAllowPg._diag.fallbacks, "override:Strict_AllowPlayerGui") ~= nil, "Override logged")
-
--- Conflict 5: Invalid profile string fails closed under FailClosed, falls back under Balanced/Standard
-local okBadProf = pcall(function()
-    return SubUI:CreateWindow({ Name = "BadProf", SecurityProfile = "Paranoid", FailClosed = true })
-end)
-assertEq(okBadProf, false, "Invalid profile aborts under FailClosed")
-
-local ctxBadProfSoft = Security.resolveContext({ SecureMode = true, SecurityProfile = "Paranoid" }, SubUI)
-assertEq(ctxBadProfSoft.profile, "Balanced", "Invalid profile with SecureMode=true falls back to Balanced")
-assertTrue(table.find(ctxBadProfSoft._diag.configConflicts, "invalid_profile:Paranoid") ~= nil, "Invalid profile logged")
-
--- Conflict 6: Non-boolean/non-string SecureMode logged instead of silently coerced
-local ctxBadType = Security.resolveContext({ SecureMode = 12345 }, SubUI)
-assertEq(ctxBadType.profile, "Standard", "Numeric SecureMode does not coerce to true")
-assertTrue(#ctxBadType._diag.configConflicts >= 1, "Invalid SecureMode type logged")
-
--- ============================================================================
--- GROUP 3: Compatibility Profiles & Fail-Closed Across Runtime Environments
+hostGenv.SecureMode = "Strict"
+for _,legacy in ipairs({false,true,"Balanced","Strict",12}) do
+    local ctx = Security.resolveContext({SecureMode=legacy, SecurityProfile="Standard"},SubUI)
+    assertEq(ctx.profile,"Protected","Legacy settings cannot change profile")
+    assertTrue(ctx.enabled and ctx.randomizeNames and ctx.isolateAttributes,"Protected invariants")
+    assertTrue(ctx.zeroAsset and ctx.failClosed and not ctx.allowPlayerGui,"Default host policy")
+end
+assertEq(Security.resolveContext({AllowRobloxAssets=true},SubUI).zeroAsset,false,"Explicit asset opt-in")
 -- ============================================================================
 print("[3/10] Testing Compatibility Profiles & Runtime Matrix...")
 resetHost()
@@ -607,9 +562,9 @@ wFall:Destroy()
 
 -- Env D: Studio / PlayerGui-only (no gethui, no CoreGui)
 resetHost()
-hostState.isStudio = true
 gethui = nil
 hostState.coreGuiEnabled = false
+hostState.isStudio = true
 Security.probeCapabilities(true)
 
 local wStdStudio = SubUI:CreateWindow({ Name = "StudioStd" })
@@ -618,15 +573,16 @@ wStdStudio:Destroy()
 
 local wBalStudio = SubUI:CreateWindow({ Name = "StudioBal", SecureMode = true })
 local dBalStudio = wBalStudio:GetSecurityDiagnostics()
-assertEq(dBalStudio.profile, "Balanced", "SecureMode=true defaults to Balanced")
+assertEq(dBalStudio.profile, "Protected", "Unified profile")
 assertEq(dBalStudio.mount.tier, "playergui", "Balanced degrades cleanly to PlayerGui")
 assertEq(dBalStudio.status, "degraded", "Balanced PlayerGui fallback marks status degraded")
 wBalStudio:Destroy()
 
-local okStrictStudio = pcall(function()
+local okStrictStudio, studioWindow = pcall(function()
     return SubUI:CreateWindow({ Name = "StudioStrict", SecureMode = "Strict" })
 end)
-assertEq(okStrictStudio, false, "Strict fails closed in PlayerGui-only Studio")
+assertEq(okStrictStudio, true, "Studio accepts PlayerGui regardless of legacy profile")
+studioWindow:Destroy()
 
 -- Default re-execution replaces previous window even in Standard mode; AllowMultiple=true permits simultaneous windows
 resetHost()
@@ -654,11 +610,15 @@ local guiA = winA._gui
 assertEq(winA._destroyed, false, "Window A active")
 assertEq(guiA.Parent, hiddenUi, "Window A mounted")
 
--- Replacement B fails in preflight (Strict + ZeroAsset=false)
-local okB1 = pcall(function()
-    return SubUI:CreateWindow({ Name = "TxSlot", InstanceId = "hub_main", SecureMode = "Strict", ZeroAsset = false })
-end)
-assertEq(okB1, false, "Replacement B1 failed as expected")
+-- Simulate a host with no supported GUI mount.
+gethui=nil
+hostState.coreGuiEnabled=false
+Security.probeCapabilities(true)
+local okB1=pcall(function() SubUI:CreateWindow({Name="TxSlot",InstanceId="hub_main"}) end)
+hostState.coreGuiEnabled=true
+gethui=function() return hiddenUi end
+Security.probeCapabilities(true)
+assertEq(okB1,false,"Unavailable protected mount fails")
 assertEq(winA._destroyed, false, "Window A preserved untouched after preflight failure")
 assertEq(guiA.Parent, hiddenUi, "Window A still mounted after preflight failure")
 
@@ -695,13 +655,13 @@ local coStrict = coroutine.create(function()
     Security.withContext(strictCtx, function()
         coroutine.yield("mid_strict")
         local cur = Security.getCurrentContext()
-        observedInStrict = if cur then cur.profile else "nil"
+        observedInStrict = cur
     end)
 end)
 local coStd = coroutine.create(function()
     Security.withContext(stdCtx, function()
         local cur = Security.getCurrentContext()
-        observedInStd = if cur then cur.profile else "nil"
+        observedInStd = cur
     end)
 end)
 
@@ -711,12 +671,12 @@ local ok2 = coroutine.resume(coStd)
 assertTrue(ok2, "coStd ran while coStrict was suspended")
 local ok3 = coroutine.resume(coStrict)
 assertTrue(ok3, "coStrict resumed cleanly")
-assertEq(observedInStrict, "Strict", "Suspended Strict coroutine retained its own context")
-assertEq(observedInStd, "Standard", "Concurrent Standard coroutine retained its own context")
+assertEq(observedInStrict, strictCtx, "Suspended coroutine retained context identity")
+assertEq(observedInStd, stdCtx, "Concurrent coroutine retained context identity")
 
 -- Cross-window callback mutation: Window A (Strict) callback adds control to Window B (Standard)
 local winStrict = SubUI:CreateWindow({ Name = "WinStrict", SecureMode = "Strict", AllowMultiple = true })
-local winStd = SubUI:CreateWindow({ Name = "WinStd", SecureMode = false, AllowMultiple = true })
+local winStd = SubUI:CreateWindow({ Name = "WinStd", AllowRobloxAssets = true, AllowMultiple = true })
 local tabStd = winStd:CreateTab("StdTab")
 local grpStd = tabStd:CreateGroup("StdGrp")
 
@@ -819,6 +779,7 @@ print("[7/10] Testing Lifecycle-Only Respawn Persistence...")
 resetHost()
 gethui = nil
 hostState.coreGuiEnabled = false
+hostState.isStudio = true
 Security.probeCapabilities(true)
 
 local rWin = SubUI:CreateWindow({ Name = "RespawnTest", SecureMode = true })
@@ -919,11 +880,10 @@ for i = 1, 60 do
     bImg.Image = "rbxassetid://" .. tostring(10000 + i)
 end
 
--- Trigger 25 failed Strict inits
+local rejected = makeInstance("Folder")
+rejected:__setRejectParenting(true)
 for i = 1, 25 do
-    pcall(function()
-        SubUI:CreateWindow({ Name = "Fail_" .. i, SecureMode = "Strict", ZeroAsset = false })
-    end)
+    assert(not pcall(function() SubUI:CreateWindow({Name="Fail_"..i,Parent=rejected}) end))
 end
 
 -- Trigger 20 respawn remounts
@@ -947,7 +907,7 @@ snap1.profile = "MUTATED"
 snap1.assetAudit.totalViolations = 0
 table.insert(snap1.fallbacks, "FAKE")
 local snap2 = bWin:GetSecurityDiagnostics()
-assertEq(snap2.profile, "Balanced", "Mutating returned snapshot does not alter internal profile")
+assertEq(snap2.profile, "Protected", "Mutating returned snapshot does not alter internal profile")
 assertTrue(snap2.assetAudit.totalViolations >= 60, "Mutating returned snapshot does not alter internal totals")
 assertEq(table.find(snap2.fallbacks, "FAKE"), nil, "Mutating returned snapshot arrays does not alter internal arrays")
 bWin:Destroy()

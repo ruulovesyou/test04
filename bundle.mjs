@@ -4,7 +4,7 @@
 import { validateGraph, sha } from "./module-graph.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { promote } from "./promote.mjs";
 
 const rootDir = process.cwd();
 const srcDir = path.join(rootDir, "src");
@@ -113,22 +113,13 @@ const manifest = {
 };
 const verify = process.argv.includes("--check");
 const outputs = new Map([[outFile, bundle], [path.join(outDir, 'Showcase.lua'), showcase], [path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n"]]);
-if (!verify) fs.mkdirSync(outDir, {recursive:true});
-for (const [file, value] of outputs) {
-  if (verify) {
+if (verify) {
+  for (const [file, value] of outputs) {
     if (!fs.existsSync(file) || !fs.readFileSync(file).equals(Buffer.from(value))) throw Error("Stale or missing " + file);
-  } else fs.writeFileSync(file, value, "utf8");
-}
-console.log(verify ? "Verified" : "Bundled", modules.length, "modules", version, manifest.bundleSha256);
-const skipQa = verify || process.argv.includes("--no-qa") || process.env.SUBUI_SKIP_QA === "1";
-const qaRunner = path.join(rootDir, "tests", "run-qa.mjs");
-if (!skipQa && fs.existsSync(qaRunner)) {
-  const qaRes = spawnSync(process.execPath, [qaRunner], { cwd: rootDir, stdio: "inherit" });
-  if (qaRes.error) {
-    console.error(`[bundle] Failed to launch QA runner: ${qaRes.error.message}`);
-    process.exit(1);
   }
-  if ((qaRes.status ?? 1) !== 0) {
-    process.exit(qaRes.status ?? 1);
-  }
+  console.log("Verified", modules.length, "modules", version, manifest.bundleSha256);
+} else {
+  const skip = process.argv.includes("--no-qa") || process.env.SUBUI_SKIP_QA === "1";
+  promote(rootDir, outputs, skip);
+  console.log(skip ? "Bundled (QA unverified)" : "Bundled (headless QA passed)", modules.length, "modules", version, manifest.bundleSha256);
 }
