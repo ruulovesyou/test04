@@ -172,28 +172,39 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         progress = 0,
     }, display)
 
-    local indeterminateGen = 0
-    local pendingStep
     local visibilityConns = {}
     local function clearVisibility()
         for _, conn in ipairs(visibilityConns) do conn:Disconnect() end
         table.clear(visibilityConns)
     end
     local function stopIndeterminate()
-        indeterminateGen += 1
-        if pendingStep and task.cancel then pcall(task.cancel, pendingStep) end
-        pendingStep = nil
         runtime.cancelTweens(fill, { Position = true })
+    end
+    local function isEffectivelyVisible(): boolean
+        if not row.Parent or window._destroyed or not row.Visible then return false end
+        local rowPos, rowSize = row.AbsolutePosition, row.AbsoluteSize
+        if rowSize.X <= 0 or rowSize.Y <= 0 then return false end
+        local rowRight, rowBottom = rowPos.X + rowSize.X, rowPos.Y + rowSize.Y
+        local ancestor: Instance? = row.Parent
+        while ancestor do
+            if ancestor:IsA("GuiObject") then
+                if not ancestor.Visible then return false end
+                if ancestor.ClipsDescendants then
+                    local pos, size = ancestor.AbsolutePosition, ancestor.AbsoluteSize
+                    if rowRight <= pos.X or rowPos.X >= pos.X + size.X or rowBottom <= pos.Y or rowPos.Y >= pos.Y + size.Y then
+                        return false
+                    end
+                end
+            elseif ancestor:IsA("LayerCollector") and not ancestor.Enabled then
+                return false
+            end
+            ancestor = ancestor.Parent
+        end
+        return true
     end
     local function startIndeterminate()
         stopIndeterminate()
-        if not self._indeterminate or not row.Parent or window._destroyed then return end
-        local ancestor: Instance? = row
-        while ancestor do
-            if ancestor:IsA("GuiObject") and not ancestor.Visible then return end
-            ancestor = ancestor.Parent
-        end
-        local gen = indeterminateGen
+        if not self._indeterminate or not isEffectivelyVisible() or not runtime.allowDecorative() then return end
         fill.Visible = true
         fill.Size = UDim2.fromScale(0.35, 1)
         if not window._animations then
@@ -201,24 +212,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
             return
         end
         fill.Position = UDim2.fromScale(0, 0)
-        local forward = true
-        local function step()
-            if gen ~= indeterminateGen or not self._indeterminate or not row.Parent or window._destroyed then
-                return
-            end
-            if not window._animations then
-                fill.Position = UDim2.fromScale(0.325, 0)
-                return
-            end
-            local targetX = if forward then 0.65 else 0
-            forward = not forward
-            runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut"), { Position = UDim2.fromScale(targetX, 0) }, true)
-            pendingStep = task.delay(0.78, function()
-                pendingStep = nil
-                step()
-            end)
-        end
-        task.defer(step)
+        runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut", -1, true), { Position = UDim2.fromScale(0.65, 0) }, true)
     end
     local function watchProgress()
         clearVisibility()
@@ -230,6 +224,11 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         while ancestor do
             if ancestor:IsA("GuiObject") then
                 table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(startIndeterminate))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsolutePosition"):Connect(startIndeterminate))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsoluteSize"):Connect(startIndeterminate))
+                if ancestor:IsA("ScrollingFrame") then
+                    table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("CanvasPosition"):Connect(startIndeterminate))
+                end
             end
             ancestor = ancestor.Parent
         end
@@ -241,6 +240,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         clearVisibility()
         stopIndeterminate()
     end)
+    instance.own(row, runtime._observePerformance(function(degraded: boolean)
+        if degraded then stopIndeterminate() else startIndeterminate() end
+    end))
 
     local function formatReadout(val: number, pct: number): string
         if self._customText ~= nil then

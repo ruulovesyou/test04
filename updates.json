@@ -8,6 +8,12 @@
       "Changes": [
         {
           "Type": "Improved",
+          "Scope": "Performance",
+          "Title": "Reduce idle progress animation overhead",
+          "Description": "Indeterminate progress uses one managed loop, pauses outside clipped view, and participates in adaptive decorative-motion throttling."
+        },
+        {
+          "Type": "Improved",
           "Scope": "UI",
           "Title": "Compact Updates version selector",
           "Description": "The release version dropdown uses tighter spacing and no longer shows a checkmark beside the active version."

@@ -1756,28 +1756,39 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         progress = 0,
     }, display)
 
-    local indeterminateGen = 0
-    local pendingStep
     local visibilityConns = {}
     local function clearVisibility()
         for _, conn in ipairs(visibilityConns) do conn:Disconnect() end
         table.clear(visibilityConns)
     end
     local function stopIndeterminate()
-        indeterminateGen += 1
-        if pendingStep and task.cancel then pcall(task.cancel, pendingStep) end
-        pendingStep = nil
         runtime.cancelTweens(fill, { Position = true })
+    end
+    local function isEffectivelyVisible(): boolean
+        if not row.Parent or window._destroyed or not row.Visible then return false end
+        local rowPos, rowSize = row.AbsolutePosition, row.AbsoluteSize
+        if rowSize.X <= 0 or rowSize.Y <= 0 then return false end
+        local rowRight, rowBottom = rowPos.X + rowSize.X, rowPos.Y + rowSize.Y
+        local ancestor: Instance? = row.Parent
+        while ancestor do
+            if ancestor:IsA("GuiObject") then
+                if not ancestor.Visible then return false end
+                if ancestor.ClipsDescendants then
+                    local pos, size = ancestor.AbsolutePosition, ancestor.AbsoluteSize
+                    if rowRight <= pos.X or rowPos.X >= pos.X + size.X or rowBottom <= pos.Y or rowPos.Y >= pos.Y + size.Y then
+                        return false
+                    end
+                end
+            elseif ancestor:IsA("LayerCollector") and not ancestor.Enabled then
+                return false
+            end
+            ancestor = ancestor.Parent
+        end
+        return true
     end
     local function startIndeterminate()
         stopIndeterminate()
-        if not self._indeterminate or not row.Parent or window._destroyed then return end
-        local ancestor: Instance? = row
-        while ancestor do
-            if ancestor:IsA("GuiObject") and not ancestor.Visible then return end
-            ancestor = ancestor.Parent
-        end
-        local gen = indeterminateGen
+        if not self._indeterminate or not isEffectivelyVisible() or not runtime.allowDecorative() then return end
         fill.Visible = true
         fill.Size = UDim2.fromScale(0.35, 1)
         if not window._animations then
@@ -1785,24 +1796,7 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
             return
         end
         fill.Position = UDim2.fromScale(0, 0)
-        local forward = true
-        local function step()
-            if gen ~= indeterminateGen or not self._indeterminate or not row.Parent or window._destroyed then
-                return
-            end
-            if not window._animations then
-                fill.Position = UDim2.fromScale(0.325, 0)
-                return
-            end
-            local targetX = if forward then 0.65 else 0
-            forward = not forward
-            runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut"), { Position = UDim2.fromScale(targetX, 0) }, true)
-            pendingStep = task.delay(0.78, function()
-                pendingStep = nil
-                step()
-            end)
-        end
-        task.defer(step)
+        runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut", -1, true), { Position = UDim2.fromScale(0.65, 0) }, true)
     end
     local function watchProgress()
         clearVisibility()
@@ -1814,6 +1808,11 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         while ancestor do
             if ancestor:IsA("GuiObject") then
                 table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(startIndeterminate))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsolutePosition"):Connect(startIndeterminate))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsoluteSize"):Connect(startIndeterminate))
+                if ancestor:IsA("ScrollingFrame") then
+                    table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("CanvasPosition"):Connect(startIndeterminate))
+                end
             end
             ancestor = ancestor.Parent
         end
@@ -1825,6 +1824,9 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         clearVisibility()
         stopIndeterminate()
     end)
+    instance.own(row, runtime._observePerformance(function(degraded: boolean)
+        if degraded then stopIndeterminate() else startIndeterminate() end
+    end))
 
     local function formatReadout(val: number, pct: number): string
         if self._customText ~= nil then
@@ -30008,6 +30010,20 @@ local adaptiveFpsEnabled = true
 local smoothedFps = 60
 local frameBudget
 local frameTimes, frameCursor, stalls = {}, 0, 0
+local performanceObservers = {}
+
+function runtime._observePerformance(fn: (boolean) -> ())
+    performanceObservers[fn] = true
+    return function()
+        performanceObservers[fn] = nil
+    end
+end
+
+local function notifyPerformance(degraded: boolean)
+    for fn in pairs(performanceObservers) do
+        pcall(fn, degraded)
+    end
+end
 function runtime.frameStats()
     local sorted = table.clone(frameTimes)
     table.sort(sorted)
@@ -30100,7 +30116,7 @@ function runtime.getFPS(): number
 end
 
 function runtime.setFPS(fps: number)
-    smoothedFps = math.clamp(fps, 20, 120)
+    smoothedFps = math.clamp(fps, 20, 1000)
 end
 
 function runtime.getAnimationTimeScale(): number
@@ -30139,15 +30155,15 @@ function runtime.adaptTweenInfo(info: TweenInfo): TweenInfo
         RepeatCount = info.RepeatCount, Reverses = info.Reverses, DelayTime = info.DelayTime } :: any) :: TweenInfo
 end
 
-local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
+local function makeTweenInfo(duration: number, styleName: string, dirName: string, repeatCount: number?, reverses: boolean?): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
         local resolvedStyle = (Enum.EasingStyle :: any)[styleName]
             or (if styleName == "Expo" then (Enum.EasingStyle :: any).Exponential else nil)
             or Enum.EasingStyle.Quad
         local resolvedDir = (Enum.EasingDirection :: any)[dirName] or Enum.EasingDirection.Out
-        return TweenInfo.new(duration, resolvedStyle, resolvedDir)
+        return TweenInfo.new(duration, resolvedStyle, resolvedDir, repeatCount or 0, reverses == true)
     end
-    return ({ Time = duration, EasingStyle = styleName, EasingDirection = dirName } :: any) :: TweenInfo
+    return ({ Time = duration, EasingStyle = styleName, EasingDirection = dirName, RepeatCount = repeatCount or 0, Reverses = reverses == true } :: any) :: TweenInfo
 end
 
 runtime.makeTweenInfo = makeTweenInfo
@@ -30379,25 +30395,32 @@ function runtime.motionBudget(window: any?)
             return
         end
         avgDt = avgDt * 0.8 + math.min(dt, 1) * 0.2
-        smoothedFps = math.min(1 / avgDt, 120)
+        smoothedFps = math.min(1 / avgDt, 1000)
         if not degraded then
-            if avgDt > 0.028 then
+            local currentFps = smoothedFps
+            local highRefreshLoad = currentFps >= 180 and currentFps < 480
+            local lowRefreshLoad = currentFps < 36
+            if highRefreshLoad or lowRefreshLoad then
                 highCount += 1
                 if highCount >= 5 then
                     degraded = true
                     highCount = 0
                     lowCount = 0
+                    notifyPerformance(true)
                 end
             else
                 highCount = 0
             end
         else
-            if avgDt < 0.018 then
+            local currentFps = smoothedFps
+            local recovered = if currentFps >= 180 then currentFps >= 540 else currentFps >= 56
+            if recovered then
                 lowCount += 1
                 if lowCount >= 10 then
                     degraded = false
                     lowCount = 0
                     highCount = 0
+                    notifyPerformance(false)
                 end
             else
                 lowCount = 0

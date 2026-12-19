@@ -150,6 +150,20 @@ local adaptiveFpsEnabled = true
 local smoothedFps = 60
 local frameBudget
 local frameTimes, frameCursor, stalls = {}, 0, 0
+local performanceObservers = {}
+
+function runtime._observePerformance(fn: (boolean) -> ())
+    performanceObservers[fn] = true
+    return function()
+        performanceObservers[fn] = nil
+    end
+end
+
+local function notifyPerformance(degraded: boolean)
+    for fn in pairs(performanceObservers) do
+        pcall(fn, degraded)
+    end
+end
 function runtime.frameStats()
     local sorted = table.clone(frameTimes)
     table.sort(sorted)
@@ -242,7 +256,7 @@ function runtime.getFPS(): number
 end
 
 function runtime.setFPS(fps: number)
-    smoothedFps = math.clamp(fps, 20, 120)
+    smoothedFps = math.clamp(fps, 20, 1000)
 end
 
 function runtime.getAnimationTimeScale(): number
@@ -281,15 +295,15 @@ function runtime.adaptTweenInfo(info: TweenInfo): TweenInfo
         RepeatCount = info.RepeatCount, Reverses = info.Reverses, DelayTime = info.DelayTime } :: any) :: TweenInfo
 end
 
-local function makeTweenInfo(duration: number, styleName: string, dirName: string): TweenInfo
+local function makeTweenInfo(duration: number, styleName: string, dirName: string, repeatCount: number?, reverses: boolean?): TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
         local resolvedStyle = (Enum.EasingStyle :: any)[styleName]
             or (if styleName == "Expo" then (Enum.EasingStyle :: any).Exponential else nil)
             or Enum.EasingStyle.Quad
         local resolvedDir = (Enum.EasingDirection :: any)[dirName] or Enum.EasingDirection.Out
-        return TweenInfo.new(duration, resolvedStyle, resolvedDir)
+        return TweenInfo.new(duration, resolvedStyle, resolvedDir, repeatCount or 0, reverses == true)
     end
-    return ({ Time = duration, EasingStyle = styleName, EasingDirection = dirName } :: any) :: TweenInfo
+    return ({ Time = duration, EasingStyle = styleName, EasingDirection = dirName, RepeatCount = repeatCount or 0, Reverses = reverses == true } :: any) :: TweenInfo
 end
 
 runtime.makeTweenInfo = makeTweenInfo
@@ -521,25 +535,32 @@ function runtime.motionBudget(window: any?)
             return
         end
         avgDt = avgDt * 0.8 + math.min(dt, 1) * 0.2
-        smoothedFps = math.min(1 / avgDt, 120)
+        smoothedFps = math.min(1 / avgDt, 1000)
         if not degraded then
-            if avgDt > 0.028 then
+            local currentFps = smoothedFps
+            local highRefreshLoad = currentFps >= 180 and currentFps < 480
+            local lowRefreshLoad = currentFps < 36
+            if highRefreshLoad or lowRefreshLoad then
                 highCount += 1
                 if highCount >= 5 then
                     degraded = true
                     highCount = 0
                     lowCount = 0
+                    notifyPerformance(true)
                 end
             else
                 highCount = 0
             end
         else
-            if avgDt < 0.018 then
+            local currentFps = smoothedFps
+            local recovered = if currentFps >= 180 then currentFps >= 540 else currentFps >= 56
+            if recovered then
                 lowCount += 1
                 if lowCount >= 10 then
                     degraded = false
                     lowCount = 0
                     highCount = 0
+                    notifyPerformance(false)
                 end
             else
                 lowCount = 0
