@@ -64,7 +64,7 @@ end
 local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: TweenInfo, animated: boolean)
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
-        if desc:IsA("GuiObject") then
+        if desc:IsA("GuiObject") and desc.Visible then
             local rest = snapshotResting(desc)
             local startHidden = fadeIn and animated and not activeFades[desc]
             local props: { [string]: any } = {}

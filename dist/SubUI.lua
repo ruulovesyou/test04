@@ -1481,9 +1481,9 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local renderThrottled, renderCtrl = runtime.frameThrottle(render)
-    row.AncestryChanged:Connect(function()
+    instance.own(row, row.AncestryChanged:Connect(function()
         if waiting or detached then render() end
-    end)
+    end))
     instance.own(row, function()
         renderCtrl.cancel()
         stopWaiting()
@@ -3059,7 +3059,7 @@ function notification:_makeToast(props: any)
 		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
 	end
 	local spinnerTween
-	if leftIcon and kind == "loading" then
+	if leftIcon and kind == "loading" and self:_animationsEnabled(props) and runtime.allowDecorative() then
 		if runtime.TweenService then
 			spinnerTween = runtime.TweenService:Create(leftIcon, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
 			spinnerTween:Play()
@@ -7632,6 +7632,14 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             disconnectScrub()
             scrubCtrl.cancel()
         end)
+        instance.own(row, row:GetPropertyChangedSignal("Visible"):Connect(function()
+            if not row.Visible then
+                scrubbing = false
+                pointer = nil
+                disconnectScrub()
+                scrubCtrl.cancel()
+            end
+        end))
 
         boxFrame.InputBegan:Connect(function(inp)
             if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)
@@ -8050,6 +8058,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local fieldHovered = false
     local fieldFocused = false
     local captureConn: RBXScriptConnection? = nil
+    local pulseCancel: (() -> ())? = nil
     local onActivated = props.OnActivated or props.onActivated
 
     local self = setmetatable({
@@ -8119,6 +8128,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         if recordDots then
             recordDots.stop()
         end
+        if pulseCancel then
+            pulseCancel()
+            pulseCancel = nil
+        end
         syncTextFromRegistry()
         paintKeyField(true)
     end
@@ -8159,7 +8172,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     BackgroundTransparency = if high then 0.2 else 0,
                 }, window._animations)
                 high = not high
-                task.delay(0.48, tickPulse)
+                pulseCancel = window._scope:delay(0.48, function()
+                    pulseCancel = nil
+                    tickPulse()
+                end)
             end
             tickPulse()
         end
@@ -8223,6 +8239,9 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, stopCapture)
+    instance.own(row, row:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not row.Visible then stopCapture() end
+    end))
 
     keyDisplay.MouseButton1Click:Connect(startCapture)
     keyDisplay.MouseEnter:Connect(function()
@@ -10386,11 +10405,11 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     navBtn.MouseLeave:Connect(function() self._hovered = false; if not self._selected then applyNavVisual(true) end end)
     navBtn.MouseButton1Click:Connect(function() self:Select() end)
     instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
-    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    instance.own(page, page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         if not page.Visible or not window._mainFrame.Visible then return end
         local width = page.AbsoluteSize.X / math.max(0.5, window._uiScale.Scale)
         if self._wideLayout ~= layoutEngine.atBreakpoint(width, 620, self._wideLayout) then self:Reflow() end
-    end)
+    end))
 
     applyNavVisual(false)
     return self
@@ -12051,7 +12070,7 @@ function window.new(framework: any, props: { [string]: any }?)
             if self._keyboardNavigation and input.KeyCode ~= Enum.KeyCode.Escape and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(table.clone(self._keybinds)) do
+                for _, kb in ipairs(self._keybinds) do
                     if not kb.removed and kb.onInputBegan then
                         kb.onInputBegan(keyName, input)
                     end
@@ -12061,7 +12080,7 @@ function window.new(framework: any, props: { [string]: any }?)
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
             if keyName and self._keybinds then
-                for _, kb in ipairs(table.clone(self._keybinds)) do
+                for _, kb in ipairs(self._keybinds) do
                     if not kb.removed and kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
                     end
@@ -13946,6 +13965,9 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     instance.own(rowMeta.row, stopDrag)
+    instance.own(rowMeta.row, rowMeta.row:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not rowMeta.row.Visible then stopDrag() end
+    end))
 
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)
@@ -14524,6 +14546,9 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     instance.own(rowMeta.row, stopDrag)
+    instance.own(rowMeta.row, rowMeta.row:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not rowMeta.row.Visible then stopDrag() end
+    end))
 
     local keyConn: RBXScriptConnection? = nil
     local function syncKeyboardNudge()
@@ -21763,11 +21788,49 @@ function componentStyle.createAnimatedDots(
 
     local running = false
     local token = 0
+    local visibilityConns: { RBXScriptConnection } = {}
+
+    local function isEffectivelyVisible(): boolean
+        local current: Instance? = holder
+        while current do
+            if current:IsA("GuiObject") and not current.Visible then return false end
+            if current:IsA("ScreenGui") and not current.Enabled then return false end
+            current = current.Parent
+        end
+        return holder.Parent ~= nil
+    end
+
+    local function clearVisibilityConnections()
+        for _, connection in ipairs(visibilityConns) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(visibilityConns)
+    end
+
+    local tickDots
+
+    local function bindVisibilityConnections()
+        clearVisibilityConnections()
+        local current: Instance? = holder
+        while current do
+            if current:IsA("GuiObject") then
+                table.insert(visibilityConns, current:GetPropertyChangedSignal("Visible"):Connect(function()
+                    if running and isEffectivelyVisible() then tickDots() end
+                end))
+            elseif current:IsA("ScreenGui") then
+                table.insert(visibilityConns, current:GetPropertyChangedSignal("Enabled"):Connect(function()
+                    if running and isEffectivelyVisible() then tickDots() end
+                end))
+            end
+            current = current.Parent
+        end
+    end
 
     local function stop()
         running = false
         token += 1
         holder.Visible = false
+        clearVisibilityConnections()
         for _, d in ipairs(dots) do
             d.BackgroundTransparency = 0.55
         end
@@ -21782,8 +21845,8 @@ function componentStyle.createAnimatedDots(
         local myToken = token
         holder.Visible = true
         local step = 0
-        local function tickDots()
-            if not runtime._motionEnabled(holder) then return end
+        tickDots = function()
+            if not runtime._motionEnabled(holder) or not isEffectivelyVisible() then return end
             if not running or token ~= myToken or not holder.Parent then
                 return
             end
@@ -21793,6 +21856,7 @@ function componentStyle.createAnimatedDots(
             end
             task.delay(0.22, tickDots)
         end
+        bindVisibilityConnections()
         tickDots()
     end
 
@@ -21802,6 +21866,11 @@ function componentStyle.createAnimatedDots(
         for _, dot in ipairs(dots) do dot.BackgroundTransparency = 0.35 end
         if on then running = false start() end
     end, holder))
+    instance.own(holder, holder.AncestryChanged:Connect(function()
+        if not running then return end
+        bindVisibilityConnections()
+        if isEffectivelyVisible() then tickDots() end
+    end))
     instance.own(holder, stop)
 
     return {
@@ -27604,7 +27673,7 @@ end
 local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: TweenInfo, animated: boolean)
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
-        if desc:IsA("GuiObject") then
+        if desc:IsA("GuiObject") and desc.Visible then
             local rest = snapshotResting(desc)
             local startHidden = fadeIn and animated and not activeFades[desc]
             local props: { [string]: any } = {}

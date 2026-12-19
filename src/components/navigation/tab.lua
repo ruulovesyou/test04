@@ -303,11 +303,11 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     navBtn.MouseLeave:Connect(function() self._hovered = false; if not self._selected then applyNavVisual(true) end end)
     navBtn.MouseButton1Click:Connect(function() self:Select() end)
     instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
-    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    instance.own(page, page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         if not page.Visible or not window._mainFrame.Visible then return end
         local width = page.AbsoluteSize.X / math.max(0.5, window._uiScale.Scale)
         if self._wideLayout ~= layoutEngine.atBreakpoint(width, 620, self._wideLayout) then self:Reflow() end
-    end)
+    end))
 
     applyNavVisual(false)
     return self

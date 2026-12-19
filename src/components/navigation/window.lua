@@ -1424,7 +1424,7 @@ function window.new(framework: any, props: { [string]: any }?)
             if self._keyboardNavigation and input.KeyCode ~= Enum.KeyCode.Escape and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(table.clone(self._keybinds)) do
+                for _, kb in ipairs(self._keybinds) do
                     if not kb.removed and kb.onInputBegan then
                         kb.onInputBegan(keyName, input)
                     end
@@ -1434,7 +1434,7 @@ function window.new(framework: any, props: { [string]: any }?)
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
             if keyName and self._keybinds then
-                for _, kb in ipairs(table.clone(self._keybinds)) do
+                for _, kb in ipairs(self._keybinds) do
                     if not kb.removed and kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
                     end

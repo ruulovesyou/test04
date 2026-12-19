@@ -343,6 +343,9 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     instance.own(rowMeta.row, stopDrag)
+    instance.own(rowMeta.row, rowMeta.row:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not rowMeta.row.Visible then stopDrag() end
+    end))
 
     minInput.FocusLost:Connect(function()
         local cur = registry:get(flag)

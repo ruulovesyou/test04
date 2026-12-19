@@ -169,7 +169,7 @@ function notification:_makeToast(props: any)
 		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
 	end
 	local spinnerTween
-	if leftIcon and kind == "loading" then
+	if leftIcon and kind == "loading" and self:_animationsEnabled(props) and runtime.allowDecorative() then
 		if runtime.TweenService then
 			spinnerTween = runtime.TweenService:Create(leftIcon, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
 			spinnerTween:Play()

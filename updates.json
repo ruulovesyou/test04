@@ -9,6 +9,24 @@
         {
           "Type": "Improved",
           "Scope": "Performance",
+          "Title": "Pause inactive decorative UI work",
+          "Description": "Loading dots, notification spinners, keybind pulses, and popup fades stop unnecessary work when hidden or over the adaptive motion budget. Keybind dispatch also avoids a temporary listener-list allocation."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Release component-owned listeners",
+          "Description": "Console and tab layout listeners now follow their owning UI instances, and keybind pulse callbacks are cancelled during capture cleanup."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Input",
+          "Title": "Stop hidden input gestures",
+          "Description": "Hidden sliders, numeric scrubbers, and keybind rows now release active global input listeners immediately."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Performance",
           "Title": "Reduce idle progress animation overhead",
           "Description": "Indeterminate progress uses one managed loop, pauses outside clipped view, and participates in adaptive decorative-motion throttling."
         },

@@ -302,6 +302,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local fieldHovered = false
     local fieldFocused = false
     local captureConn: RBXScriptConnection? = nil
+    local pulseCancel: (() -> ())? = nil
     local onActivated = props.OnActivated or props.onActivated
 
     local self = setmetatable({
@@ -371,6 +372,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         if recordDots then
             recordDots.stop()
         end
+        if pulseCancel then
+            pulseCancel()
+            pulseCancel = nil
+        end
         syncTextFromRegistry()
         paintKeyField(true)
     end
@@ -411,7 +416,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     BackgroundTransparency = if high then 0.2 else 0,
                 }, window._animations)
                 high = not high
-                task.delay(0.48, tickPulse)
+                pulseCancel = window._scope:delay(0.48, function()
+                    pulseCancel = nil
+                    tickPulse()
+                end)
             end
             tickPulse()
         end
@@ -475,6 +483,9 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, stopCapture)
+    instance.own(row, row:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not row.Visible then stopCapture() end
+    end))
 
     keyDisplay.MouseButton1Click:Connect(startCapture)
     keyDisplay.MouseEnter:Connect(function()

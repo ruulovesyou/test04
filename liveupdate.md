@@ -7,6 +7,9 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Improved — Inactive decorative work (Performance):** Loading dots, notification spinners, keybind pulses, and popup fades stop unnecessary work when hidden or over the adaptive motion budget. Keybind dispatch also avoids a temporary listener-list allocation.
+- **Fixed — Component listener cleanup (UI):** Console and tab layout listeners now follow their owning UI instances, and keybind pulse callbacks are cancelled during capture cleanup.
+- **Fixed — Hidden input gestures (Input):** Hidden sliders, numeric scrubbers, and keybind rows now release active global input listeners immediately.
 - **Improved — Progress performance (Performance):** Indeterminate progress uses one managed loop, pauses outside clipped view, and participates in adaptive decorative-motion throttling.
 - **Improved — Updates version selector (UI):** The release dropdown is more compact and no longer shows a checkmark beside the active version.
 - **Fixed — Release selector (UI):** Selecting a release no longer calls an undefined status-pill updater.

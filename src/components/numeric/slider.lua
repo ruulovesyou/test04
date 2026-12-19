@@ -533,6 +533,9 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end)
 
     instance.own(rowMeta.row, stopDrag)
+    instance.own(rowMeta.row, rowMeta.row:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not rowMeta.row.Visible then stopDrag() end
+    end))
 
     local keyConn: RBXScriptConnection? = nil
     local function syncKeyboardNudge()

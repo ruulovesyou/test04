@@ -615,6 +615,14 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             disconnectScrub()
             scrubCtrl.cancel()
         end)
+        instance.own(row, row:GetPropertyChangedSignal("Visible"):Connect(function()
+            if not row.Visible then
+                scrubbing = false
+                pointer = nil
+                disconnectScrub()
+                scrubCtrl.cancel()
+            end
+        end))
 
         boxFrame.InputBegan:Connect(function(inp)
             if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)

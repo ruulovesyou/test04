@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "77f095d17b5ff419688acae1905dc191977e5e360423552e6d955f891f5d9dcf",
+  "showcaseSha256": "e7ae37f1a921e6b804af3daf3594255fdf79492beb51fe9afe7d975cdf20bac4",
   "version": "20.5",
-  "bundleSha256": "dfcef7036ea8b0b52acf2389c15970ece7077d56801e00bd58cdf2d20f687e33",
+  "bundleSha256": "f5778c37b597bc04e1daa7083db7547e81b01e616b3a6b7d56cb3905b79368b0",
   "modules": [
     {
       "id": "src/api/factory",
@@ -43,7 +43,7 @@
     },
     {
       "id": "src/components/display/console",
-      "sha256": "805575591aaf99049759a5ac473a0edca56bf49888628b416644e503fefd83ce",
+      "sha256": "f5afa3a43a7aa8e14e737c69bfc7a9edf722cdcebe4417d73a170e50479e21e9",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -92,7 +92,7 @@
     },
     {
       "id": "src/components/feedback/notification",
-      "sha256": "92adcdd82540cfa404ceab739e523bf9513a61de02c8778bc6e7c2c051fe88d0",
+      "sha256": "e664548005ae589d578b8817b39e45297cbde4cefaf2c8a7eca5ff51c8d2a445",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -154,7 +154,7 @@
     },
     {
       "id": "src/components/inputs/input",
-      "sha256": "765d0a2b5c1850449e8b5bbca25d89d880c10dfac7996782f5f1ed3b88a15df1",
+      "sha256": "987e8e48dc9b19cd42e034f027157f49827b2f0c7850808f4182c8a5d034c4c0",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -168,7 +168,7 @@
     },
     {
       "id": "src/components/inputs/keybind",
-      "sha256": "cd6d967b5a1723953d22f6c5758f765b7c941534d9d676d163a3d40f33856d6a",
+      "sha256": "5b66fcdd24d647832c712c985ced79749413ff1ba3d433c8973c3df9dd8c7fd4",
       "requires": [
         "src/components/selection/dropdown",
         "src/components/settings/componentSettings",
@@ -253,7 +253,7 @@
     },
     {
       "id": "src/components/navigation/tab",
-      "sha256": "2527c7f58dd947e8deb6023634cf71b4d0642cebe6b68f75107d0b713edcedf7",
+      "sha256": "fef2c5fb74e1b38b755dc7c8b2594d2571dc593a5c9b701d2226552d6c15632d",
       "requires": [
         "src/api/factory",
         "src/components/layout/group",
@@ -266,7 +266,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "154d4ab58dc9425637f53660ddda09f0bb7af0aa869087d6ff0f0671f04f9b4a",
+      "sha256": "8f7e5c7102c5b4f57694b4eb3134f8ee107c7052e9c2ce4f9ed64c9546e2c060",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -299,7 +299,7 @@
     },
     {
       "id": "src/components/numeric/dualSlider",
-      "sha256": "6eb6497d004a69b718374bc667af2ee7ca09c3d2186ec4143be672a5260a452c",
+      "sha256": "cd143f97ac7eff40e80db4f6389e9d101341c24308f2c82e2eee49c3ac41eb2a",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -311,7 +311,7 @@
     },
     {
       "id": "src/components/numeric/slider",
-      "sha256": "b71f88df2122b29abe42ad595d7c28f2f76ccf62e90fe0d24280f8a03e3ba06e",
+      "sha256": "6dd44f7469cc826647a6aa96f9ca1dcc4e262b26e521617ed79813df260a8e12",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -560,7 +560,7 @@
     },
     {
       "id": "src/utility/componentStyle",
-      "sha256": "7bda7c4a243ecaf3b48da0f7ae9ac5162c068e854a30b28d561025f8b9290dfe",
+      "sha256": "0a23eb440d8c3fb70e30cad1bb23d46f9707669e2defc22be50082ba270e6016",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime"
@@ -665,7 +665,7 @@
     },
     {
       "id": "src/utility/motionEngine",
-      "sha256": "3231b7d016adbcece3f3c3598e2450e95a0b935a7648f65d26946b7c9e98d199",
+      "sha256": "f541d6e684e912b4e89a186ba5c2cac282e25e91254c8ea4dbc605a45b707f7e",
       "requires": [
         "src/utility/runtime"
       ]

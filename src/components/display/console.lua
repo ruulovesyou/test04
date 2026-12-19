@@ -297,9 +297,9 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local renderThrottled, renderCtrl = runtime.frameThrottle(render)
-    row.AncestryChanged:Connect(function()
+    instance.own(row, row.AncestryChanged:Connect(function()
         if waiting or detached then render() end
-    end)
+    end))
     instance.own(row, function()
         renderCtrl.cancel()
         stopWaiting()

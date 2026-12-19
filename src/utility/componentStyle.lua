@@ -888,11 +888,49 @@ function componentStyle.createAnimatedDots(
 
     local running = false
     local token = 0
+    local visibilityConns: { RBXScriptConnection } = {}
+
+    local function isEffectivelyVisible(): boolean
+        local current: Instance? = holder
+        while current do
+            if current:IsA("GuiObject") and not current.Visible then return false end
+            if current:IsA("ScreenGui") and not current.Enabled then return false end
+            current = current.Parent
+        end
+        return holder.Parent ~= nil
+    end
+
+    local function clearVisibilityConnections()
+        for _, connection in ipairs(visibilityConns) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(visibilityConns)
+    end
+
+    local tickDots
+
+    local function bindVisibilityConnections()
+        clearVisibilityConnections()
+        local current: Instance? = holder
+        while current do
+            if current:IsA("GuiObject") then
+                table.insert(visibilityConns, current:GetPropertyChangedSignal("Visible"):Connect(function()
+                    if running and isEffectivelyVisible() then tickDots() end
+                end))
+            elseif current:IsA("ScreenGui") then
+                table.insert(visibilityConns, current:GetPropertyChangedSignal("Enabled"):Connect(function()
+                    if running and isEffectivelyVisible() then tickDots() end
+                end))
+            end
+            current = current.Parent
+        end
+    end
 
     local function stop()
         running = false
         token += 1
         holder.Visible = false
+        clearVisibilityConnections()
         for _, d in ipairs(dots) do
             d.BackgroundTransparency = 0.55
         end
@@ -907,8 +945,8 @@ function componentStyle.createAnimatedDots(
         local myToken = token
         holder.Visible = true
         local step = 0
-        local function tickDots()
-            if not runtime._motionEnabled(holder) then return end
+        tickDots = function()
+            if not runtime._motionEnabled(holder) or not isEffectivelyVisible() then return end
             if not running or token ~= myToken or not holder.Parent then
                 return
             end
@@ -918,6 +956,7 @@ function componentStyle.createAnimatedDots(
             end
             task.delay(0.22, tickDots)
         end
+        bindVisibilityConnections()
         tickDots()
     end
 
@@ -927,6 +966,11 @@ function componentStyle.createAnimatedDots(
         for _, dot in ipairs(dots) do dot.BackgroundTransparency = 0.35 end
         if on then running = false start() end
     end, holder))
+    instance.own(holder, holder.AncestryChanged:Connect(function()
+        if not running then return end
+        bindVisibilityConnections()
+        if isEffectivelyVisible() then tickDots() end
+    end))
     instance.own(holder, stop)
 
     return {
