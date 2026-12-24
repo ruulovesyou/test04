@@ -141,6 +141,8 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         Parent = panel,
     }) :: ScrollingFrame
 
+    tb:bind(scroller, "ScrollBarImageColor3", "muted")
+
     local bodyLbl = instance.create("TextLabel", {
         Name = "Body",
         Text = "",
@@ -383,7 +385,10 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, tb:onChange(function()
-        for _, entry in ipairs(lines) do entry.formatted = nil end
+        for i = 1, ringCount do
+            local entry = at(i)
+            if entry then entry.formatted = nil end
+        end
         renderCtrl.cancel()
         if ringCount > 0 and not waiting then render() end
     end))

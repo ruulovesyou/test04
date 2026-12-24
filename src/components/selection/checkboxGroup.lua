@@ -88,6 +88,8 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 Name = "Check_" .. opt.Id,
                 Size = if p.Chips then UDim2.fromOffset(0, chipH) else UDim2.new(1, 0, 0, chipH),
                 AutomaticSize = if p.Chips then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
+                Font = Enum.Font.GothamMedium,
+                TextXAlignment = if p.Chips then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
@@ -95,9 +97,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 BorderSizePixel = 0,
                 Parent = listFrame,
             }) :: TextButton
-            if p.Chips then
-                instance.padding(btn, 0, 10, 0, 10)
-            end
+            instance.padding(btn, 0, 10, 0, 10)
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
             instance.connectClick(btn, function()

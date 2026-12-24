@@ -37,7 +37,7 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
         if okDesc and typeof(descs) == "table" then
             for _, inst in ipairs(descs) do
                 if #report.layoutIssues >= MAX_RECORDS then break end
-                if inst:IsA("GuiObject") and inst.Visible then
+                if inst:IsA("GuiObject") and instance.isActuallyVisible(inst) then
                     local isIntentional = inst:GetAttribute("SubUIIntentionalOverlay") == true
                         or inst:IsA("ScrollingFrame")
                     if not isIntentional then

@@ -145,8 +145,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    local function setLoadingState(state: boolean)
-        loading = state
+    local loadingVisualToken = 0
+    local function setLoadingVisual(state: boolean)
         if state and not self._dots and resolved.loading ~= "none" and resolved.loading ~= false and btn.Parent then
             self._dots = cs.createAnimatedDots(btn, tb, "text", 4)
         end
@@ -155,6 +155,12 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
         btn.Text = if state then "" else savedText
         paintButton(true)
+    end
+
+    local function setLoadingState(state: boolean)
+        loadingVisualToken += 1
+        loading = state
+        setLoadingVisual(state)
     end
 
     local function setDisabledState(state: boolean)
@@ -186,7 +192,14 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             return
         end
         if resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
-            setLoadingState(true)
+            loading = true
+            loadingVisualToken += 1
+            local myTok = loadingVisualToken
+            task.delay(0.08, function()
+                if loading and loadingVisualToken == myTok and btn.Parent then
+                    setLoadingVisual(true)
+                end
+            end)
             task.spawn(function()
                 local trace = if typeof(debug) == "table" and typeof(debug.traceback) == "function"
                     then debug.traceback else tostring
@@ -196,6 +209,9 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                 end
                 if btn.Parent then
                     setLoadingState(false)
+                else
+                    loading = false
+                    loadingVisualToken += 1
                 end
             end)
         else
@@ -210,8 +226,10 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         if expiry then expiry(); expiry = nil end
         if armedAt then armedAt = nil; btn.Text = savedText; paintButton(true) end
     end
-    btn.MouseLeave:Connect(cancelInline)
-    if props.InlineConfirm then instance.own(rowMeta.row, function() if expiry then expiry(); expiry=nil end end) end
+    if props.InlineConfirm then
+        btn.MouseLeave:Connect(cancelInline)
+        instance.own(rowMeta.row, function() if expiry then expiry(); expiry=nil end end)
+    end
     local function click(programmatic)
         if disabled or (not programmatic and (not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row))) then
             return
@@ -262,10 +280,11 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local secondaryActions = props.SecondaryActions or props.secondaryActions
     if typeof(secondaryActions) == "table" and #secondaryActions > 0 then
+        local splitH = if btn.Size.Y.Offset > 0 then btn.Size.Y.Offset else 28
         local splitBtn = instance.create("TextButton", {
             Name = "SplitChevron",
-            Size = UDim2.fromOffset(22, 28),
-            Position = UDim2.new(1, -22, 0.5, -14),
+            Size = UDim2.fromOffset(22, splitH),
+            Position = UDim2.new(1, -22, 0.5, -math.floor(splitH / 2)),
             Text = "▾",
             TextSize = 11,
             AutoButtonColor = false,
@@ -275,7 +294,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         instance.corner(splitBtn, 6)
         tb:bind(splitBtn, "BackgroundColor3", "row")
         tb:bind(splitBtn, "TextColor3", "muted")
-        btn.Size = UDim2.new(1, -26, 0, 28)
+        btn.Size = UDim2.new(1, -26, 0, splitH)
         instance.connectClick(splitBtn, function()
             if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end
             local menuItems = {}

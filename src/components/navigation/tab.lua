@@ -422,7 +422,7 @@ function tab:Reflow()
                     else (i % 2) == 0
                     local stack = if wantRight then self._rightStack else self._leftStack
                     if grp._panel.Parent ~= stack then grp._panel.Parent = stack end
-                    local panelH = grp._panel.AbsoluteSize.Y
+                    local panelH = grp._panel.AbsoluteSize.Y / math.max(runtime.MIN_SCALE, self._window._uiScale.Scale)
                     if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
                 end
             end
@@ -452,15 +452,6 @@ function tab:Select(noAnimation: boolean?)
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
     if win._onTabSelected then win:_onTabSelected(self) end
-
-    if win._animations and not noAnimation and win._mainFrame.Visible then
-        self._columns.Position = UDim2.fromOffset(0, 6)
-        runtime.tween(self._columns, runtime.Presets.Spring, {
-            Position = UDim2.fromOffset(0, 0),
-        }, true)
-    else
-        self._columns.Position = UDim2.fromOffset(0, 0)
-    end
 end
 
 function tab:_syncPage()

@@ -169,11 +169,29 @@ function notification:_makeToast(props: any)
 		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
 	end
 	local spinnerTween
-	if leftIcon and kind == "loading" and self:_animationsEnabled(props) and runtime.allowDecorative() then
-		if runtime.TweenService then
+	local function syncSpinner(degraded: boolean)
+		if not leftIcon or kind ~= "loading" or not runtime.TweenService then return end
+		if degraded or not self:_animationsEnabled(props) or not runtime.allowDecorative() then
+			if spinnerTween then
+				pcall(function() spinnerTween:Cancel() end)
+				spinnerTween = nil
+			end
+			return
+		end
+		if not spinnerTween and leftIcon.Parent then
 			spinnerTween = runtime.TweenService:Create(leftIcon, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
 			spinnerTween:Play()
 		end
+	end
+	if leftIcon and kind == "loading" then
+		syncSpinner(false)
+		instance.own(slot, runtime._observePerformance(syncSpinner))
+		instance.own(slot, function()
+			if spinnerTween then
+				pcall(function() spinnerTween:Cancel() end)
+				spinnerTween = nil
+			end
+		end)
 	end
 	local textX = 46
 	local titleLabel
@@ -251,19 +269,22 @@ function notification:_show(props: any)
 	table.insert(self._records, record)
 	self:_reflow(true)
 	if enabled then
+		local fadeInfo = runtime.makeTweenInfo(0.22, "Quad", "Out")
 		rendered.toast.Position = UDim2.fromOffset(20, 0)
 		rendered.toast.BackgroundTransparency = 1
+		runtime.tween(rendered.toast, fadeInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
+		runtime.tween(scale, fadeInfo, { Scale = 1 }, true)
 		for _, child in ipairs(rendered.root:GetDescendants()) do
-			if child:IsA("TextLabel") then child.TextTransparency = 1
-			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then child.ImageTransparency = 1
-			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then child.BackgroundTransparency = 1 end
-		end
-		runtime.tween(rendered.toast, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
-		runtime.tween(scale, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Scale = 1 }, true)
-		for _, child in ipairs(rendered.root:GetDescendants()) do
-			if child:IsA("TextLabel") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { TextTransparency = 0 }, true)
-			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { ImageTransparency = 0 }, true)
-			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { BackgroundTransparency = 0 }, true) end
+			if child:IsA("TextLabel") then
+				child.TextTransparency = 1
+				runtime.tween(child, fadeInfo, { TextTransparency = 0 }, true)
+			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
+				child.ImageTransparency = 1
+				runtime.tween(child, fadeInfo, { ImageTransparency = 0 }, true)
+			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
+				child.BackgroundTransparency = 1
+				runtime.tween(child, fadeInfo, { BackgroundTransparency = 0 }, true)
+			end
 		end
 	end
 	local handle = {}

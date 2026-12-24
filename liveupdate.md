@@ -7,6 +7,8 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Fixed — High-refresh motion & progress restarts (Performance):** 180–479 FPS no longer falsely triggers degraded mode; indeterminate progress coalesces geometry updates without resetting its running tween; loading dots run one cancellable chain; notification spinners follow live adaptive state.
+- **Improved — Component layout, scaling & cleanup (UI):** Coalesced `instance.own` cleanup, immediate Favorites unpin disposal, snapshot keybind dispatch, delayed button loading dots, corrected ColorPicker (`327`/`367` px) and ComponentSettings scaling, fixed RowIcon/StatusDot overlap, Dropdown bulk height, Console ring theme refresh, and TagInput/Autocomplete/Selection typography.
 - **Improved — Inactive decorative work (Performance):** Loading dots, notification spinners, keybind pulses, and popup fades stop unnecessary work when hidden or over the adaptive motion budget. Keybind dispatch also avoids a temporary listener-list allocation.
 - **Fixed — Component listener cleanup (UI):** Console and tab layout listeners now follow their owning UI instances, and keybind pulse callbacks are cancelled during capture cleanup.
 - **Fixed — Hidden input gestures (Input):** Hidden sliders, numeric scrubbers, and keybind rows now release active global input listeners immediately.

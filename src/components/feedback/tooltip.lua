@@ -291,6 +291,7 @@ function tooltip:Hide(animated: boolean?)
         )
     else
         motionEngine.cancel(self._frame)
+        motionEngine.cancelFadeTree(self._frame)
         runtime.cancelTweens(self._frame)
         runtime.cancelTweens(self._scale)
         self._frame.Visible = false

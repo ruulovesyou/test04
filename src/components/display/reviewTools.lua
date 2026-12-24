@@ -45,6 +45,17 @@ function review.livePreview(group, p)
     local win = group._window
     local current
     function ui:Get() return current end
+    local displayQueued = false
+    local function scheduleDisplay()
+        if displayQueued then return end
+        displayQueued = true
+        task.defer(function()
+            displayQueued = false
+            if ui._row.Parent then
+                ui:Display(current)
+            end
+        end)
+    end
     local function update()
         local values = {}
         for _, flag in ipairs(flags) do
@@ -57,7 +68,7 @@ function review.livePreview(group, p)
         else
             current = describe(values)
         end
-        ui:Display(current)
+        scheduleDisplay()
     end
     instance.own(ui._row, win:Subscribe(flags, update))
     update()

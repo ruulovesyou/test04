@@ -537,10 +537,7 @@ function runtime.motionBudget(window: any?)
         avgDt = avgDt * 0.8 + math.min(dt, 1) * 0.2
         smoothedFps = math.min(1 / avgDt, 1000)
         if not degraded then
-            local currentFps = smoothedFps
-            local highRefreshLoad = currentFps >= 180 and currentFps < 480
-            local lowRefreshLoad = currentFps < 36
-            if highRefreshLoad or lowRefreshLoad then
+            if smoothedFps < 36 then
                 highCount += 1
                 if highCount >= 5 then
                     degraded = true
@@ -552,9 +549,7 @@ function runtime.motionBudget(window: any?)
                 highCount = 0
             end
         else
-            local currentFps = smoothedFps
-            local recovered = if currentFps >= 180 then currentFps >= 540 else currentFps >= 56
-            if recovered then
+            if smoothedFps >= 56 then
                 lowCount += 1
                 if lowCount >= 10 then
                     degraded = false

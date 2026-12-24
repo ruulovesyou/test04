@@ -85,12 +85,16 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
             local btn = instance.create("TextButton", {
                 Name = "Radio_" .. opt.Id,
                 Size = UDim2.new(1, 0, 0, if win._touch then 34 else 26),
+                Font = Enum.Font.GothamMedium,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
                 AutoButtonColor = false,
                 BorderSizePixel = 0,
                 Parent = listFrame,
             }) :: TextButton
+            instance.padding(btn, 0, 10, 0, 10)
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
             instance.connectClick(btn, function()

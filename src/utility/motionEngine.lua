@@ -61,29 +61,67 @@ local function snapshotResting(obj: Instance)
     return entry
 end
 
+local function walkVisibleDescendants(root: Instance, fn: (GuiObject) -> ())
+    if typeof((root :: any).GetChildren) ~= "function" then return end
+    for _, child in ipairs(root:GetChildren()) do
+        if child:IsA("GuiObject") then
+            if child.Visible then
+                fn(child)
+                walkVisibleDescendants(child, fn)
+            end
+        end
+    end
+end
+
 local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: TweenInfo, animated: boolean)
+    walkVisibleDescendants(panel, function(desc: GuiObject)
+        local rest = snapshotResting(desc)
+        local startHidden = fadeIn and animated and not activeFades[desc]
+        local props: { [string]: any } = {}
+        if rest.bg ~= nil and rest.bg < 1 then
+            if startHidden then (desc :: any).BackgroundTransparency = 1 end
+            props.BackgroundTransparency = if fadeIn then rest.bg else 1
+        end
+        if rest.txt ~= nil and rest.txt < 1 then
+            if startHidden then (desc :: any).TextTransparency = 1 end
+            props.TextTransparency = if fadeIn then rest.txt else 1
+        end
+        if rest.img ~= nil and rest.img < 1 then
+            if startHidden then (desc :: any).ImageTransparency = 1 end
+            props.ImageTransparency = if fadeIn then rest.img else 1
+        end
+        if next(props) ~= nil then
+            local tween = runtime.tween(desc, info, props, animated)
+            if tween then
+                activeFades[desc] = tween
+                tween.Completed:Connect(function()
+                    if activeFades[desc] == tween then
+                        activeFades[desc] = nil
+                    end
+                end)
+            else
+                activeFades[desc] = nil
+            end
+        end
+    end)
+end
+
+function motionEngine.cancelFadeTree(panel: GuiObject)
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
-        if desc:IsA("GuiObject") and desc.Visible then
-            local rest = snapshotResting(desc)
-            local startHidden = fadeIn and animated and not activeFades[desc]
-            local props: { [string]: any } = {}
-            if rest.bg ~= nil and rest.bg < 1 then
-                if startHidden then (desc :: any).BackgroundTransparency = 1 end
-                props.BackgroundTransparency = if fadeIn then rest.bg else 1
+        if activeFades[desc] then
+            local fade = activeFades[desc]
+            activeFades[desc] = nil
+            if fade ~= true then
+                pcall(function() (fade :: Tween):Cancel() end)
             end
-            if rest.txt ~= nil and rest.txt < 1 then
-                if startHidden then (desc :: any).TextTransparency = 1 end
-                props.TextTransparency = if fadeIn then rest.txt else 1
-            end
-            if rest.img ~= nil and rest.img < 1 then
-                if startHidden then (desc :: any).ImageTransparency = 1 end
-                props.ImageTransparency = if fadeIn then rest.img else 1
-            end
-            if next(props) ~= nil then
-                local tween = runtime.tween(desc, info, props, animated)
-                activeFades[desc] = if fadeIn then tween else true
-            end
+            runtime.cancelTweens(desc)
+        end
+        local rest = restingCache[desc]
+        if rest and desc:IsA("GuiObject") then
+            if rest.bg ~= nil then (desc :: any).BackgroundTransparency = rest.bg end
+            if rest.txt ~= nil then (desc :: any).TextTransparency = rest.txt end
+            if rest.img ~= nil then (desc :: any).ImageTransparency = rest.img end
         end
     end
 end

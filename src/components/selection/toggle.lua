@@ -147,12 +147,15 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
 
         local function measureDescHeight(): number
-            local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+            local availW = math.max(120, (rowMeta.row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
             local bounds = runtime.getTextSize(tostring(props.Description or props.description or ""), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
             return math.max(16, math.ceil(bounds.Y * 1.15) + 4)
         end
 
-        if descExpanded and descClip then
+        if descExpanded and descClip and not expandableDesc then
+            descClip.ClipsDescendants = false
+            descClip.AutomaticSize = Enum.AutomaticSize.Y
+        elseif descExpanded and descClip then
             descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
         end
 

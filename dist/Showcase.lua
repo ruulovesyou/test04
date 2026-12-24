@@ -993,8 +993,8 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    local function setLoadingState(state: boolean)
-        loading = state
+    local loadingVisualToken = 0
+    local function setLoadingVisual(state: boolean)
         if state and not self._dots and resolved.loading ~= "none" and resolved.loading ~= false and btn.Parent then
             self._dots = cs.createAnimatedDots(btn, tb, "text", 4)
         end
@@ -1003,6 +1003,12 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         end
         btn.Text = if state then "" else savedText
         paintButton(true)
+    end
+
+    local function setLoadingState(state: boolean)
+        loadingVisualToken += 1
+        loading = state
+        setLoadingVisual(state)
     end
 
     local function setDisabledState(state: boolean)
@@ -1034,7 +1040,14 @@ function button.new(parentGroup: any, props: { [string]: any }?)
             return
         end
         if resolved.loadingLock ~= "none" and resolved.loadingLock ~= false then
-            setLoadingState(true)
+            loading = true
+            loadingVisualToken += 1
+            local myTok = loadingVisualToken
+            task.delay(0.08, function()
+                if loading and loadingVisualToken == myTok and btn.Parent then
+                    setLoadingVisual(true)
+                end
+            end)
             task.spawn(function()
                 local trace = if typeof(debug) == "table" and typeof(debug.traceback) == "function"
                     then debug.traceback else tostring
@@ -1044,6 +1057,9 @@ function button.new(parentGroup: any, props: { [string]: any }?)
                 end
                 if btn.Parent then
                     setLoadingState(false)
+                else
+                    loading = false
+                    loadingVisualToken += 1
                 end
             end)
         else
@@ -1058,8 +1074,10 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         if expiry then expiry(); expiry = nil end
         if armedAt then armedAt = nil; btn.Text = savedText; paintButton(true) end
     end
-    btn.MouseLeave:Connect(cancelInline)
-    if props.InlineConfirm then instance.own(rowMeta.row, function() if expiry then expiry(); expiry=nil end end) end
+    if props.InlineConfirm then
+        btn.MouseLeave:Connect(cancelInline)
+        instance.own(rowMeta.row, function() if expiry then expiry(); expiry=nil end end)
+    end
     local function click(programmatic)
         if disabled or (not programmatic and (not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(rowMeta.row))) then
             return
@@ -1110,10 +1128,11 @@ function button.new(parentGroup: any, props: { [string]: any }?)
 
     local secondaryActions = props.SecondaryActions or props.secondaryActions
     if typeof(secondaryActions) == "table" and #secondaryActions > 0 then
+        local splitH = if btn.Size.Y.Offset > 0 then btn.Size.Y.Offset else 28
         local splitBtn = instance.create("TextButton", {
             Name = "SplitChevron",
-            Size = UDim2.fromOffset(22, 28),
-            Position = UDim2.new(1, -22, 0.5, -14),
+            Size = UDim2.fromOffset(22, splitH),
+            Position = UDim2.new(1, -22, 0.5, -math.floor(splitH / 2)),
             Text = "▾",
             TextSize = 11,
             AutoButtonColor = false,
@@ -1123,7 +1142,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         instance.corner(splitBtn, 6)
         tb:bind(splitBtn, "BackgroundColor3", "row")
         tb:bind(splitBtn, "TextColor3", "muted")
-        btn.Size = UDim2.new(1, -26, 0, 28)
+        btn.Size = UDim2.new(1, -26, 0, splitH)
         instance.connectClick(splitBtn, function()
             if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end
             local menuItems = {}
@@ -1326,6 +1345,8 @@ function console.new(parentGroup: any, props: { [string]: any }?)
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Parent = panel,
     }) :: ScrollingFrame
+
+    tb:bind(scroller, "ScrollBarImageColor3", "muted")
 
     local bodyLbl = instance.create("TextLabel", {
         Name = "Body",
@@ -1569,7 +1590,10 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     end
 
     instance.own(row, tb:onChange(function()
-        for _, entry in ipairs(lines) do entry.formatted = nil end
+        for i = 1, ringCount do
+            local entry = at(i)
+            if entry then entry.formatted = nil end
+        end
         renderCtrl.cancel()
         if ringCount > 0 and not waiting then render() end
     end))
@@ -1763,7 +1787,10 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         for _, conn in ipairs(visibilityConns) do conn:Disconnect() end
         table.clear(visibilityConns)
     end
+    local animRunning = false
+    local syncQueued = false
     local function stopIndeterminate()
+        animRunning = false
         runtime.cancelTweens(fill, { Position = true })
     end
     local function isEffectivelyVisible(): boolean
@@ -1789,16 +1816,31 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         return true
     end
     local function startIndeterminate()
-        stopIndeterminate()
-        if not self._indeterminate or not isEffectivelyVisible() or not runtime.allowDecorative() then return end
+        if not self._indeterminate or not isEffectivelyVisible() or not runtime.allowDecorative() then
+            stopIndeterminate()
+            return
+        end
         fill.Visible = true
         fill.Size = UDim2.fromScale(0.35, 1)
         if not window._animations then
+            if animRunning then stopIndeterminate() end
             fill.Position = UDim2.fromScale(0.325, 0)
             return
         end
+        if animRunning then return end
+        animRunning = true
         fill.Position = UDim2.fromScale(0, 0)
         runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut", -1, true), { Position = UDim2.fromScale(0.65, 0) }, true)
+    end
+    local function scheduleSync()
+        if syncQueued then return end
+        syncQueued = true
+        task.defer(function()
+            syncQueued = false
+            if row.Parent and not window._destroyed then
+                startIndeterminate()
+            end
+        end)
     end
     local function watchProgress()
         clearVisibility()
@@ -1809,17 +1851,17 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         local ancestor: Instance? = row
         while ancestor do
             if ancestor:IsA("GuiObject") then
-                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(startIndeterminate))
-                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsolutePosition"):Connect(startIndeterminate))
-                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsoluteSize"):Connect(startIndeterminate))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(scheduleSync))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsolutePosition"):Connect(scheduleSync))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsoluteSize"):Connect(scheduleSync))
                 if ancestor:IsA("ScrollingFrame") then
-                    table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("CanvasPosition"):Connect(startIndeterminate))
+                    table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("CanvasPosition"):Connect(scheduleSync))
                 end
             end
             ancestor = ancestor.Parent
         end
         table.insert(visibilityConns, row.AncestryChanged:Connect(watchProgress))
-        table.insert(visibilityConns, window._motionSignal:Connect(startIndeterminate))
+        table.insert(visibilityConns, window._motionSignal:Connect(scheduleSync))
         startIndeterminate()
     end
     instance.own(row, function()
@@ -2759,6 +2801,17 @@ function review.livePreview(group, p)
     local win = group._window
     local current
     function ui:Get() return current end
+    local displayQueued = false
+    local function scheduleDisplay()
+        if displayQueued then return end
+        displayQueued = true
+        task.defer(function()
+            displayQueued = false
+            if ui._row.Parent then
+                ui:Display(current)
+            end
+        end)
+    end
     local function update()
         local values = {}
         for _, flag in ipairs(flags) do
@@ -2771,7 +2824,7 @@ function review.livePreview(group, p)
         else
             current = describe(values)
         end
-        ui:Display(current)
+        scheduleDisplay()
     end
     instance.own(ui._row, win:Subscribe(flags, update))
     update()
@@ -3061,11 +3114,29 @@ function notification:_makeToast(props: any)
 		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
 	end
 	local spinnerTween
-	if leftIcon and kind == "loading" and self:_animationsEnabled(props) and runtime.allowDecorative() then
-		if runtime.TweenService then
+	local function syncSpinner(degraded: boolean)
+		if not leftIcon or kind ~= "loading" or not runtime.TweenService then return end
+		if degraded or not self:_animationsEnabled(props) or not runtime.allowDecorative() then
+			if spinnerTween then
+				pcall(function() spinnerTween:Cancel() end)
+				spinnerTween = nil
+			end
+			return
+		end
+		if not spinnerTween and leftIcon.Parent then
 			spinnerTween = runtime.TweenService:Create(leftIcon, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
 			spinnerTween:Play()
 		end
+	end
+	if leftIcon and kind == "loading" then
+		syncSpinner(false)
+		instance.own(slot, runtime._observePerformance(syncSpinner))
+		instance.own(slot, function()
+			if spinnerTween then
+				pcall(function() spinnerTween:Cancel() end)
+				spinnerTween = nil
+			end
+		end)
 	end
 	local textX = 46
 	local titleLabel
@@ -3143,19 +3214,22 @@ function notification:_show(props: any)
 	table.insert(self._records, record)
 	self:_reflow(true)
 	if enabled then
+		local fadeInfo = runtime.makeTweenInfo(0.22, "Quad", "Out")
 		rendered.toast.Position = UDim2.fromOffset(20, 0)
 		rendered.toast.BackgroundTransparency = 1
+		runtime.tween(rendered.toast, fadeInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
+		runtime.tween(scale, fadeInfo, { Scale = 1 }, true)
 		for _, child in ipairs(rendered.root:GetDescendants()) do
-			if child:IsA("TextLabel") then child.TextTransparency = 1
-			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then child.ImageTransparency = 1
-			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then child.BackgroundTransparency = 1 end
-		end
-		runtime.tween(rendered.toast, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
-		runtime.tween(scale, runtime.makeTweenInfo(0.22, "Quad", "Out"), { Scale = 1 }, true)
-		for _, child in ipairs(rendered.root:GetDescendants()) do
-			if child:IsA("TextLabel") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { TextTransparency = 0 }, true)
-			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { ImageTransparency = 0 }, true)
-			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then runtime.tween(child, runtime.makeTweenInfo(0.22, "Quad", "Out"), { BackgroundTransparency = 0 }, true) end
+			if child:IsA("TextLabel") then
+				child.TextTransparency = 1
+				runtime.tween(child, fadeInfo, { TextTransparency = 0 }, true)
+			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
+				child.ImageTransparency = 1
+				runtime.tween(child, fadeInfo, { ImageTransparency = 0 }, true)
+			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
+				child.BackgroundTransparency = 1
+				runtime.tween(child, fadeInfo, { BackgroundTransparency = 0 }, true)
+			end
 		end
 	end
 	local handle = {}
@@ -5638,6 +5712,7 @@ function tooltip:Hide(animated: boolean?)
         )
     else
         motionEngine.cancel(self._frame)
+        motionEngine.cancelFadeTree(self._frame)
         runtime.cancelTweens(self._frame)
         runtime.cancelTweens(self._scale)
         self._frame.Visible = false
@@ -5822,14 +5897,17 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.new(1, 0, 0, 28),
         Text = tostring(reg:get(flag) or ""),
         PlaceholderText = tostring(p.Placeholder or "Type to search..."),
+        Font = Enum.Font.Gotham,
         TextSize = 12,
         ClearTextOnFocus = false, TextEditable = true, Active = true, Interactable = true,
         BorderSizePixel = 0,
         Parent = rowMeta.controlSlot,
     }) :: TextBox
     instance.corner(box, 6)
+    instance.padding(box, 0, 8, 0, 8)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
+    tb:bind(box, "PlaceholderColor3", "muted")
 
     local gen = 0
     local function querySuggestions(q: string): { string }
@@ -5894,7 +5972,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             matches[i] = item
             if rows[i] then continue end
             local btn = instance.create("TextButton", {
-                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), TextSize = 12,
+                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), Font = Enum.Font.Gotham, TextSize = 12,
                 AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i, Parent = results,
             })
             rows[i] = btn
@@ -5914,7 +5992,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         end
         selected = 1
         results.Visible = #matches > 0
-        results.Size = UDim2.new(1, 0, 0, #matches * 26)
+        results.Size = UDim2.new(1, 0, 0, math.max(0, #matches * 26 - 2))
         paint()
     end
     local function refresh()
@@ -6310,7 +6388,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             descToken += 1
             runtime.cancelTweens(clipRef, { Size = true })
             runtime.cancelTweens(lblRef, { TextTransparency = true })
-            local availW = math.max(120, row.AbsoluteSize.X - 16)
+            local availW = math.max(120, (row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
             local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
             local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
             clipRef.Visible = true
@@ -6394,7 +6472,14 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         local panelW = if resolved.panelWidth == "wide" then 280 else 240
         local padVal = if resolved.panelPadding == "standard" then 14 else 10
         local showRecent = (resolved.recent ~= "none" and resolved.recent ~= false)
-        local panelH = 145 + 9 + (if opacityEnabled then 15 else 0) + 26 + 44 + (if showRecent then 30 else 0) + padVal * 2 + 28
+        local barHitH = if window._touch then 44 else 24
+        local sectionCount = 4 + (if opacityEnabled then 1 else 0) + (if showRecent then 1 else 0)
+        local panelH = 145 + barHitH
+            + (if opacityEnabled then barHitH else 0)
+            + 22 + 40
+            + (if showRecent then 22 else 0)
+            + (sectionCount - 1) * 6
+            + padVal * 2
         local dur = cs.resolveDuration(resolved)
         local easeStyleName, easeDirName = cs.resolveEasing(resolved)
         local originalColor = toColor3(registry:get(flag))
@@ -6461,7 +6546,6 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             instance.stroke(svKnob, Color3.fromRGB(255, 255, 255), 2, 0)
 
             -- 2. 9px Horizontal Hue Slider with generous hit container
-            local barHitH = if window._touch then 44 else 24
             local hueHit = instance.create("TextButton", {
                 Name = "HueHit",
                 Text = "",
@@ -7682,6 +7766,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 scrubCtrl.cancel()
                 registry:set(flag, scrubStartVal)
             end
+            local scrubVisCleanup = instance.watchGestureVisibility(row, abortScrub)
+            table.insert(scrubConns, { Disconnect = scrubVisCleanup } :: any)
             if uis.WindowFocusReleased then
                 table.insert(scrubConns, uis.WindowFocusReleased:Connect(abortScrub))
             end
@@ -8115,6 +8201,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    local captureVisCleanup: (() -> ())? = nil
     local function stopCapture()
         if not capturing and not captureConn then
             return
@@ -8123,6 +8210,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         pulseToken += 1
         window._capturingKey = false
         window._cancelKeyCapture = nil
+        if captureVisCleanup then
+            captureVisCleanup()
+            captureVisCleanup = nil
+        end
         if captureConn then
             captureConn:Disconnect()
             captureConn = nil
@@ -8150,6 +8241,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         window._cancelKeyCapture = stopCapture
         capturing = true
         window._capturingKey = true
+        captureVisCleanup = instance.watchGestureVisibility(row, stopCapture)
         keyDisplay.Text = "Press a key..."
         if not recordDots and resolved.recordIndicator == "dots" then
             recordDots = cs.createAnimatedDots(keyDisplay, tb, "text", 3)
@@ -8306,7 +8398,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             runtime.cancelTweens(clipRef, { Size = true })
             runtime.cancelTweens(lblRef, { TextTransparency = true })
             if show then
-                local availW = math.max(120, row.AbsoluteSize.X - 16)
+                local availW = math.max(120, (row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
                 local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(16, math.ceil(b.Y * 1.15) + 4)
                 clipRef.Visible = true
@@ -8454,13 +8546,15 @@ function tagInput.new(group: any, p: any)
     local row = componentRow.create(win, group._container, p, { flag = flag, title = title, stacked = true })
     instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
     local box = instance.create("TextBox", {
-        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", TextSize = 12,
+        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", Font = Enum.Font.Gotham, TextSize = 12,
         Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
         PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
     })
     instance.corner(box, 6)
+    instance.padding(box, 0, 6, 0, 6)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
+    tb:bind(box, "PlaceholderColor3", "muted")
     local self = { _row = row.row, _rowMeta = row, _flag = flag, _textBox = box, _window = win }
     function self:Get() return table.clone(reg:get(flag)) end
     function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
@@ -8474,7 +8568,7 @@ function tagInput.new(group: any, p: any)
         for i, value in ipairs(values) do
             if not rows[i] then
                 local item = instance.create("TextButton", {
-                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, TextSize = 12,
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, Font = Enum.Font.GothamMedium, TextSize = 12,
                     TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
                 })
                 rows[i] = item
@@ -8494,8 +8588,8 @@ function tagInput.new(group: any, p: any)
         for i = #values + 1, #rows do rows[i].Visible = false end
     end
     local feedback = instance.create("TextLabel", {
-        Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1,
-        Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=1, Parent=row.controlSlot,
+        Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1, Font=Enum.Font.Gotham,
+        Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=10000, Parent=row.controlSlot,
     })
     tb:bind(feedback,"TextColor3","muted")
     box:GetPropertyChangedSignal("Text"):Connect(function() feedback.Visible=false end)
@@ -8607,6 +8701,7 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
     if dir == Enum.FillDirection.Horizontal then
         local preferences = {}
         local function distribute()
+            if layout.Wraps then return end
             local rows, reserved, flexible = {}, 0, 0
             for _, child in ipairs(frame:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then
@@ -8614,13 +8709,14 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
                     if preferences[child] then reserved += preferences[child] else flexible += 1 end
                 end
             end
+            if flexible == 0 then return end
             local gaps = gap * (#rows - 1)
             for _, row in ipairs(rows) do
                 local width = preferences[row]
                 local scale = if width then 0 else 1 / flexible
-                local offset = width or -(reserved + gaps) / flexible
+                local offset = math.round(width or -(reserved + gaps) / flexible)
                 local size = row.Size
-                if size.X.Scale ~= scale or size.X.Offset ~= offset then
+                if math.abs(size.X.Scale - scale) > 1e-4 or size.X.Offset ~= offset then
                     row.Size = UDim2.new(scale, offset, size.Y.Scale, size.Y.Offset)
                 end
             end
@@ -9330,6 +9426,17 @@ local icons = require(utility.icons)
 local style = require(utility.style)
 
 local favoritesView = {}
+
+function favoritesView.pruneFlag(win: any, flag: string)
+    local cache = win._favoriteCache
+    if not cache or not cache.items then return end
+    for entry, item in pairs(cache.items) do
+        if entry.flag == flag then
+            pcall(function() item:Destroy() end)
+            cache.items[entry] = nil
+        end
+    end
+end
 
 function favoritesView.render(win: any)
     local tb = win._themeBinder
@@ -10526,7 +10633,7 @@ function tab:Reflow()
                     else (i % 2) == 0
                     local stack = if wantRight then self._rightStack else self._leftStack
                     if grp._panel.Parent ~= stack then grp._panel.Parent = stack end
-                    local panelH = grp._panel.AbsoluteSize.Y
+                    local panelH = grp._panel.AbsoluteSize.Y / math.max(runtime.MIN_SCALE, self._window._uiScale.Scale)
                     if wantRight then rightHeight += panelH + style.Layout.ColumnGap else leftHeight += panelH + style.Layout.ColumnGap end
                 end
             end
@@ -10556,15 +10663,6 @@ function tab:Select(noAnimation: boolean?)
     self._page.CanvasPosition = Vector2.zero
     self:Reflow()
     if win._onTabSelected then win:_onTabSelected(self) end
-
-    if win._animations and not noAnimation and win._mainFrame.Visible then
-        self._columns.Position = UDim2.fromOffset(0, 6)
-        runtime.tween(self._columns, runtime.Presets.Spring, {
-            Position = UDim2.fromOffset(0, 0),
-        }, true)
-    else
-        self._columns.Position = UDim2.fromOffset(0, 0)
-    end
 end
 
 function tab:_syncPage()
@@ -11259,9 +11357,10 @@ function window.new(framework: any, props: { [string]: any }?)
         LayoutOrder = 1,
         Parent = nameRow,
     }) :: TextLabel
-    local nameCap = Instance.new("UISizeConstraint")
-    nameCap.MaxSize = Vector2.new(112, 18)
-    nameCap.Parent = nameLine
+    instance.create("UISizeConstraint", {
+        MaxSize = Vector2.new(112, 18),
+        Parent = nameLine,
+    })
     tb:bind(nameLine, "TextColor3", "text")
 
     local privacyBtn = instance.create("TextButton", {
@@ -11476,7 +11575,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 Color3 = tb:get("muted"), Thickness = curveStroke, Visible = true,
                 Closed = false, ZIndex = 102, Parent = group,
             })
-            instance.create("TextLabel", {
+            local glyph = instance.create("TextLabel", {
                 Name = "ResizeCurveGlyph",
                 Text = "◜",
                 Font = Enum.Font.GothamBold,
@@ -11490,6 +11589,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 ZIndex = 103,
                 Parent = group,
             })
+            tb:bind(glyph, "TextColor3", "muted")
             local function cap()
                 local dot = instance.create("Frame", {
                     AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(curveStroke / 28, curveStroke / 28),
@@ -12072,7 +12172,7 @@ function window.new(framework: any, props: { [string]: any }?)
             if self._keyboardNavigation and input.KeyCode ~= Enum.KeyCode.Escape and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
+                for _, kb in ipairs(table.clone(self._keybinds)) do
                     if not kb.removed and kb.onInputBegan then
                         kb.onInputBegan(keyName, input)
                     end
@@ -12082,7 +12182,7 @@ function window.new(framework: any, props: { [string]: any }?)
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
             if keyName and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
+                for _, kb in ipairs(table.clone(self._keybinds)) do
                     if not kb.removed and kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
                     end
@@ -12441,6 +12541,10 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
                 if self._pins[flag] then
                     self._pins[flag] = nil
+                    if self._favoriteCache and self._favoriteCache.items and self._favoriteCache.items[entry] then
+                        pcall(function() self._favoriteCache.items[entry]:Destroy() end)
+                        self._favoriteCache.items[entry] = nil
+                    end
                 else
                     self._pins[flag] = true
                 end
@@ -12923,8 +13027,13 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
 
     local function updateCatVisual(animated: boolean)
         local open = catObj._open and not self._collapsed
-        local subCount = #catObj._tabs
-        local targetH = if open then (34 + 8 + (subCount * 34)) else 34
+        local visibleCount = 0
+        for _, sub in ipairs(catObj._tabs) do
+            if not sub._btn or sub._btn.Visible then
+                visibleCount += 1
+            end
+        end
+        local targetH = if open then (34 + (if visibleCount > 0 then 6 + (visibleCount * 34) else 0)) else 34
         local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -13871,11 +13980,26 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             handleMin.Position = UDim2.fromScale(pA, 0.5)
             handleMax.Position = UDim2.fromScale(pB, 0.5)
         end
-        minInput.Text = tostring(a)
-        maxInput.Text = tostring(b)
+        local function fmtNum(n: number): string
+            if step <= 0 then
+                local s = string.format("%.3f", n):gsub("0+$", ""):gsub("%.$", "")
+                return if s == "-0" then "0" else s
+            end
+            local dec = 0
+            local tmp = step
+            while dec < 6 and math.abs(tmp - math.round(tmp)) > 1e-6 do
+                tmp *= 10
+                dec += 1
+            end
+            local s = string.format("%." .. tostring(dec) .. "f", n)
+            return if s == "-0" then "0" else s
+        end
+        minInput.Text = fmtNum(a)
+        maxInput.Text = fmtNum(b)
     end
 
     local gestureX, gestureWidth = 0, 1
+    local dragVisCleanup: (() -> ())? = nil
     local frame
     local function stopDrag()
         if not activeIndex and not pendingOverlap then return end
@@ -13884,6 +14008,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         activeInput = nil
         pendingOverlap = false
         grabOffset = 0
+        if dragVisCleanup then dragVisCleanup(); dragVisCleanup = nil end
         for _, c in ipairs(dragConns) do
             pcall(function() c:Disconnect() end)
         end
@@ -13919,6 +14044,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local function bindDragListeners(input: InputObject)
         activeInput = input
+        dragVisCleanup = instance.watchGestureVisibility(rowMeta.row, stopDrag)
         if not uis then return end
         table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
             if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
@@ -14430,7 +14556,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             runtime.cancelTweens(descClip, { Size = true })
             runtime.cancelTweens(descLabel, { TextTransparency = true })
             if reveal then
-                local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+                local availW = math.max(120, (rowMeta.row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
                 local b = runtime.getTextSize(tostring(props.Description or props.description or ""), descLabel.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
                 descClip.Visible = true
@@ -14470,7 +14596,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             valueInput.Text = formatted
             syncingInput = false
             local neededW = math.min(96, math.max(baseNumW, (#formatted * 7) + unitW + 14))
-            if neededW ~= currentNumW then
+            if not dragging and neededW ~= currentNumW then
                 currentNumW = neededW
                 numBox.Size = UDim2.fromOffset(currentNumW, 24)
                 track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
@@ -14492,6 +14618,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local gestureX, gestureWidth = 0, 1
+    local dragVisCleanup: (() -> ())? = nil
     local frame
     local function stopDrag()
         if not dragging then return end
@@ -14499,10 +14626,20 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         dragging = false
         activeInput = nil
         grabOffset = 0
+        if dragVisCleanup then dragVisCleanup(); dragVisCleanup = nil end
         for _, c in ipairs(dragConns) do
             pcall(function() c:Disconnect() end)
         end
         table.clear(dragConns)
+        if valueInput and numBox then
+            local formatted = formatNumber(tonumber(registry:get(flag)) or min, decimals)
+            local neededW = math.min(96, math.max(baseNumW, (#formatted * 7) + unitW + 14))
+            if neededW ~= currentNumW then
+                currentNumW = neededW
+                numBox.Size = UDim2.fromOffset(currentNumW, 24)
+                track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
+            end
+        end
         paintPalette(true)
         updateHoverAccessories(true)
     end
@@ -14523,6 +14660,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= halfThumb then (input.Position.X - handleCenterX) else 0
             dragging = true
             activeInput = input
+            dragVisCleanup = instance.watchGestureVisibility(rowMeta.row, stopDrag)
             paintPalette(true)
             updateHoverAccessories(true)
             setFromX(input.Position.X)
@@ -14900,6 +15038,8 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 Name = "Check_" .. opt.Id,
                 Size = if p.Chips then UDim2.fromOffset(0, chipH) else UDim2.new(1, 0, 0, chipH),
                 AutomaticSize = if p.Chips then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
+                Font = Enum.Font.GothamMedium,
+                TextXAlignment = if p.Chips then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
@@ -14907,9 +15047,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 BorderSizePixel = 0,
                 Parent = listFrame,
             }) :: TextButton
-            if p.Chips then
-                instance.padding(btn, 0, 10, 0, 10)
-            end
+            instance.padding(btn, 0, 10, 0, 10)
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
             instance.connectClick(btn, function()
@@ -15300,6 +15438,7 @@ function dropdown.openSingleMenu(
                         Parent = optsHolder,
                     }) :: TextLabel
                     instance.padding(emptyLabel, 0, 8, 0, 8)
+                    tb:bind(emptyLabel, "TextColor3", "muted")
                 end
                 emptyLabel.Visible = true
             elseif emptyLabel then
@@ -15646,7 +15785,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         local visibleRows = math.min(maxVisible, math.max(1, #self._options))
         local menuW = computeMenuWidth(window, trigger, resolved)
         local padVal = 6
-        local extraH = (if showSearch then 34 else 0) + (if showBulk then 26 else 0)
+        local extraH = (if showSearch then 34 else 0) + (if showBulk then 28 else 0)
         local popH = padVal * 2 + extraH + (visibleRows * rowH) + math.max(0, visibleRows - 1) * 2
         local menuRadius = if isLegacy then dropdown.LegacyMenuDefaults.multi.cornerRadius else (if resolved.menuRadius == "none" then 0 else 8)
         local menuGap = if isLegacy then dropdown.LegacyMenuDefaults.multi.gap else 4
@@ -16070,6 +16209,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         Parent = optsHolder,
                     })
                     instance.padding(empty, 0, 8, 0, 8)
+                    tb:bind(empty, "TextColor3", "muted")
                 end
             end
             self._rerenderPriority = rerender
@@ -16282,12 +16422,16 @@ function radioGroup.new(parentGroup: any, props: { [string]: any }?)
             local btn = instance.create("TextButton", {
                 Name = "Radio_" .. opt.Id,
                 Size = UDim2.new(1, 0, 0, if win._touch then 34 else 26),
+                Font = Enum.Font.GothamMedium,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
                 AutoButtonColor = false,
                 BorderSizePixel = 0,
                 Parent = listFrame,
             }) :: TextButton
+            instance.padding(btn, 0, 10, 0, 10)
             instance.corner(btn, 6)
             buttons[opt.Id] = btn
             instance.connectClick(btn, function()
@@ -16602,6 +16746,7 @@ function segmented.newNested(parentGroup: any, props: { [string]: any }?)
             Font = Enum.Font.GothamMedium,
             TextSize = style.Text.ComponentName,
             TextColor3 = tb:get("muted"),
+            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
             Size = UDim2.fromScale(1 / count, 1),
             Position = UDim2.fromScale((i - 1) / count, 0),
@@ -16829,12 +16974,15 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         tb:bind(descLabel :: TextLabel, "TextColor3", "muted")
 
         local function measureDescHeight(): number
-            local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+            local availW = math.max(120, (rowMeta.row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
             local bounds = runtime.getTextSize(tostring(props.Description or props.description or ""), descSizePx, Enum.Font.Gotham, Vector2.new(availW, 1000))
             return math.max(16, math.ceil(bounds.Y * 1.15) + 4)
         end
 
-        if descExpanded and descClip then
+        if descExpanded and descClip and not expandableDesc then
+            descClip.ClipsDescendants = false
+            descClip.AutomaticSize = Enum.AutomaticSize.Y
+        elseif descExpanded and descClip then
             descClip.Size = UDim2.new(1, 0, 0, measureDescHeight())
         end
 
@@ -17295,7 +17443,8 @@ function componentSettings.open(
         local function syncMeasuredHeight()
             if window._popover._anchor ~= anchor or not scrollContent.Parent then return end
             local contentSize = scrollList.AbsoluteContentSize
-            local measured = if contentSize then contentSize.Y else 0
+            local scale = math.max(0.5, window._scale or 1)
+            local measured = if contentSize then math.ceil(contentSize.Y / scale) else 0
             local nextScrollH = math.min(maxHeight() - chromeH, if measured > 0 then math.max(36, measured) else estContentH)
             if scrollContent.Size.Y.Offset ~= nextScrollH then
                 scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)
@@ -19140,7 +19289,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         for _, category in ipairs(categories) do
             local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(50, 24), ZIndex = 66, Parent = filters })
             instance.corner(button, 4)
-            tb:bind(button, "TextColor3", "muted")
             tb:bind(button, "BackgroundColor3", "selected")
             filterButtons[category] = button
         end
@@ -20611,17 +20759,20 @@ function componentRow.create(
     local savedInlineAuto: Enum.AutomaticSize? = nil
     local lastAvailW = -1
     local lastRightW = -1
+    local inRecalc = false
 
     local function recalcLayout()
-        if not row.Parent then return end
+        if inRecalc or not row.Parent then return end
         local scale = math.max(0.5, window._scale or 1)
-        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        local availW = if topRow.AbsoluteSize.X > 0 then math.round(topRow.AbsoluteSize.X / scale) else 320
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then math.round(rightCluster.AbsoluteSize.X / scale) else 0
         if availW == lastAvailW and rightW == lastRightW then
             return
         end
+        inRecalc = true
         lastAvailW = availW
         lastRightW = rightW
+        local stackChanged = false
 
         if not forceStacked then
             local accessoryW = (extraHeaderOrder - 1) * 20
@@ -20631,6 +20782,7 @@ function componentRow.create(
             local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
             local shouldStack = not disableStack and (availW < style.Layout.ResponsiveBreakpoint or remaining < style.Layout.FieldMinWidth)
             if shouldStack ~= currentlyStacked then
+                stackChanged = true
                 currentlyStacked = shouldStack
                 if shouldStack then
                     if not adaptiveField then
@@ -20664,7 +20816,7 @@ function componentRow.create(
             end
         end
 
-        local effRightW = rightW
+        local effRightW = if stackChanged then 0 else rightW
         if effRightW == 0 then
             if hasSettings then
                 effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
@@ -20678,6 +20830,7 @@ function componentRow.create(
         local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
         nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        inRecalc = false
     end
 
     local function syncFavVisibility(animated: boolean)
@@ -20813,10 +20966,17 @@ function componentRow.create(
         statusActive = (state == true)
         if statusDot then
             statusDot.BackgroundColor3 = tb:get("statusActive")
-            local leftOff = if statusActive then 12 else 0
+            local dotLead = if statusActive then 12 else 0
+            local iconLead = if rowIcon then 18 else 0
+            local totalLead = dotLead + iconLead
+            if rowIcon then
+                runtime.tween(rowIcon, tweenInfo, {
+                    Position = UDim2.new(0, dotLead, 0.5, 0),
+                }, window._animations)
+            end
             runtime.tween(nameLabel, tweenInfo, {
-                Position = UDim2.fromOffset(leftOff, 0),
-                Size = UDim2.new(1, -leftOff, 1, 0),
+                Position = UDim2.fromOffset(totalLead, 0),
+                Size = UDim2.new(1, -totalLead, 1, 0),
             }, window._animations)
             runtime.tween(statusDot, tweenInfo, {
                 BackgroundTransparency = if statusActive then 0 else 1,
@@ -21809,7 +21969,29 @@ function componentStyle.createAnimatedDots(
         table.clear(visibilityConns)
     end
 
-    local tickDots
+    local step = 0
+    local function scheduleTick(myToken: number)
+        if not running or myToken ~= token or not holder.Parent then
+            return
+        end
+        if not runtime._motionEnabled(holder) or not isEffectivelyVisible() then
+            return
+        end
+        step = (step % 3) + 1
+        for i, d in ipairs(dots) do
+            d.BackgroundTransparency = if i == step then 0.05 else 0.65
+        end
+        task.delay(0.22, function()
+            scheduleTick(myToken)
+        end)
+    end
+
+    local function restartTick()
+        if not running or not holder.Parent then return end
+        token += 1
+        local myToken = token
+        scheduleTick(myToken)
+    end
 
     local function bindVisibilityConnections()
         clearVisibilityConnections()
@@ -21817,11 +21999,11 @@ function componentStyle.createAnimatedDots(
         while current do
             if current:IsA("GuiObject") then
                 table.insert(visibilityConns, current:GetPropertyChangedSignal("Visible"):Connect(function()
-                    if running and isEffectivelyVisible() then tickDots() end
+                    if running and isEffectivelyVisible() then restartTick() end
                 end))
             elseif current:IsA("ScreenGui") then
                 table.insert(visibilityConns, current:GetPropertyChangedSignal("Enabled"):Connect(function()
-                    if running and isEffectivelyVisible() then tickDots() end
+                    if running and isEffectivelyVisible() then restartTick() end
                 end))
             end
             current = current.Parent
@@ -21843,35 +22025,22 @@ function componentStyle.createAnimatedDots(
             return
         end
         running = true
-        token += 1
-        local myToken = token
+        step = 0
         holder.Visible = true
-        local step = 0
-        tickDots = function()
-            if not runtime._motionEnabled(holder) or not isEffectivelyVisible() then return end
-            if not running or token ~= myToken or not holder.Parent then
-                return
-            end
-            step = (step % 3) + 1
-            for i, d in ipairs(dots) do
-                d.BackgroundTransparency = if i == step then 0.05 else 0.65
-            end
-            task.delay(0.22, tickDots)
-        end
         bindVisibilityConnections()
-        tickDots()
+        restartTick()
     end
 
     instance.own(holder, runtime._observeMotion(function(on)
         if not running or not holder.Parent then return end
         token += 1
         for _, dot in ipairs(dots) do dot.BackgroundTransparency = 0.35 end
-        if on then running = false start() end
+        if on then restartTick() end
     end, holder))
     instance.own(holder, holder.AncestryChanged:Connect(function()
         if not running then return end
         bindVisibilityConnections()
-        if isEffectivelyVisible() then tickDots() end
+        if isEffectivelyVisible() then restartTick() end
     end))
     instance.own(holder, stop)
 
@@ -23772,7 +23941,7 @@ function focusNavigator:_syncRingBounds()
     local sz = target.AbsoluteSize
     local host = self._ring.Parent :: GuiObject?
     local hostPos = if host then host.AbsolutePosition else Vector2.zero
-    local divScale = if self._window and host == self._window._mainFrame then math.max(0.5, self._window._scale or 1) else 1
+    local divScale = if self._window and (host == self._window._mainFrame or host == self._window._overlayRoot) then math.max(0.5, self._window._scale or 1) else 1
     self._ring.Position = UDim2.fromOffset((pos.X - hostPos.X) / divScale - 2, (pos.Y - hostPos.Y) / divScale - 2)
     self._ring.Size = UDim2.fromOffset(sz.X / divScale + 4, sz.Y / divScale + 4)
     self._ring.Visible = self._ringVisible
@@ -26509,14 +26678,79 @@ function instance.setBlocked(target: Instance?, blocked: boolean?)
 end
 
 -- Own external subscriptions with the UI that consumes them.
-function instance.own(owner: Instance, resource: any): any
-    local connection
-    local function cleanup()
-        if connection then connection:Disconnect(); connection = nil end
-        if typeof(resource) == "function" then resource() else resource:Disconnect() end
+-- Coalesces to a single Destroying connection per owner while preserving FIFO order and error isolation.
+local ownedBuckets: { [Instance]: { any } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function runOwnedCleanup(resource: any)
+    if typeof(resource) == "function" then
+        pcall(resource)
+    else
+        pcall(function() resource:Disconnect() end)
     end
-    connection = owner.Destroying:Connect(cleanup)
+end
+
+function instance.own(owner: Instance, resource: any): any
+    if not owner or resource == nil then return resource end
+    local bucket = ownedBuckets[owner]
+    if not bucket then
+        bucket = {}
+        ownedBuckets[owner] = bucket
+        owner.Destroying:Connect(function()
+            local list = ownedBuckets[owner]
+            ownedBuckets[owner] = nil
+            if not list then return end
+            for i = 1, #list do
+                runOwnedCleanup(list[i])
+            end
+        end)
+    end
+    table.insert(bucket, resource)
     return resource
+end
+
+function instance.isActuallyVisible(target: Instance): boolean
+    local current: Instance? = target
+    while current do
+        if current:IsA("GuiObject") then
+            if not current.Visible then return false end
+        elseif current:IsA("LayerCollector") then
+            if not current.Enabled then return false end
+        end
+        current = current.Parent
+    end
+    return target.Parent ~= nil
+end
+
+-- Attach temporary ancestor visibility/ancestry watchers strictly for the duration of an active gesture.
+function instance.watchGestureVisibility(target: GuiObject, onHide: () -> ()): () -> ()
+    local conns: { RBXScriptConnection } = {}
+    local active = true
+    local function disconnectAll()
+        if not active then return end
+        active = false
+        for _, c in ipairs(conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(conns)
+    end
+    local function check()
+        if not active then return end
+        if not instance.isActuallyVisible(target) then
+            disconnectAll()
+            pcall(onHide)
+        end
+    end
+    local current: Instance? = target
+    while current do
+        if current:IsA("GuiObject") then
+            table.insert(conns, current:GetPropertyChangedSignal("Visible"):Connect(check))
+        elseif current:IsA("LayerCollector") then
+            table.insert(conns, current:GetPropertyChangedSignal("Enabled"):Connect(check))
+        end
+        current = current.Parent
+    end
+    table.insert(conns, target.AncestryChanged:Connect(check))
+    return disconnectAll
 end
 
 function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()): any
@@ -27672,29 +27906,67 @@ local function snapshotResting(obj: Instance)
     return entry
 end
 
+local function walkVisibleDescendants(root: Instance, fn: (GuiObject) -> ())
+    if typeof((root :: any).GetChildren) ~= "function" then return end
+    for _, child in ipairs(root:GetChildren()) do
+        if child:IsA("GuiObject") then
+            if child.Visible then
+                fn(child)
+                walkVisibleDescendants(child, fn)
+            end
+        end
+    end
+end
+
 local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: TweenInfo, animated: boolean)
+    walkVisibleDescendants(panel, function(desc: GuiObject)
+        local rest = snapshotResting(desc)
+        local startHidden = fadeIn and animated and not activeFades[desc]
+        local props: { [string]: any } = {}
+        if rest.bg ~= nil and rest.bg < 1 then
+            if startHidden then (desc :: any).BackgroundTransparency = 1 end
+            props.BackgroundTransparency = if fadeIn then rest.bg else 1
+        end
+        if rest.txt ~= nil and rest.txt < 1 then
+            if startHidden then (desc :: any).TextTransparency = 1 end
+            props.TextTransparency = if fadeIn then rest.txt else 1
+        end
+        if rest.img ~= nil and rest.img < 1 then
+            if startHidden then (desc :: any).ImageTransparency = 1 end
+            props.ImageTransparency = if fadeIn then rest.img else 1
+        end
+        if next(props) ~= nil then
+            local tween = runtime.tween(desc, info, props, animated)
+            if tween then
+                activeFades[desc] = tween
+                tween.Completed:Connect(function()
+                    if activeFades[desc] == tween then
+                        activeFades[desc] = nil
+                    end
+                end)
+            else
+                activeFades[desc] = nil
+            end
+        end
+    end)
+end
+
+function motionEngine.cancelFadeTree(panel: GuiObject)
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
-        if desc:IsA("GuiObject") and desc.Visible then
-            local rest = snapshotResting(desc)
-            local startHidden = fadeIn and animated and not activeFades[desc]
-            local props: { [string]: any } = {}
-            if rest.bg ~= nil and rest.bg < 1 then
-                if startHidden then (desc :: any).BackgroundTransparency = 1 end
-                props.BackgroundTransparency = if fadeIn then rest.bg else 1
+        if activeFades[desc] then
+            local fade = activeFades[desc]
+            activeFades[desc] = nil
+            if fade ~= true then
+                pcall(function() (fade :: Tween):Cancel() end)
             end
-            if rest.txt ~= nil and rest.txt < 1 then
-                if startHidden then (desc :: any).TextTransparency = 1 end
-                props.TextTransparency = if fadeIn then rest.txt else 1
-            end
-            if rest.img ~= nil and rest.img < 1 then
-                if startHidden then (desc :: any).ImageTransparency = 1 end
-                props.ImageTransparency = if fadeIn then rest.img else 1
-            end
-            if next(props) ~= nil then
-                local tween = runtime.tween(desc, info, props, animated)
-                activeFades[desc] = if fadeIn then tween else true
-            end
+            runtime.cancelTweens(desc)
+        end
+        local rest = restingCache[desc]
+        if rest and desc:IsA("GuiObject") then
+            if rest.bg ~= nil then (desc :: any).BackgroundTransparency = rest.bg end
+            if rest.txt ~= nil then (desc :: any).TextTransparency = rest.txt end
+            if rest.img ~= nil then (desc :: any).ImageTransparency = rest.img end
         end
     end
 end
@@ -29648,14 +29920,16 @@ end
 function registry:_notify(changedSet: { [string]: boolean })
     self._notifying = true
     -- Notify computed values
-    for _, comp in ipairs(table.clone(self._computeds)) do
-        if not comp._destroyed then
-            local hit = false
-            for _, dep in ipairs(comp._deps) do
-                if changedSet[dep] then hit = true break end
-            end
-            if hit then
-                comp:_recompute()
+    if #self._computeds > 0 then
+        for _, comp in ipairs(table.clone(self._computeds)) do
+            if not comp._destroyed then
+                local hit = false
+                for _, dep in ipairs(comp._deps) do
+                    if changedSet[dep] then hit = true break end
+                end
+                if hit then
+                    comp:_recompute()
+                end
             end
         end
     end
@@ -30468,10 +30742,7 @@ function runtime.motionBudget(window: any?)
         avgDt = avgDt * 0.8 + math.min(dt, 1) * 0.2
         smoothedFps = math.min(1 / avgDt, 1000)
         if not degraded then
-            local currentFps = smoothedFps
-            local highRefreshLoad = currentFps >= 180 and currentFps < 480
-            local lowRefreshLoad = currentFps < 36
-            if highRefreshLoad or lowRefreshLoad then
+            if smoothedFps < 36 then
                 highCount += 1
                 if highCount >= 5 then
                     degraded = true
@@ -30483,9 +30754,7 @@ function runtime.motionBudget(window: any?)
                 highCount = 0
             end
         else
-            local currentFps = smoothedFps
-            local recovered = if currentFps >= 180 then currentFps >= 540 else currentFps >= 56
-            if recovered then
+            if smoothedFps >= 56 then
                 lowCount += 1
                 if lowCount >= 10 then
                     degraded = false
@@ -33418,7 +33687,7 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
         if okDesc and typeof(descs) == "table" then
             for _, inst in ipairs(descs) do
                 if #report.layoutIssues >= MAX_RECORDS then break end
-                if inst:IsA("GuiObject") and inst.Visible then
+                if inst:IsA("GuiObject") and instance.isActuallyVisible(inst) then
                     local isIntentional = inst:GetAttribute("SubUIIntentionalOverlay") == true
                         or inst:IsA("ScrollingFrame")
                     if not isIntentional then

@@ -251,6 +251,7 @@ function segmented.newNested(parentGroup: any, props: { [string]: any }?)
             Font = Enum.Font.GothamMedium,
             TextSize = style.Text.ComponentName,
             TextColor3 = tb:get("muted"),
+            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
             Size = UDim2.fromScale(1 / count, 1),
             Position = UDim2.fromScale((i - 1) / count, 0),

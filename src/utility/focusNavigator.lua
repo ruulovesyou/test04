@@ -182,7 +182,7 @@ function focusNavigator:_syncRingBounds()
     local sz = target.AbsoluteSize
     local host = self._ring.Parent :: GuiObject?
     local hostPos = if host then host.AbsolutePosition else Vector2.zero
-    local divScale = if self._window and host == self._window._mainFrame then math.max(0.5, self._window._scale or 1) else 1
+    local divScale = if self._window and (host == self._window._mainFrame or host == self._window._overlayRoot) then math.max(0.5, self._window._scale or 1) else 1
     self._ring.Position = UDim2.fromOffset((pos.X - hostPos.X) / divScale - 2, (pos.Y - hostPos.Y) / divScale - 2)
     self._ring.Size = UDim2.fromOffset(sz.X / divScale + 4, sz.Y / divScale + 4)
     self._ring.Visible = self._ringVisible

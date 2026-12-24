@@ -194,7 +194,6 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         for _, category in ipairs(categories) do
             local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(50, 24), ZIndex = 66, Parent = filters })
             instance.corner(button, 4)
-            tb:bind(button, "TextColor3", "muted")
             tb:bind(button, "BackgroundColor3", "selected")
             filterButtons[category] = button
         end

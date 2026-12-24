@@ -663,6 +663,8 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 scrubCtrl.cancel()
                 registry:set(flag, scrubStartVal)
             end
+            local scrubVisCleanup = instance.watchGestureVisibility(row, abortScrub)
+            table.insert(scrubConns, { Disconnect = scrubVisCleanup } :: any)
             if uis.WindowFocusReleased then
                 table.insert(scrubConns, uis.WindowFocusReleased:Connect(abortScrub))
             end

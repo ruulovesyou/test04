@@ -247,11 +247,26 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
             handleMin.Position = UDim2.fromScale(pA, 0.5)
             handleMax.Position = UDim2.fromScale(pB, 0.5)
         end
-        minInput.Text = tostring(a)
-        maxInput.Text = tostring(b)
+        local function fmtNum(n: number): string
+            if step <= 0 then
+                local s = string.format("%.3f", n):gsub("0+$", ""):gsub("%.$", "")
+                return if s == "-0" then "0" else s
+            end
+            local dec = 0
+            local tmp = step
+            while dec < 6 and math.abs(tmp - math.round(tmp)) > 1e-6 do
+                tmp *= 10
+                dec += 1
+            end
+            local s = string.format("%." .. tostring(dec) .. "f", n)
+            return if s == "-0" then "0" else s
+        end
+        minInput.Text = fmtNum(a)
+        maxInput.Text = fmtNum(b)
     end
 
     local gestureX, gestureWidth = 0, 1
+    local dragVisCleanup: (() -> ())? = nil
     local frame
     local function stopDrag()
         if not activeIndex and not pendingOverlap then return end
@@ -260,6 +275,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         activeInput = nil
         pendingOverlap = false
         grabOffset = 0
+        if dragVisCleanup then dragVisCleanup(); dragVisCleanup = nil end
         for _, c in ipairs(dragConns) do
             pcall(function() c:Disconnect() end)
         end
@@ -295,6 +311,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local function bindDragListeners(input: InputObject)
         activeInput = input
+        dragVisCleanup = instance.watchGestureVisibility(rowMeta.row, stopDrag)
         if not uis then return end
         table.insert(dragConns, uis.InputEnded:Connect(function(endInp)
             if endInp == activeInput or (endInp.UserInputType == Enum.UserInputType.MouseButton1 and activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then

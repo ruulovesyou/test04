@@ -10,6 +10,17 @@ local style = require(utility.style)
 
 local favoritesView = {}
 
+function favoritesView.pruneFlag(win: any, flag: string)
+    local cache = win._favoriteCache
+    if not cache or not cache.items then return end
+    for entry, item in pairs(cache.items) do
+        if entry.flag == flag then
+            pcall(function() item:Destroy() end)
+            cache.items[entry] = nil
+        end
+    end
+end
+
 function favoritesView.render(win: any)
     local tb = win._themeBinder
     local pinnedList, keep = {}, {}

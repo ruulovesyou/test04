@@ -332,6 +332,7 @@ function dropdown.openSingleMenu(
                         Parent = optsHolder,
                     }) :: TextLabel
                     instance.padding(emptyLabel, 0, 8, 0, 8)
+                    tb:bind(emptyLabel, "TextColor3", "muted")
                 end
                 emptyLabel.Visible = true
             elseif emptyLabel then
@@ -678,7 +679,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
         local visibleRows = math.min(maxVisible, math.max(1, #self._options))
         local menuW = computeMenuWidth(window, trigger, resolved)
         local padVal = 6
-        local extraH = (if showSearch then 34 else 0) + (if showBulk then 26 else 0)
+        local extraH = (if showSearch then 34 else 0) + (if showBulk then 28 else 0)
         local popH = padVal * 2 + extraH + (visibleRows * rowH) + math.max(0, visibleRows - 1) * 2
         local menuRadius = if isLegacy then dropdown.LegacyMenuDefaults.multi.cornerRadius else (if resolved.menuRadius == "none" then 0 else 8)
         local menuGap = if isLegacy then dropdown.LegacyMenuDefaults.multi.gap else 4
@@ -1102,6 +1103,7 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                         Parent = optsHolder,
                     })
                     instance.padding(empty, 0, 8, 0, 8)
+                    tb:bind(empty, "TextColor3", "muted")
                 end
             end
             self._rerenderPriority = rerender

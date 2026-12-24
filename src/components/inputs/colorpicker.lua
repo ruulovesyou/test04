@@ -303,7 +303,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             descToken += 1
             runtime.cancelTweens(clipRef, { Size = true })
             runtime.cancelTweens(lblRef, { TextTransparency = true })
-            local availW = math.max(120, row.AbsoluteSize.X - 16)
+            local availW = math.max(120, (row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
             local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
             local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
             clipRef.Visible = true
@@ -387,7 +387,14 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         local panelW = if resolved.panelWidth == "wide" then 280 else 240
         local padVal = if resolved.panelPadding == "standard" then 14 else 10
         local showRecent = (resolved.recent ~= "none" and resolved.recent ~= false)
-        local panelH = 145 + 9 + (if opacityEnabled then 15 else 0) + 26 + 44 + (if showRecent then 30 else 0) + padVal * 2 + 28
+        local barHitH = if window._touch then 44 else 24
+        local sectionCount = 4 + (if opacityEnabled then 1 else 0) + (if showRecent then 1 else 0)
+        local panelH = 145 + barHitH
+            + (if opacityEnabled then barHitH else 0)
+            + 22 + 40
+            + (if showRecent then 22 else 0)
+            + (sectionCount - 1) * 6
+            + padVal * 2
         local dur = cs.resolveDuration(resolved)
         local easeStyleName, easeDirName = cs.resolveEasing(resolved)
         local originalColor = toColor3(registry:get(flag))
@@ -454,7 +461,6 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             instance.stroke(svKnob, Color3.fromRGB(255, 255, 255), 2, 0)
 
             -- 2. 9px Horizontal Hue Slider with generous hit container
-            local barHitH = if window._touch then 44 else 24
             local hueHit = instance.create("TextButton", {
                 Name = "HueHit",
                 Text = "",

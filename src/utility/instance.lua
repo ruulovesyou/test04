@@ -64,14 +64,79 @@ function instance.setBlocked(target: Instance?, blocked: boolean?)
 end
 
 -- Own external subscriptions with the UI that consumes them.
-function instance.own(owner: Instance, resource: any): any
-    local connection
-    local function cleanup()
-        if connection then connection:Disconnect(); connection = nil end
-        if typeof(resource) == "function" then resource() else resource:Disconnect() end
+-- Coalesces to a single Destroying connection per owner while preserving FIFO order and error isolation.
+local ownedBuckets: { [Instance]: { any } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function runOwnedCleanup(resource: any)
+    if typeof(resource) == "function" then
+        pcall(resource)
+    else
+        pcall(function() resource:Disconnect() end)
     end
-    connection = owner.Destroying:Connect(cleanup)
+end
+
+function instance.own(owner: Instance, resource: any): any
+    if not owner or resource == nil then return resource end
+    local bucket = ownedBuckets[owner]
+    if not bucket then
+        bucket = {}
+        ownedBuckets[owner] = bucket
+        owner.Destroying:Connect(function()
+            local list = ownedBuckets[owner]
+            ownedBuckets[owner] = nil
+            if not list then return end
+            for i = 1, #list do
+                runOwnedCleanup(list[i])
+            end
+        end)
+    end
+    table.insert(bucket, resource)
     return resource
+end
+
+function instance.isActuallyVisible(target: Instance): boolean
+    local current: Instance? = target
+    while current do
+        if current:IsA("GuiObject") then
+            if not current.Visible then return false end
+        elseif current:IsA("LayerCollector") then
+            if not current.Enabled then return false end
+        end
+        current = current.Parent
+    end
+    return target.Parent ~= nil
+end
+
+-- Attach temporary ancestor visibility/ancestry watchers strictly for the duration of an active gesture.
+function instance.watchGestureVisibility(target: GuiObject, onHide: () -> ()): () -> ()
+    local conns: { RBXScriptConnection } = {}
+    local active = true
+    local function disconnectAll()
+        if not active then return end
+        active = false
+        for _, c in ipairs(conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(conns)
+    end
+    local function check()
+        if not active then return end
+        if not instance.isActuallyVisible(target) then
+            disconnectAll()
+            pcall(onHide)
+        end
+    end
+    local current: Instance? = target
+    while current do
+        if current:IsA("GuiObject") then
+            table.insert(conns, current:GetPropertyChangedSignal("Visible"):Connect(check))
+        elseif current:IsA("LayerCollector") then
+            table.insert(conns, current:GetPropertyChangedSignal("Enabled"):Connect(check))
+        end
+        current = current.Parent
+    end
+    table.insert(conns, target.AncestryChanged:Connect(check))
+    return disconnectAll
 end
 
 function instance.watch(owner: Instance, signal: any, callback: (...any) -> ()): any

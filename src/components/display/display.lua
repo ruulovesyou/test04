@@ -177,7 +177,10 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         for _, conn in ipairs(visibilityConns) do conn:Disconnect() end
         table.clear(visibilityConns)
     end
+    local animRunning = false
+    local syncQueued = false
     local function stopIndeterminate()
+        animRunning = false
         runtime.cancelTweens(fill, { Position = true })
     end
     local function isEffectivelyVisible(): boolean
@@ -203,16 +206,31 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         return true
     end
     local function startIndeterminate()
-        stopIndeterminate()
-        if not self._indeterminate or not isEffectivelyVisible() or not runtime.allowDecorative() then return end
+        if not self._indeterminate or not isEffectivelyVisible() or not runtime.allowDecorative() then
+            stopIndeterminate()
+            return
+        end
         fill.Visible = true
         fill.Size = UDim2.fromScale(0.35, 1)
         if not window._animations then
+            if animRunning then stopIndeterminate() end
             fill.Position = UDim2.fromScale(0.325, 0)
             return
         end
+        if animRunning then return end
+        animRunning = true
         fill.Position = UDim2.fromScale(0, 0)
         runtime.tween(fill, runtime.makeTweenInfo(0.75, "Sine", "InOut", -1, true), { Position = UDim2.fromScale(0.65, 0) }, true)
+    end
+    local function scheduleSync()
+        if syncQueued then return end
+        syncQueued = true
+        task.defer(function()
+            syncQueued = false
+            if row.Parent and not window._destroyed then
+                startIndeterminate()
+            end
+        end)
     end
     local function watchProgress()
         clearVisibility()
@@ -223,17 +241,17 @@ function display.newProgress(parentGroup: any, props: { [string]: any }?)
         local ancestor: Instance? = row
         while ancestor do
             if ancestor:IsA("GuiObject") then
-                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(startIndeterminate))
-                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsolutePosition"):Connect(startIndeterminate))
-                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsoluteSize"):Connect(startIndeterminate))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("Visible"):Connect(scheduleSync))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsolutePosition"):Connect(scheduleSync))
+                table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("AbsoluteSize"):Connect(scheduleSync))
                 if ancestor:IsA("ScrollingFrame") then
-                    table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("CanvasPosition"):Connect(startIndeterminate))
+                    table.insert(visibilityConns, ancestor:GetPropertyChangedSignal("CanvasPosition"):Connect(scheduleSync))
                 end
             end
             ancestor = ancestor.Parent
         end
         table.insert(visibilityConns, row.AncestryChanged:Connect(watchProgress))
-        table.insert(visibilityConns, window._motionSignal:Connect(startIndeterminate))
+        table.insert(visibilityConns, window._motionSignal:Connect(scheduleSync))
         startIndeterminate()
     end
     instance.own(row, function()

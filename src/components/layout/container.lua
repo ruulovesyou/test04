@@ -78,6 +78,7 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
     if dir == Enum.FillDirection.Horizontal then
         local preferences = {}
         local function distribute()
+            if layout.Wraps then return end
             local rows, reserved, flexible = {}, 0, 0
             for _, child in ipairs(frame:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then
@@ -85,13 +86,14 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
                     if preferences[child] then reserved += preferences[child] else flexible += 1 end
                 end
             end
+            if flexible == 0 then return end
             local gaps = gap * (#rows - 1)
             for _, row in ipairs(rows) do
                 local width = preferences[row]
                 local scale = if width then 0 else 1 / flexible
-                local offset = width or -(reserved + gaps) / flexible
+                local offset = math.round(width or -(reserved + gaps) / flexible)
                 local size = row.Size
-                if size.X.Scale ~= scale or size.X.Offset ~= offset then
+                if math.abs(size.X.Scale - scale) > 1e-4 or size.X.Offset ~= offset then
                     row.Size = UDim2.new(scale, offset, size.Y.Scale, size.Y.Offset)
                 end
             end

@@ -31,13 +31,15 @@ function tagInput.new(group: any, p: any)
     local row = componentRow.create(win, group._container, p, { flag = flag, title = title, stacked = true })
     instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
     local box = instance.create("TextBox", {
-        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", TextSize = 12,
+        Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", Font = Enum.Font.Gotham, TextSize = 12,
         Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
         PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
     })
     instance.corner(box, 6)
+    instance.padding(box, 0, 6, 0, 6)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
+    tb:bind(box, "PlaceholderColor3", "muted")
     local self = { _row = row.row, _rowMeta = row, _flag = flag, _textBox = box, _window = win }
     function self:Get() return table.clone(reg:get(flag)) end
     function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
@@ -51,7 +53,7 @@ function tagInput.new(group: any, p: any)
         for i, value in ipairs(values) do
             if not rows[i] then
                 local item = instance.create("TextButton", {
-                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, TextSize = 12,
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, Font = Enum.Font.GothamMedium, TextSize = 12,
                     TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
                 })
                 rows[i] = item
@@ -71,8 +73,8 @@ function tagInput.new(group: any, p: any)
         for i = #values + 1, #rows do rows[i].Visible = false end
     end
     local feedback = instance.create("TextLabel", {
-        Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1,
-        Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=1, Parent=row.controlSlot,
+        Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1, Font=Enum.Font.Gotham,
+        Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=10000, Parent=row.controlSlot,
     })
     tb:bind(feedback,"TextColor3","muted")
     box:GetPropertyChangedSignal("Text"):Connect(function() feedback.Visible=false end)

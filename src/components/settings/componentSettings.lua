@@ -305,7 +305,8 @@ function componentSettings.open(
         local function syncMeasuredHeight()
             if window._popover._anchor ~= anchor or not scrollContent.Parent then return end
             local contentSize = scrollList.AbsoluteContentSize
-            local measured = if contentSize then contentSize.Y else 0
+            local scale = math.max(0.5, window._scale or 1)
+            local measured = if contentSize then math.ceil(contentSize.Y / scale) else 0
             local nextScrollH = math.min(maxHeight() - chromeH, if measured > 0 then math.max(36, measured) else estContentH)
             if scrollContent.Size.Y.Offset ~= nextScrollH then
                 scrollContent.Size = UDim2.new(1, 0, 0, nextScrollH)

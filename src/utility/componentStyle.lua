@@ -907,7 +907,29 @@ function componentStyle.createAnimatedDots(
         table.clear(visibilityConns)
     end
 
-    local tickDots
+    local step = 0
+    local function scheduleTick(myToken: number)
+        if not running or myToken ~= token or not holder.Parent then
+            return
+        end
+        if not runtime._motionEnabled(holder) or not isEffectivelyVisible() then
+            return
+        end
+        step = (step % 3) + 1
+        for i, d in ipairs(dots) do
+            d.BackgroundTransparency = if i == step then 0.05 else 0.65
+        end
+        task.delay(0.22, function()
+            scheduleTick(myToken)
+        end)
+    end
+
+    local function restartTick()
+        if not running or not holder.Parent then return end
+        token += 1
+        local myToken = token
+        scheduleTick(myToken)
+    end
 
     local function bindVisibilityConnections()
         clearVisibilityConnections()
@@ -915,11 +937,11 @@ function componentStyle.createAnimatedDots(
         while current do
             if current:IsA("GuiObject") then
                 table.insert(visibilityConns, current:GetPropertyChangedSignal("Visible"):Connect(function()
-                    if running and isEffectivelyVisible() then tickDots() end
+                    if running and isEffectivelyVisible() then restartTick() end
                 end))
             elseif current:IsA("ScreenGui") then
                 table.insert(visibilityConns, current:GetPropertyChangedSignal("Enabled"):Connect(function()
-                    if running and isEffectivelyVisible() then tickDots() end
+                    if running and isEffectivelyVisible() then restartTick() end
                 end))
             end
             current = current.Parent
@@ -941,35 +963,22 @@ function componentStyle.createAnimatedDots(
             return
         end
         running = true
-        token += 1
-        local myToken = token
+        step = 0
         holder.Visible = true
-        local step = 0
-        tickDots = function()
-            if not runtime._motionEnabled(holder) or not isEffectivelyVisible() then return end
-            if not running or token ~= myToken or not holder.Parent then
-                return
-            end
-            step = (step % 3) + 1
-            for i, d in ipairs(dots) do
-                d.BackgroundTransparency = if i == step then 0.05 else 0.65
-            end
-            task.delay(0.22, tickDots)
-        end
         bindVisibilityConnections()
-        tickDots()
+        restartTick()
     end
 
     instance.own(holder, runtime._observeMotion(function(on)
         if not running or not holder.Parent then return end
         token += 1
         for _, dot in ipairs(dots) do dot.BackgroundTransparency = 0.35 end
-        if on then running = false start() end
+        if on then restartTick() end
     end, holder))
     instance.own(holder, holder.AncestryChanged:Connect(function()
         if not running then return end
         bindVisibilityConnections()
-        if isEffectivelyVisible() then tickDots() end
+        if isEffectivelyVisible() then restartTick() end
     end))
     instance.own(holder, stop)
 

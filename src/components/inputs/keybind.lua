@@ -357,6 +357,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         end
     end
 
+    local captureVisCleanup: (() -> ())? = nil
     local function stopCapture()
         if not capturing and not captureConn then
             return
@@ -365,6 +366,10 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         pulseToken += 1
         window._capturingKey = false
         window._cancelKeyCapture = nil
+        if captureVisCleanup then
+            captureVisCleanup()
+            captureVisCleanup = nil
+        end
         if captureConn then
             captureConn:Disconnect()
             captureConn = nil
@@ -392,6 +397,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         window._cancelKeyCapture = stopCapture
         capturing = true
         window._capturingKey = true
+        captureVisCleanup = instance.watchGestureVisibility(row, stopCapture)
         keyDisplay.Text = "Press a key..."
         if not recordDots and resolved.recordIndicator == "dots" then
             recordDots = cs.createAnimatedDots(keyDisplay, tb, "text", 3)
@@ -548,7 +554,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             runtime.cancelTweens(clipRef, { Size = true })
             runtime.cancelTweens(lblRef, { TextTransparency = true })
             if show then
-                local availW = math.max(120, row.AbsoluteSize.X - 16)
+                local availW = math.max(120, (row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
                 local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(16, math.ceil(b.Y * 1.15) + 4)
                 clipRef.Visible = true

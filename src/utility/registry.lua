@@ -501,14 +501,16 @@ end
 function registry:_notify(changedSet: { [string]: boolean })
     self._notifying = true
     -- Notify computed values
-    for _, comp in ipairs(table.clone(self._computeds)) do
-        if not comp._destroyed then
-            local hit = false
-            for _, dep in ipairs(comp._deps) do
-                if changedSet[dep] then hit = true break end
-            end
-            if hit then
-                comp:_recompute()
+    if #self._computeds > 0 then
+        for _, comp in ipairs(table.clone(self._computeds)) do
+            if not comp._destroyed then
+                local hit = false
+                for _, dep in ipairs(comp._deps) do
+                    if changedSet[dep] then hit = true break end
+                end
+                if hit then
+                    comp:_recompute()
+                end
             end
         end
     end

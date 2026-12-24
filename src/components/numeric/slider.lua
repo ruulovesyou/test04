@@ -415,7 +415,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             runtime.cancelTweens(descClip, { Size = true })
             runtime.cancelTweens(descLabel, { TextTransparency = true })
             if reveal then
-                local availW = math.max(120, rowMeta.row.AbsoluteSize.X - 16)
+                local availW = math.max(120, (rowMeta.row.AbsoluteSize.X / math.max(0.5, window._scale or 1)) - 16)
                 local b = runtime.getTextSize(tostring(props.Description or props.description or ""), descLabel.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(14, math.ceil(b.Y * 1.15) + 4)
                 descClip.Visible = true
@@ -455,7 +455,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             valueInput.Text = formatted
             syncingInput = false
             local neededW = math.min(96, math.max(baseNumW, (#formatted * 7) + unitW + 14))
-            if neededW ~= currentNumW then
+            if not dragging and neededW ~= currentNumW then
                 currentNumW = neededW
                 numBox.Size = UDim2.fromOffset(currentNumW, 24)
                 track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
@@ -477,6 +477,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local gestureX, gestureWidth = 0, 1
+    local dragVisCleanup: (() -> ())? = nil
     local frame
     local function stopDrag()
         if not dragging then return end
@@ -484,10 +485,20 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         dragging = false
         activeInput = nil
         grabOffset = 0
+        if dragVisCleanup then dragVisCleanup(); dragVisCleanup = nil end
         for _, c in ipairs(dragConns) do
             pcall(function() c:Disconnect() end)
         end
         table.clear(dragConns)
+        if valueInput and numBox then
+            local formatted = formatNumber(tonumber(registry:get(flag)) or min, decimals)
+            local neededW = math.min(96, math.max(baseNumW, (#formatted * 7) + unitW + 14))
+            if neededW ~= currentNumW then
+                currentNumW = neededW
+                numBox.Size = UDim2.fromOffset(currentNumW, 24)
+                track.Size = UDim2.new(1, -(currentNumW + 8), 1, 0)
+            end
+        end
         paintPalette(true)
         updateHoverAccessories(true)
     end
@@ -508,6 +519,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             grabOffset = if math.abs(input.Position.X - handleCenterX) <= halfThumb then (input.Position.X - handleCenterX) else 0
             dragging = true
             activeInput = input
+            dragVisCleanup = instance.watchGestureVisibility(rowMeta.row, stopDrag)
             paintPalette(true)
             updateHoverAccessories(true)
             setFromX(input.Position.X)

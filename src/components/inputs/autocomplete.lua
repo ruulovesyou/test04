@@ -30,14 +30,17 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         Size = UDim2.new(1, 0, 0, 28),
         Text = tostring(reg:get(flag) or ""),
         PlaceholderText = tostring(p.Placeholder or "Type to search..."),
+        Font = Enum.Font.Gotham,
         TextSize = 12,
         ClearTextOnFocus = false, TextEditable = true, Active = true, Interactable = true,
         BorderSizePixel = 0,
         Parent = rowMeta.controlSlot,
     }) :: TextBox
     instance.corner(box, 6)
+    instance.padding(box, 0, 8, 0, 8)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
+    tb:bind(box, "PlaceholderColor3", "muted")
 
     local gen = 0
     local function querySuggestions(q: string): { string }
@@ -102,7 +105,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             matches[i] = item
             if rows[i] then continue end
             local btn = instance.create("TextButton", {
-                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), TextSize = 12,
+                Name = "Match" .. i, Size = UDim2.new(1, 0, 0, 24), Font = Enum.Font.Gotham, TextSize = 12,
                 AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i, Parent = results,
             })
             rows[i] = btn
@@ -122,7 +125,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         end
         selected = 1
         results.Visible = #matches > 0
-        results.Size = UDim2.new(1, 0, 0, #matches * 26)
+        results.Size = UDim2.new(1, 0, 0, math.max(0, #matches * 26 - 2))
         paint()
     end
     local function refresh()

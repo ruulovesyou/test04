@@ -375,17 +375,20 @@ function componentRow.create(
     local savedInlineAuto: Enum.AutomaticSize? = nil
     local lastAvailW = -1
     local lastRightW = -1
+    local inRecalc = false
 
     local function recalcLayout()
-        if not row.Parent then return end
+        if inRecalc or not row.Parent then return end
         local scale = math.max(0.5, window._scale or 1)
-        local availW = if topRow.AbsoluteSize.X > 0 then (topRow.AbsoluteSize.X / scale) else 320
-        local rightW = if rightCluster.AbsoluteSize.X > 0 then (rightCluster.AbsoluteSize.X / scale) else 0
+        local availW = if topRow.AbsoluteSize.X > 0 then math.round(topRow.AbsoluteSize.X / scale) else 320
+        local rightW = if rightCluster.AbsoluteSize.X > 0 then math.round(rightCluster.AbsoluteSize.X / scale) else 0
         if availW == lastAvailW and rightW == lastRightW then
             return
         end
+        inRecalc = true
         lastAvailW = availW
         lastRightW = rightW
+        local stackChanged = false
 
         if not forceStacked then
             local accessoryW = (extraHeaderOrder - 1) * 20
@@ -395,6 +398,7 @@ function componentRow.create(
             local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
             local shouldStack = not disableStack and (availW < style.Layout.ResponsiveBreakpoint or remaining < style.Layout.FieldMinWidth)
             if shouldStack ~= currentlyStacked then
+                stackChanged = true
                 currentlyStacked = shouldStack
                 if shouldStack then
                     if not adaptiveField then
@@ -428,7 +432,7 @@ function componentRow.create(
             end
         end
 
-        local effRightW = rightW
+        local effRightW = if stackChanged then 0 else rightW
         if effRightW == 0 then
             if hasSettings then
                 effRightW += style.Layout.AccessoryHit + (if not currentlyStacked then style.Layout.AccessoryToControlGap else 0)
@@ -442,6 +446,7 @@ function componentRow.create(
         local nameW = math.max(0, math.floor(availW - activeFavW - effRightW - gapW))
         nameContainer.Position = UDim2.fromOffset(activeFavW, 0)
         nameContainer.Size = UDim2.new(0, nameW, 1, 0)
+        inRecalc = false
     end
 
     local function syncFavVisibility(animated: boolean)
@@ -577,10 +582,17 @@ function componentRow.create(
         statusActive = (state == true)
         if statusDot then
             statusDot.BackgroundColor3 = tb:get("statusActive")
-            local leftOff = if statusActive then 12 else 0
+            local dotLead = if statusActive then 12 else 0
+            local iconLead = if rowIcon then 18 else 0
+            local totalLead = dotLead + iconLead
+            if rowIcon then
+                runtime.tween(rowIcon, tweenInfo, {
+                    Position = UDim2.new(0, dotLead, 0.5, 0),
+                }, window._animations)
+            end
             runtime.tween(nameLabel, tweenInfo, {
-                Position = UDim2.fromOffset(leftOff, 0),
-                Size = UDim2.new(1, -leftOff, 1, 0),
+                Position = UDim2.fromOffset(totalLead, 0),
+                Size = UDim2.new(1, -totalLead, 1, 0),
             }, window._animations)
             runtime.tween(statusDot, tweenInfo, {
                 BackgroundTransparency = if statusActive then 0 else 1,

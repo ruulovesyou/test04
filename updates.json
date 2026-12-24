@@ -7,6 +7,18 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "Performance",
+          "Title": "Fix high-refresh adaptive motion and progress restarts",
+          "Description": "180-479 FPS no longer falsely triggers degraded mode; indeterminate progress coalesces ancestor geometry updates without resetting its running phase; loading dots run one cancellable timer chain; notification spinners follow live adaptive state."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Stabilize component layout, scaling, and lifetime cleanup",
+          "Description": "Coalesced instance.own cleanup per instance, fixed Favorites unpin mirror disposal, snapshot keybind dispatch, deferred button loading dots for fast clicks, normalized ColorPicker/ComponentSettings/description scaling, fixed RowIcon/StatusDot overlap, Dropdown bulk height, Console ring theme refresh, and TagInput/Autocomplete/Selection typography."
+        },
+        {
           "Type": "Improved",
           "Scope": "Performance",
           "Title": "Pause inactive decorative UI work",

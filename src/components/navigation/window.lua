@@ -611,9 +611,10 @@ function window.new(framework: any, props: { [string]: any }?)
         LayoutOrder = 1,
         Parent = nameRow,
     }) :: TextLabel
-    local nameCap = Instance.new("UISizeConstraint")
-    nameCap.MaxSize = Vector2.new(112, 18)
-    nameCap.Parent = nameLine
+    instance.create("UISizeConstraint", {
+        MaxSize = Vector2.new(112, 18),
+        Parent = nameLine,
+    })
     tb:bind(nameLine, "TextColor3", "text")
 
     local privacyBtn = instance.create("TextButton", {
@@ -828,7 +829,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 Color3 = tb:get("muted"), Thickness = curveStroke, Visible = true,
                 Closed = false, ZIndex = 102, Parent = group,
             })
-            instance.create("TextLabel", {
+            local glyph = instance.create("TextLabel", {
                 Name = "ResizeCurveGlyph",
                 Text = "◜",
                 Font = Enum.Font.GothamBold,
@@ -842,6 +843,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 ZIndex = 103,
                 Parent = group,
             })
+            tb:bind(glyph, "TextColor3", "muted")
             local function cap()
                 local dot = instance.create("Frame", {
                     AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(curveStroke / 28, curveStroke / 28),
@@ -1424,7 +1426,7 @@ function window.new(framework: any, props: { [string]: any }?)
             if self._keyboardNavigation and input.KeyCode ~= Enum.KeyCode.Escape and self._mainFrame.Visible and self._focusNavigator:HandleInput(input) then return end
             local keyName = resolveInputToken(input)
             if keyName and not gp and not self._capturingKey and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
+                for _, kb in ipairs(table.clone(self._keybinds)) do
                     if not kb.removed and kb.onInputBegan then
                         kb.onInputBegan(keyName, input)
                     end
@@ -1434,7 +1436,7 @@ function window.new(framework: any, props: { [string]: any }?)
         self:_trackConnection(runtime.UserInputService.InputEnded:Connect(function(input)
             local keyName = resolveInputToken(input)
             if keyName and self._keybinds then
-                for _, kb in ipairs(self._keybinds) do
+                for _, kb in ipairs(table.clone(self._keybinds)) do
                     if not kb.removed and kb.onInputEnded then
                         kb.onInputEnded(keyName, input)
                     end
@@ -1793,6 +1795,10 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                 if not instance.isInteractive(row) or not self._popover:CanInteract(row) then return end
                 if self._pins[flag] then
                     self._pins[flag] = nil
+                    if self._favoriteCache and self._favoriteCache.items and self._favoriteCache.items[entry] then
+                        pcall(function() self._favoriteCache.items[entry]:Destroy() end)
+                        self._favoriteCache.items[entry] = nil
+                    end
                 else
                     self._pins[flag] = true
                 end
@@ -2275,8 +2281,13 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
 
     local function updateCatVisual(animated: boolean)
         local open = catObj._open and not self._collapsed
-        local subCount = #catObj._tabs
-        local targetH = if open then (34 + 8 + (subCount * 34)) else 34
+        local visibleCount = 0
+        for _, sub in ipairs(catObj._tabs) do
+            if not sub._btn or sub._btn.Visible then
+                visibleCount += 1
+            end
+        end
+        local targetH = if open then (34 + (if visibleCount > 0 then 6 + (visibleCount * 34) else 0)) else 34
         local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
