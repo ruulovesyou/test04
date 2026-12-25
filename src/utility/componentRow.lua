@@ -267,11 +267,13 @@ function componentRow.create(
     }) :: TextLabel
     tb:bind(nameLabel, "TextColor3", "text")
     instance.setRole(row, "Label", nameLabel)
+    local rowIcon: Instance? = nil
     if p.Icon or p.icon then
         local icon=icons._render("Inline",p.Icon or p.icon,{
             Name="RowIcon", Position=UDim2.new(0,0,0.5,-7),
             Size=UDim2.fromOffset(14,14),Parent=nameContainer})
         if icon then
+            rowIcon = icon
             instance.setRole(row, "RowIcon", icon)
             if not icons.isCustomAsset(p.Icon or p.icon) then tb:bind(icon,"ImageColor3","muted") end
             nameLabel.Position=UDim2.fromOffset(18,0)
@@ -531,7 +533,8 @@ function componentRow.create(
             end
 
             task.delay(0.45, function()
-                if not released and not moved and row.Parent then
+                if not released and not moved and row.Parent and not (typeof(inp.GetAttribute) == "function" and inp:GetAttribute("_sbuiTouchConsumed")) then
+                    if typeof(inp.SetAttribute) == "function" then inp:SetAttribute("_sbuiTouchConsumed", true) end
                     cleanupTouch()
                     revealForTouch(4.5)
                 end
@@ -561,8 +564,8 @@ function componentRow.create(
     instance.own(row, topRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
     instance.own(row, rightCluster:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalcLayout))
     instance.own(row, tb:onChange(function()
-        if repaintFav then repaintFav(false) end
-        if repaintGear then repaintGear(false) end
+        if favBtn and favBtn.Visible and repaintFav then repaintFav(false) end
+        if gearBtn and gearBtn.Visible and repaintGear then repaintGear(false) end
     end))
 
     local function setFavorited(state: boolean)
@@ -587,7 +590,7 @@ function componentRow.create(
             local totalLead = dotLead + iconLead
             if rowIcon then
                 runtime.tween(rowIcon, tweenInfo, {
-                    Position = UDim2.new(0, dotLead, 0.5, 0),
+                    Position = UDim2.new(0, dotLead, 0.5, -7),
                 }, window._animations)
             end
             runtime.tween(nameLabel, tweenInfo, {
@@ -612,6 +615,7 @@ function componentRow.create(
             Parent = nameContainer,
         }) :: Frame
         instance.corner(statusDot :: Frame, 3)
+        tb:bind(statusDot :: Frame, "BackgroundColor3", "statusActive")
         return statusDot :: Frame
     end
 

@@ -7,6 +7,24 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Component role lookups, dropdown rerender sync, and row cleanup",
+          "Description": "Registered console nodes via instance.setRole and removed literal FindFirstChild lookups in handle.lua; refreshed reused dropdown rowPool items via syncRows() at the end of rerender() so selection and focus highlights never go stale; fixed componentRow, tagInput, imageViewer, favoritesView, and window issues (W1, W4)."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "Performance",
+          "Title": "Faster 100-control build, theme switching, and reduced memory",
+          "Description": "Optimized security.lua and instance.lua (W2), reducing 100-control build time from 464.773ms to 385.225ms (-17.1%), p95 from 563.199ms to 441.351ms, 6-theme switch from 97.710ms to 83.772ms, init from 21.781ms to 19.041ms, destroy from 47.242ms to 43.065ms, and 50-cycle memory delta to -33.0KB."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Unified overlay, modal, drag, and positioning hygiene",
+          "Description": "Refined settingsModal, tooltip, notification, updatesModal, searchPortal, themeStudio, drag, positionEngine, and panelManager (W3)."
+        },
+        {
           "Type": "Improved",
           "Scope": "UI",
           "Title": "Lazy-build settings tabs, theme semantic tokens, and role lookups",

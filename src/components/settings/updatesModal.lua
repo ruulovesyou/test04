@@ -166,10 +166,10 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         if closeIcon then tb:bind(closeIcon, "ImageColor3", "muted") end
         close.MouseButton1Click:Connect(function() popMgr:Close() end)
         close.MouseEnter:Connect(function()
-            if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("text") }, true) end
+            if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("text") }, win._animations) end
         end)
         close.MouseLeave:Connect(function()
-            if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("muted") }, true) end
+            if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("muted") }, win._animations) end
         end)
         local dateIcon = icons.create("calendar", { Name = "ReleaseDateIcon", Position = UDim2.fromOffset(0, 48), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = header })
         if dateIcon then tb:bind(dateIcon, "ImageColor3", "muted") end

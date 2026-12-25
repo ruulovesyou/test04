@@ -822,6 +822,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
             })
             optsHolder.ClipsDescendants = true
             local optsLayout = instance.list(optsHolder, { Padding = UDim.new(0, 2) })
+            local rowPool: { [string]: any } = {}
+            local emptyNotice: TextLabel? = nil
 
             local function toggleOption(opt: string)
                 if self.Locked or not instance.isInteractive(body) or not window._popover:CanInteract(body) then return end
@@ -835,11 +837,8 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
 
             rerender = function()
                 if dragCleanup then dragCleanup(); dragCleanup = nil end
-                    table.clear(rowItems)
+                table.clear(rowItems)
                 focusIdx = 0
-                for _, ch in ipairs(optsHolder:GetChildren()) do
-                    if ch:IsA("GuiObject") then ch:Destroy() end
-                end
                 local q = if filterBox then filterBox.Text:lower() else ""
                 local current = registry:get(flag)
 
@@ -847,12 +846,31 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 local priority = normalizePriority(current, self._options)
                 local rankByOption = ranks(priority)
                 if self._isPriority then
+                    for _, ch in ipairs(optsHolder:GetChildren()) do
+                        if ch:IsA("GuiObject") then ch:Destroy() end
+                    end
+                    table.clear(rowPool)
+                    emptyNotice = nil
                     for _, opt in ipairs(priority) do table.insert(orderedOptions, opt) end
                     for _, opt in ipairs(self._options) do if not rankByOption[opt] then table.insert(orderedOptions, opt) end end
-                else orderedOptions = self._options end
+                else
+                    orderedOptions = self._options
+                    for _, pooled in pairs(rowPool) do
+                        pooled.btn.Visible = false
+                    end
+                end
                 for idx, opt in ipairs(orderedOptions) do
                     if q == "" or opt:lower():find(q, 1, true) then
                         local selected = rankByOption[opt] ~= nil
+                        if not self._isPriority and rowPool[opt] and rowPool[opt].btn.Parent then
+                            local pooled = rowPool[opt]
+                            pooled.btn.Visible = true
+                            pooled.btn.LayoutOrder = idx
+                            table.insert(rowItems, pooled)
+                            local myVIdx = #rowItems
+                            pooled.vIdx = myVIdx
+                            continue
+                        end
                         local optBtn = instance.create("TextButton", {
                             Name = "Opt_" .. tostring(idx),
                             Text = "",
@@ -890,15 +908,16 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                             Parent = optBtn,
                         }) :: TextLabel
 
-                        table.insert(rowItems, { opt = opt, btn = optBtn, label = oLbl, ringStroke = ringStroke, dot = dot })
-                        local myVIdx = #rowItems
+                        local entry = { opt = opt, btn = optBtn, label = oLbl, ringStroke = ringStroke, dot = dot, vIdx = #rowItems + 1 }
+                        table.insert(rowItems, entry)
+                        if not self._isPriority then rowPool[opt] = entry end
 
                         optBtn.MouseEnter:Connect(function()
-                            focusIdx = myVIdx
+                            focusIdx = entry.vIdx
                             syncRows()
                         end)
                         optBtn.MouseLeave:Connect(function()
-                            if focusIdx == myVIdx then
+                            if focusIdx == entry.vIdx then
                                 focusIdx = 0
                                 syncRows()
                             end
@@ -1090,21 +1109,27 @@ function dropdown.new(parentGroup: any, props: { [string]: any }?)
                 end
 
                 if #rowItems == 0 then
-                    local empty = instance.create("TextLabel", {
-                        Name = "EmptyState",
-                        Text = "No matching options",
-                        Font = Enum.Font.Gotham,
-                        TextSize = 11,
-                        TextColor3 = tb:get("muted"),
-                        TextXAlignment = Enum.TextXAlignment.Left,
-                        BackgroundTransparency = 1,
-                        Size = UDim2.new(1, 0, 0, rowH),
-                        ZIndex = baseZ + 1,
-                        Parent = optsHolder,
-                    })
-                    instance.padding(empty, 0, 8, 0, 8)
-                    tb:bind(empty, "TextColor3", "muted")
+                    if not emptyNotice or not emptyNotice.Parent then
+                        emptyNotice = instance.create("TextLabel", {
+                            Name = "EmptyState",
+                            Text = "No matching options",
+                            Font = Enum.Font.Gotham,
+                            TextSize = 11,
+                            TextColor3 = tb:get("muted"),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            BackgroundTransparency = 1,
+                            Size = UDim2.new(1, 0, 0, rowH),
+                            ZIndex = baseZ + 1,
+                            Parent = optsHolder,
+                        }) :: TextLabel
+                        instance.padding(emptyNotice, 0, 8, 0, 8)
+                        tb:bind(emptyNotice, "TextColor3", "muted")
+                    end
+                    emptyNotice.Visible = true
+                elseif emptyNotice then
+                    emptyNotice.Visible = false
                 end
+                if not self._isPriority then syncRows() end
             end
             self._rerenderPriority = rerender
 

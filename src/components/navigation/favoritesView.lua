@@ -191,6 +191,7 @@ function favoritesView.render(win: any)
                         rMeta.setFavorited(true)
                     end
                     rMeta.favBtn.MouseButton1Click:Connect(function()
+                        if win._popover and not win._popover:CanInteract(rMeta.favBtn) then return end
                         win._pins[entry.flag] = nil
                         if entry._syncStar then entry._syncStar() end
                         if win._configManager then win._configManager:MarkDirty() end
@@ -205,6 +206,7 @@ function favoritesView.render(win: any)
         if not renderedLive then
             local jumpRow = instance.create("TextButton", {
                 Text = "",
+                AutoButtonColor = false,
                 BackgroundColor3 = tb:get("row"),
                 Size = UDim2.new(1, 0, 0, 38),
                 Parent = card,
@@ -241,6 +243,7 @@ function favoritesView.render(win: any)
             tb:bind(tabLbl, "TextColor3", "muted")
 
             jumpRow.MouseButton1Click:Connect(function()
+                if win._popover and not win._popover:CanInteract(jumpRow) then return end
                 win:_revealEntry(entry)
             end)
         end

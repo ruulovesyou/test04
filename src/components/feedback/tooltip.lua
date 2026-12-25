@@ -17,7 +17,7 @@ tooltip.__index = tooltip
 local function resolveLightTooltipColors(tb: any): (Color3, Color3)
     local isLight = cs.isLightTheme(tb)
     if isLight then
-        return Color3.fromRGB(236, 236, 236), Color3.fromRGB(24, 24, 24)
+        return Color3.fromRGB(28, 28, 32), Color3.fromRGB(245, 245, 247)
     end
     local accent = tb:get("accent")
     local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
@@ -238,9 +238,12 @@ function tooltip:Show(target: GuiObject, text: string, opts: { shortcut: string?
     local myToken = self._token
     local dur = runtime.Presets.Tooltip.Time
     local easeName, easeDir = cs.resolveEasing(resolved)
-    local rest = self._frame.Position
-    self._frame.Position = rest + UDim2.fromOffset(0, 4)
-    runtime.tween(self._frame, runtime.Presets.Tooltip, {Position = rest}, self._window._animations)
+    runtime.cancelTweens(self._frame, { Position = true })
+    if self._window._animations ~= false then
+        local rest = self._frame.Position
+        self._frame.Position = rest + UDim2.fromOffset(0, 4)
+        runtime.tween(self._frame, runtime.Presets.Tooltip, {Position = rest}, true)
+    end
     motionEngine.openScaleFade(
         self._frame,
         self._scale,
@@ -355,6 +358,7 @@ function tooltip:Attach(target: GuiObject, text: string?, opts: { trigger: strin
                 self:Hide(false)
             end
         elseif inp.UserInputType == Enum.UserInputType.Touch and self._style.touch == "longpress" then
+            if typeof(inp.GetAttribute) == "function" and inp:GetAttribute("_sbuiTouchConsumed") then return end
             touchInput = inp
             scheduleShow(0.50, inp)
             local start = inp.Position

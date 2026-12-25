@@ -204,17 +204,14 @@ function instance.create(className: string, props: { [string]: any }?, children:
         pcall(function() inst.Interactable = true end)
     end
     local deferredParent: Instance? = nil
-    local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent) else nil
-    -- sanitizeCreateProps already replaces an explicitly supplied Name.
-    if not effectiveProps or effectiveProps.Name == nil then
-        inst.Name = security.randomName(12)
-    end
+    local effectiveProps = if props then security.sanitizeCreateProps(className, props, props.Parent, true) else nil
+    inst.Name = security.randomName(12)
 
     if effectiveProps then
         for k, v in pairs(effectiveProps) do
             if k == "Parent" then
                 deferredParent = v
-            else
+            elseif k ~= "Name" then
                 (inst :: any)[k] = v
             end
         end
@@ -401,12 +398,14 @@ function instance.attachRowHover(
         local targetColor = if active then themeBinder:get("selected") else themeBinder:get("hover")
         local targetTrans = if active then 0.15 elseif hovered then 0.3 else 1
 
-        if runtimeMod then
+        local shouldAnimate = animated and (not animatedFn or animatedFn())
+        if runtimeMod and shouldAnimate then
             runtimeMod.tween(row, getRowHoverTween(), {
                 BackgroundColor3 = targetColor,
                 BackgroundTransparency = targetTrans,
-            }, animated and (not animatedFn or animatedFn()))
+            }, true)
         else
+            if runtimeMod then runtimeMod.cancelTweens(row, { BackgroundColor3 = true, BackgroundTransparency = true }) end
             row.BackgroundColor3 = targetColor
             row.BackgroundTransparency = targetTrans
         end
@@ -463,21 +462,26 @@ function instance.pressFeedback(btn: GuiObject, runtimeMod: any?, animatedFn: ((
             }, true)
         end
     end)
+    local function releasePress()
+        if not pressActive[btn] then return end
+        local restore = pressRestingColors[btn]
+        pressActive[btn] = nil
+        pressRestingColors[btn] = nil
+        if not restore then return end
+        if animatedFn and not animatedFn() then
+            btn.BackgroundColor3 = restore
+            return
+        end
+        runtimeMod.tween(btn, getPressUpTween(), {
+            BackgroundColor3 = restore,
+        }, true)
+    end
     btn.InputEnded:Connect(function(input)
         if pressActive[btn] and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            local restore = pressRestingColors[btn]
-            pressActive[btn] = nil
-            pressRestingColors[btn] = nil
-            if not restore then return end
-            if animatedFn and not animatedFn() then
-                btn.BackgroundColor3 = restore
-                return
-            end
-            runtimeMod.tween(btn, getPressUpTween(), {
-                BackgroundColor3 = restore,
-            }, true)
+            releasePress()
         end
     end)
+    btn.MouseLeave:Connect(releasePress)
 end
 
 local activations = setmetatable({}, {__mode="k"})

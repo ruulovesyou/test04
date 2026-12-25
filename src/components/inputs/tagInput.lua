@@ -53,7 +53,7 @@ function tagInput.new(group: any, p: any)
         for i, value in ipairs(values) do
             if not rows[i] then
                 local item = instance.create("TextButton", {
-                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, Font = Enum.Font.GothamMedium, TextSize = 12,
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 12,
                     TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
                 })
                 rows[i] = item
@@ -61,7 +61,7 @@ function tagInput.new(group: any, p: any)
                 tb:bind(item, "BackgroundColor3", "hover")
                 tb:bind(item, "TextColor3", "text")
                 item.MouseButton1Click:Connect(function()
-                    if instance.isInteractive(item) then self:RemoveTag(self:Get()[i]) end
+                    if instance.isInteractive(item) and (not win._popover or win._popover:CanInteract(item)) then self:RemoveTag(self:Get()[i]) end
                 end)
             end
             if rows[i].Visible and rows[i].Text == "×  " .. value then continue end
@@ -76,10 +76,10 @@ function tagInput.new(group: any, p: any)
         Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1, Font=Enum.Font.Gotham,
         Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=10000, Parent=row.controlSlot,
     })
-    tb:bind(feedback,"TextColor3","muted")
+    tb:bind(feedback,"TextColor3","statusError")
     box:GetPropertyChangedSignal("Text"):Connect(function() feedback.Visible=false end)
     box.FocusLost:Connect(function(enter)
-        if enter and instance.isInteractive(box) then
+        if enter and instance.isInteractive(box) and (not win._popover or win._popover:CanInteract(box)) then
             local values = self:Get()
             local tag = box.Text:match("^%s*(.-)%s*$")
             local reason = if tag=="" then "Enter a tag" elseif table.find(values,tag) then "Tag already added"

@@ -176,6 +176,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             }) :: TextButton
             instance.corner(tBtn, 6)
             tabBtns[idx] = tBtn
+            instance.own(tBtn, tb:onChange(function()
+                local sel = (popMgr._settingsTab == name)
+                tBtn.BackgroundColor3 = if sel then tb:get("selected") else tb:get("hover")
+                tBtn.TextColor3 = if sel then tb:get("text") else tb:get("muted")
+            end))
             tBtn.MouseButton1Click:Connect(function()
                 switchSettingsTab(name, true)
             end)
@@ -194,6 +199,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 item.row.BackgroundTransparency = if isSel then 0.25 else 1
             end
         end
+        instance.own(themesPage, tb:onChange(updateThemeSelectionVisual))
 
         for idx, tName in ipairs(themes.list()) do
             local pal = themes.get(tName)

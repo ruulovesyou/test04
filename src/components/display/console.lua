@@ -81,6 +81,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             Parent = hdr,
         })
         tb:bind(titleLbl, "TextColor3", "text")
+        instance.setRole(row, "Label", titleLbl)
 
         local copyBtn = instance.create("TextButton", {
             Name = "CopyBtn",
@@ -177,6 +178,7 @@ function console.new(parentGroup: any, props: { [string]: any }?)
             Parent = row,
         })
         tb:bind(descLbl, "TextColor3", "muted")
+        instance.setRole(row, "DescriptionText", descLbl)
     end
 
     local lines: { { raw: string, level: string, formatted: string? } } = {}
@@ -198,9 +200,10 @@ function console.new(parentGroup: any, props: { [string]: any }?)
     }, console)
 
     local function colorHexForLevel(level: string): string
-        local col = if level == "error" or level == "warn"
-            then tb:get("text")
-            elseif level == "success" then tb:get("accent")
+        local col = if level == "error"
+            then (tb:get("statusError") or tb:get("text"))
+            elseif level == "warn" then (tb:get("statusWarning") or tb:get("text"))
+            elseif level == "success" then (tb:get("statusSuccess") or tb:get("accent"))
             else tb:get("muted")
         return string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
     end

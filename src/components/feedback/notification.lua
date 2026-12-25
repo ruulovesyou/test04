@@ -77,8 +77,8 @@ function notification:ReflowViewport()
 	self:_reflow(false)
 end
 
-function notification:_animationsEnabled(props: any): boolean
-	if props.Animation == false or props.Animated == false then return false end
+function notification:_animationsEnabled(props: any?): boolean
+	if props and (props.Animation == false or props.Animated == false) then return false end
 	return if self._animatedFn then self._animatedFn() else true
 end
 
@@ -98,7 +98,7 @@ function notification:_reflow(animate: boolean?)
 		local record = self._records[index]
 		if not record.closed and record.slot.Parent then
 			local target = UDim2.fromOffset(0, total - bottom - record.height)
-			if animate then
+			if animate and self:_animationsEnabled() then
 				runtime.tween(record.slot, runtime.makeTweenInfo(0.18, "Quad", "Out"), { Position = target }, true)
 			else
 				runtime.cancelTweens(record.slot)
@@ -236,15 +236,15 @@ function notification:_makeToast(props: any)
 			local hovering = false
 			button.MouseEnter:Connect(function()
 				hovering = true
-				runtime.tween(visual, runtime.makeTweenInfo(0.12, "Quad", "Out"), { BackgroundColor3 = self._themeBinder:get("notificationActionHover") }, true)
+				runtime.tween(visual, runtime.makeTweenInfo(0.12, "Quad", "Out"), { BackgroundColor3 = self._themeBinder:get("notificationActionHover") }, self:_animationsEnabled(props))
 			end)
 			button.MouseLeave:Connect(function()
 				hovering = false
-				runtime.tween(visual, runtime.makeTweenInfo(0.12, "Quad", "Out"), { BackgroundColor3 = self._themeBinder:get(baseToken) }, true)
-				runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, true)
+				runtime.tween(visual, runtime.makeTweenInfo(0.12, "Quad", "Out"), { BackgroundColor3 = self._themeBinder:get(baseToken) }, self:_animationsEnabled(props))
+				runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, self:_animationsEnabled(props))
 			end)
-			button.MouseButton1Down:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 0.95 }, true) end)
-			button.MouseButton1Up:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, true) end)
+			button.MouseButton1Down:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 0.95 }, self:_animationsEnabled(props)) end)
+			button.MouseButton1Up:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, self:_animationsEnabled(props)) end)
 			table.insert(buttons, { button = button, action = action })
 		end
 	end

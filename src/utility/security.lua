@@ -1165,7 +1165,7 @@ end
 
 -- Layer 1: Pre-assignment interception inside instance.create (zero transient ContentProvider fetch)
 -- Randomizes all Instance.Name values and enforces ZeroAsset even before root registration.
-function security.sanitizeCreateProps(className: string, props: { [string]: any }?, parentInst: Instance?): { [string]: any }?
+function security.sanitizeCreateProps(className: string, props: { [string]: any }?, parentInst: Instance?, skipName: boolean?): { [string]: any }?
     if not props then
         return props
     end
@@ -1173,7 +1173,7 @@ function security.sanitizeCreateProps(className: string, props: { [string]: any 
     local isZero = if ctx then ctx.zeroAsset else security.isZeroAsset(nil, parentInst)
     local sanitized: { [string]: any }? = nil
 
-    if props.Name ~= nil then
+    if not skipName and props.Name ~= nil then
         sanitized = table.clone(props);
         (sanitized :: any).Name = security.randomName(12)
     end

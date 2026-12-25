@@ -128,10 +128,10 @@ function drag.makeDraggable(
                             end
                             return
                         end
-                        local alpha = math.clamp(1 - math.exp(-38 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        local alpha = if opts.animations == false then 1 else math.clamp(1 - math.exp(-38 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curX += dx * alpha
                         curY += dy * alpha
-                        target.Position = UDim2.fromOffset(curX, curY)
+                        target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
                         if opts.onMove then opts.onMove() end
                     end))
                 end

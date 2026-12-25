@@ -73,9 +73,10 @@ function panelManager:_setDropPreview(panel: any, visible: boolean)
     if visible and not panel._dropTweened then
         panel._dropTweened = true
         zone.BackgroundTransparency = 1
+        local animate = not (self._window and self._window._animations == false)
         runtime.tween(zone, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             BackgroundTransparency = 0.78,
-        }, true)
+        }, animate)
     elseif not visible then
         panel._dropTweened = false
     end

@@ -14,7 +14,7 @@ local function getViewportSize(): Vector2
         local cam = ws and ws.CurrentCamera
         return if cam then cam.ViewportSize else nil
     end)
-    if ok and viewport then
+    if ok and viewport and viewport.X > 1 and viewport.Y > 1 then
         return viewport
     end
     return Vector2.new(1920, 1080)

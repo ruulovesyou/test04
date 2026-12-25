@@ -244,9 +244,11 @@ function searchPortal.attach(win: any, initScope: any)
         win:_revealEntry(entry)
         if entry.row and entry.row.Parent then
             local hl = instance.stroke(entry.row, tb:get("accent"), 1.5, 0)
-            runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Transparency = 1,
-            }, win._animations)
+            if win._animations ~= false then
+                runtime.tween(hl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Transparency = 1,
+                }, true)
+            end
             initScope:delay(1.25, function()
                 if hl and hl.Parent then hl:Destroy() end
             end)

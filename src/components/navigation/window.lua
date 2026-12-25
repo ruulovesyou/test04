@@ -1851,7 +1851,8 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
                     local tok = touchPressToken
                     touchStart = input.Position
                     task.delay(0.5, function()
-                        if touchPressToken == tok and touchStart and row.Parent and not self._destroyed then
+                        if touchPressToken == tok and touchStart and row.Parent and not self._destroyed and not (typeof(input.GetAttribute) == "function" and input:GetAttribute("_sbuiTouchConsumed")) then
+                            if typeof(input.SetAttribute) == "function" then input:SetAttribute("_sbuiTouchConsumed", true) end
                             touchStart = nil
                             openRowContextMenu()
                         end

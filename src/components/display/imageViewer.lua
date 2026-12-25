@@ -99,14 +99,14 @@ function imageViewer.new(parentGroup: any, props: { [string]: any }?)
     function self:SetVisible(vis: boolean) rowMeta.row.Visible = vis == true end
     function self:Destroy() pcall(function() rowMeta.row:Destroy() end) end
     zoomButton = instance.create("TextButton", {
-        Name = "Zoom", Text = if zoom >= maxZoom then "−" else "+", TextSize = 16, BorderSizePixel = 0,
+        Name = "Zoom", Text = if zoom >= maxZoom then "−" else "+", AutoButtonColor = false, TextSize = 16, BorderSizePixel = 0,
             Position = UDim2.new(1, -30, 0, 4), Size = UDim2.fromOffset(26, 26), Parent = card,
         })
         instance.corner(zoomButton, 6)
         tb:bind(zoomButton, "BackgroundColor3", "panel")
         tb:bind(zoomButton, "TextColor3", "text")
         zoomButton.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(rowMeta.row) then return end
+            if not instance.isInteractive(rowMeta.row) or (win._popover and not win._popover:CanInteract(rowMeta.row)) then return end
             self:SetZoom(if zoom >= maxZoom then minZoom else zoom + 1)
         end)
     local loadRevision, loadConn, cancelTimeout = 0, nil, nil

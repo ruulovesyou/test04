@@ -69,14 +69,14 @@ local function presentation(item,root,p,delta,win)
     if delta.LayoutOrder~=nil then root.LayoutOrder=p.LayoutOrder end
     if delta.Title~=nil then
         local label=if rawget(item,"_header") and rawget(item,"_panel")
-            then (instance.getRole(item._header,"HeaderLabel") or item._header:FindFirstChild("HeaderLabel"))
-            else (instance.getRole(root,"Label") or root:FindFirstChild("Label",true) or root:FindFirstChild("Title",true))
+            then instance.getRole(item._header,"HeaderLabel")
+            else instance.getRole(root,"Label")
         if item.SetTitle then item:SetTitle(p.Title)
         elseif label then label.Text=p.Title end
         item._title=p.Title
     end
     if delta.Description~=nil then
-        local label=instance.getRole(root,"DescriptionText") or root:FindFirstChild("DescriptionText",true) or root:FindFirstChild("Description",true)
+        local label=instance.getRole(root,"DescriptionText")
         if label and label:IsA("TextLabel") then
             label.Text=p.Description or ""
             label.Visible=p.Description~=nil and p.Description~=""
@@ -85,18 +85,18 @@ local function presentation(item,root,p,delta,win)
                 clip.Size=UDim2.new(1,0,0,if label.Visible then math.max(16,label.TextBounds.Y+4) else 0)
             end
         elseif item._bodyLabel and not p.Text then item:SetText(p.Description or "") end
-        local info=instance.getRole(root,"DescTooltipBtn") or root:FindFirstChild("DescTooltipBtn",true)
+        local info=instance.getRole(root,"DescTooltipBtn")
         if info and win._tooltip then win._tooltip:Attach(info,p.Description,{trigger="click"}) end
     end
     if (delta.Tooltip~=nil or delta.Description~=nil) and win._tooltip then
         local tip=p.Tooltip
-        if not tip and not (instance.getRole(root,"DescriptionText") or root:FindFirstChild("DescriptionText",true)) and not (instance.getRole(root,"DescTooltipBtn") or root:FindFirstChild("DescTooltipBtn",true)) then tip=p.Description end
+        if not tip and not instance.getRole(root,"DescriptionText") and not instance.getRole(root,"DescTooltipBtn") then tip=p.Description end
         win._tooltip:Attach(root,tip,{showDisabled=true,shortcut=p.Shortcut})
     end
     if delta.Icon~=nil then
         local ic=if rawget(item,"_header")
-            then (instance.getRole(item._header,"GroupIcon") or item._header:FindFirstChild("GroupIcon"))
-            else (instance.getRole(root,"RowIcon") or root:FindFirstChild("RowIcon",true))
+            then instance.getRole(item._header,"GroupIcon")
+            else instance.getRole(root,"RowIcon")
         if ic then
             ic.Visible=p.Icon~=nil
             if p.Icon then icons.setIcon(ic,p.Icon) end
@@ -289,7 +289,7 @@ function handles.attach(item,owner,state)
         Text=family=="Paragraph" or family=="Progress" or family=="Console", Badge=family=="Paragraph",
         ButtonText=family=="Button", Height=family=="Console", MaxLines=family=="Console",
         Asset=family=="ImageViewer", Suggestions=mode=="Autocomplete",
-        Icon=(instance.getRole(root,"RowIcon") or root:FindFirstChild("RowIcon",true))~=nil or (if rawget(item,"_header") then (instance.getRole(item._header,"GroupIcon") or item._header:FindFirstChild("GroupIcon"))~=nil else root:FindFirstChild("GroupIcon",true)~=nil)}
+        Icon=instance.getRole(root,"RowIcon")~=nil or (if rawget(item,"_header") then instance.getRole(item._header,"GroupIcon")~=nil else instance.getRole(root,"GroupIcon")~=nil)}
     local nativeRange=item.SetRange
     local nativeRefresh=item.Refresh
     function item:Update(changes)
