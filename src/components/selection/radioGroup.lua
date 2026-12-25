@@ -13,13 +13,20 @@ radioGroup.__index = radioGroup
 
 local function normalizeOptions(raw: any): { { Id: string, Title: string } }
     local out = {}
+    local seen: { [string]: boolean } = {}
     if typeof(raw) ~= "table" then return out end
     for _, item in ipairs(raw) do
         if typeof(item) == "string" then
-            table.insert(out, { Id = item, Title = item })
+            if not seen[item] then
+                seen[item] = true
+                table.insert(out, { Id = item, Title = item })
+            end
         elseif typeof(item) == "table" and (item.Id or item.id) then
             local id = tostring(item.Id or item.id)
-            table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+            if not seen[id] then
+                seen[id] = true
+                table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+            end
         end
     end
     return out

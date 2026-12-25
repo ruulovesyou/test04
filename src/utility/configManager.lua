@@ -170,20 +170,17 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.collapsed) == "boolean" then
         ws.collapsed = raw.collapsed
     end
-    if typeof(raw.restorePosition) == "table" and typeof(raw.restorePosition[1]) == "number" and typeof(raw.restorePosition[2]) == "number" then
+    local function isFiniteNum(v: any): boolean
+        return typeof(v) == "number" and v == v and math.abs(v) < math.huge
+    end
+    if typeof(raw.restorePosition) == "table" and isFiniteNum(raw.restorePosition[1]) and isFiniteNum(raw.restorePosition[2]) then
         ws.restorePosition = { math.round(raw.restorePosition[1]), math.round(raw.restorePosition[2]) }
     end
-    if typeof(raw.position) == "table" and typeof(raw.position[1]) == "number" and typeof(raw.position[2]) == "number" then
-        local px, py = raw.position[1], raw.position[2]
-        if px == px and py == py then
-            ws.position = { math.round(px), math.round(py) }
-        end
+    if typeof(raw.position) == "table" and isFiniteNum(raw.position[1]) and isFiniteNum(raw.position[2]) then
+        ws.position = { math.round(raw.position[1]), math.round(raw.position[2]) }
     end
-    if typeof(raw.size) == "table" and typeof(raw.size[1]) == "number" and typeof(raw.size[2]) == "number" then
-        local sw, sh = raw.size[1], raw.size[2]
-        if sw == sw and sh == sh then
-            ws.size = { math.max(380, math.round(sw)), math.max(280, math.round(sh)) }
-        end
+    if typeof(raw.size) == "table" and isFiniteNum(raw.size[1]) and isFiniteNum(raw.size[2]) then
+        ws.size = { math.max(380, math.round(raw.size[1])), math.max(280, math.round(raw.size[2])) }
     end
     if typeof(raw.selectedTab) == "string" and raw.selectedTab ~= "" then
         ws.selectedTab = raw.selectedTab

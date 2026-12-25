@@ -40,12 +40,16 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
     local function populate(list)
     for _, item in ipairs(list) do
         if typeof(item) == "string" then
-            table.insert(options, { Id = item, Title = item })
-            validSet[item] = true
+            if not validSet[item] then
+                table.insert(options, { Id = item, Title = item })
+                validSet[item] = true
+            end
         elseif typeof(item) == "table" and (item.Id or item.id) then
             local id = tostring(item.Id or item.id)
-            table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
-            validSet[id] = true
+            if not validSet[id] then
+                table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
+                validSet[id] = true
+            end
         end
     end
 

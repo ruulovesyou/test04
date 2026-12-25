@@ -22,10 +22,13 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
     local titleText = props.Title or props.title or props.Name or props.name or "Range"
-    local min = tonumber(props.Min or props.min) or 0
-    local max = tonumber(props.Max or props.max) or 100
+    local min = tonumber(props.Min or props.min)
+    if not min or min ~= min or math.abs(min) == math.huge then min = 0 end
+    local max = tonumber(props.Max or props.max)
+    if not max or max ~= max or math.abs(max) == math.huge then max = 100 end
     if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
+    local step = tonumber(props.Step or props.step)
+    if not step or step ~= step or math.abs(step) == math.huge then step = 1 end
     if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }

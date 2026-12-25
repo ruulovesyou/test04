@@ -104,9 +104,11 @@ local function validate(family, mode, p, patch)
         if family=="Toggle" or (family=="Checkbox" and mode=="Single") then
             assert(typeof(v)=="boolean","Boolean Default expected")
         elseif mode=="Range" then
-            assert(typeof(v)=="table" and tonumber(v[1]) and tonumber(v[2]), "Range Default requires two numbers")
+            local a, b = if typeof(v)=="table" then tonumber(v[1]) else nil, if typeof(v)=="table" then tonumber(v[2]) else nil
+            assert(a and b and a == a and b == b and math.abs(a) < math.huge and math.abs(b) < math.huge, "Range Default requires two finite numbers")
         elseif family=="Slider" or family=="Progress" or mode=="Stepper" or mode=="Number" then
-            assert(tonumber(v), "Numeric Default expected")
+            local n = tonumber(v)
+            assert(n and n == n and math.abs(n) < math.huge, "Finite numeric Default expected")
         elseif mode=="Group" or mode=="PriorityList" or mode=="Multi" or mode=="Priority" or family=="TagInput" then
             assert(typeof(v)=="table", "List Default expected")
         elseif family=="ColorPicker" then
@@ -172,7 +174,10 @@ function schemas.patch(family, current, changes, allowed)
     local nextProps = copy(current)
     for k,v in pairs(delta) do nextProps[k]=if v==schemas.Clear then nil else v end
     if delta.Min or delta.Max or delta.Step then
-        assert(nextProps.Min<=nextProps.Max and (nextProps.Step or 0)>=0, "Invalid bounds or step")
+        if nextProps.Min ~= nil and nextProps.Max ~= nil then
+            assert(nextProps.Min <= nextProps.Max, "Invalid bounds")
+        end
+        assert((nextProps.Step or 0) >= 0, "Invalid step")
     end
     if delta.Height~=nil or delta.MaxLines~=nil then
         assert((delta.Height==nil or typeof(delta.Height)=="number") and (delta.MaxLines==nil or typeof(delta.MaxLines)=="number"), "Invalid console dimensions")

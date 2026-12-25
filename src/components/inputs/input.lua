@@ -55,14 +55,11 @@ local function maskPassword(str: string): string
 end
 
 local function applyItalicFont(lbl: TextLabel)
-    local ok = pcall(function()
+    pcall(function()
         if typeof(Font) == "table" and (Font :: any).new and typeof(Enum) ~= "nil" then
             (lbl :: any).FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
         end
     end)
-    if not ok then
-        lbl.RichText = true
-    end
 end
 
 function input.new(parentGroup: any, props: { [string]: any }?)
@@ -75,10 +72,13 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local mode = props.Mode or props.mode or "text" -- "text" | "number" | "stepper"
     local flag = props.Flag or props.flag or (props.Name or props.name or "Input")
     local titleText = props.Title or props.title or props.Name or props.name or "Input"
-    local min = tonumber(props.Min or props.min) or -1e9
-    local max = tonumber(props.Max or props.max) or 1e9
+    local min = tonumber(props.Min or props.min)
+    if not min or min ~= min or math.abs(min) == math.huge then min = -1e9 end
+    local max = tonumber(props.Max or props.max)
+    if not max or max ~= max or math.abs(max) == math.huge then max = 1e9 end
     if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
+    local step = tonumber(props.Step or props.step)
+    if not step or step ~= step or math.abs(step) == math.huge then step = 1 end
     if step <= 0 then step = 0 end
     local isNumeric = (mode == "number" or mode == "stepper")
     local isMultiline = (not isNumeric) and (props.Multiline == true or props.multiline == true or props.MultiLine == true)

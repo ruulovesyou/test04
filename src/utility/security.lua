@@ -1373,11 +1373,13 @@ function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: 
         end
     end
 
-    -- Scan any already-attached descendants
-    local okDesc, descs = pcall(function() return (root :: any):GetDescendants() end)
-    if okDesc and typeof(descs) == "table" then
-        for _, d in ipairs(descs) do
-            watchInstance(d)
+    -- Scan any already-attached descendants in both active and inactive trees
+    for _, tree in ipairs({root, inactiveRoot}) do
+        local okDesc, descs = pcall(function() return (tree :: any):GetDescendants() end)
+        if okDesc and typeof(descs) == "table" then
+            for _, d in ipairs(descs) do
+                watchInstance(d)
+            end
         end
     end
 

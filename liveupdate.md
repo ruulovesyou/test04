@@ -7,6 +7,7 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Fixed — Security, schema & input hardening (Security):** Scanned `inactiveRoot` descendants in `security.lua` `attachAssetGuard`, rejected percent-encoded paths in `storageGuardian.lua`, enforced finite numeric guards across `configManager.lua`, `schemas.lua`, `slider.lua`, `dualSlider.lua`, and `input.lua`, fixed nil-bound comparison in `schemas.patch`, removed `RichText` fallback on input placeholders, deduplicated `checkboxGroup`/`radioGroup` option IDs, bound `AutoloadSwitch` theme color in `settingsModal.lua`, and typed `opts.animations` in `drag.lua`.
 - **Fixed — Updates modal live theme binding (UI):** Bound filter button `TextColor3` (`text`/`muted`) and `versionMenu` row `TextColor3` (`statusActive`/`statusError`) via `tb:bind` in `src/components/settings/updatesModal.lua` so live theme switches update open controls without stale colors.
 - **Improved — Round 2 fast paths (Performance):** Added `skipName`, `hasAssetProp`, and `hasFontFace` fast paths in `security.lua` while preserving ZeroAsset enforcement; optimized `instance.lua`, `runtime.lua`, and `themeBinder.lua` (P1).
 - **Fixed — Spinner ownership, focus ring & fade transparency (UI):** Moved notification spinner ownership to `contentRoot`, preserved resting transparency in `motionEngine` `fadeRendering`, and cleaned up `focusNavigator` ring on hide/destroy (P2).

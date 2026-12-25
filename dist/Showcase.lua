@@ -767,9 +767,11 @@ local function validate(family, mode, p, patch)
         if family=="Toggle" or (family=="Checkbox" and mode=="Single") then
             assert(typeof(v)=="boolean","Boolean Default expected")
         elseif mode=="Range" then
-            assert(typeof(v)=="table" and tonumber(v[1]) and tonumber(v[2]), "Range Default requires two numbers")
+            local a, b = if typeof(v)=="table" then tonumber(v[1]) else nil, if typeof(v)=="table" then tonumber(v[2]) else nil
+            assert(a and b and a == a and b == b and math.abs(a) < math.huge and math.abs(b) < math.huge, "Range Default requires two finite numbers")
         elseif family=="Slider" or family=="Progress" or mode=="Stepper" or mode=="Number" then
-            assert(tonumber(v), "Numeric Default expected")
+            local n = tonumber(v)
+            assert(n and n == n and math.abs(n) < math.huge, "Finite numeric Default expected")
         elseif mode=="Group" or mode=="PriorityList" or mode=="Multi" or mode=="Priority" or family=="TagInput" then
             assert(typeof(v)=="table", "List Default expected")
         elseif family=="ColorPicker" then
@@ -835,7 +837,10 @@ function schemas.patch(family, current, changes, allowed)
     local nextProps = copy(current)
     for k,v in pairs(delta) do nextProps[k]=if v==schemas.Clear then nil else v end
     if delta.Min or delta.Max or delta.Step then
-        assert(nextProps.Min<=nextProps.Max and (nextProps.Step or 0)>=0, "Invalid bounds or step")
+        if nextProps.Min ~= nil and nextProps.Max ~= nil then
+            assert(nextProps.Min <= nextProps.Max, "Invalid bounds")
+        end
+        assert((nextProps.Step or 0) >= 0, "Invalid step")
     end
     if delta.Height~=nil or delta.MaxLines~=nil then
         assert((delta.Height==nil or typeof(delta.Height)=="number") and (delta.MaxLines==nil or typeof(delta.MaxLines)=="number"), "Invalid console dimensions")
@@ -7185,14 +7190,11 @@ local function maskPassword(str: string): string
 end
 
 local function applyItalicFont(lbl: TextLabel)
-    local ok = pcall(function()
+    pcall(function()
         if typeof(Font) == "table" and (Font :: any).new and typeof(Enum) ~= "nil" then
             (lbl :: any).FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
         end
     end)
-    if not ok then
-        lbl.RichText = true
-    end
 end
 
 function input.new(parentGroup: any, props: { [string]: any }?)
@@ -7205,10 +7207,13 @@ function input.new(parentGroup: any, props: { [string]: any }?)
     local mode = props.Mode or props.mode or "text" -- "text" | "number" | "stepper"
     local flag = props.Flag or props.flag or (props.Name or props.name or "Input")
     local titleText = props.Title or props.title or props.Name or props.name or "Input"
-    local min = tonumber(props.Min or props.min) or -1e9
-    local max = tonumber(props.Max or props.max) or 1e9
+    local min = tonumber(props.Min or props.min)
+    if not min or min ~= min or math.abs(min) == math.huge then min = -1e9 end
+    local max = tonumber(props.Max or props.max)
+    if not max or max ~= max or math.abs(max) == math.huge then max = 1e9 end
     if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
+    local step = tonumber(props.Step or props.step)
+    if not step or step ~= step or math.abs(step) == math.huge then step = 1 end
     if step <= 0 then step = 0 end
     local isNumeric = (mode == "number" or mode == "stepper")
     local isMultiline = (not isNumeric) and (props.Multiline == true or props.multiline == true or props.MultiLine == true)
@@ -13794,10 +13799,13 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "DualSlider")
     local titleText = props.Title or props.title or props.Name or props.name or "Range"
-    local min = tonumber(props.Min or props.min) or 0
-    local max = tonumber(props.Max or props.max) or 100
+    local min = tonumber(props.Min or props.min)
+    if not min or min ~= min or math.abs(min) == math.huge then min = 0 end
+    local max = tonumber(props.Max or props.max)
+    if not max or max ~= max or math.abs(max) == math.huge then max = 100 end
     if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
+    local step = tonumber(props.Step or props.step)
+    if not step or step ~= step or math.abs(step) == math.huge then step = 1 end
     if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local defaultVal = props.Default or props.default or { min, max }
@@ -14229,10 +14237,13 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
 
     local flag = props.Flag or props.flag or (props.Name or props.name or "Slider")
     local titleText = props.Title or props.title or props.Name or props.name or "Slider"
-    local min = tonumber(props.Min or props.min) or 0
-    local max = tonumber(props.Max or props.max) or 100
+    local min = tonumber(props.Min or props.min)
+    if not min or min ~= min or math.abs(min) == math.huge then min = 0 end
+    local max = tonumber(props.Max or props.max)
+    if not max or max ~= max or math.abs(max) == math.huge then max = 100 end
     if min > max then min, max = max, min end
-    local step = tonumber(props.Step or props.step) or 1
+    local step = tonumber(props.Step or props.step)
+    if not step or step ~= step or math.abs(step) == math.huge then step = 1 end
     if step <= 0 then step = 0 end
     local unit = props.Unit or props.unit or ""
     local showSuffix = (not cs.isNone(resolved.suffix)) and unit ~= ""
@@ -15029,12 +15040,16 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
     local function populate(list)
     for _, item in ipairs(list) do
         if typeof(item) == "string" then
-            table.insert(options, { Id = item, Title = item })
-            validSet[item] = true
+            if not validSet[item] then
+                table.insert(options, { Id = item, Title = item })
+                validSet[item] = true
+            end
         elseif typeof(item) == "table" and (item.Id or item.id) then
             local id = tostring(item.Id or item.id)
-            table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
-            validSet[id] = true
+            if not validSet[id] then
+                table.insert(options, { Id = id, Title = tostring(item.Title or item.title or id) })
+                validSet[id] = true
+            end
         end
     end
 
@@ -16414,13 +16429,20 @@ radioGroup.__index = radioGroup
 
 local function normalizeOptions(raw: any): { { Id: string, Title: string } }
     local out = {}
+    local seen: { [string]: boolean } = {}
     if typeof(raw) ~= "table" then return out end
     for _, item in ipairs(raw) do
         if typeof(item) == "string" then
-            table.insert(out, { Id = item, Title = item })
+            if not seen[item] then
+                seen[item] = true
+                table.insert(out, { Id = item, Title = item })
+            end
         elseif typeof(item) == "table" and (item.Id or item.id) then
             local id = tostring(item.Id or item.id)
-            table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+            if not seen[id] then
+                seen[id] = true
+                table.insert(out, { Id = id, Title = tostring(item.Title or item.title or id) })
+            end
         end
     end
     return out
@@ -18436,6 +18458,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Parent = alTop,
         }) :: TextButton
         instance.corner(alSwitch, 8)
+        tb:bind(alSwitch, "BackgroundColor3", "selected")
         local alThumb = instance.create("Frame", {
             Name = "Thumb",
             Size = UDim2.fromOffset(12, 12),
@@ -22423,20 +22446,17 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.collapsed) == "boolean" then
         ws.collapsed = raw.collapsed
     end
-    if typeof(raw.restorePosition) == "table" and typeof(raw.restorePosition[1]) == "number" and typeof(raw.restorePosition[2]) == "number" then
+    local function isFiniteNum(v: any): boolean
+        return typeof(v) == "number" and v == v and math.abs(v) < math.huge
+    end
+    if typeof(raw.restorePosition) == "table" and isFiniteNum(raw.restorePosition[1]) and isFiniteNum(raw.restorePosition[2]) then
         ws.restorePosition = { math.round(raw.restorePosition[1]), math.round(raw.restorePosition[2]) }
     end
-    if typeof(raw.position) == "table" and typeof(raw.position[1]) == "number" and typeof(raw.position[2]) == "number" then
-        local px, py = raw.position[1], raw.position[2]
-        if px == px and py == py then
-            ws.position = { math.round(px), math.round(py) }
-        end
+    if typeof(raw.position) == "table" and isFiniteNum(raw.position[1]) and isFiniteNum(raw.position[2]) then
+        ws.position = { math.round(raw.position[1]), math.round(raw.position[2]) }
     end
-    if typeof(raw.size) == "table" and typeof(raw.size[1]) == "number" and typeof(raw.size[2]) == "number" then
-        local sw, sh = raw.size[1], raw.size[2]
-        if sw == sw and sh == sh then
-            ws.size = { math.max(380, math.round(sw)), math.max(280, math.round(sh)) }
-        end
+    if typeof(raw.size) == "table" and isFiniteNum(raw.size[1]) and isFiniteNum(raw.size[2]) then
+        ws.size = { math.max(380, math.round(raw.size[1])), math.max(280, math.round(raw.size[2])) }
     end
     if typeof(raw.selectedTab) == "string" and raw.selectedTab ~= "" then
         ws.selectedTab = raw.selectedTab
@@ -23646,7 +23666,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, animations: boolean?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -32455,11 +32475,13 @@ function security.attachAssetGuard(root: Instance, ctx: SecurityContext, scope: 
         end
     end
 
-    -- Scan any already-attached descendants
-    local okDesc, descs = pcall(function() return (root :: any):GetDescendants() end)
-    if okDesc and typeof(descs) == "table" then
-        for _, d in ipairs(descs) do
-            watchInstance(d)
+    -- Scan any already-attached descendants in both active and inactive trees
+    for _, tree in ipairs({root, inactiveRoot}) do
+        local okDesc, descs = pcall(function() return (tree :: any):GetDescendants() end)
+        if okDesc and typeof(descs) == "table" then
+            for _, d in ipairs(descs) do
+                watchInstance(d)
+            end
         end
     end
 
@@ -33204,7 +33226,7 @@ function storageGuardian.validateRelativePath(pathStr: any): (boolean, string?)
         trustEngine.recordViolation("storage", "empty_path", "")
         return false, "empty_path"
     end
-    if pathStr:find("..", 1, true) or string.lower(pathStr):find("%2e%2e", 1, true) then
+    if pathStr:find("..", 1, true) or pathStr:find("%", 1, true) then
         _rejectedCount += 1
         trustEngine.recordViolation("storage", "path_traversal", pathStr)
         return false, "path_traversal"

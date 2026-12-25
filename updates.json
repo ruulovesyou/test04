@@ -8,6 +8,12 @@
       "Changes": [
         {
           "Type": "Fixed",
+          "Scope": "Security",
+          "Title": "Security, schema, and input validation hardening",
+          "Description": "Scanned inactiveRoot descendants in security.lua attachAssetGuard, rejected percent-encoded paths in storageGuardian.lua, enforced finite numeric checks across configManager.lua, schemas.lua, slider.lua, dualSlider.lua, and input.lua, fixed nil-bound comparison in schemas.patch, removed RichText fallback on input placeholder labels, deduplicated checkboxGroup/radioGroup option IDs, bound AutoloadSwitch theme color in settingsModal.lua, and typed opts.animations in drag.lua."
+        },
+        {
+          "Type": "Fixed",
           "Scope": "UI",
           "Title": "Live theme binding for Updates modal filter buttons and version menu",
           "Description": "Bound filter button TextColor3 (text/muted) and versionMenu row TextColor3 (statusActive/statusError) via tb:bind in src/components/settings/updatesModal.lua so live theme switches update open controls without stale colors."

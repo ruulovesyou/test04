@@ -890,6 +890,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Parent = alTop,
         }) :: TextButton
         instance.corner(alSwitch, 8)
+        tb:bind(alSwitch, "BackgroundColor3", "selected")
         local alThumb = instance.create("Frame", {
             Name = "Thumb",
             Size = UDim2.fromOffset(12, 12),
