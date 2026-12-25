@@ -9,8 +9,6 @@ local runtime = require(utility.runtime)
 
 local updatesModal = {}
 local categories = { "All", "Added", "Improved", "Fixed", "Breaking" }
-local latestVersionColor = Color3.fromRGB(139, 198, 160)
-local olderVersionColor = Color3.fromRGB(213, 139, 139)
 
 local function formatReleaseDate(value: string): string
     local year, month, day = value:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
@@ -158,7 +156,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         end
         if titleWidth <= 0 then titleWidth = #title.Text * title.TextSize * 0.62 end
         title.Size = UDim2.fromOffset(math.ceil(titleWidth), 26)
-        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = if selectedVersion ~= "" then ("v" .. selectedVersion) else "v—", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = if selectedVersion ~= "" then ("v" .. selectedVersion) else "v—", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
         local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
 
@@ -269,7 +267,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                         end
                         local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
                         local breaking = category == "Breaking" or category == "Removed"
-                        instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = if breaking then Color3.fromRGB(223, 119, 119) else Color3.fromRGB(121, 185, 138), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
+                        local diffToken = if breaking then "statusError" else "statusActive"
+                        local diffGlyph = instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = tb:get(diffToken), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
+                        tb:bind(diffGlyph, "TextColor3", diffToken)
                         local words = instance.create("Frame", { Name = "EntryText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })
                         instance.list(words, { Padding = UDim.new(0, 2) })
                         local entryTitle = instance.create("TextLabel", { Name = "EntryTitle", Text = titleStr .. "  [" .. scopeStr .. "]", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
@@ -317,7 +317,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             versionButton.Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26)
             date.Text = formatReleaseDate(release.Date)
             releaseTitle.Text = release.Summary
-            versionButton.TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor
+            versionButton.TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError")
             read.Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read"
             render()
         end
@@ -365,7 +365,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             for index, release in ipairs(data.Releases) do
                 local selected = release.Version == selectedVersion
                 local restingTrans = if selected then 0.55 else 1
-                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get(if release.Version == data.Latest then "statusActive" else "statusError"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 tb:bind(item, "BackgroundColor3", "hover")
                 instance.corner(item, 4)
                 instance.padding(item, 0, 6, 0, 6)

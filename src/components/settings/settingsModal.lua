@@ -86,6 +86,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             if contentScroll.Size.Y.Offset ~= height then
                 contentScroll.Size = UDim2.new(1, 0, 0, height)
             end
+            local cfgPageFrame = tabPages["Configs"]
+            if cfgPageFrame and cfgPageFrame.Size.Y.Offset ~= height then
+                cfgPageFrame.Size = UDim2.new(1, 0, 0, height)
+            end
         end
         fitSettingsScroll()
         table.insert(settingsConns, body:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
@@ -95,7 +99,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             if name == "Configs" then
                 local pageFrame = instance.create("Frame", {
                     Name = "Page_Configs",
-                    Size = UDim2.new(1, 0, 0, 210),
+                    Size = UDim2.new(1, 0, 0, contentScroll.Size.Y.Offset),
                     BackgroundTransparency = 1,
                     Visible = (popMgr._settingsTab == "Configs"),
                     LayoutOrder = 2,
@@ -118,12 +122,25 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end
 
+        local builtTabs: { [string]: boolean } = {}
+        local ensureTabBuilt: (name: string) -> ()
+        local updateThemeSelectionVisual: (() -> ())? = nil
+        local syncUiControls: ((animated: boolean?) -> ())? = nil
+        local rebuildConfigsList: ((animated: boolean?) -> ())? = nil
+        local cfgMgr = win._configManager
+
+        local function syncAllUiSettings(animated: boolean?)
+            if updateThemeSelectionVisual then updateThemeSelectionVisual() end
+            if syncUiControls then syncUiControls(animated) end
+        end
+
         local function switchSettingsTab(targetName: string, animated: boolean)
             if targetName == "Save Configs" then targetName = "Configs" end
             if popMgr._menu and popMgr._menu.Visible then
                 popMgr:CloseContextMenu(false)
             end
             popMgr._settingsTab = targetName
+            ensureTabBuilt(targetName)
             contentScroll.CanvasPosition = Vector2.zero
             contentScroll.Visible = (targetName ~= "Configs")
             for i, name in ipairs(tabNames) do
@@ -165,10 +182,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         end
 
         -- TAB 1: THEMES
+        local function buildThemesTab()
         local themesPage = tabPages["Themes"]
         local themeRows: { [string]: { row: TextButton, label: TextLabel } } = {}
 
-        local function updateThemeSelectionVisual()
+        updateThemeSelectionVisual = function()
             for tName, item in pairs(themeRows) do
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -238,11 +256,13 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end)
             tRow.MouseButton1Click:Connect(function()
                 win:SetTheme(tName)
-                updateThemeSelectionVisual()
+                if updateThemeSelectionVisual then updateThemeSelectionVisual() end
             end)
+        end
         end
 
         -- TAB 2: UI SETTINGS
+        local function buildUiSettingsTab()
         local uiPage = tabPages["UI Settings"]
 
         local scaleCard = instance.create("Frame", {
@@ -551,18 +571,18 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             win:SetAnimations(v)
         end)
         local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
-        local function syncAllUiSettings(animated: boolean?)
-            updateThemeSelectionVisual()
+        syncUiControls = function(animated: boolean?)
             densityBtn.Text = win._density
             syncScaleVisual(animated == true)
             syncCollapse(animated)
             syncAnim(animated)
             syncTouch(animated)
         end
+        end
 
         -- TAB 3: CONFIGS
+        local function buildConfigsTab()
         local cfgPage = tabPages["Configs"]
-        local cfgMgr = win._configManager
         local selectedConfig: string? = nil
         local wasEmpty: boolean? = nil
         local hintToken = 0
@@ -979,7 +999,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end
 
-        local rebuildConfigsList: (animated: boolean?) -> ()
+        -- rebuildConfigsList forward-declared above
 
         local function openRenameModal(targetName: string)
             if not cfgMgr then return end
@@ -1445,6 +1465,22 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.own(body, cfgThemeConn)
 
         rebuildConfigsList(false)
+        end
+
+        ensureTabBuilt = function(targetName: string)
+            if targetName == "Save Configs" then targetName = "Configs" end
+            if builtTabs[targetName] then return end
+            builtTabs[targetName] = true
+            if targetName == "Themes" then
+                buildThemesTab()
+            elseif targetName == "UI Settings" then
+                buildUiSettingsTab()
+            elseif targetName == "Configs" then
+                buildConfigsTab()
+            end
+        end
+
+        ensureTabBuilt(popMgr._settingsTab or "Themes")
 
         local foot = instance.create("Frame", {
             Name = "Footer",
@@ -1481,7 +1517,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 if cfgMgr then
                     cfgMgr:ResetDefaults()
                     syncAllUiSettings(true)
-                    rebuildConfigsList(false)
+                    if rebuildConfigsList then rebuildConfigsList(false) end
                 else
                     win:SetTheme("Original")
                     win:SetDensity("Standard")

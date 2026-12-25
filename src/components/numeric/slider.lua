@@ -205,7 +205,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             registry:reset(flag)
         end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
+        resetIcon = instance.getRole(resetBtn, "Icon") :: GuiObject?
     end
 
     -- Hover-revealed Min/Max Limits

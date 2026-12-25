@@ -332,7 +332,7 @@ end
 
 local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     if not anchor or not anchor.Parent then return end
-    local icon = instance.getRole(anchor, "Icon") or anchor:FindFirstChild("Icon")
+    local icon = instance.getRole(anchor, "Icon")
     if icon and (icon:IsA("ImageLabel") or icon:IsA("TextLabel")) and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
         anchor.BackgroundTransparency = if active then 0.1 else 1
@@ -365,7 +365,7 @@ function popover:_refreshDimmer()
     local dialogZ = math.max(80, self._zCursor + 4)
     if self._dialogMask.Visible then
         self._dialogMask.ZIndex = dialogZ
-        local dlg = instance.getRole(self._dialogMask, "ConfirmDialog") or self._dialogMask:FindFirstChild("ConfirmDialog")
+        local dlg = instance.getRole(self._dialogMask, "ConfirmDialog")
         if dlg and dlg:IsA("GuiObject") then dlg.ZIndex = dialogZ + 2 end
     end
     local layer = if self._activeModal then math.max(84, self._zCursor + 8)

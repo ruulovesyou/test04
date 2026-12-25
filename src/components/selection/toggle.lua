@@ -193,7 +193,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 end
             end
             expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = (instance.getRole(expandBtn, "Icon") or expandBtn:FindFirstChild("Icon")) :: GuiObject?
+            expandIcon = instance.getRole(expandBtn, "Icon") :: GuiObject?
         end
     end
 

@@ -7,6 +7,7 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Improved — Settings lazy tabs, semantic tokens & role lookups (UI):** Deferred Settings modal tab construction until first visit and synced `Page_Configs` height dynamically; added `statusWarning`, `statusError`, `roleDeveloper`, and `rolePremium` tokens across all six themes (used by notifications, Updates modal, and window role badges); removed six literal `FindFirstChild` fallbacks in favor of `instance.getRole`.
 - **Improved — GUI mount security hardening (Security):** Added `gethui` alias fallbacks (`gethui`, `get_hidden_gui`, `get_hidden_ui`, `hiddenUI`), `syn.protectgui` support, `cloneref` wrapping for `gethui()` and `CoreGui.RobloxGui` containers, and `AutoLocalize = false` on mount.
 - **Fixed — Horizontal stack Wraps guard (Layout):** Checked `listLayout` before reading `listLayout.Wraps` inside `container.newStack` `distribute()`.
 - **Improved — Hidden-UI alias fallback & container isolation (Security):** Added `get_hidden_gui`, `get_hidden_ui`, and `hiddenUI` fallbacks for `gethui`, added `syn.protectgui` resolution, wrapped hidden-UI and `CoreGui.RobloxGui` handles with `cloneref`, and disabled `AutoLocalize` on mounted `ScreenGui` instances with zero per-frame overhead.

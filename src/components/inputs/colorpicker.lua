@@ -117,7 +117,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     if showReset and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
+        resetIcon = instance.getRole(resetBtn, "Icon") :: GuiObject?
     end
 
     local hexValueLbl: TextLabel? = nil

@@ -8,6 +8,12 @@
       "Changes": [
         {
           "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Lazy-build settings tabs, theme semantic tokens, and role lookups",
+          "Description": "Deferred Settings modal tab construction until first visit and synchronized Page_Configs height with the available scroll area; added statusWarning, statusError, roleDeveloper, and rolePremium tokens across all six themes and replaced hardcoded RGB values in notifications, Updates modal, and window role badges; removed six literal FindFirstChild fallbacks in favor of instance.getRole."
+        },
+        {
+          "Type": "Improved",
           "Scope": "Security",
           "Title": "Harden hidden-UI alias fallback and container isolation",
           "Description": "Added gethui alias fallbacks (get_hidden_gui, get_hidden_ui, hiddenUI) and syn.protectgui resolution, wrapped hidden-UI and CoreGui.RobloxGui handles with cloneref during probe and mount, and set AutoLocalize = false on mounted ScreenGui instances with zero per-frame overhead."

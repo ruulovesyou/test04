@@ -2963,9 +2963,9 @@ export type NotificationStack = {
 	Destroy: (self: NotificationStack) -> (),
 }
 
-local COLORS = {
-	Info = Color3.fromRGB(221, 221, 221), Success = Color3.fromRGB(74, 222, 128),
-	Warning = Color3.fromRGB(245, 190, 75), Error = Color3.fromRGB(248, 113, 113),
+local STATUS_TOKENS = {
+	Info = "accent", Success = "statusActive",
+	Warning = "statusWarning", Error = "statusError",
 }
 local ICONS = { Info = "info", Success = "circle-check", Warning = "triangle-alert", Error = "circle-x", Loading = "loader-circle" }
 
@@ -3109,9 +3109,16 @@ function notification:_makeToast(props: any)
 		Name = "LeadIcon", Role = "notification", Position = UDim2.fromOffset(10, 8 + math.floor((mainHeight - 26) / 2)), Size = UDim2.fromOffset(26, 26), ZIndex = 103, Parent = contentRoot,
 	})
 	local kind = tostring(props.Type or props.Variant or "Info"):lower()
-	local tint = COLORS[if kind == "success" then "Success" elseif kind == "warning" then "Warning" elseif kind == "error" then "Error" else "Info"]
+	local tintToken = STATUS_TOKENS[if kind == "success" then "Success" elseif kind == "warning" then "Warning" elseif kind == "error" then "Error" else "Info"]
+	local tint = self._themeBinder:get(tintToken)
 	if leftIcon and not icons.isCustomAsset(props.Icon or props.icon) then
-		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
+		if leftIcon:IsA("TextLabel") then
+			leftIcon.TextColor3 = tint
+			self._themeBinder:bind(leftIcon, "TextColor3", tintToken)
+		else
+			leftIcon.ImageColor3 = tint
+			self._themeBinder:bind(leftIcon, "ImageColor3", tintToken)
+		end
 	end
 	local spinnerTween
 	local function syncSpinner(degraded: boolean)
@@ -3753,7 +3760,7 @@ end
 
 local function setAnchorActive(tb: any, anchor: GuiObject?, active: boolean)
     if not anchor or not anchor.Parent then return end
-    local icon = instance.getRole(anchor, "Icon") or anchor:FindFirstChild("Icon")
+    local icon = instance.getRole(anchor, "Icon")
     if icon and (icon:IsA("ImageLabel") or icon:IsA("TextLabel")) and anchor.Size.X.Offset <= 36 then
         anchor.BackgroundColor3 = if active then tb:get("selected") else tb:get("hover")
         anchor.BackgroundTransparency = if active then 0.1 else 1
@@ -3786,7 +3793,7 @@ function popover:_refreshDimmer()
     local dialogZ = math.max(80, self._zCursor + 4)
     if self._dialogMask.Visible then
         self._dialogMask.ZIndex = dialogZ
-        local dlg = instance.getRole(self._dialogMask, "ConfirmDialog") or self._dialogMask:FindFirstChild("ConfirmDialog")
+        local dlg = instance.getRole(self._dialogMask, "ConfirmDialog")
         if dlg and dlg:IsA("GuiObject") then dlg.ZIndex = dialogZ + 2 end
     end
     local layer = if self._activeModal then math.max(84, self._zCursor + 8)
@@ -6202,7 +6209,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     if showReset and rowMeta.addHeaderButton then
         resetBtn = rowMeta.addHeaderButton("rotate-ccw", "ResetBtn", function() end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
+        resetIcon = instance.getRole(resetBtn, "Icon") :: GuiObject?
     end
 
     local hexValueLbl: TextLabel? = nil
@@ -11203,10 +11210,10 @@ function window.new(framework: any, props: { [string]: any }?)
     local profileUserId = if localPlayer then localPlayer.UserId else 0
 
     local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
-        developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
-        premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
-        tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
-        free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
+        developer = { label = "Developer", color = tb:get("roleDeveloper"), icon = "code-xml" },
+        premium = { label = "Premium", color = tb:get("rolePremium"), icon = "crown" },
+        tester = { label = "Tester", color = tb:get("statusActive"), icon = "flask-conical" },
+        free = { label = "Free", color = tb:get("muted"), icon = "user-round" },
     }
     local ROLE_ALIASES: { [string]: string } = {
         dev = "developer",
@@ -12448,7 +12455,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             })
         end
         if self._tooltip then
-            local rowLbl = instance.getRole(row, "Label") or row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
+            local rowLbl = instance.getRole(row, "Label")
             if rowLbl and rowLbl:IsA("TextLabel") then
                 self._tooltip:AttachTruncated(rowLbl)
             end
@@ -14346,7 +14353,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
             registry:reset(flag)
         end)
         resetBtn.Visible = (resolved.reset == "always")
-        resetIcon = (instance.getRole(resetBtn, "Icon") or resetBtn:FindFirstChild("Icon")) :: GuiObject?
+        resetIcon = instance.getRole(resetBtn, "Icon") :: GuiObject?
     end
 
     -- Hover-revealed Min/Max Limits
@@ -17020,7 +17027,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 end
             end
             expandBtn = rowMeta.addHeaderButton("plus", "DescExpandBtn", toggleDesc)
-            expandIcon = (instance.getRole(expandBtn, "Icon") or expandBtn:FindFirstChild("Icon")) :: GuiObject?
+            expandIcon = instance.getRole(expandBtn, "Icon") :: GuiObject?
         end
     end
 
@@ -17564,6 +17571,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             if contentScroll.Size.Y.Offset ~= height then
                 contentScroll.Size = UDim2.new(1, 0, 0, height)
             end
+            local cfgPageFrame = tabPages["Configs"]
+            if cfgPageFrame and cfgPageFrame.Size.Y.Offset ~= height then
+                cfgPageFrame.Size = UDim2.new(1, 0, 0, height)
+            end
         end
         fitSettingsScroll()
         table.insert(settingsConns, body:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSettingsScroll))
@@ -17573,7 +17584,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             if name == "Configs" then
                 local pageFrame = instance.create("Frame", {
                     Name = "Page_Configs",
-                    Size = UDim2.new(1, 0, 0, 210),
+                    Size = UDim2.new(1, 0, 0, contentScroll.Size.Y.Offset),
                     BackgroundTransparency = 1,
                     Visible = (popMgr._settingsTab == "Configs"),
                     LayoutOrder = 2,
@@ -17596,12 +17607,25 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end
 
+        local builtTabs: { [string]: boolean } = {}
+        local ensureTabBuilt: (name: string) -> ()
+        local updateThemeSelectionVisual: (() -> ())? = nil
+        local syncUiControls: ((animated: boolean?) -> ())? = nil
+        local rebuildConfigsList: ((animated: boolean?) -> ())? = nil
+        local cfgMgr = win._configManager
+
+        local function syncAllUiSettings(animated: boolean?)
+            if updateThemeSelectionVisual then updateThemeSelectionVisual() end
+            if syncUiControls then syncUiControls(animated) end
+        end
+
         local function switchSettingsTab(targetName: string, animated: boolean)
             if targetName == "Save Configs" then targetName = "Configs" end
             if popMgr._menu and popMgr._menu.Visible then
                 popMgr:CloseContextMenu(false)
             end
             popMgr._settingsTab = targetName
+            ensureTabBuilt(targetName)
             contentScroll.CanvasPosition = Vector2.zero
             contentScroll.Visible = (targetName ~= "Configs")
             for i, name in ipairs(tabNames) do
@@ -17643,10 +17667,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         end
 
         -- TAB 1: THEMES
+        local function buildThemesTab()
         local themesPage = tabPages["Themes"]
         local themeRows: { [string]: { row: TextButton, label: TextLabel } } = {}
 
-        local function updateThemeSelectionVisual()
+        updateThemeSelectionVisual = function()
             for tName, item in pairs(themeRows) do
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -17716,11 +17741,13 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end)
             tRow.MouseButton1Click:Connect(function()
                 win:SetTheme(tName)
-                updateThemeSelectionVisual()
+                if updateThemeSelectionVisual then updateThemeSelectionVisual() end
             end)
+        end
         end
 
         -- TAB 2: UI SETTINGS
+        local function buildUiSettingsTab()
         local uiPage = tabPages["UI Settings"]
 
         local scaleCard = instance.create("Frame", {
@@ -18029,18 +18056,18 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             win:SetAnimations(v)
         end)
         local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
-        local function syncAllUiSettings(animated: boolean?)
-            updateThemeSelectionVisual()
+        syncUiControls = function(animated: boolean?)
             densityBtn.Text = win._density
             syncScaleVisual(animated == true)
             syncCollapse(animated)
             syncAnim(animated)
             syncTouch(animated)
         end
+        end
 
         -- TAB 3: CONFIGS
+        local function buildConfigsTab()
         local cfgPage = tabPages["Configs"]
-        local cfgMgr = win._configManager
         local selectedConfig: string? = nil
         local wasEmpty: boolean? = nil
         local hintToken = 0
@@ -18457,7 +18484,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end
 
-        local rebuildConfigsList: (animated: boolean?) -> ()
+        -- rebuildConfigsList forward-declared above
 
         local function openRenameModal(targetName: string)
             if not cfgMgr then return end
@@ -18923,6 +18950,22 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.own(body, cfgThemeConn)
 
         rebuildConfigsList(false)
+        end
+
+        ensureTabBuilt = function(targetName: string)
+            if targetName == "Save Configs" then targetName = "Configs" end
+            if builtTabs[targetName] then return end
+            builtTabs[targetName] = true
+            if targetName == "Themes" then
+                buildThemesTab()
+            elseif targetName == "UI Settings" then
+                buildUiSettingsTab()
+            elseif targetName == "Configs" then
+                buildConfigsTab()
+            end
+        end
+
+        ensureTabBuilt(popMgr._settingsTab or "Themes")
 
         local foot = instance.create("Frame", {
             Name = "Footer",
@@ -18959,7 +19002,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 if cfgMgr then
                     cfgMgr:ResetDefaults()
                     syncAllUiSettings(true)
-                    rebuildConfigsList(false)
+                    if rebuildConfigsList then rebuildConfigsList(false) end
                 else
                     win:SetTheme("Original")
                     win:SetDensity("Standard")
@@ -19104,8 +19147,6 @@ local runtime = require(utility.runtime)
 
 local updatesModal = {}
 local categories = { "All", "Added", "Improved", "Fixed", "Breaking" }
-local latestVersionColor = Color3.fromRGB(139, 198, 160)
-local olderVersionColor = Color3.fromRGB(213, 139, 139)
 
 local function formatReleaseDate(value: string): string
     local year, month, day = value:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
@@ -19253,7 +19294,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         end
         if titleWidth <= 0 then titleWidth = #title.Text * title.TextSize * 0.62 end
         title.Size = UDim2.fromOffset(math.ceil(titleWidth), 26)
-        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = if selectedVersion ~= "" then ("v" .. selectedVersion) else "v—", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
+        local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = if selectedVersion ~= "" then ("v" .. selectedVersion) else "v—", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
         local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
 
@@ -19364,7 +19405,9 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                         end
                         local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
                         local breaking = category == "Breaking" or category == "Removed"
-                        instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = if breaking then Color3.fromRGB(223, 119, 119) else Color3.fromRGB(121, 185, 138), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
+                        local diffToken = if breaking then "statusError" else "statusActive"
+                        local diffGlyph = instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = tb:get(diffToken), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
+                        tb:bind(diffGlyph, "TextColor3", diffToken)
                         local words = instance.create("Frame", { Name = "EntryText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 65, Parent = row })
                         instance.list(words, { Padding = UDim.new(0, 2) })
                         local entryTitle = instance.create("TextLabel", { Name = "EntryTitle", Text = titleStr .. "  [" .. scopeStr .. "]", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
@@ -19412,7 +19455,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             versionButton.Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26)
             date.Text = formatReleaseDate(release.Date)
             releaseTitle.Text = release.Summary
-            versionButton.TextColor3 = if selectedVersion == data.Latest then latestVersionColor else olderVersionColor
+            versionButton.TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError")
             read.Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read"
             render()
         end
@@ -19460,7 +19503,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             for index, release in ipairs(data.Releases) do
                 local selected = release.Version == selectedVersion
                 local restingTrans = if selected then 0.55 else 1
-                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = if release.Version == data.Latest then latestVersionColor else olderVersionColor, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
+                local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get(if release.Version == data.Latest then "statusActive" else "statusError"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 tb:bind(item, "BackgroundColor3", "hover")
                 instance.corner(item, 4)
                 instance.padding(item, 0, 6, 0, 6)
@@ -19823,6 +19866,10 @@ return {
     muted = fromHex("#A8A8A8"),
     accent = fromHex("#D8D8D8"),
     statusActive = fromHex("#4ADE80"),
+    statusWarning = fromHex("#F5BE4B"),
+    statusError = fromHex("#F87171"),
+    roleDeveloper = fromHex("#C0A0EF"),
+    rolePremium = fromHex("#E7C36B"),
     ink = fromHex("#1C1C1C"),
     pop = fromHex("#2C2C2C"),
     filledSection = fromHex("#2E2E2E"),
@@ -19914,6 +19961,10 @@ return {
     muted = fromHex("#A7B2C2"),
     accent = fromHex("#c3cbd8"),
     statusActive = fromHex("#4ADE80"),
+    statusWarning = fromHex("#F5BE4B"),
+    statusError = fromHex("#F87171"),
+    roleDeveloper = fromHex("#C0A0EF"),
+    rolePremium = fromHex("#E7C36B"),
     ink = fromHex("#141820"),
     pop = fromHex("#2C313B"),
     filledSection = fromHex("#252c38"),
@@ -19952,6 +20003,10 @@ return {
     muted = fromHex("#A7A7A7"),
     accent = fromHex("#D4D4D4"),
     statusActive = fromHex("#4ADE80"),
+    statusWarning = fromHex("#F5BE4B"),
+    statusError = fromHex("#F87171"),
+    roleDeveloper = fromHex("#C0A0EF"),
+    rolePremium = fromHex("#E7C36B"),
     ink = fromHex("#0B0B0B"),
     pop = fromHex("#2C2C2C"),
     filledSection = fromHex("#1F1F1F"),
@@ -19991,6 +20046,10 @@ return {
     muted = fromHex("#A7A7A7"),
     accent = fromHex("#DDDDDD"),
     statusActive = fromHex("#4ADE80"),
+    statusWarning = fromHex("#F5BE4B"),
+    statusError = fromHex("#F87171"),
+    roleDeveloper = fromHex("#C0A0EF"),
+    rolePremium = fromHex("#E7C36B"),
     ink = fromHex("#171717"),
     pop = fromHex("#2C2C2C"),
     filledSection = fromHex("#252525"),
@@ -20029,6 +20088,10 @@ return {
     muted = fromHex("#5C5C5C"),
     accent = fromHex("#3a3a3a"),
     statusActive = fromHex("#22C55E"),
+    statusWarning = fromHex("#B45309"),
+    statusError = fromHex("#DC2626"),
+    roleDeveloper = fromHex("#7C3AED"),
+    rolePremium = fromHex("#B45309"),
     ink = fromHex("#f2f2f2"),
     pop = fromHex("#EFEFEF"),
     filledSection = fromHex("#e2e2e2"),
@@ -20067,6 +20130,10 @@ return {
     muted = fromHex("#A7B4B9"),
     accent = fromHex("#c8d1d5"),
     statusActive = fromHex("#4ADE80"),
+    statusWarning = fromHex("#F5BE4B"),
+    statusError = fromHex("#F87171"),
+    roleDeveloper = fromHex("#C0A0EF"),
+    rolePremium = fromHex("#E7C36B"),
     ink = fromHex("#202426"),
     pop = fromHex("#2C3133"),
     filledSection = fromHex("#31373a"),

@@ -18,9 +18,9 @@ export type NotificationStack = {
 	Destroy: (self: NotificationStack) -> (),
 }
 
-local COLORS = {
-	Info = Color3.fromRGB(221, 221, 221), Success = Color3.fromRGB(74, 222, 128),
-	Warning = Color3.fromRGB(245, 190, 75), Error = Color3.fromRGB(248, 113, 113),
+local STATUS_TOKENS = {
+	Info = "accent", Success = "statusActive",
+	Warning = "statusWarning", Error = "statusError",
 }
 local ICONS = { Info = "info", Success = "circle-check", Warning = "triangle-alert", Error = "circle-x", Loading = "loader-circle" }
 
@@ -164,9 +164,16 @@ function notification:_makeToast(props: any)
 		Name = "LeadIcon", Role = "notification", Position = UDim2.fromOffset(10, 8 + math.floor((mainHeight - 26) / 2)), Size = UDim2.fromOffset(26, 26), ZIndex = 103, Parent = contentRoot,
 	})
 	local kind = tostring(props.Type or props.Variant or "Info"):lower()
-	local tint = COLORS[if kind == "success" then "Success" elseif kind == "warning" then "Warning" elseif kind == "error" then "Error" else "Info"]
+	local tintToken = STATUS_TOKENS[if kind == "success" then "Success" elseif kind == "warning" then "Warning" elseif kind == "error" then "Error" else "Info"]
+	local tint = self._themeBinder:get(tintToken)
 	if leftIcon and not icons.isCustomAsset(props.Icon or props.icon) then
-		if leftIcon:IsA("TextLabel") then leftIcon.TextColor3 = tint else leftIcon.ImageColor3 = tint end
+		if leftIcon:IsA("TextLabel") then
+			leftIcon.TextColor3 = tint
+			self._themeBinder:bind(leftIcon, "TextColor3", tintToken)
+		else
+			leftIcon.ImageColor3 = tint
+			self._themeBinder:bind(leftIcon, "ImageColor3", tintToken)
+		end
 	end
 	local spinnerTween
 	local function syncSpinner(degraded: boolean)

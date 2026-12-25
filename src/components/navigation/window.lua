@@ -457,10 +457,10 @@ function window.new(framework: any, props: { [string]: any }?)
     local profileUserId = if localPlayer then localPlayer.UserId else 0
 
     local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
-        developer = { label = "Developer", color = Color3.fromRGB(192, 160, 239), icon = "code-xml" },
-        premium = { label = "Premium", color = Color3.fromRGB(231, 195, 107), icon = "crown" },
-        tester = { label = "Tester", color = Color3.fromRGB(134, 212, 155), icon = "flask-conical" },
-        free = { label = "Free", color = Color3.fromRGB(170, 170, 170), icon = "user-round" },
+        developer = { label = "Developer", color = tb:get("roleDeveloper"), icon = "code-xml" },
+        premium = { label = "Premium", color = tb:get("rolePremium"), icon = "crown" },
+        tester = { label = "Tester", color = tb:get("statusActive"), icon = "flask-conical" },
+        free = { label = "Free", color = tb:get("muted"), icon = "user-round" },
     }
     local ROLE_ALIASES: { [string]: string } = {
         dev = "developer",
@@ -1702,7 +1702,7 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
             })
         end
         if self._tooltip then
-            local rowLbl = instance.getRole(row, "Label") or row:FindFirstChild("Label") or (row:FindFirstChild("Head") and (row:FindFirstChild("Head") :: Instance):FindFirstChild("Label"))
+            local rowLbl = instance.getRole(row, "Label")
             if rowLbl and rowLbl:IsA("TextLabel") then
                 self._tooltip:AttachTruncated(rowLbl)
             end

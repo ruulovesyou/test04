@@ -812,6 +812,7 @@ do
     w9:SetCollapsed(true)
     w9._configManager:SaveNow(true)
     w9._popover:OpenSettings(w9._mainFrame, "Save Configs")
+    childRole(childRole(w9._popover._popBody, "SettingsTabs"), "Tab_UI Settings").MouseButton1Click:Fire()
     local uiPage = childRole(childRole(w9._popover._popBody, "SettingsScroll"), "Page_UI Settings")
     local colSwitch = childRole(uiPage, "Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton")
     assertEq(colSwitch.Position.X.Offset ~= 0, true, "R6: Settings switch present")
@@ -821,6 +822,7 @@ do
     -- Reopen or check existing knob after ResetDefaults via UI
     w9._popover:Close()
     w9._popover:OpenSettings(w9._mainFrame, "Save Configs")
+    childRole(childRole(w9._popover._popBody, "SettingsTabs"), "Tab_UI Settings").MouseButton1Click:Fire()
     local uiPage2 = childRole(childRole(w9._popover._popBody, "SettingsScroll"), "Page_UI Settings")
     local swKnob2 = childRole(uiPage2, "Setting_Collapse sidebar"):FindFirstChildOfClass("TextButton"):FindFirstChildOfClass("Frame")
     assertEq(swKnob2.Position.X.Offset, 3, "R6: Collapse switch reflects false after ResetDefaults")
