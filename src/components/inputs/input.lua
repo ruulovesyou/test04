@@ -368,7 +368,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 Parent = errorRow,
             })
             if warnIc then
-                tb:bind(warnIc, "ImageColor3", "text")
+                tb:bind(warnIc, "ImageColor3", "statusError")
             end
             errOffset = 15
         end
@@ -377,7 +377,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             Text = "",
             Font = Enum.Font.Gotham,
             TextSize = 10,
-            TextColor3 = tb:get("muted"),
+            TextColor3 = tb:get("statusError"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
@@ -385,7 +385,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             Size = UDim2.new(1, -errOffset, 1, 0),
             Parent = errorRow,
         }) :: TextLabel
-        tb:bind(errorTextLbl :: TextLabel, "TextColor3", "muted")
+        tb:bind(errorTextLbl :: TextLabel, "TextColor3", "statusError")
     end
 
     local self = setmetatable({

@@ -1169,6 +1169,17 @@ function security.sanitizeCreateProps(className: string, props: { [string]: any 
     if not props then
         return props
     end
+    local propList = ASSET_CLASS_PROPS[className]
+    local hasAssetProp = false
+    if propList then
+        for _, propName in ipairs(propList) do
+            if props[propName] ~= nil then hasAssetProp = true; break end
+        end
+    end
+    local hasFontFace = FONT_CLASSES[className] and props.FontFace ~= nil
+    if skipName and not hasAssetProp and not hasFontFace then
+        return props
+    end
     local ctx = security.getContextFor(parentInst, nil)
     local isZero = if ctx then ctx.zeroAsset else security.isZeroAsset(nil, parentInst)
     local sanitized: { [string]: any }? = nil
@@ -1182,8 +1193,7 @@ function security.sanitizeCreateProps(className: string, props: { [string]: any 
         return sanitized or props
     end
 
-    local propList = ASSET_CLASS_PROPS[className]
-    if propList then
+    if propList and hasAssetProp then
         for _, propName in ipairs(propList) do
             local rawVal = props[propName]
             if security.isExternalAsset(rawVal) then

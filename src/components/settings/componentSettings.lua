@@ -249,6 +249,7 @@ function componentSettings.open(
             ZIndex = 66,
             Parent = foot,
         }) :: TextButton
+        tb:bind(resetBtn, "TextColor3", "muted")
         resetBtn.MouseEnter:Connect(function()
             runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
         end)
@@ -270,6 +271,7 @@ function componentSettings.open(
             ZIndex = 66,
             Parent = foot,
         }) :: TextButton
+        tb:bind(doneBtn, "TextColor3", "text")
         doneBtn.MouseEnter:Connect(function()
             runtime.tween(doneBtn, runtime.Presets.Component, {
                 TextColor3 = cs.shiftColor(tb:get("text"), 0.25, cs.isLightTheme(tb)),
@@ -280,10 +282,12 @@ function componentSettings.open(
         end)
 
         doneBtn.MouseButton1Click:Connect(function()
+            if not window._popover:CanInteract(doneBtn) then return end
             window._popover:Close()
         end)
 
         resetBtn.MouseButton1Click:Connect(function()
+            if not window._popover:CanInteract(resetBtn) then return end
             window._popover:ConfirmTextOnly(
                 "Reset defaults",
                 "Restore this component's settings to their default values?",

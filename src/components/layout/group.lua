@@ -150,6 +150,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: 
     if not owner then window._panelManager:BindGroup(self, header) end
     if props.Folded or props.folded then self:SetFolded(true) end
     header.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(header) or (window._popover and not window._popover:CanInteract(panel)) then return end
         if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
         self:SetFolded(not self._folded)
     end)

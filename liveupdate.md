@@ -7,6 +7,9 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Improved — Round 2 fast paths (Performance):** Added `skipName`, `hasAssetProp`, and `hasFontFace` fast paths in `security.lua` while preserving ZeroAsset enforcement; optimized `instance.lua`, `runtime.lua`, and `themeBinder.lua` (P1).
+- **Fixed — Spinner ownership, focus ring & fade transparency (UI):** Moved notification spinner ownership to `contentRoot`, preserved resting transparency in `motionEngine` `fadeRendering`, and cleaned up `focusNavigator` ring on hide/destroy (P2).
+- **Improved — Input guards, semantic tokens & hoisted tweens (UI):** Refined `autocomplete`, `input`, `button`, `group`, `tab`, `updatesModal`, and `componentSettings` with `statusError` tokens, hoisted tweens, animation-gated chevron rotation, and `tb:onChange` repainting (P3, P4).
 - **Fixed — Component role lookups, dropdown rerender sync & row cleanup (UI):** Registered console nodes via `instance.setRole` and removed literal `FindFirstChild` lookups in `handle.lua`; refreshed reused dropdown `rowPool` items via `syncRows()` at the end of `rerender()`; fixed `componentRow`, `tagInput`, `imageViewer`, `favoritesView`, and `window` issues (W1, W4).
 - **Improved — Faster 100-control build & theme switching (Performance):** Optimized `security.lua` and `instance.lua` (W2): 100-control build `464.773ms -> 385.225ms` (`-17.1%`), p95 `563.199ms -> 441.351ms`, 6-theme switch `97.710ms -> 83.772ms`, init `21.781ms -> 19.041ms`, destroy `47.242ms -> 43.065ms`, 50-cycle mem delta `-33.0KB`.
 - **Improved — Overlay, modal, drag & positioning hygiene (UI):** Refined `settingsModal`, `tooltip`, `notification`, `updatesModal`, `searchPortal`, `themeStudio`, `drag`, `positionEngine`, and `panelManager` (W3).

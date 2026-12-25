@@ -192,8 +192,8 @@ function notification:_makeToast(props: any)
 	end
 	if leftIcon and kind == "loading" then
 		syncSpinner(false)
-		instance.own(slot, runtime._observePerformance(syncSpinner))
-		instance.own(slot, function()
+		instance.own(contentRoot, runtime._observePerformance(syncSpinner))
+		instance.own(contentRoot, function()
 			if spinnerTween then
 				pcall(function() spinnerTween:Cancel() end)
 				spinnerTween = nil
@@ -245,7 +245,7 @@ function notification:_makeToast(props: any)
 			end)
 			button.MouseButton1Down:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 0.95 }, self:_animationsEnabled(props)) end)
 			button.MouseButton1Up:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, self:_animationsEnabled(props)) end)
-			table.insert(buttons, { button = button, action = action })
+			table.insert(buttons, { button = button, action = action, visual = visual, label = label })
 		end
 	end
 	local progressFill
@@ -264,7 +264,43 @@ function notification:_makeToast(props: any)
 		self._themeBinder:bind(progressFill, "BackgroundColor3", "accent")
 		instance.setRole(contentRoot,"ProgressFill",progressFill)
 	end
-	return { progressFill = progressFill, slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+	return { progressFill = progressFill, slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, closeIcon = closeIcon, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+end
+
+local SHOW_FADE_INFO = runtime.makeTweenInfo(0.22, "Quad", "Out")
+local UPDATE_FADE_INFO = runtime.makeTweenInfo(0.18, "Quad", "Out")
+
+local function fadeRendering(rendering: any, fadeInfo: any)
+	local function fadeText(lbl: any)
+		if lbl and lbl:IsA("TextLabel") then
+			local target = lbl.TextTransparency
+			lbl.TextTransparency = 1
+			runtime.tween(lbl, fadeInfo, { TextTransparency = target }, true)
+		end
+	end
+	local function fadeImg(img: any)
+		if img and (img:IsA("ImageLabel") or img:IsA("ImageButton")) then
+			local target = img.ImageTransparency
+			img.ImageTransparency = 1
+			runtime.tween(img, fadeInfo, { ImageTransparency = target }, true)
+		elseif img and img:IsA("TextLabel") then
+			fadeText(img)
+		end
+	end
+	fadeImg(rendering.icon)
+	fadeText(rendering.title)
+	fadeText(rendering.body)
+	fadeImg(rendering.closeIcon)
+	if rendering.actions then
+		for _, entry in ipairs(rendering.actions) do
+			if entry.visual then
+				local target = entry.visual.BackgroundTransparency
+				entry.visual.BackgroundTransparency = 1
+				runtime.tween(entry.visual, fadeInfo, { BackgroundTransparency = target }, true)
+			end
+			fadeText(entry.label)
+		end
+	end
 end
 
 function notification:_show(props: any)
@@ -276,23 +312,12 @@ function notification:_show(props: any)
 	table.insert(self._records, record)
 	self:_reflow(true)
 	if enabled then
-		local fadeInfo = runtime.makeTweenInfo(0.22, "Quad", "Out")
+		local fadeInfo = SHOW_FADE_INFO
 		rendered.toast.Position = UDim2.fromOffset(20, 0)
 		rendered.toast.BackgroundTransparency = 1
 		runtime.tween(rendered.toast, fadeInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
 		runtime.tween(scale, fadeInfo, { Scale = 1 }, true)
-		for _, child in ipairs(rendered.root:GetDescendants()) do
-			if child:IsA("TextLabel") then
-				child.TextTransparency = 1
-				runtime.tween(child, fadeInfo, { TextTransparency = 0 }, true)
-			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
-				child.ImageTransparency = 1
-				runtime.tween(child, fadeInfo, { ImageTransparency = 0 }, true)
-			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
-				child.BackgroundTransparency = 1
-				runtime.tween(child, fadeInfo, { BackgroundTransparency = 0 }, true)
-			end
-		end
+		fadeRendering(rendered, fadeInfo)
 	end
 	local handle = {}
 	record.handle = handle
@@ -366,21 +391,7 @@ function notification:_show(props: any)
 			if not remeasure then self:_reflow(true) end
 			local animate = not remeasure and self:_animationsEnabled(merged)
 			if animate then
-				for _, child in ipairs(record.root:GetDescendants()) do
-					if child:IsA("TextLabel") then
-						local target = child.TextTransparency
-						child.TextTransparency = 1
-						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { TextTransparency = target }, true)
-					elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
-						local target = child.ImageTransparency
-						child.ImageTransparency = 1
-						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { ImageTransparency = target }, true)
-					elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
-						local target = child.BackgroundTransparency
-						child.BackgroundTransparency = 1
-						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { BackgroundTransparency = target }, true)
-					end
-				end
+				fadeRendering(replacement, UPDATE_FADE_INFO)
 			end
 			if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
 			if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end

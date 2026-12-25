@@ -194,9 +194,15 @@ function instance.beginConstruction(parent)
     end
 end
 
+local NON_GUI_CLASSES: { [string]: boolean } = {
+    UICorner = true, UIPadding = true, UIStroke = true, UIListLayout = true,
+    UIGridLayout = true, UIScale = true, UIGradient = true, UISizeConstraint = true,
+    UIAspectRatioConstraint = true, Folder = true, ScreenGui = true,
+}
+
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
-    if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
+    if not NON_GUI_CLASSES[className] and inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
     if className == "TextBox" then
         inst.Active = true
         inst.ClearTextOnFocus = false

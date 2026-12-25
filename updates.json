@@ -7,6 +7,24 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "Performance",
+          "Title": "Round 2 fast paths in security, instance, runtime, and themeBinder",
+          "Description": "Added skipName, hasAssetProp, and hasFontFace fast paths in security.lua while preserving ZeroAsset enforcement; optimized instance.lua, runtime.lua, and themeBinder.lua (P1)."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Notification spinner ownership, focus ring cleanup, and fade preservation",
+          "Description": "Moved notification spinner ownership to contentRoot, preserved resting transparency in motionEngine fadeRendering, and cleaned up focusNavigator ring on hide/destroy (P2)."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Component input guards, semantic tokens, and hoisted tweens",
+          "Description": "Improved autocomplete, input, button, group, tab, updatesModal, and componentSettings with statusError tokens, hoisted tweens, animation-gated chevron rotation, and tb:onChange repainting (P3, P4)."
+        },
+        {
           "Type": "Fixed",
           "Scope": "UI",
           "Title": "Component role lookups, dropdown rerender sync, and row cleanup",

@@ -275,6 +275,9 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _hovered = false,
     }, tab)
 
+    local NAV_HOVER_TWEEN = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local NAV_TOGGLE_TWEEN = TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
     local function applyNavVisual(animated: boolean)
         local isSel = self._selected
         local bgTarget = if isSel then tb:get("selected") elseif self._hovered then tb:get("hover") else tb:get("panel")
@@ -285,13 +288,12 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         activeBar.BackgroundColor3 = tb:get("accent")
 
         local anim = animated and window._animations
-        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
-        runtime.tween(navLabel, info, { TextColor3 = fgTarget }, anim)
+        runtime.tween(navBtn, NAV_HOVER_TWEEN, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
+        runtime.tween(navLabel, NAV_HOVER_TWEEN, { TextColor3 = fgTarget }, anim)
         if navIcon and not isCustomIcon then
-            runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, anim)
+            runtime.tween(navIcon, NAV_HOVER_TWEEN, { ImageColor3 = fgTarget }, anim)
         end
-        runtime.tween(activeBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        runtime.tween(activeBar, NAV_TOGGLE_TWEEN, {
             BackgroundTransparency = if isSel then 0 else 1,
             Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
         }, anim)
@@ -301,7 +303,10 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     navBtn.MouseEnter:Connect(function() self._hovered = true; if not self._selected then applyNavVisual(true) end end)
     navBtn.MouseLeave:Connect(function() self._hovered = false; if not self._selected then applyNavVisual(true) end end)
-    navBtn.MouseButton1Click:Connect(function() self:Select() end)
+    navBtn.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(navBtn) or (window._popover and not window._popover:CanInteract(navBtn)) then return end
+        self:Select()
+    end)
     instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
     instance.own(page, page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         if not page.Visible or not window._mainFrame.Visible then return end

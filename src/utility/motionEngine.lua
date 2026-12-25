@@ -107,6 +107,7 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
 end
 
 function motionEngine.cancelFadeTree(panel: GuiObject)
+    if next(activeFades) == nil and next(restingCache) == nil then return end
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
         if activeFades[desc] then

@@ -323,8 +323,11 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         end
         local versionMenu: ScrollingFrame? = nil
         local function rotateChevron(open: boolean)
-            if chevron then runtime.tween(chevron, headerTween, { Rotation = if open then 180 else 0 }, true) end
+            if chevron then runtime.tween(chevron, headerTween, { Rotation = if open then 180 else 0 }, win._animations) end
         end
+        instance.own(body, tb:onChange(function()
+            versionButton.TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError")
+        end))
         local function closeVersionMenu()
             if versionMenu then versionMenu:Destroy(); versionMenu = nil end
             rotateChevron(false)

@@ -1140,6 +1140,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         instance.corner(splitBtn, 6)
         tb:bind(splitBtn, "BackgroundColor3", "row")
         tb:bind(splitBtn, "TextColor3", "muted")
+        instance.attachHover(splitBtn, tb, "row", "hover", nil, runtime, function() return window._animations end)
         btn.Size = UDim2.new(1, -26, 0, splitH)
         instance.connectClick(splitBtn, function()
             if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end
@@ -3138,8 +3139,8 @@ function notification:_makeToast(props: any)
 	end
 	if leftIcon and kind == "loading" then
 		syncSpinner(false)
-		instance.own(slot, runtime._observePerformance(syncSpinner))
-		instance.own(slot, function()
+		instance.own(contentRoot, runtime._observePerformance(syncSpinner))
+		instance.own(contentRoot, function()
 			if spinnerTween then
 				pcall(function() spinnerTween:Cancel() end)
 				spinnerTween = nil
@@ -3191,7 +3192,7 @@ function notification:_makeToast(props: any)
 			end)
 			button.MouseButton1Down:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 0.95 }, self:_animationsEnabled(props)) end)
 			button.MouseButton1Up:Connect(function() runtime.tween(scale, runtime.makeTweenInfo(0.12, "Quad", "Out"), { Scale = 1 }, self:_animationsEnabled(props)) end)
-			table.insert(buttons, { button = button, action = action })
+			table.insert(buttons, { button = button, action = action, visual = visual, label = label })
 		end
 	end
 	local progressFill
@@ -3210,7 +3211,43 @@ function notification:_makeToast(props: any)
 		self._themeBinder:bind(progressFill, "BackgroundColor3", "accent")
 		instance.setRole(contentRoot,"ProgressFill",progressFill)
 	end
-	return { progressFill = progressFill, slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+	return { progressFill = progressFill, slot = slot, toast = toast, root = contentRoot, icon = leftIcon, title = titleLabel, body = bodyLabel, close = close, closeIcon = closeIcon, actions = buttons, height = height, spinnerTween = spinnerTween, tint = tint }
+end
+
+local SHOW_FADE_INFO = runtime.makeTweenInfo(0.22, "Quad", "Out")
+local UPDATE_FADE_INFO = runtime.makeTweenInfo(0.18, "Quad", "Out")
+
+local function fadeRendering(rendering: any, fadeInfo: any)
+	local function fadeText(lbl: any)
+		if lbl and lbl:IsA("TextLabel") then
+			local target = lbl.TextTransparency
+			lbl.TextTransparency = 1
+			runtime.tween(lbl, fadeInfo, { TextTransparency = target }, true)
+		end
+	end
+	local function fadeImg(img: any)
+		if img and (img:IsA("ImageLabel") or img:IsA("ImageButton")) then
+			local target = img.ImageTransparency
+			img.ImageTransparency = 1
+			runtime.tween(img, fadeInfo, { ImageTransparency = target }, true)
+		elseif img and img:IsA("TextLabel") then
+			fadeText(img)
+		end
+	end
+	fadeImg(rendering.icon)
+	fadeText(rendering.title)
+	fadeText(rendering.body)
+	fadeImg(rendering.closeIcon)
+	if rendering.actions then
+		for _, entry in ipairs(rendering.actions) do
+			if entry.visual then
+				local target = entry.visual.BackgroundTransparency
+				entry.visual.BackgroundTransparency = 1
+				runtime.tween(entry.visual, fadeInfo, { BackgroundTransparency = target }, true)
+			end
+			fadeText(entry.label)
+		end
+	end
 end
 
 function notification:_show(props: any)
@@ -3222,23 +3259,12 @@ function notification:_show(props: any)
 	table.insert(self._records, record)
 	self:_reflow(true)
 	if enabled then
-		local fadeInfo = runtime.makeTweenInfo(0.22, "Quad", "Out")
+		local fadeInfo = SHOW_FADE_INFO
 		rendered.toast.Position = UDim2.fromOffset(20, 0)
 		rendered.toast.BackgroundTransparency = 1
 		runtime.tween(rendered.toast, fadeInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 }, true)
 		runtime.tween(scale, fadeInfo, { Scale = 1 }, true)
-		for _, child in ipairs(rendered.root:GetDescendants()) do
-			if child:IsA("TextLabel") then
-				child.TextTransparency = 1
-				runtime.tween(child, fadeInfo, { TextTransparency = 0 }, true)
-			elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
-				child.ImageTransparency = 1
-				runtime.tween(child, fadeInfo, { ImageTransparency = 0 }, true)
-			elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
-				child.BackgroundTransparency = 1
-				runtime.tween(child, fadeInfo, { BackgroundTransparency = 0 }, true)
-			end
-		end
+		fadeRendering(rendered, fadeInfo)
 	end
 	local handle = {}
 	record.handle = handle
@@ -3312,21 +3338,7 @@ function notification:_show(props: any)
 			if not remeasure then self:_reflow(true) end
 			local animate = not remeasure and self:_animationsEnabled(merged)
 			if animate then
-				for _, child in ipairs(record.root:GetDescendants()) do
-					if child:IsA("TextLabel") then
-						local target = child.TextTransparency
-						child.TextTransparency = 1
-						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { TextTransparency = target }, true)
-					elseif child:IsA("ImageLabel") or child:IsA("ImageButton") then
-						local target = child.ImageTransparency
-						child.ImageTransparency = 1
-						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { ImageTransparency = target }, true)
-					elseif child:IsA("Frame") and (instance.getRole(child, "Visual") == child or child.Name == "Visual") then
-						local target = child.BackgroundTransparency
-						child.BackgroundTransparency = 1
-						runtime.tween(child, runtime.makeTweenInfo(0.18, "Quad", "Out"), { BackgroundTransparency = target }, true)
-					end
-				end
+				fadeRendering(replacement, UPDATE_FADE_INFO)
 			end
 			if record.spinnerTween then pcall(function() record.spinnerTween:Cancel() end); record.spinnerTween = nil end
 			if replacement.spinnerTween then record.spinnerTween = replacement.spinnerTween end
@@ -5954,6 +5966,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         for i, btn in ipairs(rows) do
             btn.Visible = matches[i] ~= nil
             btn.Text = matches[i] or ""
+            if not btn.Visible then continue end
             runtime.tween(btn, runtime.Presets.Component, {
                 BackgroundTransparency = if i == selected then 0 else 0.65,
             }, win._animations)
@@ -5995,11 +6008,11 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             btn.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                     pressing = true
-                    if matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+                    if matches[i] and instance.isInteractive(btn) and (not win._popover or win._popover:CanInteract(btn)) then finish(matches[i]) end
                 end
             end)
             btn.MouseButton1Click:Connect(function()
-                if editing and matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+                if editing and matches[i] and instance.isInteractive(btn) and (not win._popover or win._popover:CanInteract(btn)) then finish(matches[i]) end
             end)
         end
         selected = 1
@@ -6076,7 +6089,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     end
     local errorLabel=instance.create("TextLabel",{Name="ValidationError",Visible=false,
         Size=UDim2.new(1,0,0,16),BackgroundTransparency=1,TextSize=11,LayoutOrder=3,Parent=rowMeta.row})
-    tb:bind(errorLabel,"TextColor3","muted")
+    tb:bind(errorLabel,"TextColor3","statusError")
     function self:SetError(message)
         errorLabel.Text=message or ""
         errorLabel.Visible=errorLabel.Text~=""
@@ -7483,7 +7496,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
                 Parent = errorRow,
             })
             if warnIc then
-                tb:bind(warnIc, "ImageColor3", "text")
+                tb:bind(warnIc, "ImageColor3", "statusError")
             end
             errOffset = 15
         end
@@ -7492,7 +7505,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             Text = "",
             Font = Enum.Font.Gotham,
             TextSize = 10,
-            TextColor3 = tb:get("muted"),
+            TextColor3 = tb:get("statusError"),
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
@@ -7500,7 +7513,7 @@ function input.new(parentGroup: any, props: { [string]: any }?)
             Size = UDim2.new(1, -errOffset, 1, 0),
             Parent = errorRow,
         }) :: TextLabel
-        tb:bind(errorTextLbl :: TextLabel, "TextColor3", "muted")
+        tb:bind(errorTextLbl :: TextLabel, "TextColor3", "statusError")
     end
 
     local self = setmetatable({
@@ -8989,6 +9002,7 @@ function group.new(parentTab: any, propsOrTitle: any, optionalIcon: any, owner: 
     if not owner then window._panelManager:BindGroup(self, header) end
     if props.Folded or props.folded then self:SetFolded(true) end
     header.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(header) or (window._popover and not window._popover:CanInteract(panel)) then return end
         if self._suppressNextHeaderClick then self._suppressNextHeaderClick = false; return end
         self:SetFolded(not self._folded)
     end)
@@ -10503,6 +10517,9 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         _hovered = false,
     }, tab)
 
+    local NAV_HOVER_TWEEN = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local NAV_TOGGLE_TWEEN = TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
     local function applyNavVisual(animated: boolean)
         local isSel = self._selected
         local bgTarget = if isSel then tb:get("selected") elseif self._hovered then tb:get("hover") else tb:get("panel")
@@ -10513,13 +10530,12 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         activeBar.BackgroundColor3 = tb:get("accent")
 
         local anim = animated and window._animations
-        local info = TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        runtime.tween(navBtn, info, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
-        runtime.tween(navLabel, info, { TextColor3 = fgTarget }, anim)
+        runtime.tween(navBtn, NAV_HOVER_TWEEN, { BackgroundColor3 = bgTarget, BackgroundTransparency = bgTrans }, anim)
+        runtime.tween(navLabel, NAV_HOVER_TWEEN, { TextColor3 = fgTarget }, anim)
         if navIcon and not isCustomIcon then
-            runtime.tween(navIcon, info, { ImageColor3 = fgTarget }, anim)
+            runtime.tween(navIcon, NAV_HOVER_TWEEN, { ImageColor3 = fgTarget }, anim)
         end
-        runtime.tween(activeBar, TweenInfo.new(style.Timing.Toggle, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        runtime.tween(activeBar, NAV_TOGGLE_TWEEN, {
             BackgroundTransparency = if isSel then 0 else 1,
             Size = UDim2.fromOffset(style.Layout.ActiveIndicatorWidth, if isSel then 16 else 8),
         }, anim)
@@ -10529,7 +10545,10 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
 
     navBtn.MouseEnter:Connect(function() self._hovered = true; if not self._selected then applyNavVisual(true) end end)
     navBtn.MouseLeave:Connect(function() self._hovered = false; if not self._selected then applyNavVisual(true) end end)
-    navBtn.MouseButton1Click:Connect(function() self:Select() end)
+    navBtn.MouseButton1Click:Connect(function()
+        if not instance.isInteractive(navBtn) or (window._popover and not window._popover:CanInteract(navBtn)) then return end
+        self:Select()
+    end)
     instance.own(navBtn, tb:onChange(function() applyNavVisual(false) end))
     instance.own(page, page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         if not page.Visible or not window._mainFrame.Visible then return end
@@ -17430,6 +17449,7 @@ function componentSettings.open(
             ZIndex = 66,
             Parent = foot,
         }) :: TextButton
+        tb:bind(resetBtn, "TextColor3", "muted")
         resetBtn.MouseEnter:Connect(function()
             runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
         end)
@@ -17451,6 +17471,7 @@ function componentSettings.open(
             ZIndex = 66,
             Parent = foot,
         }) :: TextButton
+        tb:bind(doneBtn, "TextColor3", "text")
         doneBtn.MouseEnter:Connect(function()
             runtime.tween(doneBtn, runtime.Presets.Component, {
                 TextColor3 = cs.shiftColor(tb:get("text"), 0.25, cs.isLightTheme(tb)),
@@ -17461,10 +17482,12 @@ function componentSettings.open(
         end)
 
         doneBtn.MouseButton1Click:Connect(function()
+            if not window._popover:CanInteract(doneBtn) then return end
             window._popover:Close()
         end)
 
         resetBtn.MouseButton1Click:Connect(function()
+            if not window._popover:CanInteract(resetBtn) then return end
             window._popover:ConfirmTextOnly(
                 "Reset defaults",
                 "Restore this component's settings to their default values?",
@@ -19507,8 +19530,11 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         end
         local versionMenu: ScrollingFrame? = nil
         local function rotateChevron(open: boolean)
-            if chevron then runtime.tween(chevron, headerTween, { Rotation = if open then 180 else 0 }, true) end
+            if chevron then runtime.tween(chevron, headerTween, { Rotation = if open then 180 else 0 }, win._animations) end
         end
+        instance.own(body, tb:onChange(function()
+            versionButton.TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError")
+        end))
         local function closeVersionMenu()
             if versionMenu then versionMenu:Destroy(); versionMenu = nil end
             rotateChevron(false)
@@ -24114,6 +24140,14 @@ function focusNavigator:SetFocus(target: GuiObject?)
             table.insert(self._ringConns, target:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
                 self:_syncRingBounds()
             end))
+            table.insert(self._ringConns, target:GetPropertyChangedSignal("Visible"):Connect(function()
+                if not target.Visible then self:SetFocus(nil) else self:_syncRingBounds() end
+            end))
+        end
+        if typeof((target :: any).Destroying) ~= "nil" then
+            table.insert(self._ringConns, target.Destroying:Connect(function()
+                if self._current == target then self:SetFocus(nil) end
+            end))
         end
     end
     self:_syncRingBounds()
@@ -26925,9 +26959,15 @@ function instance.beginConstruction(parent)
     end
 end
 
+local NON_GUI_CLASSES: { [string]: boolean } = {
+    UICorner = true, UIPadding = true, UIStroke = true, UIListLayout = true,
+    UIGridLayout = true, UIScale = true, UIGradient = true, UISizeConstraint = true,
+    UIAspectRatioConstraint = true, Folder = true, ScreenGui = true,
+}
+
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
-    if inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
+    if not NON_GUI_CLASSES[className] and inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
     if className == "TextBox" then
         inst.Active = true
         inst.ClearTextOnFocus = false
@@ -28073,6 +28113,7 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
 end
 
 function motionEngine.cancelFadeTree(panel: GuiObject)
+    if next(activeFades) == nil and next(restingCache) == nil then return end
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
         if activeFades[desc] then
@@ -30424,6 +30465,10 @@ function runtime.hasActiveTweens(inst: Instance?, property: string?): boolean
     return active ~= nil and (property == nil or active[property] ~= nil)
 end
 
+function runtime.hasAnyActiveTweens(): boolean
+    return next(activeTweens) ~= nil
+end
+
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
     if not inst then return end
     local byProperty = activeTweens[inst]
@@ -32203,6 +32248,17 @@ function security.sanitizeCreateProps(className: string, props: { [string]: any 
     if not props then
         return props
     end
+    local propList = ASSET_CLASS_PROPS[className]
+    local hasAssetProp = false
+    if propList then
+        for _, propName in ipairs(propList) do
+            if props[propName] ~= nil then hasAssetProp = true; break end
+        end
+    end
+    local hasFontFace = FONT_CLASSES[className] and props.FontFace ~= nil
+    if skipName and not hasAssetProp and not hasFontFace then
+        return props
+    end
     local ctx = security.getContextFor(parentInst, nil)
     local isZero = if ctx then ctx.zeroAsset else security.isZeroAsset(nil, parentInst)
     local sanitized: { [string]: any }? = nil
@@ -32216,8 +32272,7 @@ function security.sanitizeCreateProps(className: string, props: { [string]: any 
         return sanitized or props
     end
 
-    local propList = ASSET_CLASS_PROPS[className]
-    if propList then
+    if propList and hasAssetProp then
         for _, propName in ipairs(propList) do
             local rawVal = props[propName]
             if security.isExternalAsset(rawVal) then
@@ -33425,12 +33480,36 @@ function themeBinder.new(): ThemeBinder
     return (self :: any) :: ThemeBinder
 end
 
+local function removeInstanceBindings(self: any, inst: Instance)
+    local bindings = self._bindings
+    local instMap = self._byInstance[inst]
+    if instMap then
+        for _, b in pairs(instMap) do
+            local pos = b._idx
+            local n = #bindings
+            if pos and bindings[pos] == b then
+                if pos ~= n then
+                    local last = bindings[n]
+                    bindings[pos] = last
+                    last._idx = pos
+                end
+                bindings[n] = nil
+            end
+            b._idx = nil
+        end
+        self._byInstance[inst] = nil
+    end
+    local conn = self._instCleanups[inst]
+    self._instCleanups[inst] = nil
+    if conn then conn:Disconnect() end
+end
+
 function themeBinder:bind(inst: Instance, property: string, token: string)
     local resolvedProp = property
-    if inst:IsA("TextLabel") then
+    if (resolvedProp == "ImageColor3" or resolvedProp == "ImageTransparency") and inst:IsA("TextLabel") then
         if resolvedProp == "ImageColor3" then
             resolvedProp = "TextColor3"
-        elseif resolvedProp == "ImageTransparency" then
+        else
             resolvedProp = "TextTransparency"
         end
     end
@@ -33457,30 +33536,8 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
     map[resolvedProp] = binding
     bindings[idx] = binding
     if not self._instCleanups[inst] then
-        local conn: RBXScriptConnection? = nil
-        conn = inst.Destroying:Connect(function()
-            local instMap = self._byInstance[inst]
-            if instMap then
-                for _, b in pairs(instMap) do
-                    local pos = b._idx
-                    local n = #bindings
-                    if pos and bindings[pos] == b then
-                        if pos ~= n then
-                            local last = bindings[n]
-                            bindings[pos] = last
-                            last._idx = pos
-                        end
-                        bindings[n] = nil
-                    end
-                    b._idx = nil
-                end
-                self._byInstance[inst] = nil
-            end
-            self._instCleanups[inst] = nil
-            if conn then
-                conn:Disconnect()
-                conn = nil
-            end
+        local conn = inst.Destroying:Connect(function()
+            removeInstanceBindings(self, inst)
         end)
         self._instCleanups[inst] = conn
         binding.cleanup = conn
@@ -33552,10 +33609,12 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     local tweenInfo = runtime.Presets.Spring
     local visCache: { [Instance]: boolean }? = if animated then {} else nil
 
+    local anyActive = runtime.hasAnyActiveTweens()
     -- Destroying owns removal. Detached controls still receive the latest palette.
-    for _, b in ipairs(bindings) do
+    for i = 1, #bindings do
+        local b = bindings[i]
         local color = palette[b.token]
-        local active = runtime.hasActiveTweens(b.instance, b.property)
+        local active = anyActive and runtime.hasActiveTweens(b.instance, b.property)
         if color and ((b.instance :: any)[b.property] ~= color or active) then
             if animated and visCache and b.instance.Parent and isEffectivelyVisible(b.instance, visCache) then
                 runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)

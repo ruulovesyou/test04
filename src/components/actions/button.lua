@@ -294,6 +294,7 @@ function button.new(parentGroup: any, props: { [string]: any }?)
         instance.corner(splitBtn, 6)
         tb:bind(splitBtn, "BackgroundColor3", "row")
         tb:bind(splitBtn, "TextColor3", "muted")
+        instance.attachHover(splitBtn, tb, "row", "hover", nil, runtime, function() return window._animations end)
         btn.Size = UDim2.new(1, -26, 0, splitH)
         instance.connectClick(splitBtn, function()
             if disabled or loading or not instance.isInteractive(rowMeta.row) or not window._popover:CanInteract(splitBtn) then return end

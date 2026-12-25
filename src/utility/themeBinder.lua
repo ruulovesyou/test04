@@ -35,12 +35,36 @@ function themeBinder.new(): ThemeBinder
     return (self :: any) :: ThemeBinder
 end
 
+local function removeInstanceBindings(self: any, inst: Instance)
+    local bindings = self._bindings
+    local instMap = self._byInstance[inst]
+    if instMap then
+        for _, b in pairs(instMap) do
+            local pos = b._idx
+            local n = #bindings
+            if pos and bindings[pos] == b then
+                if pos ~= n then
+                    local last = bindings[n]
+                    bindings[pos] = last
+                    last._idx = pos
+                end
+                bindings[n] = nil
+            end
+            b._idx = nil
+        end
+        self._byInstance[inst] = nil
+    end
+    local conn = self._instCleanups[inst]
+    self._instCleanups[inst] = nil
+    if conn then conn:Disconnect() end
+end
+
 function themeBinder:bind(inst: Instance, property: string, token: string)
     local resolvedProp = property
-    if inst:IsA("TextLabel") then
+    if (resolvedProp == "ImageColor3" or resolvedProp == "ImageTransparency") and inst:IsA("TextLabel") then
         if resolvedProp == "ImageColor3" then
             resolvedProp = "TextColor3"
-        elseif resolvedProp == "ImageTransparency" then
+        else
             resolvedProp = "TextTransparency"
         end
     end
@@ -67,30 +91,8 @@ function themeBinder:bind(inst: Instance, property: string, token: string)
     map[resolvedProp] = binding
     bindings[idx] = binding
     if not self._instCleanups[inst] then
-        local conn: RBXScriptConnection? = nil
-        conn = inst.Destroying:Connect(function()
-            local instMap = self._byInstance[inst]
-            if instMap then
-                for _, b in pairs(instMap) do
-                    local pos = b._idx
-                    local n = #bindings
-                    if pos and bindings[pos] == b then
-                        if pos ~= n then
-                            local last = bindings[n]
-                            bindings[pos] = last
-                            last._idx = pos
-                        end
-                        bindings[n] = nil
-                    end
-                    b._idx = nil
-                end
-                self._byInstance[inst] = nil
-            end
-            self._instCleanups[inst] = nil
-            if conn then
-                conn:Disconnect()
-                conn = nil
-            end
+        local conn = inst.Destroying:Connect(function()
+            removeInstanceBindings(self, inst)
         end)
         self._instCleanups[inst] = conn
         binding.cleanup = conn
@@ -162,10 +164,12 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     local tweenInfo = runtime.Presets.Spring
     local visCache: { [Instance]: boolean }? = if animated then {} else nil
 
+    local anyActive = runtime.hasAnyActiveTweens()
     -- Destroying owns removal. Detached controls still receive the latest palette.
-    for _, b in ipairs(bindings) do
+    for i = 1, #bindings do
+        local b = bindings[i]
         local color = palette[b.token]
-        local active = runtime.hasActiveTweens(b.instance, b.property)
+        local active = anyActive and runtime.hasActiveTweens(b.instance, b.property)
         if color and ((b.instance :: any)[b.property] ~= color or active) then
             if animated and visCache and b.instance.Parent and isEffectivelyVisible(b.instance, visCache) then
                 runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)

@@ -97,6 +97,10 @@ function runtime.hasActiveTweens(inst: Instance?, property: string?): boolean
     return active ~= nil and (property == nil or active[property] ~= nil)
 end
 
+function runtime.hasAnyActiveTweens(): boolean
+    return next(activeTweens) ~= nil
+end
+
 function runtime.cancelTweens(inst: Instance, props: { [string]: any }?)
     if not inst then return end
     local byProperty = activeTweens[inst]

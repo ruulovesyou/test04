@@ -75,6 +75,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
         for i, btn in ipairs(rows) do
             btn.Visible = matches[i] ~= nil
             btn.Text = matches[i] or ""
+            if not btn.Visible then continue end
             runtime.tween(btn, runtime.Presets.Component, {
                 BackgroundTransparency = if i == selected then 0 else 0.65,
             }, win._animations)
@@ -116,11 +117,11 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
             btn.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                     pressing = true
-                    if matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+                    if matches[i] and instance.isInteractive(btn) and (not win._popover or win._popover:CanInteract(btn)) then finish(matches[i]) end
                 end
             end)
             btn.MouseButton1Click:Connect(function()
-                if editing and matches[i] and instance.isInteractive(btn) then finish(matches[i]) end
+                if editing and matches[i] and instance.isInteractive(btn) and (not win._popover or win._popover:CanInteract(btn)) then finish(matches[i]) end
             end)
         end
         selected = 1
@@ -197,7 +198,7 @@ function autocomplete.new(parentGroup: any, props: { [string]: any }?)
     end
     local errorLabel=instance.create("TextLabel",{Name="ValidationError",Visible=false,
         Size=UDim2.new(1,0,0,16),BackgroundTransparency=1,TextSize=11,LayoutOrder=3,Parent=rowMeta.row})
-    tb:bind(errorLabel,"TextColor3","muted")
+    tb:bind(errorLabel,"TextColor3","statusError")
     function self:SetError(message)
         errorLabel.Text=message or ""
         errorLabel.Visible=errorLabel.Text~=""

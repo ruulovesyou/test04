@@ -238,6 +238,14 @@ function focusNavigator:SetFocus(target: GuiObject?)
             table.insert(self._ringConns, target:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
                 self:_syncRingBounds()
             end))
+            table.insert(self._ringConns, target:GetPropertyChangedSignal("Visible"):Connect(function()
+                if not target.Visible then self:SetFocus(nil) else self:_syncRingBounds() end
+            end))
+        end
+        if typeof((target :: any).Destroying) ~= "nil" then
+            table.insert(self._ringConns, target.Destroying:Connect(function()
+                if self._current == target then self:SetFocus(nil) end
+            end))
         end
     end
     self:_syncRingBounds()
