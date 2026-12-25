@@ -1080,15 +1080,7 @@ function security.isExternalAsset(val: any): boolean
     if typeof(val) ~= "string" or val == "" then
         return false
     end
-    local low = string.lower(val)
-    if low:find("rbxassetid://", 1, true)
-        or low:find("rbxthumb://", 1, true)
-        or low:find("http://", 1, true)
-        or low:find("https://", 1, true)
-    then
-        return true
-    end
-    return false
+    return not (security.isLocalAsset(val) or security.isCustomAssetPath(val))
 end
 
 function security.isLocalAsset(val: any): boolean

@@ -8,6 +8,12 @@
       "Changes": [
         {
           "Type": "Fixed",
+          "Scope": "Core",
+          "Title": "Motion fade cache, asset allowlist, markdown parser, and theme init cleanup",
+          "Description": "Prevented synchronous cancel callbacks from clearing restingCache in motionEngine.lua, switched security.isExternalAsset to an allowlist (isLocalAsset/isCustomAssetPath), replaced updateManager.formatInlineMarkdown sequential gsub passes with a single non-overlapping scanner, and replaced redundant hardcoded RGB defaults in notification.lua and window.lua with theme token reads."
+        },
+        {
+          "Type": "Fixed",
           "Scope": "Security",
           "Title": "Security, schema, and input validation hardening",
           "Description": "Scanned inactiveRoot descendants in security.lua attachAssetGuard, rejected percent-encoded paths in storageGuardian.lua, enforced finite numeric checks across configManager.lua, schemas.lua, slider.lua, dualSlider.lua, and input.lua, fixed nil-bound comparison in schemas.patch, removed RichText fallback on input placeholder labels, deduplicated checkboxGroup/radioGroup option IDs, bound AutoloadSwitch theme color in settingsModal.lua, and typed opts.animations in drag.lua."

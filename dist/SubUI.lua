@@ -3156,13 +3156,13 @@ function notification:_makeToast(props: any)
 	local titleLabel
 	local contentY = 8
 	if title ~= "" then
-		titleLabel = instance.create("TextLabel", { Name = "Title", Text = title, TextColor3 = Color3.fromRGB(238, 238, 238), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 12, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, 8), Size = UDim2.new(1, -(textX + 38), 0, math.max(15, math.ceil(titleBounds.Y))), ZIndex = 103, Parent = contentRoot })
+		titleLabel = instance.create("TextLabel", { Name = "Title", Text = title, TextColor3 = self._themeBinder:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 12, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, 8), Size = UDim2.new(1, -(textX + 38), 0, math.max(15, math.ceil(titleBounds.Y))), ZIndex = 103, Parent = contentRoot })
 		contentY += math.max(15, math.ceil(titleBounds.Y)) + (if content ~= "" then 2 else 0)
 	end
 	if titleLabel then self._themeBinder:bind(titleLabel, "TextColor3", "text") end
 	local bodyLabel
 	if content ~= "" then
-		bodyLabel = instance.create("TextLabel", { Name = "Content", Text = content, TextColor3 = Color3.fromRGB(167, 167, 167), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 11, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, contentY), Size = UDim2.new(1, -(textX + 38), 0, math.max(14, math.ceil(bodyBounds.Y))), ZIndex = 103, Parent = contentRoot })
+		bodyLabel = instance.create("TextLabel", { Name = "Content", Text = content, TextColor3 = self._themeBinder:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 11, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, contentY), Size = UDim2.new(1, -(textX + 38), 0, math.max(14, math.ceil(bodyBounds.Y))), ZIndex = 103, Parent = contentRoot })
 		self._themeBinder:bind(bodyLabel, "TextColor3", "muted")
 	end
 	local close = instance.create("TextButton", { Name = "Close", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -34, 0, 4), Visible = props.Closable ~= false and props.ShowClose ~= false, ZIndex = 105, Parent = contentRoot })
@@ -10992,7 +10992,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = winTitle,
         Font = Enum.Font.GothamBold,
         TextSize = math.max(14, textSize),
-        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -11008,7 +11008,7 @@ function window.new(framework: any, props: { [string]: any }?)
             Name = name,
             Text = "",
             AutoButtonColor = false,
-            BackgroundColor3 = Color3.fromRGB(42, 42, 42),
+            BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(30, 30),
             Position = pos,
@@ -11087,8 +11087,8 @@ function window.new(framework: any, props: { [string]: any }?)
         PlaceholderText = "Search features...",
         Font = Enum.Font.Gotham,
         TextSize = textSize - 1,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
-        PlaceholderColor3 = Color3.fromRGB(160, 160, 160),
+        TextColor3 = tb:get("text"),
+        PlaceholderColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
         BackgroundTransparency = 1,
@@ -11125,7 +11125,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "Dot",
         Size = UDim2.fromOffset(5, 5),
         Position = UDim2.new(1, -8, 0, 4),
-        BackgroundColor3 = Color3.fromRGB(208, 208, 208),
+        BackgroundColor3 = tb:get("accent"),
         BorderSizePixel = 0,
         ZIndex = 14,
         Parent = updateBtn,
@@ -11389,7 +11389,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = profileName,
         Font = Enum.Font.GothamMedium,
         TextSize = 14,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -11710,7 +11710,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = winTitle,
         Font = Enum.Font.GothamBold,
         TextSize = 12,
-        TextColor3 = Color3.fromRGB(232, 232, 232),
+        TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
@@ -28118,16 +28118,27 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
             props.ImageTransparency = if fadeIn then rest.img else 1
         end
         if next(props) ~= nil then
+            -- Mark active before runtime.tween so any synchronous Completed from
+            -- a cancelled prior tween cannot clear restingCache.
+            activeFades[desc] = true
             local tween = runtime.tween(desc, info, props, animated)
             if tween then
                 activeFades[desc] = tween
                 tween.Completed:Connect(function()
                     if activeFades[desc] == tween then
-                        activeFades[desc] = nil
+                        if fadeIn then
+                            activeFades[desc] = nil
+                            restingCache[desc] = nil
+                        else
+                            activeFades[desc] = true
+                        end
                     end
                 end)
             else
                 activeFades[desc] = nil
+                if fadeIn then
+                    restingCache[desc] = nil
+                end
             end
         end
     end)
@@ -28144,12 +28155,13 @@ function motionEngine.cancelFadeTree(panel: GuiObject)
                 pcall(function() (fade :: Tween):Cancel() end)
             end
             runtime.cancelTweens(desc)
-        end
-        local rest = restingCache[desc]
-        if rest and desc:IsA("GuiObject") then
-            if rest.bg ~= nil then (desc :: any).BackgroundTransparency = rest.bg end
-            if rest.txt ~= nil then (desc :: any).TextTransparency = rest.txt end
-            if rest.img ~= nil then (desc :: any).ImageTransparency = rest.img end
+            local rest = restingCache[desc]
+            restingCache[desc] = nil
+            if rest and desc:IsA("GuiObject") then
+                if rest.bg ~= nil then (desc :: any).BackgroundTransparency = rest.bg end
+                if rest.txt ~= nil then (desc :: any).TextTransparency = rest.txt end
+                if rest.img ~= nil then (desc :: any).ImageTransparency = rest.img end
+            end
         end
     end
 end
@@ -28382,6 +28394,7 @@ function motionEngine.closeScaleFade(
     schedulePanelDelay(panel, runtime.adaptDuration(dur) + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
+            motionEngine.cancelFadeTree(panel)
             onDone()
         end
     end)
@@ -32180,15 +32193,7 @@ function security.isExternalAsset(val: any): boolean
     if typeof(val) ~= "string" or val == "" then
         return false
     end
-    local low = string.lower(val)
-    if low:find("rbxassetid://", 1, true)
-        or low:find("rbxthumb://", 1, true)
-        or low:find("http://", 1, true)
-        or low:find("https://", 1, true)
-    then
-        return true
-    end
-    return false
+    return not (security.isLocalAsset(val) or security.isCustomAssetPath(val))
 end
 
 function security.isLocalAsset(val: any): boolean
@@ -34252,22 +34257,52 @@ function updateManager.compareVersions(a: any, b: any): number?
     return 0
 end
 
--- Escape raw text first, then convert **bold** spans to RichText <b>...</b>
+-- Escape raw text first, then convert non-overlapping **bold** and `code` spans to RichText
 local function formatInlineMarkdown(raw: string): string
     local escaped = runtime.escapeRichText(raw)
-    local rich = escaped:gsub("%*%*(.-)%*%*", function(inner: string)
-        if inner == "" then
-            return "****"
+    local out = {}
+    local i = 1
+    local len = #escaped
+    while i <= len do
+        local boldStart = escaped:find("**", i, true)
+        local codeStart = escaped:find("`", i, true)
+        if not boldStart and not codeStart then
+            table.insert(out, escaped:sub(i))
+            break
         end
-        return "<b>" .. inner .. "</b>"
-    end)
-    rich = rich:gsub("`(.-)`", function(inner: string)
-        if inner == "" then
-            return "`"
+        if codeStart and (not boldStart or codeStart < boldStart) then
+            local codeEnd = escaped:find("`", codeStart + 1, true)
+            if codeEnd then
+                table.insert(out, escaped:sub(i, codeStart - 1))
+                local inner = escaped:sub(codeStart + 1, codeEnd - 1)
+                if inner == "" then
+                    table.insert(out, "``")
+                else
+                    table.insert(out, '<font face="Code">' .. inner .. "</font>")
+                end
+                i = codeEnd + 1
+            else
+                table.insert(out, escaped:sub(i, codeStart))
+                i = codeStart + 1
+            end
+        elseif boldStart then
+            local boldEnd = escaped:find("**", boldStart + 2, true)
+            if boldEnd then
+                table.insert(out, escaped:sub(i, boldStart - 1))
+                local inner = escaped:sub(boldStart + 2, boldEnd - 1)
+                if inner == "" then
+                    table.insert(out, "****")
+                else
+                    table.insert(out, "<b>" .. inner .. "</b>")
+                end
+                i = boldEnd + 2
+            else
+                table.insert(out, escaped:sub(i, boldStart + 1))
+                i = boldStart + 2
+            end
         end
-        return '<font face="Code">' .. inner .. "</font>"
-    end)
-    return rich
+    end
+    return table.concat(out)
 end
 
 -- Parse Markdown into display-only blocks (headings, bullets, bold, paragraphs)

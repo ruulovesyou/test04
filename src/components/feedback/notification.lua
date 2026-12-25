@@ -204,13 +204,13 @@ function notification:_makeToast(props: any)
 	local titleLabel
 	local contentY = 8
 	if title ~= "" then
-		titleLabel = instance.create("TextLabel", { Name = "Title", Text = title, TextColor3 = Color3.fromRGB(238, 238, 238), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 12, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, 8), Size = UDim2.new(1, -(textX + 38), 0, math.max(15, math.ceil(titleBounds.Y))), ZIndex = 103, Parent = contentRoot })
+		titleLabel = instance.create("TextLabel", { Name = "Title", Text = title, TextColor3 = self._themeBinder:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 12, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, 8), Size = UDim2.new(1, -(textX + 38), 0, math.max(15, math.ceil(titleBounds.Y))), ZIndex = 103, Parent = contentRoot })
 		contentY += math.max(15, math.ceil(titleBounds.Y)) + (if content ~= "" then 2 else 0)
 	end
 	if titleLabel then self._themeBinder:bind(titleLabel, "TextColor3", "text") end
 	local bodyLabel
 	if content ~= "" then
-		bodyLabel = instance.create("TextLabel", { Name = "Content", Text = content, TextColor3 = Color3.fromRGB(167, 167, 167), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 11, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, contentY), Size = UDim2.new(1, -(textX + 38), 0, math.max(14, math.ceil(bodyBounds.Y))), ZIndex = 103, Parent = contentRoot })
+		bodyLabel = instance.create("TextLabel", { Name = "Content", Text = content, TextColor3 = self._themeBinder:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, Font = Enum.Font.Gotham, TextSize = 11, BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, contentY), Size = UDim2.new(1, -(textX + 38), 0, math.max(14, math.ceil(bodyBounds.Y))), ZIndex = 103, Parent = contentRoot })
 		self._themeBinder:bind(bodyLabel, "TextColor3", "muted")
 	end
 	local close = instance.create("TextButton", { Name = "Close", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -34, 0, 4), Visible = props.Closable ~= false and props.ShowClose ~= false, ZIndex = 105, Parent = contentRoot })

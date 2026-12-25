@@ -157,22 +157,52 @@ function updateManager.compareVersions(a: any, b: any): number?
     return 0
 end
 
--- Escape raw text first, then convert **bold** spans to RichText <b>...</b>
+-- Escape raw text first, then convert non-overlapping **bold** and `code` spans to RichText
 local function formatInlineMarkdown(raw: string): string
     local escaped = runtime.escapeRichText(raw)
-    local rich = escaped:gsub("%*%*(.-)%*%*", function(inner: string)
-        if inner == "" then
-            return "****"
+    local out = {}
+    local i = 1
+    local len = #escaped
+    while i <= len do
+        local boldStart = escaped:find("**", i, true)
+        local codeStart = escaped:find("`", i, true)
+        if not boldStart and not codeStart then
+            table.insert(out, escaped:sub(i))
+            break
         end
-        return "<b>" .. inner .. "</b>"
-    end)
-    rich = rich:gsub("`(.-)`", function(inner: string)
-        if inner == "" then
-            return "`"
+        if codeStart and (not boldStart or codeStart < boldStart) then
+            local codeEnd = escaped:find("`", codeStart + 1, true)
+            if codeEnd then
+                table.insert(out, escaped:sub(i, codeStart - 1))
+                local inner = escaped:sub(codeStart + 1, codeEnd - 1)
+                if inner == "" then
+                    table.insert(out, "``")
+                else
+                    table.insert(out, '<font face="Code">' .. inner .. "</font>")
+                end
+                i = codeEnd + 1
+            else
+                table.insert(out, escaped:sub(i, codeStart))
+                i = codeStart + 1
+            end
+        elseif boldStart then
+            local boldEnd = escaped:find("**", boldStart + 2, true)
+            if boldEnd then
+                table.insert(out, escaped:sub(i, boldStart - 1))
+                local inner = escaped:sub(boldStart + 2, boldEnd - 1)
+                if inner == "" then
+                    table.insert(out, "****")
+                else
+                    table.insert(out, "<b>" .. inner .. "</b>")
+                end
+                i = boldEnd + 2
+            else
+                table.insert(out, escaped:sub(i, boldStart + 1))
+                i = boldStart + 2
+            end
         end
-        return '<font face="Code">' .. inner .. "</font>"
-    end)
-    return rich
+    end
+    return table.concat(out)
 end
 
 -- Parse Markdown into display-only blocks (headings, bullets, bold, paragraphs)

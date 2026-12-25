@@ -91,16 +91,27 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
             props.ImageTransparency = if fadeIn then rest.img else 1
         end
         if next(props) ~= nil then
+            -- Mark active before runtime.tween so any synchronous Completed from
+            -- a cancelled prior tween cannot clear restingCache.
+            activeFades[desc] = true
             local tween = runtime.tween(desc, info, props, animated)
             if tween then
                 activeFades[desc] = tween
                 tween.Completed:Connect(function()
                     if activeFades[desc] == tween then
-                        activeFades[desc] = nil
+                        if fadeIn then
+                            activeFades[desc] = nil
+                            restingCache[desc] = nil
+                        else
+                            activeFades[desc] = true
+                        end
                     end
                 end)
             else
                 activeFades[desc] = nil
+                if fadeIn then
+                    restingCache[desc] = nil
+                end
             end
         end
     end)
@@ -117,12 +128,13 @@ function motionEngine.cancelFadeTree(panel: GuiObject)
                 pcall(function() (fade :: Tween):Cancel() end)
             end
             runtime.cancelTweens(desc)
-        end
-        local rest = restingCache[desc]
-        if rest and desc:IsA("GuiObject") then
-            if rest.bg ~= nil then (desc :: any).BackgroundTransparency = rest.bg end
-            if rest.txt ~= nil then (desc :: any).TextTransparency = rest.txt end
-            if rest.img ~= nil then (desc :: any).ImageTransparency = rest.img end
+            local rest = restingCache[desc]
+            restingCache[desc] = nil
+            if rest and desc:IsA("GuiObject") then
+                if rest.bg ~= nil then (desc :: any).BackgroundTransparency = rest.bg end
+                if rest.txt ~= nil then (desc :: any).TextTransparency = rest.txt end
+                if rest.img ~= nil then (desc :: any).ImageTransparency = rest.img end
+            end
         end
     end
 end
@@ -355,6 +367,7 @@ function motionEngine.closeScaleFade(
     schedulePanelDelay(panel, runtime.adaptDuration(dur) + 0.02, function()
         if getToken() == expectedToken then
             panel.Visible = false
+            motionEngine.cancelFadeTree(panel)
             onDone()
         end
     end)
