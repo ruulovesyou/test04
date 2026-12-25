@@ -1006,4 +1006,24 @@ extGui:Destroy()
 assertEq(isoWin._state, "disposed", "External ScreenGui:Destroy() disposes window")
 assertEq(isoWin.Unloaded, true, "External ScreenGui:Destroy() marks Unloaded = true")
 
+-- 5. gethui alias fallback (get_hidden_gui) + cloneref wrapping of hiddenUi
+gethui = nil
+get_hidden_gui = function() return hiddenUi end
+local clonedHiddenUi = false
+local origCloneRef2 = cloneref
+cloneref = function(obj)
+    if obj == hiddenUi then clonedHiddenUi = true end
+    return origCloneRef2(obj)
+end
+local aliasCaps = SubUI:ProbeSecurityCapabilities(true)
+assertEq(aliasCaps.gethui.validated, true, "get_hidden_gui alias validated as gethui capability")
+local aliasWin = SubUI:CreateWindow({ Name = "AliasHui", SecureMode = true })
+assertEq(aliasWin:GetSecurityDiagnostics().mount.tier, "gethui", "get_hidden_gui mounts on gethui tier")
+assertTrue(clonedHiddenUi == true, "hiddenUi container wrapped with cloneref")
+aliasWin:Destroy()
+get_hidden_gui = nil
+cloneref = origCloneRef2
+gethui = function() return hiddenUi end
+SubUI:ProbeSecurityCapabilities(true)
+
 print("ALL 11 SECUREMODE V2 VERIFICATION GROUPS PASSED!")

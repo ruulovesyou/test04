@@ -4,6 +4,7 @@
 
 local trustEngine = if script and script.Parent then require(script.Parent.trustEngine) else require("./trustEngine")
 local runtime = if script and script.Parent then require(script.Parent.runtime) else require("./runtime")
+local instance = if script and script.Parent then require(script.Parent.instance) else require("./instance")
 local themeTools = if script and script.Parent then require(script.Parent.themeTools) else require("./themeTools")
 local storage = if script and script.Parent then require(script.Parent.storage) else require("./storage")
 local storageGuardian = if script and script.Parent then require(script.Parent.storageGuardian) else require("./storageGuardian")

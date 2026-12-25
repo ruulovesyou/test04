@@ -78,7 +78,7 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
     if dir == Enum.FillDirection.Horizontal then
         local preferences = {}
         local function distribute()
-            if layout.Wraps then return end
+            if listLayout and listLayout.Wraps then return end
             local rows, reserved, flexible = {}, 0, 0
             for _, child in ipairs(frame:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then

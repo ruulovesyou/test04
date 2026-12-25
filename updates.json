@@ -7,6 +7,18 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "Security",
+          "Title": "Harden hidden-UI alias fallback and container isolation",
+          "Description": "Added gethui alias fallbacks (get_hidden_gui, get_hidden_ui, hiddenUI) and syn.protectgui resolution, wrapped hidden-UI and CoreGui.RobloxGui handles with cloneref during probe and mount, and set AutoLocalize = false on mounted ScreenGui instances with zero per-frame overhead."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Diagnostics",
+          "Title": "Restore missing instance require in UI diagnostics",
+          "Description": "Required utility.instance in src/utility/uiDiagnostics.lua so CollectUIDiagnostics and ExportIssueBundle no longer error calling instance.isActuallyVisible, and regenerated docs/API-Index.md."
+        },
+        {
           "Type": "Fixed",
           "Scope": "Performance",
           "Title": "Fix high-refresh adaptive motion and progress restarts",
@@ -116,6 +128,18 @@
       "Date": "2026-12-16",
       "Summary": "Pure Component API V2, Unified Always-On UI Security, getcustomasset() Support & Smart Updates UI",
       "Changes": [
+        {
+          "Type": "Improved",
+          "Scope": "Security",
+          "Title": "Harden GUI mount container resolution and isolation",
+          "Description": "Added gethui alias fallbacks (gethui, get_hidden_gui, get_hidden_ui, hiddenUI), syn.protectgui support in resolveProtectGuiFn, cloneref wrapping for gethui() and CoreGui.RobloxGui containers, and AutoLocalize = false on mount."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Layout",
+          "Title": "Guard horizontal stack Wraps check",
+          "Description": "Checked listLayout before reading listLayout.Wraps inside horizontal stack distribute()."
+        },
         {
           "Type": "Fixed",
           "Scope": "UI",
@@ -357,6 +381,18 @@
       "Date": "2026-12-11",
       "Summary": "Live panel/config/style fixes, Documentation.md V20.0 API reference, and Features.md",
       "Changes": [
+        {
+          "Type": "Improved",
+          "Scope": "Security",
+          "Title": "Harden GUI mount container resolution and isolation",
+          "Description": "Added gethui alias fallbacks (gethui, get_hidden_gui, get_hidden_ui, hiddenUI), syn.protectgui support in resolveProtectGuiFn, cloneref wrapping for gethui() and CoreGui.RobloxGui containers, and AutoLocalize = false on mount."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "Layout",
+          "Title": "Guard horizontal stack Wraps check",
+          "Description": "Checked listLayout before reading listLayout.Wraps inside horizontal stack distribute()."
+        },
         {
           "Type": "Fixed",
           "Scope": "Library",

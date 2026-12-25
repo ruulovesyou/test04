@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "651a2ce7f80ff2e50cb1d0ed8efefc8045146fd1400e4a7b04b2ef5e6828ac04",
+  "showcaseSha256": "8a1cb9fb8a11a350eae1fcdaabe6538eb6b78b000de41cf1cb69e41a89f6fd22",
   "version": "20.5",
-  "bundleSha256": "fc83b0cd2a2ec78725c0bfdda44b13053a92cdfadcef5448ebef8eeb781bcb12",
+  "bundleSha256": "85493ffac4761c7d799350bfce4fe20fd97701ef0d46526fb9e85f1e0794bf19",
   "modules": [
     {
       "id": "src/api/factory",
@@ -191,7 +191,7 @@
     },
     {
       "id": "src/components/layout/container",
-      "sha256": "29b13ef5dd9d9e7b8eeefcbd94112071f67b8f4f51e1c0b70771d1554022a011",
+      "sha256": "7531b694b0e00c46604b035fbeecb3549e2cc992243ffd7ce3e3a4719d49500b",
       "requires": [
         "src/utility/instance",
         "src/utility/layoutEngine"
@@ -712,7 +712,7 @@
     },
     {
       "id": "src/utility/security",
-      "sha256": "576c09d62d187d82878a371316feca2cf4471b41a5b79d971dd61e0446536272",
+      "sha256": "5779701b941e01e21cc7e242c2156358e297f954daae67ea88b9629e7c5f826a",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",
@@ -768,8 +768,9 @@
     },
     {
       "id": "src/utility/uiDiagnostics",
-      "sha256": "9afa5ffdab3f21716671fefb11d444c4eb2264850fdb6e1a2422d12595cc848c",
+      "sha256": "0ec945a75f90e0ef3bbe4d3223e80af04586b43e6530943e83cf9fc33dd9e1c4",
       "requires": [
+        "src/utility/instance",
         "src/utility/runtime",
         "src/utility/storage",
         "src/utility/storageGuardian",

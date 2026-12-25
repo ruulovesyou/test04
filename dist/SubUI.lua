@@ -8699,7 +8699,7 @@ function container.newStack(parentGroup: any, props: { [string]: any }?)
     if dir == Enum.FillDirection.Horizontal then
         local preferences = {}
         local function distribute()
-            if layout.Wraps then return end
+            if listLayout and listLayout.Wraps then return end
             local rows, reserved, flexible = {}, 0, 0
             for _, child in ipairs(frame:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then
@@ -31054,6 +31054,13 @@ local function readHostRaw(name: string): (any, string?)
     return nil, nil
 end
 
+local function resolveGethuiFn(): any
+    return resolveHostFn("gethui")
+        or resolveHostFn("get_hidden_gui")
+        or resolveHostFn("get_hidden_ui")
+        or resolveHostFn("hiddenUI")
+end
+
 local function resolveProtectGuiFn(): any
     local direct = resolveHostFn("protect_gui") or resolveHostFn("protectgui")
     if direct then
@@ -31065,8 +31072,13 @@ local function resolveProtectGuiFn(): any
         if typeof(tbl) == "table" then
             local ok, found = pcall(function()
                 local synNs = tbl["syn"]
-                if typeof(synNs) == "table" and typeof(synNs["protect_gui"]) == "function" then
-                    return synNs["protect_gui"]
+                if typeof(synNs) == "table" then
+                    if typeof(synNs["protect_gui"]) == "function" then
+                        return synNs["protect_gui"]
+                    end
+                    if typeof(synNs["protectgui"]) == "function" then
+                        return synNs["protectgui"]
+                    end
                 end
                 return nil
             end)
@@ -31188,14 +31200,15 @@ function security.probeCapabilities(forceRefresh: boolean?): CapabilityReport
     rawRunService = wrapService(safeRawService("RunService"))
     rawHttpService = wrapService(safeRawService("HttpService"))
 
-    -- 3. gethui (behavioral validation — rejects nil, primitives, Workspace, unqueryable objects)
-    local rawGethui = resolveHostFn("gethui")
+    -- 3. gethui / get_hidden_gui / get_hidden_ui / hiddenUI (behavioral validation + cloneref isolation)
+    local rawGethui = resolveGethuiFn()
     local capGethui: CapabilityEntry = { available = rawGethui ~= nil, validated = false, error = nil }
     if rawGethui then
         local ok, container = pcall(rawGethui)
         if not ok then
             capGethui.error = "throw:" .. tostring(container)
         else
+            container = wrapService(container)
             local valid, reason = isValidContainer(container)
             if valid then
                 capGethui.validated = true
@@ -31779,6 +31792,12 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
                 recordFallback("protect_gui_failed:" .. pErr)
             end
         end
+        -- One-time mount hardening: disable localization scraping (zero runtime overhead)
+        pcall(function()
+            if (gui :: any).AutoLocalize ~= nil then
+                (gui :: any).AutoLocalize = false
+            end
+        end)
         local okParent, parentErr = pcall(function()
             (gui :: any).Parent = container
         end)
@@ -31838,6 +31857,7 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
     if validatedGethui then
         local okHui, hui = pcall(validatedGethui)
         if okHui and hui ~= nil then
+            hui = security.cloneRef(hui)
             if tryMount("gethui", hui, false) then
                 return hui, "gethui"
             end
@@ -31866,6 +31886,7 @@ function security.mountGui(gui: Instance, ctx: SecurityContext?, preferredParent
         if activeCtx.enabled then
             local okRg, rg = pcall(function() return (cg :: any):FindFirstChild("RobloxGui") end)
             if okRg and rg ~= nil then
+                rg = security.cloneRef(rg)
                 if tryMount("coregui_robloxgui", rg, true) then
                     return rg, "coregui_robloxgui"
                 end
@@ -31907,16 +31928,22 @@ function security.getGuiParent(preferredParent: Instance?, _secure: (boolean | s
     local ctx = security.resolveContext(nil, nil)
     if validatedGethui then
         local ok, hui = pcall(validatedGethui)
-        if ok and isValidContainer(hui) then
-            return hui
+        if ok then
+            hui = security.cloneRef(hui)
+            if isValidContainer(hui) then
+                return hui
+            end
         end
     end
     local cg = security.getService("CoreGui")
     if cg and isValidContainer(cg) then
         if ctx.enabled then
             local okRg, rg = pcall(function() return (cg :: any):FindFirstChild("RobloxGui") end)
-            if okRg and isValidContainer(rg) then
-                return rg
+            if okRg and rg ~= nil then
+                rg = security.cloneRef(rg)
+                if isValidContainer(rg) then
+                    return rg
+                end
             end
         end
         return cg
@@ -33652,6 +33679,7 @@ __modules["src/utility/uiDiagnostics"] = function(script, require)
 
 local trustEngine = require(script.Parent.trustEngine)
 local runtime = require(script.Parent.runtime)
+local instance = require(script.Parent.instance)
 local themeTools = require(script.Parent.themeTools)
 local storage = require(script.Parent.storage)
 local storageGuardian = require(script.Parent.storageGuardian)
