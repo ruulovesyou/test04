@@ -1,6 +1,6 @@
 # SubUI V20.5 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-25T12:24:53.268Z
+- **Generated At (UTC):** 2026-12-25T12:56:32.219Z
 - **Runtime:** Node v26.15.1 (win32) + Headless Luau
 - **Checks:** 23 passed | 0 failed | 0 blocked | 4 unverified (total 27)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 6979.23ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=67.0KB, plateau=0.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 5105.15ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=68.0KB, plateau=0.0KB, leaks=0 |
 | Dependency graph | `integration` | **PASSED** | node.exe tests/verify-bundle.mjs (exit 0) |
 | Hash and version parity | `integration` | **PASSED** | node.exe bundle.mjs --check (exit 0) |
 | V20 headless features (8 suites) | `integration` | **PASSED** | node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0) |
@@ -41,9 +41,9 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Protected | 27.562 | 38.62 | 537.036 | 111.505 | 58.412 | -70 |
+| Protected | 21.958 | 32.239 | 409.155 | 90.402 | 50.634 | -54 |
 
-- **60-Cycle + 200-Control Stress:** 6979.23 ms | **Heap Delta:** 67 KB
+- **60-Cycle + 200-Control Stress:** 5105.15 ms | **Heap Delta:** 68 KB
 
 ## Confirmed Defects
 

@@ -7,6 +7,12 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Live theme binding for Updates modal filter buttons and version menu",
+          "Description": "Bound filter button TextColor3 (text/muted) and versionMenu row TextColor3 (statusActive/statusError) via tb:bind in src/components/settings/updatesModal.lua so live theme switches update open controls without stale colors."
+        },
+        {
           "Type": "Improved",
           "Scope": "Performance",
           "Title": "Round 2 fast paths in security, instance, runtime, and themeBinder",

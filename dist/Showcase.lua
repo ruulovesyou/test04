@@ -19507,7 +19507,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 button.Position = UDim2.fromOffset(fx, 0)
                 button.Size = UDim2.fromOffset(w, 24)
                 button.BackgroundTransparency = if active then 0.35 else 1
-                button.TextColor3 = tb:get(if active then "text" else "muted")
+                tb:bind(button, "TextColor3", if active then "text" else "muted")
                 fx += w + 4
             end
             filters.CanvasSize = UDim2.fromOffset(fx, 0)
@@ -19579,6 +19579,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 local restingTrans = if selected then 0.55 else 1
                 local item = instance.create("TextButton", { Text = "v" .. release.Version, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get(if release.Version == data.Latest then "statusActive" else "statusError"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = tb:get("hover"), BackgroundTransparency = restingTrans, BorderSizePixel = 0, AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = index, ZIndex = 81, Parent = versionMenu })
                 tb:bind(item, "BackgroundColor3", "hover")
+                tb:bind(item, "TextColor3", if release.Version == data.Latest then "statusActive" else "statusError")
                 instance.corner(item, 4)
                 instance.padding(item, 0, 6, 0, 6)
                 item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.35 end)

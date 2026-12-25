@@ -7,6 +7,7 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Fixed — Updates modal live theme binding (UI):** Bound filter button `TextColor3` (`text`/`muted`) and `versionMenu` row `TextColor3` (`statusActive`/`statusError`) via `tb:bind` in `src/components/settings/updatesModal.lua` so live theme switches update open controls without stale colors.
 - **Improved — Round 2 fast paths (Performance):** Added `skipName`, `hasAssetProp`, and `hasFontFace` fast paths in `security.lua` while preserving ZeroAsset enforcement; optimized `instance.lua`, `runtime.lua`, and `themeBinder.lua` (P1).
 - **Fixed — Spinner ownership, focus ring & fade transparency (UI):** Moved notification spinner ownership to `contentRoot`, preserved resting transparency in `motionEngine` `fadeRendering`, and cleaned up `focusNavigator` ring on hide/destroy (P2).
 - **Improved — Input guards, semantic tokens & hoisted tweens (UI):** Refined `autocomplete`, `input`, `button`, `group`, `tab`, `updatesModal`, and `componentSettings` with `statusError` tokens, hoisted tweens, animation-gated chevron rotation, and `tb:onChange` repainting (P3, P4).
