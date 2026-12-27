@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "3d610b61f6fd6e94e1870995f8102cd7898815ad2950a6fb7840116239451a96",
+  "showcaseSha256": "c3e4e5021015c70343452a1af99542072ba5155c0ef220992fa9e6567958dbc2",
   "version": "20.5",
-  "bundleSha256": "86cb621ddca8959b1223159cf483763ec69585d4a120544b6e2dc841198d47e6",
+  "bundleSha256": "299311b59a91b91ed0e8f88713c2874a69c08c54151c3353d9928730f8da42cc",
   "modules": [
     {
       "id": "src/api/factory",
@@ -266,7 +266,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "6a51929e2ded66259108ddf9c263454cf91ce77f777e0364f109093b13177aba",
+      "sha256": "d12cf6485e6f3cff92cd5fea5256b47a5edbe8f34005977305c0b3e411ae1f67",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -397,7 +397,7 @@
     },
     {
       "id": "src/components/settings/componentSettings",
-      "sha256": "fe72d64ed43618cc79170fe0a80792b46f12788aba29af46b33a27ba06d0680e",
+      "sha256": "8e4bb20a38238bc66503d61f25fb3b538df3cd24bbb72b583bfc106a8f34f453",
       "requires": [
         "src/components/actions/button",
         "src/components/inputs/colorpicker",

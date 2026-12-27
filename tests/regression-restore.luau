@@ -53,6 +53,7 @@ check("reopen pill adaptive sizing, centered persistence, drag dead-zone, and cl
     assert(surface ~= nil and surface.Size.Y.Offset == 32, "shadow capsule surface 32px")
     assertEq(btn:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on ReopenPill")
     assertEq(surface:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on Surface")
+    assertEq(btn.BackgroundTransparency, 1, "ReopenPill shell stays transparent")
     local outer = nil
     for _, child in ipairs(btn:GetChildren()) do
         if child:IsA("Frame") and child.Position.Y.Offset == 5 and child.Size.X.Offset == 10 then
@@ -69,6 +70,11 @@ check("reopen pill adaptive sizing, centered persistence, drag dead-zone, and cl
     assertEq(btn.Position.X.Scale, 0.5, "starts centered")
     fresh:SetTheme("Porcelain")
     assertEq(surface.BackgroundColor3, SubUI.Themes.get("Porcelain").pop, "shadow capsule follows theme pop")
+    assertEq(btn.BackgroundTransparency, 1, "ReopenPill shell stays transparent after theme change")
+    btn.MouseEnter:Fire()
+    assertEq(btn.BackgroundTransparency, 1, "ReopenPill shell stays transparent on hover")
+    btn.MouseLeave:Fire()
+    assertEq(btn.BackgroundTransparency, 1, "ReopenPill shell stays transparent after hover leave")
     fresh:SetVisible(false)
     assertEq(btn.Position.X.Scale, 0.5, "stays centered after hide")
     local dragInput = {UserInputType=Enum.UserInputType.MouseButton1,Position=Vector2.new(100,18)}

@@ -7,6 +7,7 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Improved — Component settings popup animation (UI):** Reduced `componentSettings.lua` open/close animation from `440ms Sine InOut` to `160ms Quad Out` to match `settingsModal.lua` and remove sluggish popup lag.
 - **Improved — External bottom-right resize curve (UI):** Moved the bottom-right `ResizeCurve` arc `3px` outside the window corner (`curveGap = 3`) with a thicker `2.2px` stroke (`curveStroke = 2.2`) and matched initial `draw(...)` radius to `alignResizeGrip()`.
 - **Fixed — Nested settings dropdown width & overflow (UI):** Sized `SettingsField` inline controls from `SettingsFieldScale` (116–136 px) instead of 48 px so labels like `Standard` stop truncating to `St...`, and let `match`-width dropdown menus match their trigger width instead of forcing 192 px and overhanging the popup.
 - **Improved — Component settings popup layout (UI):** Switched to 12 px popup padding, added subtle theme-bound header/footer dividers, increased row spacing, and added clear `Reset` / `Done` action pills with hover states across all themes.

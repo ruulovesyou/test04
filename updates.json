@@ -9,6 +9,12 @@
         {
           "Type": "Improved",
           "Scope": "UI",
+          "Title": "Speed up component settings popup animation",
+          "Description": "Reduced componentSettings.lua open/close animation from 440ms Sine InOut to 160ms Quad Out to match the main Settings modal and eliminate sluggish popup transitions."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
           "Title": "Bottom-right resize curve positioned outside window corner",
           "Description": "Moved the bottom-right ResizeCurve arc 3px outside the window corner (curveGap = 3) with a thicker 2.2px stroke (curveStroke = 2.2) and aligned initial draw radius with alignResizeGrip()."
         },

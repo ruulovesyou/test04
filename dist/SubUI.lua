@@ -12134,9 +12134,6 @@ function window.new(framework: any, props: { [string]: any }?)
             return self._animations
         end)
     end
-    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function()
-        return self._animations
-    end)
 
     local popMgr = initScope:add(popover.new(self))
     local tipMgr = initScope:add(tooltip.new(self))
@@ -18230,11 +18227,11 @@ function componentSettings.open(
         hideScrollbar = true,
         rawBody = true,
         dimTransparency = 0.65,
-        duration = 0.44,
+        duration = 0.16,
         animType = "scale",
         scaleFade = true,
-        easingStyle = Enum.EasingStyle.Sine,
-        easingDirection = Enum.EasingDirection.InOut,
+        easingStyle = Enum.EasingStyle.Quad,
+        easingDirection = Enum.EasingDirection.Out,
         surfaceToken = "pop",
         padding = padVal,
         gap = 6,

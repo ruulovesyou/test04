@@ -1166,9 +1166,6 @@ function window.new(framework: any, props: { [string]: any }?)
             return self._animations
         end)
     end
-    instance.attachHover(reopen, tb, "pop", "hover", nil, runtime, function()
-        return self._animations
-    end)
 
     local popMgr = initScope:add(popover.new(self))
     local tipMgr = initScope:add(tooltip.new(self))
