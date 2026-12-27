@@ -44,12 +44,12 @@ local style = {
 
     Material = {
         Neutral = {
-            Window = fromHex("#202020"),
-            Sidebar = fromHex("#202020"),
-            Group = fromHex("#2a2a2a"),
-            Control = fromHex("#3a3a3a"),
-            Selected = fromHex("#3d3d3d"),
-            PrimaryText = fromHex("#ececec"),
+            Window = fromHex("#151515"),
+            Sidebar = fromHex("#101010"),
+            Group = fromHex("#202020"),
+            Control = fromHex("#323232"),
+            Selected = fromHex("#3D3D3D"),
+            PrimaryText = fromHex("#F4F4F4"),
         },
     },
 

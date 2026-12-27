@@ -346,7 +346,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
 
     local function paintPill(animated: boolean)
         local baseBg = tb:get("input")
-        local hoverBg = tb:get("hover")
+        local selectedBg = tb:get("selected")
         local accentCol = tb:get("accent")
         local textCol = tb:get("text")
         local mutedCol = tb:get("muted")
@@ -354,9 +354,9 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         if capturing then
             targetBg = baseBg:Lerp(accentCol, 0.14)
         elseif pressed then
-            targetBg = hoverBg:Lerp(accentCol, 0.10)
+            targetBg = selectedBg
         elseif keyHovered or modeHovered then
-            targetBg = baseBg:Lerp(hoverBg, 0.72)
+            targetBg = baseBg:Lerp(selectedBg, 0.45)
         else
             targetBg = baseBg
         end

@@ -891,8 +891,10 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = screenGui,
     }) :: TextButton
     instance.corner(reopen, math.floor(pillH / 2))
+    local reopenStroke = instance.stroke(reopen, tb:get("border"), 1, 0)
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
+    tb:bind(reopenStroke, "Color", "border")
 
     local reopenScale = instance.create("UIScale", {
         Name = "ReopenScale",
@@ -1376,11 +1378,11 @@ function window.new(framework: any, props: { [string]: any }?)
         local targetIconCol: Color3
         local targetScale: number
         if pillPressed then
-            targetBg = cs.lerpColor(baseBg, tb:get("selected"), 0.65)
+            targetBg = tb:get("selected")
             targetIconCol = tb:get("text")
             targetScale = 0.97
         elseif pillHovered or pillDragging then
-            targetBg = cs.lerpColor(baseBg, tb:get("hover"), 0.55)
+            targetBg = tb:get("hover")
             targetIconCol = tb:get("text")
             targetScale = 1
         else

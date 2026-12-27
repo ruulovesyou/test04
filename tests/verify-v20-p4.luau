@@ -14,11 +14,11 @@ local icons = SubUI.Icons
 local motion = require("./src/utility/motionEngine")
 local neutral = style.Material.Neutral
 local function channel255(color) return math.round(color.R * 255) end
-assertEq(channel255(neutral.Window), 32, "neutral window material")
-assertEq(channel255(neutral.Group), 42, "neutral group material")
-assertEq(channel255(neutral.Control), 58, "neutral control material")
+assertEq(channel255(neutral.Window), 21, "neutral window material")
+assertEq(channel255(neutral.Group), 32, "neutral group material")
+assertEq(channel255(neutral.Control), 50, "neutral control material")
 assertEq(channel255(neutral.Selected), 61, "neutral selected material")
-assertEq(channel255(neutral.PrimaryText), 236, "neutral primary text material")
+assertEq(channel255(neutral.PrimaryText), 244, "neutral primary text material")
 assertEq(style.Radii.MaterialWindow, 7, "neutral window radius")
 assertEq(style.Radii.MaterialInner, 5, "neutral inner radius")
 assertEq(style.Alpha.MaterialSurface, 0, "neutral resting surface is opaque")
