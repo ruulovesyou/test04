@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "1f04d45a252213c4f5300ea30b8901fff3f39039dbd9d4408b5243601d824c5c",
+  "showcaseSha256": "8b1c0a02acb2b95f21242a14d05f3b66b9d16047c35468bf965b7bdbb1306564",
   "version": "20.5",
-  "bundleSha256": "facdc19efdfed16a3a48a8eb87b0e69d3624b5ee820e6a4876aaa2ecca13ec38",
+  "bundleSha256": "26775820d5b66fcbf864fbebd00556e612bee83b3312e0b0b918546218362941",
   "modules": [
     {
       "id": "src/api/factory",
@@ -266,7 +266,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "686eed2fdef8036297a1ca196fa23236e2867cd328866693d65e3eace5199073",
+      "sha256": "a0ba0ff6b3d5f1e18cf758b4f0659301f465635c2b7f77d9db27bd3e5c7ec6cf",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -572,7 +572,7 @@
     },
     {
       "id": "src/utility/configManager",
-      "sha256": "98e7177a0e3f3a8731927219773e221e1657ee5e38abd5d532595dd1e64f871d",
+      "sha256": "f0a786f04d9bf1b5427c052030b13d656c8df768439017de2201de6c60c69347",
       "requires": [
         "src/themes",
         "src/utility/runtime",

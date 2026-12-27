@@ -872,6 +872,11 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     instance.setRole(resizeGrip, "ResizeCurve", resizeCurve)
 
+    local titleBounds = runtime.getTextSize(winTitle, 12, Enum.Font.GothamBold, Vector2.new(400, 36))
+    local pillTextW = if titleBounds and titleBounds.X > 0 then titleBounds.X else (#winTitle * 7.2)
+    local pillW = math.clamp(math.ceil(pillTextW + 12 + 15 + 8 + 8 + 13 + 12), 110, 220)
+    local pillH = 36
+
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
@@ -879,13 +884,13 @@ function window.new(framework: any, props: { [string]: any }?)
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(124, 34),
+        Size = UDim2.fromOffset(pillW, pillH),
         Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, 9)
+    instance.corner(reopen, math.floor(pillH / 2))
     instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
     tb:bind(reopen, "BackgroundColor3", "pop")
 
@@ -897,8 +902,9 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local reopenLead = icons.create(logoInput, {
         Name = "LeadIcon",
+        AnchorPoint = Vector2.new(0, 0.5),
         Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 13, 0.5, -7),
+        Position = UDim2.new(0, 12, 0.5, 0),
         ZIndex = 91,
         Parent = reopen,
     })
@@ -910,11 +916,13 @@ function window.new(framework: any, props: { [string]: any }?)
         Font = Enum.Font.GothamBold,
         TextSize = 12,
         TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Left,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(34, 0),
-        Size = UDim2.new(1, -64, 1, 0),
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 35, 0.5, 0),
+        Size = UDim2.new(1, -68, 1, 0),
         ZIndex = 91,
         Parent = reopen,
     })
@@ -922,8 +930,9 @@ function window.new(framework: any, props: { [string]: any }?)
 
     local reopenMax = icons.create("maximize-2", {
         Name = "RestoreIcon",
+        AnchorPoint = Vector2.new(1, 0.5),
         Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -24, 0.5, -6),
+        Position = UDim2.new(1, -12, 0.5, 0),
         ZIndex = 91,
         Parent = reopen,
     })
@@ -999,6 +1008,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _textSize = textSize,
         _reopenBtn = reopen,
         _reopenScale = reopenScale,
+        _reopenCentered = true,
+        _reopenRelPos = nil :: { rx: number, ry: number }?,
         _overlayRoot = overlayRoot,
         _syncScaleGeometry = syncScaleGeometry,
         _brand = brand,
@@ -1097,13 +1108,50 @@ function window.new(framework: any, props: { [string]: any }?)
     self._tooltip = tipMgr
     self._notification = notifStack
 
-    local function clampRestore()
+    local function isDefaultCentered(pos: UDim2): boolean
+        return math.abs(pos.X.Scale - 0.5) < 1e-4 and pos.X.Offset == 0
+            and pos.Y.Scale == 0 and pos.Y.Offset == 18
+    end
+
+    local function syncReopenRelative(vp: Vector2, x: number, y: number)
+        self._reopenRelPos = {
+            rx = math.clamp(x / math.max(1, vp.X), 0, 1),
+            ry = math.clamp(y / math.max(1, vp.Y), 0, 1),
+        }
+    end
+
+    local function clampRestore(fromViewportChange: boolean?)
         local vp = runtime.getViewportSize()
         local pos, size = reopen.Position, reopen.Size
         local half = size.X.Offset * 0.5
-        local x = math.clamp(vp.X * pos.X.Scale + pos.X.Offset, math.min(half, vp.X/2), math.max(vp.X/2, vp.X-half))
-        local y = math.clamp(vp.Y * pos.Y.Scale + pos.Y.Offset, 0, math.max(0, vp.Y-size.Y.Offset))
-        reopen.Position = UDim2.fromOffset(math.round(x), math.round(y))
+        local maxY = math.max(0, vp.Y - size.Y.Offset)
+        local minX = math.min(half, vp.X * 0.5)
+        local maxX = math.max(vp.X * 0.5, vp.X - half)
+
+        if self._reopenCentered and isDefaultCentered(pos) then
+            local clampedY = math.clamp(18, 0, maxY)
+            if clampedY ~= pos.Y.Offset then
+                reopen.Position = UDim2.new(0.5, 0, 0, math.round(clampedY))
+            end
+            return
+        end
+
+        self._reopenCentered = false
+        local rawX: number
+        local rawY: number
+        if fromViewportChange and self._reopenRelPos then
+            rawX = self._reopenRelPos.rx * vp.X
+            rawY = self._reopenRelPos.ry * vp.Y
+        else
+            rawX = vp.X * pos.X.Scale + pos.X.Offset
+            rawY = vp.Y * pos.Y.Scale + pos.Y.Offset
+        end
+        local x = math.round(math.clamp(rawX, minX, maxX))
+        local y = math.round(math.clamp(rawY, 0, maxY))
+        reopen.Position = UDim2.fromOffset(x, y)
+        if not fromViewportChange then
+            syncReopenRelative(vp, x, y)
+        end
     end
     self._clampRestore = clampRestore
     local lastRadius
@@ -1165,7 +1213,8 @@ function window.new(framework: any, props: { [string]: any }?)
         local viewport = runtime.tryViewportSize()
         if not viewport or (viewport.X == lastViewport.X and viewport.Y == lastViewport.Y) then return end
         lastViewport = viewport
-        clampRestore()
+        if self._stopPillDrag then self._stopPillDrag(false) end
+        clampRestore(true)
         if self._stopGesture then self._stopGesture() end
         self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._panelManager:Reflow()
@@ -1314,51 +1363,137 @@ function window.new(framework: any, props: { [string]: any }?)
     minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
     hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
 
-    -- Draggable ReopenPill with tap-vs-drag threshold (active-only connections, zero idle overhead)
+    -- Draggable ReopenPill with tap-vs-drag threshold, frameThrottle, and active-only connections
     local pillMoved = false
+    local pillSuppressClick = false
+    local pillHovered = false
+    local pillPressed = false
+    local pillDragging = false
+
+    local function paintReopen(animated: boolean)
+        local baseBg = tb:get("pop")
+        local targetBg: Color3
+        local targetIconCol: Color3
+        local targetScale: number
+        if pillPressed then
+            targetBg = cs.lerpColor(baseBg, tb:get("selected"), 0.65)
+            targetIconCol = tb:get("text")
+            targetScale = 0.97
+        elseif pillHovered or pillDragging then
+            targetBg = cs.lerpColor(baseBg, tb:get("hover"), 0.55)
+            targetIconCol = tb:get("text")
+            targetScale = 1
+        else
+            targetBg = baseBg
+            targetIconCol = tb:get("muted")
+            targetScale = 1
+        end
+        local anim = animated and self._animations
+        runtime.tween(reopen, runtime.Presets.Button, { BackgroundColor3 = targetBg }, anim)
+        if reopenMax then
+            runtime.tween(reopenMax, runtime.Presets.Button, { ImageColor3 = targetIconCol }, anim)
+        end
+        if reopen.Visible then
+            runtime.tween(reopenScale, runtime.Presets.Button, { Scale = targetScale }, anim)
+        end
+    end
+    initScope:add(tb:onChange(function() paintReopen(false) end))
+
+    reopen.MouseEnter:Connect(function()
+        pillHovered = true
+        paintReopen(true)
+    end)
+    reopen.MouseLeave:Connect(function()
+        pillHovered = false
+        if not pillDragging then
+            pillPressed = false
+        end
+        paintReopen(true)
+    end)
+    if (reopen :: any).MouseButton1Down then
+        reopen.MouseButton1Down:Connect(function()
+            pillPressed = true
+            paintReopen(true)
+        end)
+    end
+    if (reopen :: any).MouseButton1Up then
+        reopen.MouseButton1Up:Connect(function()
+            pillPressed = false
+            paintReopen(true)
+        end)
+    end
+
     do
         local pillDragStart = Vector2.zero
         local pillStartPos = reopen.Position
-        local pillDragging = false
+        local pillStartCentered = true
+        local pillStartRelPos: { rx: number, ry: number }? = nil
         local pillUis = runtime.UserInputService
         local pillActiveConns: { RBXScriptConnection } = {}
+        local function updatePillPos(px: number, py: number)
+            if not pillDragging or not pillMoved then return end
+            local deltaX = px - pillDragStart.X
+            local deltaY = py - pillDragStart.Y
+            reopen.Position = UDim2.new(
+                pillStartPos.X.Scale, pillStartPos.X.Offset + deltaX,
+                pillStartPos.Y.Scale, pillStartPos.Y.Offset + deltaY
+            )
+            clampRestore(false)
+        end
+        local applyPillDrag, pillThrottle = runtime.frameThrottle(updatePillPos)
+
         local function stopPillDrag(completed: boolean?)
             if not pillDragging then return end
+            if completed then pillThrottle.flush() else pillThrottle.cancel() end
             pillDragging = false
-            if pillMoved then
-                if completed then
-                    if self._configManager then self._configManager:MarkDirty() end
-                else
-                    reopen.Position = pillStartPos
-                    clampRestore()
-                end
-            end
+            pillPressed = false
             for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
             table.clear(pillActiveConns)
+            if pillMoved then
+                if completed then
+                    pillSuppressClick = true
+                    if self._configManager then self._configManager:MarkDirty() end
+                else
+                    self._reopenCentered = pillStartCentered
+                    self._reopenRelPos = pillStartRelPos
+                    reopen.Position = pillStartPos
+                    clampRestore(false)
+                end
+            end
+            paintReopen(true)
         end
+        self._stopPillDrag = stopPillDrag
+
         reopen.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                stopPillDrag()
+                stopPillDrag(false)
                 pillDragging = true
                 pillMoved = false
+                pillSuppressClick = false
                 pillDragStart = Vector2.new(inp.Position.X, inp.Position.Y)
                 pillStartPos = reopen.Position
+                pillStartCentered = self._reopenCentered
+                pillStartRelPos = if self._reopenRelPos then { rx = self._reopenRelPos.rx, ry = self._reopenRelPos.ry } else nil
+                paintReopen(true)
                 if pillUis then
                     table.insert(pillActiveConns, pillUis.InputChanged:Connect(function(cInp)
                         if not pillDragging then return end
                         if cInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and cInp.UserInputType == Enum.UserInputType.MouseMovement) then
-                            local delta = Vector2.new(cInp.Position.X, cInp.Position.Y) - pillDragStart
-                            if delta.Magnitude >= 6 then
+                            local px, py = cInp.Position.X, cInp.Position.Y
+                            if not pillMoved then
+                                local dx, dy = px - pillDragStart.X, py - pillDragStart.Y
+                                if (dx * dx + dy * dy) < 36 then return end
                                 pillMoved = true
-                                reopen.Position = UDim2.new(
-                                    pillStartPos.X.Scale, pillStartPos.X.Offset + delta.X,
-                                    pillStartPos.Y.Scale, pillStartPos.Y.Offset + delta.Y
-                                )
-                                clampRestore()
+                                self._reopenCentered = false
+                                updatePillPos(px, py)
+                            else
+                                applyPillDrag(px, py)
                             end
                         end
                     end))
-                    if pillUis.WindowFocusReleased then table.insert(pillActiveConns, pillUis.WindowFocusReleased:Connect(function() stopPillDrag(false) end)) end
+                    if pillUis.WindowFocusReleased then
+                        table.insert(pillActiveConns, pillUis.WindowFocusReleased:Connect(function() stopPillDrag(false) end))
+                    end
                     table.insert(pillActiveConns, pillUis.InputEnded:Connect(function(eInp)
                         if eInp == inp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and eInp.UserInputType == Enum.UserInputType.MouseButton1) then
                             stopPillDrag(eInp.UserInputState ~= Enum.UserInputState.Cancel)
@@ -1367,13 +1502,15 @@ function window.new(framework: any, props: { [string]: any }?)
                 end
             end
         end)
-        initScope:add(stopPillDrag)
+        initScope:add(function() stopPillDrag(false) end)
     end
     reopen.MouseButton1Click:Connect(function()
-        if not pillMoved then
-            self:SetVisible(true)
+        if pillDragging or pillMoved or pillSuppressClick then
+            pillMoved = false
+            pillSuppressClick = false
+            return
         end
-        pillMoved = false
+        self:SetVisible(true)
     end)
 
     local favHovered = false
@@ -2108,8 +2245,28 @@ function window:_applyProfileValues(profileData, opts)
     end
 
     if ws.restorePosition and self._reopenBtn then
-        self._reopenBtn.Position = UDim2.fromOffset(ws.restorePosition[1], ws.restorePosition[2])
-        self._clampRestore()
+        local rp = ws.restorePosition
+        local vp = runtime.getViewportSize()
+        if rp.centered == true then
+            self._reopenCentered = true
+            self._reopenRelPos = nil
+            self._reopenBtn.Position = UDim2.new(0.5, 0, 0, 18)
+            self._clampRestore(false)
+        elseif typeof(rp.rx) == "number" and typeof(rp.ry) == "number" then
+            self._reopenCentered = false
+            self._reopenRelPos = { rx = math.clamp(rp.rx, 0, 1), ry = math.clamp(rp.ry, 0, 1) }
+            if typeof(rp.x) == "number" and typeof(rp.y) == "number"
+                and (not rp.vw or (math.round(vp.X) == rp.vw and math.round(vp.Y) == rp.vh)) then
+                self._reopenBtn.Position = UDim2.fromOffset(rp.x, rp.y)
+                self._clampRestore(false)
+            else
+                self._clampRestore(true)
+            end
+        elseif typeof(rp[1]) == "number" and typeof(rp[2]) == "number" then
+            self._reopenCentered = false
+            self._reopenBtn.Position = UDim2.fromOffset(rp[1], rp[2])
+            self._clampRestore(false)
+        end
     end
 end
 
@@ -2723,6 +2880,7 @@ end
 function window:SetVisible(visible: boolean)
     if self._mainFrame.Visible == visible and self._reopenBtn.Visible == not visible then return end
     if self._stopGesture then self._stopGesture() end
+    if self._stopPillDrag then self._stopPillDrag(false) end
     if not visible and self._cancelKeyCapture then self._cancelKeyCapture() end
     self._panelManager:SetVisible(visible)
     if self._tooltip then self._tooltip:Hide() end
@@ -2752,10 +2910,10 @@ function window:SetVisible(visible: boolean)
         if self._configManager then self._configManager:Flush() end
         self._mainFrame.Visible = false
         self._windowRoot.Parent = self._inactiveRoot
-        self._clampRestore()
+        self._clampRestore(false)
         self._reopenBtn.Visible = true
-        self._reopenScale.Scale = if self._animations then 0.92 else 1
-        runtime.tween(self._reopenScale, runtime.Presets.Spring, { Scale = 1 }, self._animations)
+        self._reopenScale.Scale = if self._animations then 0.94 else 1
+        runtime.tween(self._reopenScale, runtime.Presets.Button, { Scale = 1 }, self._animations)
     end
 end
 

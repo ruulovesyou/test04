@@ -176,8 +176,27 @@ local function validateWorkspace(raw: any): { [string]: any }
     local function isFiniteNum(v: any): boolean
         return typeof(v) == "number" and v == v and math.abs(v) < math.huge
     end
-    if typeof(raw.restorePosition) == "table" and isFiniteNum(raw.restorePosition[1]) and isFiniteNum(raw.restorePosition[2]) then
-        ws.restorePosition = { math.round(raw.restorePosition[1]), math.round(raw.restorePosition[2]) }
+    if typeof(raw.restorePosition) == "table" then
+        local rp = raw.restorePosition
+        if rp.centered == true then
+            ws.restorePosition = { centered = true }
+        elseif isFiniteNum(rp.rx) and isFiniteNum(rp.ry) then
+            local entry: { [string]: any } = {
+                rx = math.clamp(rp.rx, 0, 1),
+                ry = math.clamp(rp.ry, 0, 1),
+            }
+            if isFiniteNum(rp.x) and isFiniteNum(rp.y) then
+                entry.x = math.round(rp.x)
+                entry.y = math.round(rp.y)
+            end
+            if isFiniteNum(rp.vw) and isFiniteNum(rp.vh) and rp.vw > 0 and rp.vh > 0 then
+                entry.vw = math.round(rp.vw)
+                entry.vh = math.round(rp.vh)
+            end
+            ws.restorePosition = entry
+        elseif isFiniteNum(rp[1]) and isFiniteNum(rp[2]) then
+            ws.restorePosition = { math.round(rp[1]), math.round(rp[2]) }
+        end
     end
     if typeof(raw.position) == "table" and isFiniteNum(raw.position[1]) and isFiniteNum(raw.position[2]) then
         ws.position = { math.round(raw.position[1]), math.round(raw.position[2]) }
@@ -653,7 +672,29 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         selectedTab = win._pendingSelectedTab
     end
 
-    local restorePos = win._reopenBtn and win._reopenBtn.Position
+    local restorePayload: { [string]: any }? = nil
+    if win._reopenBtn then
+        local rp = win._reopenBtn.Position
+        local isCentered = win._reopenCentered == true
+            and math.abs(rp.X.Scale - 0.5) < 1e-4 and rp.X.Offset == 0
+            and rp.Y.Scale == 0 and rp.Y.Offset == 18
+        if isCentered then
+            restorePayload = { centered = true }
+        else
+            local vp = runtime.getViewportSize()
+            local absX = math.round(vp.X * rp.X.Scale + rp.X.Offset)
+            local absY = math.round(vp.Y * rp.Y.Scale + rp.Y.Offset)
+            local rel = win._reopenRelPos
+            restorePayload = {
+                x = absX,
+                y = absY,
+                rx = if rel then rel.rx else math.clamp(absX / math.max(1, vp.X), 0, 1),
+                ry = if rel then rel.ry else math.clamp(absY / math.max(1, vp.Y), 0, 1),
+                vw = math.round(vp.X),
+                vh = math.round(vp.Y),
+            }
+        end
+    end
     local mainPos = win._restingPosition or win._mainFrame.Position
     local mainSize = win._mainFrame.Size
     return {
@@ -666,7 +707,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         touch = win._touch == true,
         touchExplicit = win._touchExplicit == true,
         collapsed = win._collapsed == true,
-        restorePosition = if restorePos then { math.round(restorePos.X.Offset), math.round(restorePos.Y.Offset) } else nil,
+        restorePosition = restorePayload,
         position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
         size = { math.max(380, math.round(win._baseW or mainSize.X.Offset)), math.max(280, math.round(win._baseH or mainSize.Y.Offset)) },
         selectedTab = selectedTab,
