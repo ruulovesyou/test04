@@ -6,24 +6,11 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local cs = require(utility.componentStyle)
 local themes = require(script.Parent.Parent.Parent.themes)
 
 local settingsModal = {}
-
-local function lerpColor(a: any, b: any, t: number): any
-    if (typeof(a) == "Color3" or typeof(a) == "table") and typeof(a.Lerp) == "function" then
-        return a:Lerp(b, t)
-    elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
-        if typeof(Color3) == "table" and (Color3 :: any).new then
-            return (Color3 :: any).new(
-                a.R + (b.R - a.R) * t,
-                a.G + (b.G - a.G) * t,
-                a.B + (b.B - a.B) * t
-            )
-        end
-    end
-    return a
-end
+local lerpColor = cs.lerpColor
 
 function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     if initialTab then

@@ -7909,6 +7909,7 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -7917,12 +7918,12 @@ local dropdown = require(script.Parent.Parent.selection.dropdown)
 local keybind = {}
 keybind.__index = keybind
 
-local PILL_HEIGHT = 30
-local PILL_RADIUS = 8
-local MODE_WIDTH = 66
+local PILL_HEIGHT = style.Layout.KeybindHeight
+local PILL_RADIUS = style.Radii.Keybind
+local MODE_WIDTH = style.Layout.KeybindModeWidth
 local CLEAR_OPTION = "Clear Binding"
 local MODE_OPTIONS = { "Press", "Toggle", "Hold", CLEAR_OPTION }
-local STATE_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
+local STATE_TWEEN = runtime.Presets.Button
 
 local SHORT_NAMES: { [string]: string } = {
     LeftControl = "Ctrl",
@@ -10965,6 +10966,7 @@ local configManager = require(utility.configManager)
 
 local focusNavigator = require(utility.focusNavigator)
 local uiDiagnostics = require(utility.uiDiagnostics)
+local themeTools = require(utility.themeTools)
 local themeStudio = require(script.Parent.Parent.settings.themeStudio)
 local color = require(script.Parent.Parent.Parent.themes.color)
 local themes = require(script.Parent.Parent.Parent.themes)
@@ -12962,8 +12964,7 @@ function window:_applyProfileValues(profileData, opts)
         local palette = table.clone(themes.get(ws.customTheme.base))
         for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
         if typeof(palette.main) == "Color3" and (not ws.customTheme.tokens or ws.customTheme.tokens.isLight == nil) then
-            local lum = 0.299 * palette.main.R + 0.587 * palette.main.G + 0.114 * palette.main.B
-            palette.isLight = lum > 0.55
+            palette.isLight = themeTools.isLightColor(palette.main)
         end
         self._themeRevision = (self._themeRevision or 0) + 1
         self._themeName = "Custom"
@@ -13254,7 +13255,7 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         if visibleCount == 0 then
             return 0
         end
-        local pad = 8
+        local pad = style.Layout.AccordionPad
         local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
         local layoutY = if subListLayout and subListLayout.AbsoluteContentSize and subListLayout.AbsoluteContentSize.Y > 0
             then (subListLayout.AbsoluteContentSize.Y / scale)
@@ -13289,7 +13290,8 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
             subList.Visible = not self._collapsed
         end
 
-        local targetH = if open then (34 + measureSubListHeight()) else 34
+        local headerH = style.Layout.AccordionHeaderHeight
+        local targetH = if open then (headerH + measureSubListHeight()) else headerH
         local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -15337,7 +15339,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         VerticalAlignment = Enum.VerticalAlignment.Center,
         SortOrder = Enum.SortOrder.LayoutOrder,
         Wraps = p.Chips == true,
-        Padding = UDim.new(0, 6),
+        Padding = UDim.new(0, style.Layout.FilterChipGap),
     })
 
     local buttons: { [string]: TextButton } = {}
@@ -17189,6 +17191,8 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
+local themeTools = require(utility.themeTools)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -17205,40 +17209,25 @@ toggle.LegacySettingsDefaults = {
     nestedPrefix = "toggle_nested_",
 }
 
-local SWITCH_W = 42
-local SWITCH_H = 24
-local THUMB_D = 18
-local THUMB_PAD = 3
+local SWITCH_W = style.Layout.ToggleWidth
+local SWITCH_H = style.Layout.ToggleHeight
+local THUMB_D = style.Layout.ToggleThumb
+local THUMB_PAD = style.Layout.TogglePad
 local THUMB_ON_X = SWITCH_W - THUMB_D - THUMB_PAD
-local SWITCH_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
-
-local function relativeLuminance(c: Color3): number
-    local function lin(v: number): number
-        return if v <= 0.03928 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
-    end
-    return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
-end
-
-local function contrastRatio(a: Color3, b: Color3): number
-    local la = relativeLuminance(a)
-    local lb = relativeLuminance(b)
-    local hi = math.max(la, lb)
-    local lo = math.min(la, lb)
-    return (hi + 0.05) / (lo + 0.05)
-end
+local SWITCH_TWEEN = runtime.Presets.Button
 
 local function pickContrastingThumb(track: Color3, tb: any): Color3
     local cInk = tb:get("ink")
     local cText = tb:get("text")
     local cMain = tb:get("main")
     local best = cText
-    local bestRatio = contrastRatio(track, cText)
-    local rInk = contrastRatio(track, cInk)
+    local bestRatio = themeTools.contrastRatio(track, cText) or 0
+    local rInk = themeTools.contrastRatio(track, cInk) or 0
     if rInk > bestRatio then
         best = cInk
         bestRatio = rInk
     end
-    local rMain = contrastRatio(track, cMain)
+    local rMain = themeTools.contrastRatio(track, cMain) or 0
     if rMain > bestRatio then
         best = cMain
     end
@@ -17917,24 +17906,11 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local cs = require(utility.componentStyle)
 local themes = require(script.Parent.Parent.Parent.themes)
 
 local settingsModal = {}
-
-local function lerpColor(a: any, b: any, t: number): any
-    if (typeof(a) == "Color3" or typeof(a) == "table") and typeof(a.Lerp) == "function" then
-        return a:Lerp(b, t)
-    elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
-        if typeof(Color3) == "table" and (Color3 :: any).new then
-            return (Color3 :: any).new(
-                a.R + (b.R - a.R) * t,
-                a.G + (b.G - a.G) * t,
-                a.B + (b.B - a.B) * t
-            )
-        end
-    end
-    return a
-end
+local lerpColor = cs.lerpColor
 
 function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
     if initialTab then
@@ -19537,8 +19513,7 @@ function themeStudio.open(window: any)
         if toHex(draft[key]) == hex then return true end
         draft[key] = color.fromHex(hex)
         if draft.main then
-            local lum = 0.299 * draft.main.R + 0.587 * draft.main.G + 0.114 * draft.main.B
-            draft.isLight = lum > 0.55
+            draft.isLight = themeTools.isLightColor(draft.main)
         end
         tb:apply(draft, false)
         if editor and key == selected and editor:Get() ~= hex then editor:Set(hex, true) end
@@ -19584,6 +19559,7 @@ local manager = require(script.Parent.Parent.Parent.utility.updateManager)
 local instance = require(utility.instance)
 local icons = require(utility.icons)
 local runtime = require(utility.runtime)
+local style = require(utility.style)
 
 local updatesModal = {}
 local categories = { "All", "Added", "Improved", "Fixed", "Breaking" }
@@ -19770,7 +19746,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             FillDirection = Enum.FillDirection.Horizontal,
             VerticalAlignment = Enum.VerticalAlignment.Center,
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Padding = UDim.new(0, 6),
+            Padding = UDim.new(0, style.Layout.FilterChipGap),
         })
         local filterButtons = {}
         for idx, category in ipairs(categories) do
@@ -19781,7 +19757,8 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             filterButtons[category] = button
         end
 
-        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Position = UDim2.fromOffset(0, 136), Size = UDim2.new(1, 0, 1, -172), BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 64, Parent = body })
+        local listTopY = filters.Position.Y.Offset + filters.Size.Y.Offset + style.Layout.FilterChipGap
+        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Position = UDim2.fromOffset(0, listTopY), Size = UDim2.new(1, 0, 1, -(listTopY + 36)), BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 64, Parent = body })
         instance.corner(list, 6)
         instance.padding(list, 10, 10, 10, 10)
         instance.list(list, { Padding = UDim.new(0, 10) })
@@ -22128,10 +22105,12 @@ end
 
 local styleVersion = 0
 local baseStyleCache: { [string]: { [string]: any } } = {}
+local baseStyleHasTables: { [string]: boolean } = {}
 
 local function invalidateStyleCache()
     styleVersion += 1
     table.clear(baseStyleCache)
+    table.clear(baseStyleHasTables)
 end
 
 function componentStyle.setGlobal(tokens: { [string]: any }?)
@@ -22205,11 +22184,22 @@ function componentStyle.resolve(window: any?, componentName: string, props: { [s
             mergeInto(cached, globalOverrides)
             mergeInto(cached, componentDefaults[key])
             mergeInto(cached, componentOverrides[key])
+            local effGlobalDur = if typeof(globalOverrides.duration) == "number" then globalOverrides.duration else globalDefaults.duration
+            local effGlobalEase = if typeof(globalOverrides.easing) == "string" then globalOverrides.easing else globalDefaults.easing
+            if cached.duration == "inherit" or cached.duration == nil then cached.duration = effGlobalDur end
+            if cached.easing == "inherit" or cached.easing == nil then cached.easing = effGlobalEase end
+            local hasTbl = false
+            for _, v in pairs(cached) do
+                if typeof(v) == "table" then hasTbl = true; break end
+            end
             baseStyleCache[key] = cached
+            baseStyleHasTables[key] = hasTbl
         end
         resolved = table.clone(cached)
-        for k, v in pairs(cached) do
-            if typeof(v) == "table" then resolved[k] = cloneTable(v) end
+        if baseStyleHasTables[key] then
+            for k, v in pairs(cached) do
+                if typeof(v) == "table" then resolved[k] = cloneTable(v) end
+            end
         end
     else
         resolved = cloneTable(globalDefaults)
@@ -22261,6 +22251,21 @@ end
 function componentStyle.isLightTheme(tb: any): boolean
     local pal = if tb and typeof(tb.palette) == "function" then tb:palette() else nil
     return pal ~= nil and pal.isLight == true
+end
+
+function componentStyle.lerpColor(a: any, b: any, t: number): any
+    if (typeof(a) == "Color3" or typeof(a) == "table") and typeof(a.Lerp) == "function" then
+        return a:Lerp(b, t)
+    elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
+        if typeof(Color3) == "table" and (Color3 :: any).new then
+            return (Color3 :: any).new(
+                a.R + (b.R - a.R) * t,
+                a.G + (b.G - a.G) * t,
+                a.B + (b.B - a.B) * t
+            )
+        end
+    end
+    return a
 end
 
 function componentStyle.shiftColor(col: Color3, amount: number, isLight: boolean?): Color3
@@ -27379,9 +27384,16 @@ local NON_GUI_CLASSES: { [string]: boolean } = {
     UIAspectRatioConstraint = true, Folder = true, ScreenGui = true,
 }
 
+local KNOWN_GUI_CLASSES: { [string]: boolean } = {
+    Frame = true, TextLabel = true, TextButton = true, TextBox = true,
+    ImageLabel = true, ImageButton = true, ScrollingFrame = true, CanvasGroup = true,
+}
+
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
-    if not NON_GUI_CLASSES[className] and inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
+    if KNOWN_GUI_CLASSES[className] or (not NON_GUI_CLASSES[className] and inst:IsA("GuiObject")) then
+        inst.BorderSizePixel = 0
+    end
     if className == "TextBox" then
         inst.Active = true
         inst.ClearTextOnFocus = false
@@ -33742,6 +33754,7 @@ local style = {
         Accessory = 5,
         Pill = 6,
         Thumb = 4,
+        Keybind = 8,
         MaterialWindow = 7,
         MaterialInner = 5,
     },
@@ -33813,6 +33826,15 @@ local style = {
         SliderRowHeight = 42,
         DisplayRowHeight = 46,
         ControlHeight = 28,
+        KeybindHeight = 30,
+        KeybindModeWidth = 66,
+        ToggleWidth = 42,
+        ToggleHeight = 24,
+        ToggleThumb = 18,
+        TogglePad = 3,
+        FilterChipGap = 6,
+        AccordionHeaderHeight = 34,
+        AccordionPad = 8,
         ToggleHitW = 42, -- Padded hitbox around 34x19 visual switch
         ToggleHitH = 28,
         GearHit = 24,
@@ -33843,6 +33865,7 @@ local style = {
 
     -- Standardized 120-180ms smooth transition durations
     Timing = {
+        Control = 0.16,
         Hover = 0.24,
         Toggle = 0.24,
         Tab = 0.24,
@@ -34009,7 +34032,7 @@ local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: bool
         return cached
     end
     local cur: Instance? = inst
-    local chain: { Instance } = {}
+    local chain: { Instance }? = nil
     local visible = true
     while cur do
         local c = visCache[cur]
@@ -34017,15 +34040,21 @@ local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: bool
             visible = c
             break
         end
-        table.insert(chain, cur)
+        if chain then
+            table.insert(chain, cur)
+        else
+            chain = { cur }
+        end
         if cur:IsA("GuiObject") and not (cur :: GuiObject).Visible then
             visible = false
             break
         end
         cur = cur.Parent
     end
-    for _, node in ipairs(chain) do
-        visCache[node] = visible
+    if chain then
+        for i = 1, #chain do
+            visCache[chain[i]] = visible
+        end
     end
     return visible
 end
@@ -34041,14 +34070,17 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     for i = 1, #bindings do
         local b = bindings[i]
         local color = palette[b.token]
-        local active = anyActive and runtime.hasActiveTweens(b.instance, b.property)
-        if color and ((b.instance :: any)[b.property] ~= color or active) then
-            if animated and visCache and b.instance.Parent and isEffectivelyVisible(b.instance, visCache) then
-                runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
-            else
-                if active then runtime.cancelTweens(b.instance, { [b.property] = true }) end
-                local target: any = b.instance
-                target[b.property] = color
+        if color then
+            local inst: any = b.instance
+            local prop = b.property
+            local active = anyActive and runtime.hasActiveTweens(inst, prop)
+            if inst[prop] ~= color or active then
+                if animated and visCache and inst.Parent and isEffectivelyVisible(inst, visCache) then
+                    runtime.tween(inst, tweenInfo, { [prop] = color }, true)
+                else
+                    if active then runtime.cancelTweens(inst, { [prop] = true }) end
+                    inst[prop] = color
+                end
             end
         end
     end
@@ -34164,6 +34196,18 @@ local function relLum(r: number, g: number, b: number): number
         return if c <= 0.03928 then c / 12.92 else ((c + 0.055) / 1.055) ^ 2.4
     end
     return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+end
+
+function themeTools.relativeLuminance(col: any): number?
+    local r, g, b = colorToRgb(col)
+    if not r or not g or not b then return nil end
+    return relLum(r, g, b)
+end
+
+function themeTools.isLightColor(col: any, threshold: number?): boolean
+    local lum = themeTools.relativeLuminance(col)
+    if lum == nil then return false end
+    return lum > (threshold or 0.45)
 end
 
 function themeTools.contrastRatio(fg: any, bg: any): number?

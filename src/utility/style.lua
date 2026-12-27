@@ -19,6 +19,7 @@ local style = {
         Accessory = 5,
         Pill = 6,
         Thumb = 4,
+        Keybind = 8,
         MaterialWindow = 7,
         MaterialInner = 5,
     },
@@ -90,6 +91,15 @@ local style = {
         SliderRowHeight = 42,
         DisplayRowHeight = 46,
         ControlHeight = 28,
+        KeybindHeight = 30,
+        KeybindModeWidth = 66,
+        ToggleWidth = 42,
+        ToggleHeight = 24,
+        ToggleThumb = 18,
+        TogglePad = 3,
+        FilterChipGap = 6,
+        AccordionHeaderHeight = 34,
+        AccordionPad = 8,
         ToggleHitW = 42, -- Padded hitbox around 34x19 visual switch
         ToggleHitH = 28,
         GearHit = 24,
@@ -120,6 +130,7 @@ local style = {
 
     -- Standardized 120-180ms smooth transition durations
     Timing = {
+        Control = 0.16,
         Hover = 0.24,
         Toggle = 0.24,
         Tab = 0.24,

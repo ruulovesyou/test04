@@ -6,6 +6,7 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -14,12 +15,12 @@ local dropdown = require(script.Parent.Parent.selection.dropdown)
 local keybind = {}
 keybind.__index = keybind
 
-local PILL_HEIGHT = 30
-local PILL_RADIUS = 8
-local MODE_WIDTH = 66
+local PILL_HEIGHT = style.Layout.KeybindHeight
+local PILL_RADIUS = style.Radii.Keybind
+local MODE_WIDTH = style.Layout.KeybindModeWidth
 local CLEAR_OPTION = "Clear Binding"
 local MODE_OPTIONS = { "Press", "Toggle", "Hold", CLEAR_OPTION }
-local STATE_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
+local STATE_TWEEN = runtime.Presets.Button
 
 local SHORT_NAMES: { [string]: string } = {
     LeftControl = "Ctrl",

@@ -22,6 +22,7 @@ local configManager = require(utility.configManager)
 
 local focusNavigator = require(utility.focusNavigator)
 local uiDiagnostics = require(utility.uiDiagnostics)
+local themeTools = require(utility.themeTools)
 local themeStudio = require(script.Parent.Parent.settings.themeStudio)
 local color = require(script.Parent.Parent.Parent.themes.color)
 local themes = require(script.Parent.Parent.Parent.themes)
@@ -2019,8 +2020,7 @@ function window:_applyProfileValues(profileData, opts)
         local palette = table.clone(themes.get(ws.customTheme.base))
         for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
         if typeof(palette.main) == "Color3" and (not ws.customTheme.tokens or ws.customTheme.tokens.isLight == nil) then
-            local lum = 0.299 * palette.main.R + 0.587 * palette.main.G + 0.114 * palette.main.B
-            palette.isLight = lum > 0.55
+            palette.isLight = themeTools.isLightColor(palette.main)
         end
         self._themeRevision = (self._themeRevision or 0) + 1
         self._themeName = "Custom"
@@ -2311,7 +2311,7 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         if visibleCount == 0 then
             return 0
         end
-        local pad = 8
+        local pad = style.Layout.AccordionPad
         local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
         local layoutY = if subListLayout and subListLayout.AbsoluteContentSize and subListLayout.AbsoluteContentSize.Y > 0
             then (subListLayout.AbsoluteContentSize.Y / scale)
@@ -2346,7 +2346,8 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
             subList.Visible = not self._collapsed
         end
 
-        local targetH = if open then (34 + measureSubListHeight()) else 34
+        local headerH = style.Layout.AccordionHeaderHeight
+        local targetH = if open then (headerH + measureSubListHeight()) else headerH
         local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium

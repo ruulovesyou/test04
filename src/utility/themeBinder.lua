@@ -137,7 +137,7 @@ local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: bool
         return cached
     end
     local cur: Instance? = inst
-    local chain: { Instance } = {}
+    local chain: { Instance }? = nil
     local visible = true
     while cur do
         local c = visCache[cur]
@@ -145,15 +145,21 @@ local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: bool
             visible = c
             break
         end
-        table.insert(chain, cur)
+        if chain then
+            table.insert(chain, cur)
+        else
+            chain = { cur }
+        end
         if cur:IsA("GuiObject") and not (cur :: GuiObject).Visible then
             visible = false
             break
         end
         cur = cur.Parent
     end
-    for _, node in ipairs(chain) do
-        visCache[node] = visible
+    if chain then
+        for i = 1, #chain do
+            visCache[chain[i]] = visible
+        end
     end
     return visible
 end
@@ -169,14 +175,17 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     for i = 1, #bindings do
         local b = bindings[i]
         local color = palette[b.token]
-        local active = anyActive and runtime.hasActiveTweens(b.instance, b.property)
-        if color and ((b.instance :: any)[b.property] ~= color or active) then
-            if animated and visCache and b.instance.Parent and isEffectivelyVisible(b.instance, visCache) then
-                runtime.tween(b.instance, tweenInfo, { [b.property] = color }, true)
-            else
-                if active then runtime.cancelTweens(b.instance, { [b.property] = true }) end
-                local target: any = b.instance
-                target[b.property] = color
+        if color then
+            local inst: any = b.instance
+            local prop = b.property
+            local active = anyActive and runtime.hasActiveTweens(inst, prop)
+            if inst[prop] ~= color or active then
+                if animated and visCache and inst.Parent and isEffectivelyVisible(inst, visCache) then
+                    runtime.tween(inst, tweenInfo, { [prop] = color }, true)
+                else
+                    if active then runtime.cancelTweens(inst, { [prop] = true }) end
+                    inst[prop] = color
+                end
             end
         end
     end

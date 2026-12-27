@@ -75,7 +75,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         VerticalAlignment = Enum.VerticalAlignment.Center,
         SortOrder = Enum.SortOrder.LayoutOrder,
         Wraps = p.Chips == true,
-        Padding = UDim.new(0, 6),
+        Padding = UDim.new(0, style.Layout.FilterChipGap),
     })
 
     local buttons: { [string]: TextButton } = {}

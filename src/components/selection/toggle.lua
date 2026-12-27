@@ -6,6 +6,8 @@ local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
+local style = require(utility.style)
+local themeTools = require(utility.themeTools)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -22,40 +24,25 @@ toggle.LegacySettingsDefaults = {
     nestedPrefix = "toggle_nested_",
 }
 
-local SWITCH_W = 42
-local SWITCH_H = 24
-local THUMB_D = 18
-local THUMB_PAD = 3
+local SWITCH_W = style.Layout.ToggleWidth
+local SWITCH_H = style.Layout.ToggleHeight
+local THUMB_D = style.Layout.ToggleThumb
+local THUMB_PAD = style.Layout.TogglePad
 local THUMB_ON_X = SWITCH_W - THUMB_D - THUMB_PAD
-local SWITCH_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
-
-local function relativeLuminance(c: Color3): number
-    local function lin(v: number): number
-        return if v <= 0.03928 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
-    end
-    return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
-end
-
-local function contrastRatio(a: Color3, b: Color3): number
-    local la = relativeLuminance(a)
-    local lb = relativeLuminance(b)
-    local hi = math.max(la, lb)
-    local lo = math.min(la, lb)
-    return (hi + 0.05) / (lo + 0.05)
-end
+local SWITCH_TWEEN = runtime.Presets.Button
 
 local function pickContrastingThumb(track: Color3, tb: any): Color3
     local cInk = tb:get("ink")
     local cText = tb:get("text")
     local cMain = tb:get("main")
     local best = cText
-    local bestRatio = contrastRatio(track, cText)
-    local rInk = contrastRatio(track, cInk)
+    local bestRatio = themeTools.contrastRatio(track, cText) or 0
+    local rInk = themeTools.contrastRatio(track, cInk) or 0
     if rInk > bestRatio then
         best = cInk
         bestRatio = rInk
     end
-    local rMain = contrastRatio(track, cMain)
+    local rMain = themeTools.contrastRatio(track, cMain) or 0
     if rMain > bestRatio then
         best = cMain
     end

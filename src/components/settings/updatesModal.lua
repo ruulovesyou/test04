@@ -6,6 +6,7 @@ local manager = require(script.Parent.Parent.Parent.utility.updateManager)
 local instance = require(utility.instance)
 local icons = require(utility.icons)
 local runtime = require(utility.runtime)
+local style = require(utility.style)
 
 local updatesModal = {}
 local categories = { "All", "Added", "Improved", "Fixed", "Breaking" }
@@ -192,7 +193,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             FillDirection = Enum.FillDirection.Horizontal,
             VerticalAlignment = Enum.VerticalAlignment.Center,
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Padding = UDim.new(0, 6),
+            Padding = UDim.new(0, style.Layout.FilterChipGap),
         })
         local filterButtons = {}
         for idx, category in ipairs(categories) do
@@ -203,7 +204,8 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             filterButtons[category] = button
         end
 
-        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Position = UDim2.fromOffset(0, 136), Size = UDim2.new(1, 0, 1, -172), BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 64, Parent = body })
+        local listTopY = filters.Position.Y.Offset + filters.Size.Y.Offset + style.Layout.FilterChipGap
+        local list = instance.create("ScrollingFrame", { Name = "ReleaseNotesScroll", Position = UDim2.fromOffset(0, listTopY), Size = UDim2.new(1, 0, 1, -(listTopY + 36)), BackgroundColor3 = tb:get("filledSection"), BackgroundTransparency = 0, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollBarImageTransparency = 1, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 64, Parent = body })
         instance.corner(list, 6)
         instance.padding(list, 10, 10, 10, 10)
         instance.list(list, { Padding = UDim.new(0, 10) })

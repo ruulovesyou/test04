@@ -200,9 +200,16 @@ local NON_GUI_CLASSES: { [string]: boolean } = {
     UIAspectRatioConstraint = true, Folder = true, ScreenGui = true,
 }
 
+local KNOWN_GUI_CLASSES: { [string]: boolean } = {
+    Frame = true, TextLabel = true, TextButton = true, TextBox = true,
+    ImageLabel = true, ImageButton = true, ScrollingFrame = true, CanvasGroup = true,
+}
+
 function instance.create(className: string, props: { [string]: any }?, children: { Instance }?): Instance
     local inst = Instance.new(className)
-    if not NON_GUI_CLASSES[className] and inst:IsA("GuiObject") then inst.BorderSizePixel = 0 end
+    if KNOWN_GUI_CLASSES[className] or (not NON_GUI_CLASSES[className] and inst:IsA("GuiObject")) then
+        inst.BorderSizePixel = 0
+    end
     if className == "TextBox" then
         inst.Active = true
         inst.ClearTextOnFocus = false

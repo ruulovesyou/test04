@@ -91,6 +91,18 @@ local function relLum(r: number, g: number, b: number): number
     return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 end
 
+function themeTools.relativeLuminance(col: any): number?
+    local r, g, b = colorToRgb(col)
+    if not r or not g or not b then return nil end
+    return relLum(r, g, b)
+end
+
+function themeTools.isLightColor(col: any, threshold: number?): boolean
+    local lum = themeTools.relativeLuminance(col)
+    if lum == nil then return false end
+    return lum > (threshold or 0.45)
+end
+
 function themeTools.contrastRatio(fg: any, bg: any): number?
     local fr, fgG, fb = colorToRgb(fg)
     local br, bgG, bb = colorToRgb(bg)

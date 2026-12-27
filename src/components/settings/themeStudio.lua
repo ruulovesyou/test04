@@ -46,8 +46,7 @@ function themeStudio.open(window: any)
         if toHex(draft[key]) == hex then return true end
         draft[key] = color.fromHex(hex)
         if draft.main then
-            local lum = 0.299 * draft.main.R + 0.587 * draft.main.G + 0.114 * draft.main.B
-            draft.isLight = lum > 0.55
+            draft.isLight = themeTools.isLightColor(draft.main)
         end
         tb:apply(draft, false)
         if editor and key == selected and editor:Get() ~= hex then editor:Set(hex, true) end

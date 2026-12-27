@@ -510,10 +510,12 @@ end
 
 local styleVersion = 0
 local baseStyleCache: { [string]: { [string]: any } } = {}
+local baseStyleHasTables: { [string]: boolean } = {}
 
 local function invalidateStyleCache()
     styleVersion += 1
     table.clear(baseStyleCache)
+    table.clear(baseStyleHasTables)
 end
 
 function componentStyle.setGlobal(tokens: { [string]: any }?)
@@ -587,11 +589,22 @@ function componentStyle.resolve(window: any?, componentName: string, props: { [s
             mergeInto(cached, globalOverrides)
             mergeInto(cached, componentDefaults[key])
             mergeInto(cached, componentOverrides[key])
+            local effGlobalDur = if typeof(globalOverrides.duration) == "number" then globalOverrides.duration else globalDefaults.duration
+            local effGlobalEase = if typeof(globalOverrides.easing) == "string" then globalOverrides.easing else globalDefaults.easing
+            if cached.duration == "inherit" or cached.duration == nil then cached.duration = effGlobalDur end
+            if cached.easing == "inherit" or cached.easing == nil then cached.easing = effGlobalEase end
+            local hasTbl = false
+            for _, v in pairs(cached) do
+                if typeof(v) == "table" then hasTbl = true; break end
+            end
             baseStyleCache[key] = cached
+            baseStyleHasTables[key] = hasTbl
         end
         resolved = table.clone(cached)
-        for k, v in pairs(cached) do
-            if typeof(v) == "table" then resolved[k] = cloneTable(v) end
+        if baseStyleHasTables[key] then
+            for k, v in pairs(cached) do
+                if typeof(v) == "table" then resolved[k] = cloneTable(v) end
+            end
         end
     else
         resolved = cloneTable(globalDefaults)
@@ -643,6 +656,21 @@ end
 function componentStyle.isLightTheme(tb: any): boolean
     local pal = if tb and typeof(tb.palette) == "function" then tb:palette() else nil
     return pal ~= nil and pal.isLight == true
+end
+
+function componentStyle.lerpColor(a: any, b: any, t: number): any
+    if (typeof(a) == "Color3" or typeof(a) == "table") and typeof(a.Lerp) == "function" then
+        return a:Lerp(b, t)
+    elseif a and b and typeof(a.R) == "number" and typeof(b.R) == "number" then
+        if typeof(Color3) == "table" and (Color3 :: any).new then
+            return (Color3 :: any).new(
+                a.R + (b.R - a.R) * t,
+                a.G + (b.G - a.G) * t,
+                a.B + (b.B - a.B) * t
+            )
+        end
+    end
+    return a
 end
 
 function componentStyle.shiftColor(col: Color3, amount: number, isLight: boolean?): Color3
