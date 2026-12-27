@@ -31,6 +31,7 @@ function themeBinder.new(): ThemeBinder
         _instCleanups = setmetatable({}, {__mode = "k"}),
         _callbacks = {} :: { (palette: { [string]: any }) -> () },
         _currentPalette = nil :: { [string]: any }?,
+        lastApplyMs = 0,
     }, themeBinder)
     return (self :: any) :: ThemeBinder
 end
@@ -165,6 +166,7 @@ local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: bool
 end
 
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
+    local t0 = os.clock()
     self._currentPalette = palette
     local bindings = self._bindings
     local tweenInfo = runtime.Presets.Spring
@@ -193,6 +195,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     for _, fn in ipairs(table.clone(self._callbacks)) do
         pcall(fn, palette)
     end
+    self.lastApplyMs = (os.clock() - t0) * 1000
 end
 
 function themeBinder:destroy()

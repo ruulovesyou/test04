@@ -118,7 +118,7 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
 end
 
 function motionEngine.cancelFadeTree(panel: GuiObject)
-    if next(activeFades) == nil and next(restingCache) == nil then return end
+    if next(activeFades) == nil then return end
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
         if activeFades[desc] then
@@ -139,20 +139,36 @@ function motionEngine.cancelFadeTree(panel: GuiObject)
     end
 end
 
+local tweenInfoCache: { [string]: TweenInfo } = {}
+
 local function makeInfo(durationSec: number, isClosing: boolean?, easingStyle: any?, easingDirection: any?): TweenInfo
+    local dirEnum = easingDirection or (if typeof(Enum) ~= "nil" then (if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out) else (if isClosing then "In" else "Out"))
+    local styleEnum = easingStyle or (if typeof(Enum) ~= "nil" then Enum.EasingStyle.Quad else "Quad")
+    local cacheKey = string.format("%.4f|%s|%s", durationSec, tostring(styleEnum), tostring(dirEnum))
+    local cached = tweenInfoCache[cacheKey]
+    if cached then return cached end
+    local info: TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        local styleEnum = easingStyle or Enum.EasingStyle.Quad
-        local dirEnum = easingDirection or (if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out)
-        return TweenInfo.new(durationSec, styleEnum, dirEnum)
+        info = TweenInfo.new(durationSec, styleEnum, dirEnum)
+    else
+        info = ({ Time = durationSec } :: any) :: TweenInfo
     end
-    return ({ Time = durationSec } :: any) :: TweenInfo
+    tweenInfoCache[cacheKey] = info
+    return info
 end
 
 local function makeSineInfo(durationSec: number): TweenInfo
+    local cacheKey = string.format("%.4f|Sine|InOut", durationSec)
+    local cached = tweenInfoCache[cacheKey]
+    if cached then return cached end
+    local info: TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        return TweenInfo.new(durationSec, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        info = TweenInfo.new(durationSec, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+    else
+        info = ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
     end
-    return ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
+    tweenInfoCache[cacheKey] = info
+    return info
 end
 
 local activeDelays: { [Instance]: { handle: any, destConn: RBXScriptConnection? } } = setmetatable({}, { __mode = "k" }) :: any

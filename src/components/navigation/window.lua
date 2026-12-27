@@ -1059,6 +1059,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _controlEntries = {} :: { any },
         _entriesByFlag = {} :: { [string]: any },
         _recentSearches = {} :: { any },
+        _searchRevision = 0,
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
@@ -1250,6 +1251,7 @@ function window.new(framework: any, props: { [string]: any }?)
         onGesture = beginGesture,
         onCancel = function() self._stopGesture = nil end,
         scaleFn = function() return self._scale end,
+        animationsFn = function() return self._animations end,
         canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
             self._stopGesture = nil
@@ -1277,6 +1279,7 @@ function window.new(framework: any, props: { [string]: any }?)
         return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
             left = left, top = top, resizeX = resizeX, resizeY = resizeY,
             scaleFn = function() return self._scale end,
+            animationsFn = function() return self._animations end,
             canStart = function()
                 return not self._stopGesture and not self._touch and main.Visible
                     and instance.isInteractive(grip) and popMgr:CanInteract(grip)
@@ -1468,6 +1471,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
         reopen.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if not pillUis then return end
                 stopPillDrag(false)
                 pillDragging = true
                 pillMoved = false
@@ -1814,7 +1818,9 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         _disabledOverlay = nil :: TextButton?,
     }
     table.insert(self._controlEntries, entry)
+    self._searchRevision = (self._searchRevision or 0) + 1
     instance.own(row, function()
+        self._searchRevision = (self._searchRevision or 0) + 1
         local nav = self._focusNavigator
         local current = nav and nav:GetFocused()
         if current and (current == row or current:IsDescendantOf(row)) then nav:SetFocus(nil) end
@@ -3006,10 +3012,12 @@ function window:RegisterCommand(props: any)
     local command = { kind = "command", label = props.Title, callback = props.Callback }
     local commands = self._commands
     table.insert(commands, command)
+    self._searchRevision = (self._searchRevision or 0) + 1
     return function()
         command.callback = nil
         local idx = table.find(commands, command)
         if idx then table.remove(commands, idx) end
+        self._searchRevision = (self._searchRevision or 0) + 1
     end
 end
 

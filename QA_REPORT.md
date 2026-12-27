@@ -1,6 +1,6 @@
 # SubUI V20.5 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-27T06:12:07.348Z
+- **Generated At (UTC):** 2026-12-27T07:14:05.082Z
 - **Runtime:** Node v26.15.1 (win32) + Headless Luau
 - **Checks:** 23 passed | 0 failed | 0 blocked | 4 unverified (total 27)
 - **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 7223.45ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=68.0KB, plateau=1.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 11321.87ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=67.0KB, plateau=0.0KB, leaks=0 |
 | Dependency graph | `integration` | **PASSED** | node.exe tests/verify-bundle.mjs (exit 0) |
 | Hash and version parity | `integration` | **PASSED** | node.exe bundle.mjs --check (exit 0) |
 | V20 headless features (8 suites) | `integration` | **PASSED** | node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0) |
@@ -41,9 +41,9 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Protected | 14.161 | 21.869 | 301.308 | 69.637 | 36.191 | -39 |
+| Protected | 51.133 | 104.653 | 838.967 | 225.464 | 105.832 | -21 |
 
-- **60-Cycle + 200-Control Stress:** 7223.44 ms | **Heap Delta:** 68 KB
+- **60-Cycle + 200-Control Stress:** 11321.87 ms | **Heap Delta:** 67 KB
 
 ## Confirmed Defects
 
@@ -75,14 +75,14 @@ _None detected._
 - **Evidence:** `src/components/inputs/colorpicker.lua has 1043 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-003 [INFO] Large module (3255 lines exceeds 800-line maintainability guideline)
+### QA-003 [INFO] Large module (3263 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/navigation/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/navigation/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 3255 lines
-- **Evidence:** `src/components/navigation/window.lua has 3255 lines`
+- **Actual:** 3263 lines
+- **Evidence:** `src/components/navigation/window.lua has 3263 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-004 [INFO] Large module (1254 lines exceeds 800-line maintainability guideline)

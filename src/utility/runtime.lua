@@ -456,6 +456,16 @@ local function atGoal(inst, props)
     return true
 end
 
+local _tweensCreated = 0
+
+function runtime.perfStats(): { fps: number, frameStats: any, tweensCreated: number }
+    return {
+        fps = runtime.getFPS(),
+        frameStats = runtime.frameStats(),
+        tweensCreated = _tweensCreated,
+    }
+end
+
 function runtime.tween(
     inst: Instance,
     info: TweenInfo,
@@ -502,6 +512,7 @@ function runtime.tween(
         return nil
     end
 
+    _tweensCreated += 1
     local byProperty = activeTweens[inst] or {}
     activeTweens[inst] = byProperty
     for property in pairs(targetProps) do

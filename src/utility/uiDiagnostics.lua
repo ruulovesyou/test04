@@ -13,8 +13,8 @@ local uiDiagnostics = {}
 
 local MAX_RECORDS = 64
 
-function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean? }?): { [string]: any }
-    local o = opts or { Layout = true, Contrast = true, Resources = true }
+function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean?, Performance: boolean? }?): { [string]: any }
+    local o = opts or { Layout = true, Contrast = true, Resources = true, Performance = true }
     local report: { [string]: any } = {
         layoutIssues = {},
         layoutCoverage = "main_frame_visible_zero_size",
@@ -22,6 +22,15 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
         contrastUncertain = {},
         resources = if o.Resources ~= false and window.GetResourceCounts then window:GetResourceCounts() else nil,
     }
+    if o.Performance ~= false then
+        local ps = runtime.perfStats()
+        report.performance = {
+            fps = ps.fps,
+            frameStats = ps.frameStats,
+            tweensCreated = ps.tweensCreated,
+            lastThemeApplyMs = if window._themeBinder then (window._themeBinder.lastApplyMs or 0) else 0,
+        }
+    end
 
     if o.Contrast ~= false and window._themeBinder and window._themeBinder.palette then
         local pal = window._themeBinder:palette()
@@ -68,12 +77,13 @@ end
 
 function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boolean?, Filename: string? }?): (boolean, any)
     local o = opts or {}
-    local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
+    local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true, Performance = true })
     local secDiag = if window.GetSecurityDiagnostics then window:GetSecurityDiagnostics() else {}
     local payload = {
         version = window._framework.Version,
         securityProfile = secDiag.profile or "Balanced",
         resources = diag.resources,
+        performance = diag.performance,
         layoutIssueCount = #diag.layoutIssues,
         contrastIssueCount = #diag.contrastIssues,
         layoutIssues = diag.layoutIssues,

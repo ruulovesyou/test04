@@ -780,16 +780,16 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
                 if spec and spec.sensitive then profile.controls[flag] = nil end
             end
         end
-        local okEnc, encoded = encodeJson(doc)
-        if not okEnc or not encoded then
-            self._lastError = encoded or "json_encode_failed"
-            self._dirty = true
-            return false, self._lastError
-        end
         local okDedup, dedupJson = encodeDedupJson(doc)
-        local dedupKey = if okDedup and dedupJson then dedupJson else encoded
         self._queuedSave = false
-        if (pass == 1 and force) or dedupKey ~= self._lastSavedJson then
+        if (pass == 1 and force) or not (okDedup and dedupJson and dedupJson == self._lastSavedJson) then
+            local okEnc, encoded = encodeJson(doc)
+            if not okEnc or not encoded then
+                self._lastError = encoded or "json_encode_failed"
+                self._dirty = true
+                return false, self._lastError
+            end
+            local dedupKey = if okDedup and dedupJson then dedupJson else encoded
             self._isWriting = true
             self._writeSeq += 1
             local ran, written, err = pcall(self._writeSnapshot, self, encoded)

@@ -402,6 +402,7 @@ function searchPortal.attach(win: any, initScope: any)
     local lastTabCount = 0
     local lastEntryCount = 0
     local lastCmdCount = 0
+    local lastSearchRev = -1
 
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
@@ -411,10 +412,11 @@ function searchPortal.attach(win: any, initScope: any)
 
         offset = 0
 
+        local searchRev = win._searchRevision or 0
         if q:sub(1, 1) == ">" then
             local cmdQ = q:sub(2):gsub("^%s+", "")
             local cmdCount = #win._commands
-            local canNarrow = lastKind == "cmd" and lastCmdCount == cmdCount and lastQ ~= nil and lastQ ~= "" and cmdQ:sub(1, #lastQ) == lastQ
+            local canNarrow = lastKind == "cmd" and lastCmdCount == cmdCount and lastSearchRev == searchRev and lastQ ~= nil and lastQ ~= "" and cmdQ:sub(1, #lastQ) == lastQ
             if canNarrow then
                 local writeIdx = 0
                 for _, command in ipairs(matches) do
@@ -437,7 +439,7 @@ function searchPortal.attach(win: any, initScope: any)
                 end
             end
             q = cmdQ
-            lastQ, lastKind, lastCmdCount = cmdQ, "cmd", cmdCount
+            lastQ, lastKind, lastCmdCount, lastSearchRev = cmdQ, "cmd", cmdCount, searchRev
         elseif q == "" then
             table.clear(matches)
             lastQ, lastKind = nil, nil
@@ -452,7 +454,7 @@ function searchPortal.attach(win: any, initScope: any)
         else
             local tabCount, entryCount = #win._tabs, #win._controlEntries
             local canNarrow = lastKind == "all" and lastTabCount == tabCount and lastEntryCount == entryCount
-                and lastQ ~= nil and lastQ ~= "" and q:sub(1, #lastQ) == lastQ
+                and lastSearchRev == searchRev and lastQ ~= nil and lastQ ~= "" and q:sub(1, #lastQ) == lastQ
             if canNarrow then
                 local writeIdx = 0
                 for _, m in ipairs(matches) do
@@ -503,7 +505,7 @@ function searchPortal.attach(win: any, initScope: any)
                     end
                 end
             end
-            lastQ, lastKind, lastTabCount, lastEntryCount = q, "all", tabCount, entryCount
+            lastQ, lastKind, lastTabCount, lastEntryCount, lastSearchRev = q, "all", tabCount, entryCount, searchRev
         end
 
         renderPage()

@@ -489,6 +489,9 @@ function handles.attach(item,owner,state)
         if delta.Default~=nil and spec then spec.default=copy(nextProps.Default) end
         if delta.Persist~=nil then spec.persist=delta.Persist end
         if entry and delta.Title then entry.label=delta.Title end
+        if delta.Title ~= nil or delta.Visible ~= nil then
+            win._searchRevision = (win._searchRevision or 0) + 1
+        end
         presentation(self,root,nextProps,delta,win)
         for mirror in pairs(state.mirrors) do presentation(mirror,mirror._row,nextProps,delta,win) end
         if delta.Visible~=nil then setVisible(delta.Visible) end
@@ -10210,6 +10213,7 @@ function searchPortal.attach(win: any, initScope: any)
     local lastTabCount = 0
     local lastEntryCount = 0
     local lastCmdCount = 0
+    local lastSearchRev = -1
 
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
@@ -10219,10 +10223,11 @@ function searchPortal.attach(win: any, initScope: any)
 
         offset = 0
 
+        local searchRev = win._searchRevision or 0
         if q:sub(1, 1) == ">" then
             local cmdQ = q:sub(2):gsub("^%s+", "")
             local cmdCount = #win._commands
-            local canNarrow = lastKind == "cmd" and lastCmdCount == cmdCount and lastQ ~= nil and lastQ ~= "" and cmdQ:sub(1, #lastQ) == lastQ
+            local canNarrow = lastKind == "cmd" and lastCmdCount == cmdCount and lastSearchRev == searchRev and lastQ ~= nil and lastQ ~= "" and cmdQ:sub(1, #lastQ) == lastQ
             if canNarrow then
                 local writeIdx = 0
                 for _, command in ipairs(matches) do
@@ -10245,7 +10250,7 @@ function searchPortal.attach(win: any, initScope: any)
                 end
             end
             q = cmdQ
-            lastQ, lastKind, lastCmdCount = cmdQ, "cmd", cmdCount
+            lastQ, lastKind, lastCmdCount, lastSearchRev = cmdQ, "cmd", cmdCount, searchRev
         elseif q == "" then
             table.clear(matches)
             lastQ, lastKind = nil, nil
@@ -10260,7 +10265,7 @@ function searchPortal.attach(win: any, initScope: any)
         else
             local tabCount, entryCount = #win._tabs, #win._controlEntries
             local canNarrow = lastKind == "all" and lastTabCount == tabCount and lastEntryCount == entryCount
-                and lastQ ~= nil and lastQ ~= "" and q:sub(1, #lastQ) == lastQ
+                and lastSearchRev == searchRev and lastQ ~= nil and lastQ ~= "" and q:sub(1, #lastQ) == lastQ
             if canNarrow then
                 local writeIdx = 0
                 for _, m in ipairs(matches) do
@@ -10311,7 +10316,7 @@ function searchPortal.attach(win: any, initScope: any)
                     end
                 end
             end
-            lastQ, lastKind, lastTabCount, lastEntryCount = q, "all", tabCount, entryCount
+            lastQ, lastKind, lastTabCount, lastEntryCount, lastSearchRev = q, "all", tabCount, entryCount, searchRev
         end
 
         renderPage()
@@ -12003,6 +12008,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _controlEntries = {} :: { any },
         _entriesByFlag = {} :: { [string]: any },
         _recentSearches = {} :: { any },
+        _searchRevision = 0,
         _pins = {} :: { [string]: boolean },
         _profiles = {} :: { [string]: any },
         _profile = "Default",
@@ -12194,6 +12200,7 @@ function window.new(framework: any, props: { [string]: any }?)
         onGesture = beginGesture,
         onCancel = function() self._stopGesture = nil end,
         scaleFn = function() return self._scale end,
+        animationsFn = function() return self._animations end,
         canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
             self._stopGesture = nil
@@ -12221,6 +12228,7 @@ function window.new(framework: any, props: { [string]: any }?)
         return initScope:add(drag.makeResizable(grip, main, Vector2.new(380, 280), {
             left = left, top = top, resizeX = resizeX, resizeY = resizeY,
             scaleFn = function() return self._scale end,
+            animationsFn = function() return self._animations end,
             canStart = function()
                 return not self._stopGesture and not self._touch and main.Visible
                     and instance.isInteractive(grip) and popMgr:CanInteract(grip)
@@ -12412,6 +12420,7 @@ function window.new(framework: any, props: { [string]: any }?)
 
         reopen.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if not pillUis then return end
                 stopPillDrag(false)
                 pillDragging = true
                 pillMoved = false
@@ -12758,7 +12767,9 @@ function window:_registerControlRow(row: Frame, flag: string?, label: string, gr
         _disabledOverlay = nil :: TextButton?,
     }
     table.insert(self._controlEntries, entry)
+    self._searchRevision = (self._searchRevision or 0) + 1
     instance.own(row, function()
+        self._searchRevision = (self._searchRevision or 0) + 1
         local nav = self._focusNavigator
         local current = nav and nav:GetFocused()
         if current and (current == row or current:IsDescendantOf(row)) then nav:SetFocus(nil) end
@@ -13950,10 +13961,12 @@ function window:RegisterCommand(props: any)
     local command = { kind = "command", label = props.Title, callback = props.Callback }
     local commands = self._commands
     table.insert(commands, command)
+    self._searchRevision = (self._searchRevision or 0) + 1
     return function()
         command.callback = nil
         local idx = table.find(commands, command)
         if idx then table.remove(commands, idx) end
+        self._searchRevision = (self._searchRevision or 0) + 1
     end
 end
 
@@ -23608,16 +23621,16 @@ function configManager:_writeDocument(force: boolean?): (boolean, string?)
                 if spec and spec.sensitive then profile.controls[flag] = nil end
             end
         end
-        local okEnc, encoded = encodeJson(doc)
-        if not okEnc or not encoded then
-            self._lastError = encoded or "json_encode_failed"
-            self._dirty = true
-            return false, self._lastError
-        end
         local okDedup, dedupJson = encodeDedupJson(doc)
-        local dedupKey = if okDedup and dedupJson then dedupJson else encoded
         self._queuedSave = false
-        if (pass == 1 and force) or dedupKey ~= self._lastSavedJson then
+        if (pass == 1 and force) or not (okDedup and dedupJson and dedupJson == self._lastSavedJson) then
+            local okEnc, encoded = encodeJson(doc)
+            if not okEnc or not encoded then
+                self._lastError = encoded or "json_encode_failed"
+                self._dirty = true
+                return false, self._lastError
+            end
+            local dedupKey = if okDedup and dedupJson then dedupJson else encoded
             self._isWriting = true
             self._writeSeq += 1
             local ran, written, err = pcall(self._writeSnapshot, self, encoded)
@@ -24263,7 +24276,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, animations: boolean?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, animations: boolean?, animationsFn: (() -> boolean)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -24360,7 +24373,8 @@ function drag.makeDraggable(
                             end
                             return
                         end
-                        local alpha = if opts.animations == false then 1 else math.clamp(1 - math.exp(-38 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        local animOn = if opts.animationsFn then opts.animationsFn() else (opts.animations ~= false)
+                        local alpha = if animOn == false then 1 else math.clamp(1 - math.exp(-38 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curX += dx * alpha
                         curY += dy * alpha
                         target.Position = UDim2.fromOffset(math.round(curX), math.round(curY))
@@ -24387,7 +24401,7 @@ function drag.makeResizable(
     handle: GuiObject,
     target: GuiObject,
     minSize: Vector2?,
-    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
+    options: { left: boolean?, top: boolean?, resizeX: boolean?, resizeY: boolean?, scaleFn: (() -> number)?, animations: boolean?, animationsFn: (() -> boolean)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onResize: ((Vector2) -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -24494,7 +24508,8 @@ function drag.makeResizable(
                             end
                             return
                         end
-                        local alpha = math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
+                        local animOn = if opts.animationsFn then opts.animationsFn() else (opts.animations ~= false)
+                        local alpha = if animOn == false then 1 else math.clamp(1 - math.exp(-32 * math.clamp(dt or (1 / 60), 1 / 500, 0.1)), 0, 1)
                         curW += dw * alpha
                         curH += dh * alpha
                         applySize(math.round(curW), math.round(curH))
@@ -28751,7 +28766,7 @@ local function tweenSubtreeOpacity(panel: GuiObject, fadeIn: boolean, info: Twee
 end
 
 function motionEngine.cancelFadeTree(panel: GuiObject)
-    if next(activeFades) == nil and next(restingCache) == nil then return end
+    if next(activeFades) == nil then return end
     if typeof((panel :: any).GetDescendants) ~= "function" then return end
     for _, desc in ipairs(panel:GetDescendants()) do
         if activeFades[desc] then
@@ -28772,20 +28787,36 @@ function motionEngine.cancelFadeTree(panel: GuiObject)
     end
 end
 
+local tweenInfoCache: { [string]: TweenInfo } = {}
+
 local function makeInfo(durationSec: number, isClosing: boolean?, easingStyle: any?, easingDirection: any?): TweenInfo
+    local dirEnum = easingDirection or (if typeof(Enum) ~= "nil" then (if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out) else (if isClosing then "In" else "Out"))
+    local styleEnum = easingStyle or (if typeof(Enum) ~= "nil" then Enum.EasingStyle.Quad else "Quad")
+    local cacheKey = string.format("%.4f|%s|%s", durationSec, tostring(styleEnum), tostring(dirEnum))
+    local cached = tweenInfoCache[cacheKey]
+    if cached then return cached end
+    local info: TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        local styleEnum = easingStyle or Enum.EasingStyle.Quad
-        local dirEnum = easingDirection or (if isClosing then Enum.EasingDirection.In else Enum.EasingDirection.Out)
-        return TweenInfo.new(durationSec, styleEnum, dirEnum)
+        info = TweenInfo.new(durationSec, styleEnum, dirEnum)
+    else
+        info = ({ Time = durationSec } :: any) :: TweenInfo
     end
-    return ({ Time = durationSec } :: any) :: TweenInfo
+    tweenInfoCache[cacheKey] = info
+    return info
 end
 
 local function makeSineInfo(durationSec: number): TweenInfo
+    local cacheKey = string.format("%.4f|Sine|InOut", durationSec)
+    local cached = tweenInfoCache[cacheKey]
+    if cached then return cached end
+    local info: TweenInfo
     if typeof(TweenInfo) == "table" and (TweenInfo :: any).new and typeof(Enum) ~= "nil" then
-        return TweenInfo.new(durationSec, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        info = TweenInfo.new(durationSec, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+    else
+        info = ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
     end
-    return ({ Time = durationSec, EasingStyle = "Sine", EasingDirection = "InOut" } :: any) :: TweenInfo
+    tweenInfoCache[cacheKey] = info
+    return info
 end
 
 local activeDelays: { [Instance]: { handle: any, destConn: RBXScriptConnection? } } = setmetatable({}, { __mode = "k" }) :: any
@@ -31470,6 +31501,16 @@ local function atGoal(inst, props)
     return true
 end
 
+local _tweensCreated = 0
+
+function runtime.perfStats(): { fps: number, frameStats: any, tweensCreated: number }
+    return {
+        fps = runtime.getFPS(),
+        frameStats = runtime.frameStats(),
+        tweensCreated = _tweensCreated,
+    }
+end
+
 function runtime.tween(
     inst: Instance,
     info: TweenInfo,
@@ -31516,6 +31557,7 @@ function runtime.tween(
         return nil
     end
 
+    _tweensCreated += 1
     local byProperty = activeTweens[inst] or {}
     activeTweens[inst] = byProperty
     for property in pairs(targetProps) do
@@ -34127,6 +34169,7 @@ function themeBinder.new(): ThemeBinder
         _instCleanups = setmetatable({}, {__mode = "k"}),
         _callbacks = {} :: { (palette: { [string]: any }) -> () },
         _currentPalette = nil :: { [string]: any }?,
+        lastApplyMs = 0,
     }, themeBinder)
     return (self :: any) :: ThemeBinder
 end
@@ -34261,6 +34304,7 @@ local function isEffectivelyVisible(inst: Instance, visCache: { [Instance]: bool
 end
 
 function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
+    local t0 = os.clock()
     self._currentPalette = palette
     local bindings = self._bindings
     local tweenInfo = runtime.Presets.Spring
@@ -34289,6 +34333,7 @@ function themeBinder:apply(palette: { [string]: any }, animated: boolean?)
     for _, fn in ipairs(table.clone(self._callbacks)) do
         pcall(fn, palette)
     end
+    self.lastApplyMs = (os.clock() - t0) * 1000
 end
 
 function themeBinder:destroy()
@@ -34543,8 +34588,8 @@ local uiDiagnostics = {}
 
 local MAX_RECORDS = 64
 
-function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean? }?): { [string]: any }
-    local o = opts or { Layout = true, Contrast = true, Resources = true }
+function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: boolean?, Resources: boolean?, Performance: boolean? }?): { [string]: any }
+    local o = opts or { Layout = true, Contrast = true, Resources = true, Performance = true }
     local report: { [string]: any } = {
         layoutIssues = {},
         layoutCoverage = "main_frame_visible_zero_size",
@@ -34552,6 +34597,15 @@ function uiDiagnostics.collect(window: any, opts: { Layout: boolean?, Contrast: 
         contrastUncertain = {},
         resources = if o.Resources ~= false and window.GetResourceCounts then window:GetResourceCounts() else nil,
     }
+    if o.Performance ~= false then
+        local ps = runtime.perfStats()
+        report.performance = {
+            fps = ps.fps,
+            frameStats = ps.frameStats,
+            tweensCreated = ps.tweensCreated,
+            lastThemeApplyMs = if window._themeBinder then (window._themeBinder.lastApplyMs or 0) else 0,
+        }
+    end
 
     if o.Contrast ~= false and window._themeBinder and window._themeBinder.palette then
         local pal = window._themeBinder:palette()
@@ -34598,12 +34652,13 @@ end
 
 function uiDiagnostics.exportIssueBundle(window: any, opts: { PreviewOnly: boolean?, Filename: string? }?): (boolean, any)
     local o = opts or {}
-    local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true })
+    local diag = uiDiagnostics.collect(window, { Layout = true, Contrast = true, Resources = true, Performance = true })
     local secDiag = if window.GetSecurityDiagnostics then window:GetSecurityDiagnostics() else {}
     local payload = {
         version = window._framework.Version,
         securityProfile = secDiag.profile or "Balanced",
         resources = diag.resources,
+        performance = diag.performance,
         layoutIssueCount = #diag.layoutIssues,
         contrastIssueCount = #diag.contrastIssues,
         layoutIssues = diag.layoutIssues,

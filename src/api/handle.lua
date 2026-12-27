@@ -304,6 +304,9 @@ function handles.attach(item,owner,state)
         if delta.Default~=nil and spec then spec.default=copy(nextProps.Default) end
         if delta.Persist~=nil then spec.persist=delta.Persist end
         if entry and delta.Title then entry.label=delta.Title end
+        if delta.Title ~= nil or delta.Visible ~= nil then
+            win._searchRevision = (win._searchRevision or 0) + 1
+        end
         presentation(self,root,nextProps,delta,win)
         for mirror in pairs(state.mirrors) do presentation(mirror,mirror._row,nextProps,delta,win) end
         if delta.Visible~=nil then setVisible(delta.Visible) end
