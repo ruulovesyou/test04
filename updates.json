@@ -7,6 +7,12 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Bottom-right resize curve positioned outside window corner",
+          "Description": "Moved the bottom-right ResizeCurve arc 3px outside the window corner (curveGap = 3) with a thicker 2.2px stroke (curveStroke = 2.2) and aligned initial draw radius with alignResizeGrip()."
+        },
+        {
           "Type": "Fixed",
           "Scope": "UI",
           "Title": "Fix nested settings dropdown width and overflow",

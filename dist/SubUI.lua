@@ -11804,7 +11804,7 @@ function window.new(framework: any, props: { [string]: any }?)
     -- The hitbox stays fixed while UIScale changes only the visible radius.
     local resizeCurve, redrawCurve
     local opacityKey = "GroupTransparency"
-    local curveStroke, curveGap = 1.5, -4
+    local curveStroke, curveGap = 2.2, 3
     if Path2DControlPoint then
         local group
         local ok = pcall(function()
@@ -11840,7 +11840,7 @@ function window.new(framework: any, props: { [string]: any }?)
                     Path2DControlPoint.new(b.Position, point(c * arm, -s * arm), point(0, 0)),
                 })
             end
-            draw(style.Radii.MainWindow * startScale + 1.5)
+            draw(math.max(6, style.Radii.MainWindow * startScale + curveGap + curveStroke / 2))
             tb:bind(path, "Color3", "muted")
             resizeCurve, redrawCurve = group, draw
         end)
@@ -12195,7 +12195,7 @@ function window.new(framework: any, props: { [string]: any }?)
         if not visible then return end
         local p, size, origin = main.AbsolutePosition, main.AbsoluteSize, overlayRoot.AbsolutePosition
         local radius = style.Radii.MainWindow * uiScale.Scale
-        local curveRadius = math.max(6, radius + curveGap - curveStroke / 2)
+        local curveRadius = math.max(6, radius + curveGap + curveStroke / 2)
         local inset = math.max(14, radius - curveRadius / math.sqrt(2) + 14)
         if redrawCurve and radius ~= lastRadius then
             lastRadius = radius
