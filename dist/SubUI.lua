@@ -11129,7 +11129,9 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = windowRoot,
     })
     instance.corner(main, style.Radii.MainWindow)
+    local mainStroke = instance.stroke(main, initialPalette.border, 1, 0)
     tb:bind(main, "BackgroundColor3", "main")
+    tb:bind(mainStroke, "Color", "border")
     runtime.trackWindow(initScope, main)
 
     local uiScale = instance.create("UIScale", {

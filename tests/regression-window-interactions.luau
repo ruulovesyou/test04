@@ -1,6 +1,12 @@
 -- Uses the component mock. Screen geometry is supplied explicitly.
 local win = SubUI:CreateWindow({Name="Interaction", Scale=1, Animations=false})
 local main, box, popup = win._mainFrame, win._searchBox, win._searchPop
+local mainStroke = assert(main:FindFirstChildOfClass("UIStroke"), "main window outer border")
+assert(mainStroke.Thickness == 1 and mainStroke.Transparency == 0 and mainStroke.ApplyStrokeMode == Enum.ApplyStrokeMode.Border, "1px opaque Border UIStroke")
+assert(mainStroke.Color == SubUI.Themes.get("Original").border, "main border uses theme border token")
+win:SetTheme("Porcelain")
+assert(mainStroke.Color == SubUI.Themes.get("Porcelain").border, "main border tracks theme switches")
+win:SetTheme("Original")
 win._overlayRoot.AbsoluteSize = Vector2.new(1920,1080)
 win._overlayRoot.AbsolutePosition = Vector2.zero
 local tab = win:CreateTab("Home")
