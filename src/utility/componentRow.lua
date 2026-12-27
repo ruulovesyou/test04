@@ -407,7 +407,7 @@ function componentRow.create(
                 stackChanged = true
                 currentlyStacked = shouldStack
                 if shouldStack then
-                    if not adaptiveField then
+                    if not adaptiveField and (controlSlot.Size.X.Offset > 0 or savedInlineSize == nil) then
                         savedInlineSize = controlSlot.Size
                         savedInlineAuto = controlSlot.AutomaticSize
                     end

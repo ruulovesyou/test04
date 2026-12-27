@@ -6242,7 +6242,14 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local hexValueLbl: TextLabel? = nil
+    local swatchGap = if showHexValue then 6 else 0
     if showHexValue then
+        instance.list(rowMeta.controlSlot, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, swatchGap),
+        })
         hexValueLbl = instance.create("TextLabel", {
             Name = "HexReadout",
             Text = toHex(toColor3(registry:get(flag))),
@@ -6252,8 +6259,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(hexW, swatchH),
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.fromScale(0, 0.5),
+            LayoutOrder = 1,
             Parent = rowMeta.controlSlot,
         }) :: TextLabel
         tb:bind(hexValueLbl :: TextLabel, "TextColor3", "muted")
@@ -6262,8 +6268,9 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
     local swatchHost = instance.create("Frame", {
         Name = "SwatchHost",
         Size = UDim2.fromOffset(swatchW, swatchH),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0),
+        AnchorPoint = if showHexValue then Vector2.zero else Vector2.new(1, 0.5),
+        Position = if showHexValue then UDim2.fromOffset(0, 0) else UDim2.new(1, 0, 0.5, 0),
+        LayoutOrder = 2,
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
@@ -21706,7 +21713,7 @@ function componentRow.create(
                 stackChanged = true
                 currentlyStacked = shouldStack
                 if shouldStack then
-                    if not adaptiveField then
+                    if not adaptiveField and (controlSlot.Size.X.Offset > 0 or savedInlineSize == nil) then
                         savedInlineSize = controlSlot.Size
                         savedInlineAuto = controlSlot.AutomaticSize
                     end
