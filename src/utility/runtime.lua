@@ -8,7 +8,7 @@ local trust = if script and script.Parent then require(script.Parent.trustEngine
 local runtime = {}
 runtime.MIN_SCALE = 0.5
 runtime.MAX_SCALE = 1.5
-runtime.AUTO_SCALE_REF = Vector2.new(1920, 1044) -- 1920x1080 minus standard 36px Roblox topbar inset
+runtime.AUTO_SCALE_REF = if Vector2 ~= nil then Vector2.new(1920, 1044) else { X = 1920, Y = 1044 } :: any -- 1920x1080 minus standard 36px Roblox topbar inset
 runtime.MIN_AUTO_SCALE = 0.85
 runtime.MAX_AUTO_SCALE = 1.30
 runtime.AUTO_SCALE_EXP = 0.45

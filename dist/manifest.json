@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "a26ef5d184d0a18caf5e2bb1562eccf36b0452a18af4c606ca11f87303ebd861",
+  "showcaseSha256": "6f054dd90e9cc3a29e381a604fd13259757c531adc6cdac9eac1cadb676ba7e5",
   "version": "20.5",
-  "bundleSha256": "c6c20531e35116c60b8de695d326791d4c2960d23a38ac29972942488980c9f2",
+  "bundleSha256": "45f57775c05136f8becd5e7d5195c5b051eb1ed7e300bc442b9b5978fe69cc31",
   "modules": [
     {
       "id": "src/api/factory",
@@ -710,7 +710,7 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "293b46bea8af7fe8e7d27d451fbb159032b7c013b339527c67aae96bbf413afe",
+      "sha256": "a93d44f0fb2b312e54e8070e1aa88983ea7494ae8c1e82641fc80d6595652519",
       "requires": [
         "src/utility/security",
         "src/utility/trustEngine"

@@ -396,7 +396,10 @@ function componentRow.create(
             local accessoryW = (extraHeaderOrder - 1) * 20
                 + (if hasSettings then style.Layout.AccessoryHit else 0)
                 + (if controlGapFrame then style.Layout.AccessoryToControlGap else 0)
-            local inlineW = if adaptiveField then (if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW))
+            local inlineW = if adaptiveField
+                then (if p.SettingsField
+                    then math.clamp(math.round(availW * fieldScale), 116, 136)
+                    else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW))
                 else (savedInlineSize or controlSlot.Size).X.Offset
             local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
             local shouldStack = not disableStack and (availW < style.Layout.ResponsiveBreakpoint or remaining < style.Layout.FieldMinWidth)

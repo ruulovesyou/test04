@@ -108,12 +108,12 @@ function componentSettings.open(
         pcall(onActiveChanged, true)
     end
 
-    local padVal = 10
-    local headerH = 18
-    local footerH = 22
-    local contentGap = 4
-    local estContentH = math.max(32, #items * 34)
-    local chromeH = padVal * 2 + headerH + footerH + contentGap * 2
+    local padVal = style.Layout.SettingsPopupPadding
+    local headerH = 20
+    local footerH = 34
+    local contentGap = 6
+    local estContentH = math.max(36, #items * 38)
+    local chromeH = padVal * 2 + headerH + 1 + footerH + 18
     local function maxHeight()
         local viewportH = runtime.getViewportSize().Y
         local rootH = window._overlayRoot.AbsoluteSize.Y
@@ -121,7 +121,7 @@ function componentSettings.open(
         return math.max(chromeH + 1, h / math.max(runtime.MIN_SCALE, window._scale or 1) - 80)
     end
     local maxAvailH = maxHeight()
-    local totalH = math.min(maxAvailH, padVal * 2 + headerH + footerH + contentGap * 2 + estContentH)
+    local totalH = math.min(maxAvailH, chromeH + estContentH)
 
     local function onPopupClosed()
         if onActiveChanged then
@@ -130,7 +130,7 @@ function componentSettings.open(
     end
 
     window._popover:Open(title, anchor, "comp_settings_" .. parentFlag, style.Layout.SettingsPopupWidth, totalH, function(body: Frame)
-        -- 1. Plain left-aligned header (no leading icon, no close icon, no separator)
+        -- 1. Clean left-aligned header with subtle bottom hairline
         local headerLbl = instance.create("TextLabel", {
             Name = "SettingsTitle",
             Text = title,
@@ -147,6 +147,18 @@ function componentSettings.open(
         }) :: TextLabel
         tb:bind(headerLbl, "TextColor3", "text")
 
+        local headerLine = instance.create("Frame", {
+            Name = "HeaderDivider",
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = 0.65,
+            BorderSizePixel = 0,
+            LayoutOrder = 2,
+            ZIndex = 65,
+            Parent = body,
+        }) :: Frame
+        tb:bind(headerLine, "BackgroundColor3", "border")
+
         -- 2. Scrolling content area (stays inside title + footer)
         local scrollH = math.max(1, totalH - chromeH)
         local scrollContent = instance.create("ScrollingFrame", {
@@ -161,7 +173,7 @@ function componentSettings.open(
             BottomImage = "",
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
-            LayoutOrder = 2,
+            LayoutOrder = 3,
             ZIndex = 65,
             Parent = body,
         }) :: ScrollingFrame
@@ -225,15 +237,27 @@ function componentSettings.open(
             end
         end
 
-        -- 3. Text-only footer (no divider, no filled button backgrounds at rest)
+        -- 3. Footer with subtle divider and clear action hierarchy
         local foot = instance.create("Frame", {
             Name = "SettingsFooter",
             Size = UDim2.new(1, 0, 0, footerH),
             BackgroundTransparency = 1,
-            LayoutOrder = 3,
+            LayoutOrder = 4,
             ZIndex = 65,
             Parent = body,
         }) :: Frame
+
+        local footerLine = instance.create("Frame", {
+            Name = "FooterDivider",
+            Size = UDim2.new(1, 0, 0, 1),
+            Position = UDim2.fromOffset(0, 0),
+            BackgroundColor3 = tb:get("border"),
+            BackgroundTransparency = 0.72,
+            BorderSizePixel = 0,
+            ZIndex = 65,
+            Parent = foot,
+        }) :: Frame
+        tb:bind(footerLine, "BackgroundColor3", "border")
 
         local resetBtn = instance.create("TextButton", {
             Name = "ResetDefaultsBtn",
@@ -242,19 +266,28 @@ function componentSettings.open(
             Font = Enum.Font.GothamMedium,
             TextSize = style.Text.ComponentName,
             TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
+            TextXAlignment = Enum.TextXAlignment.Center,
+            BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(96, footerH),
-            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.fromOffset(60, 24),
+            Position = UDim2.fromOffset(0, 9),
             ZIndex = 66,
             Parent = foot,
         }) :: TextButton
+        instance.corner(resetBtn, style.Radii.Control)
         tb:bind(resetBtn, "TextColor3", "muted")
+        tb:bind(resetBtn, "BackgroundColor3", "hover")
         resetBtn.MouseEnter:Connect(function()
-            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
+            runtime.tween(resetBtn, runtime.Presets.Component, {
+                TextColor3 = tb:get("text"),
+                BackgroundTransparency = 0.45,
+            }, window._animations)
         end)
         resetBtn.MouseLeave:Connect(function()
-            runtime.tween(resetBtn, runtime.Presets.Component, { TextColor3 = tb:get("muted") }, window._animations)
+            runtime.tween(resetBtn, runtime.Presets.Component, {
+                TextColor3 = tb:get("muted"),
+                BackgroundTransparency = 1,
+            }, window._animations)
         end)
 
         local doneBtn = instance.create("TextButton", {
@@ -264,21 +297,30 @@ function componentSettings.open(
             Font = Enum.Font.GothamMedium,
             TextSize = style.Text.ComponentName,
             TextColor3 = tb:get("text"),
-            TextXAlignment = Enum.TextXAlignment.Right,
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(56, footerH),
-            Position = UDim2.new(1, -56, 0, 0),
+            TextXAlignment = Enum.TextXAlignment.Center,
+            BackgroundColor3 = tb:get("input"),
+            BackgroundTransparency = 0,
+            Size = UDim2.fromOffset(64, 24),
+            Position = UDim2.new(1, -64, 0, 9),
             ZIndex = 66,
             Parent = foot,
         }) :: TextButton
+        instance.corner(doneBtn, style.Radii.Control)
+        local doneStroke = instance.stroke(doneBtn, tb:get("border"), 1, 0.55)
         tb:bind(doneBtn, "TextColor3", "text")
+        tb:bind(doneBtn, "BackgroundColor3", "input")
+        tb:bind(doneStroke, "Color", "border")
         doneBtn.MouseEnter:Connect(function()
             runtime.tween(doneBtn, runtime.Presets.Component, {
-                TextColor3 = cs.shiftColor(tb:get("text"), 0.25, cs.isLightTheme(tb)),
+                BackgroundColor3 = tb:get("selected"),
+                TextColor3 = cs.shiftColor(tb:get("text"), 0.2, cs.isLightTheme(tb)),
             }, window._animations)
         end)
         doneBtn.MouseLeave:Connect(function()
-            runtime.tween(doneBtn, runtime.Presets.Component, { TextColor3 = tb:get("text") }, window._animations)
+            runtime.tween(doneBtn, runtime.Presets.Component, {
+                BackgroundColor3 = tb:get("input"),
+                TextColor3 = tb:get("text"),
+            }, window._animations)
         end)
 
         doneBtn.MouseButton1Click:Connect(function()

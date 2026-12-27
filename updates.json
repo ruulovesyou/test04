@@ -7,6 +7,18 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Fix nested settings dropdown width and overflow",
+          "Description": "Sized SettingsField inline controls from SettingsFieldScale (116-136 px) instead of the fixed 48 px width so values like Standard no longer truncate to St..., and allowed match-width dropdown menus to match their trigger width instead of forcing a 192 px minimum that overflowed the settings popup."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Refine component settings popup spacing and footer actions",
+          "Description": "Updated componentSettings.lua to use SettingsPopupPadding (12 px), added subtle theme-bound header and footer hairline dividers, increased row spacing, and gave Done and Reset clearer pill-button hover/rest hierarchy across all themes."
+        },
+        {
           "Type": "Improved",
           "Scope": "UI",
           "Title": "Touch targets, keyboard access, Porcelain contrast, and readable text",
