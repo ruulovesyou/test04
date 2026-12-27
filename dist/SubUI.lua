@@ -11057,6 +11057,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local logoInput = props.Logo or props.logo or props.Icon or props.icon or "layout-grid"
     local isCustomLogo = icons.isCustomAsset(logoInput)
     local explicitScale = props.Scale or props.scale
+    local unclamped = (props.Unclamped or props.unclamped) == true
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
     local preferredParent = props.Parent or props.parent
     local securityCtx = security.resolveContext(props, framework)
@@ -12037,6 +12038,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _baseW = baseW,
         _baseH = baseH,
         _autoScale = autoScale,
+        _unclamped = unclamped,
         _scale = startScale,
         _textSize = textSize,
         _reopenBtn = reopen,
@@ -12304,20 +12306,23 @@ function window.new(framework: any, props: { [string]: any }?)
         onCancel = function() self._stopGesture = nil end,
         scaleFn = function() return self._scale end,
         animationsFn = function() return self._animations end,
+        unclampedFn = function() return self._unclamped == true end,
         canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
             self._stopGesture = nil
             self._windowDock = nil
             self._freePosition = nil
-            local viewport = runtime.getViewportSize()
-            local function snap(x, limit)
-                for _, stop in ipairs({0, limit, limit / 2}) do
-                    if math.abs(stop - x) <= 10 then return math.round(stop) end
+            if not self._unclamped then
+                local viewport = runtime.getViewportSize()
+                local function snap(x, limit)
+                    for _, stop in ipairs({0, limit, limit / 2}) do
+                        if math.abs(stop - x) <= 10 then return math.round(stop) end
+                    end
+                    return x
                 end
-                return x
+                main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
+                    snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
             end
-            main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
-                snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -12749,7 +12754,7 @@ function window.new(framework: any, props: { [string]: any }?)
         end,
         onRecovered = function()
             if not self._destroyed then
-                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), function() return self._unclamped == true end)
                 if self._popover then self._popover:Reflow() end
             end
         end,
@@ -13237,6 +13242,9 @@ function window:_applyProfileValues(profileData, opts)
     if typeof(ws.animations) == "boolean" then
         self:SetAnimations(ws.animations)
     end
+    if typeof(ws.unclamped) == "boolean" then
+        self:SetUnclamped(ws.unclamped)
+    end
     if typeof(ws.touch) == "boolean" then
         local isExplicit = if typeof(ws.touchExplicit) == "boolean" then ws.touchExplicit else false
         self:SetTouch(ws.touch, not isExplicit)
@@ -13256,7 +13264,7 @@ function window:_applyProfileValues(profileData, opts)
     if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
         self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
     end
-    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), function() return self._unclamped == true end)
 
     if typeof(ws.favorites) == "table" then
         local newPins: { [string]: boolean } = {}
@@ -13872,6 +13880,16 @@ function window:SetAnimations(enabled: boolean)
 end
 window._setMotion = window.SetAnimations
 
+function window:SetUnclamped(enabled: boolean)
+    local nextVal = enabled == true
+    if self._unclamped == nextVal then return end
+    self._unclamped = nextVal
+    if not nextVal and self._mainFrame then
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), nil)
+    end
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
 function window:_scaleCenter(): Vector2
     local frame = self._mainFrame
     return Vector2.new(
@@ -13955,7 +13973,7 @@ function window:Undock(): boolean
     self._mainFrame.Position = self._freePosition
     self._freePosition = nil
     self._windowDock = nil
-    drag.clampWindow(self._mainFrame, function() return self._scale end)
+    drag.clampWindow(self._mainFrame, function() return self._scale end, nil, function() return self._unclamped == true end)
     if self._configManager then self._configManager:MarkDirty() end
     return true
 end
@@ -13981,7 +13999,7 @@ function window:SetVisible(visible: boolean)
         self._windowRoot.Parent = self._gui
         self._mainFrame.Visible = true
         if self._alignResizeGrip then self._alignResizeGrip() end
-        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), function() return self._unclamped == true end)
         if wasHidden then
             for _, tab in ipairs(self._tabs) do
                 if tab._page.Visible then tab:Reflow() end
@@ -18850,12 +18868,16 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local syncAnim = addInPlaceSwitch("Animations", function() return win._animations end, function(v)
             win:SetAnimations(v)
         end)
+        local syncUnclamped = addInPlaceSwitch("Free drag", function() return win._unclamped == true end, function(v)
+            if win.SetUnclamped then win:SetUnclamped(v) else win._unclamped = v end
+        end)
         local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
         syncUiControls = function(animated: boolean?)
             densityBtn.Text = win._density
             syncScaleVisual(animated == true)
             syncCollapse(animated)
             syncAnim(animated)
+            syncUnclamped(animated)
             syncTouch(animated)
         end
         instance.own(uiPage, tb:onChange(function()
@@ -19809,6 +19831,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     win:SetCollapsed(false)
                     win:SetTouch(false)
                     win:SetAnimations(true)
+                    if win.SetUnclamped then win:SetUnclamped(false) else win._unclamped = false end
                     syncAllUiSettings(true)
                 end
                 win:Notify("Defaults restored")
@@ -23240,6 +23263,9 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.animations) == "boolean" then
         ws.animations = raw.animations
     end
+    if typeof(raw.unclamped) == "boolean" then
+        ws.unclamped = raw.unclamped
+    end
     if typeof(raw.touch) == "boolean" then
         ws.touch = raw.touch
     end
@@ -23780,6 +23806,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         autoScale = win._autoScale == true,
         density = win._density or "Standard",
         animations = win._animations ~= false,
+        unclamped = win._unclamped == true,
         touch = win._touch == true,
         touchExplicit = win._touchExplicit == true,
         collapsed = win._collapsed == true,
@@ -24397,6 +24424,7 @@ function configManager:_resetWorkspace()
     win:SetCollapsed(false)
     win:SetTouch(false)
     if win.SetAnimations then win:SetAnimations(true) elseif win._setMotion then win:_setMotion(true) else win._animations = true end
+    if win.SetUnclamped then win:SetUnclamped(false) else win._unclamped = false end
     local defW = win._defaultW or 980
     local defH = win._defaultH or 640
     win._baseW = defW
@@ -24490,7 +24518,17 @@ local function getViewportSize(): Vector2
     return runtime.getViewportSize()
 end
 
-function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
+local GRAB_X = 48
+local GRAB_Y = 36
+
+local function dragBounds(vw: number, vh: number, width: number, height: number, unclamped: boolean): (number, number, number, number)
+    if unclamped then
+        return math.min(0, GRAB_X - width), math.max(0, vw - GRAB_X), 0, math.max(0, vh - GRAB_Y)
+    end
+    return 0, math.max(0, vw - width), 0, math.max(0, vh - height)
+end
+
+function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?, unclampedFn: (() -> boolean)?)
     local min = minSize or Vector2.new(380, 280)
     local s = if scaleFn then math.max(0.5, scaleFn()) else 1
     local vp = getViewportSize()
@@ -24501,8 +24539,9 @@ function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: 
     local curH = target.Size.Y.Offset
     local width = math.clamp(curW, math.min(min.X, vw), vw)
     local height = math.clamp(curH, math.min(min.Y, vh), vh)
-    local left = math.clamp(target.Position.X.Offset, 0, math.max(0, vw - width))
-    local top = math.clamp(target.Position.Y.Offset, 0, math.max(0, vh - height))
+    local minX, maxX, minY, maxY = dragBounds(vw, vh, width, height, unclampedFn ~= nil and unclampedFn() == true)
+    local left = math.clamp(target.Position.X.Offset, minX, maxX)
+    local top = math.clamp(target.Position.Y.Offset, minY, maxY)
 
     target.Size = UDim2.fromOffset(math.round(width), math.round(height))
     target.Position = UDim2.fromOffset(math.round(left), math.round(top))
@@ -24511,7 +24550,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, animations: boolean?, animationsFn: (() -> boolean)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, animations: boolean?, animationsFn: (() -> boolean)?, unclamped: boolean?, unclampedFn: (() -> boolean)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -24519,7 +24558,9 @@ function drag.makeDraggable(
     local activeInput: InputObject? = nil
     local dragStart = Vector2.zero
     local cachedScale = 1
+    local cachedMinX = 0
     local cachedMaxX = 0
+    local cachedMinY = 0
     local cachedMaxY = 0
     local startX = 0
     local startY = 0
@@ -24530,11 +24571,16 @@ function drag.makeDraggable(
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
+    local function isUnclamped(): boolean
+        if opts.unclampedFn then return opts.unclampedFn() == true end
+        return opts.unclamped == true
+    end
+
     local function updateGoal(posX: number, posY: number)
         local dx = (posX - dragStart.X) / cachedScale
         local dy = (posY - dragStart.Y) / cachedScale
-        goalX = math.clamp(startX + dx, 0, cachedMaxX)
-        goalY = math.clamp(startY + dy, 0, cachedMaxY)
+        goalX = math.clamp(startX + dx, cachedMinX, cachedMaxX)
+        goalY = math.clamp(startY + dy, cachedMinY, cachedMaxY)
     end
 
     local function stopDrag(commit: boolean?)
@@ -24549,7 +24595,7 @@ function drag.makeDraggable(
             return
         end
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
-        drag.clampWindow(target, opts.scaleFn)
+        drag.clampWindow(target, opts.scaleFn, nil, isUnclamped)
         if opts.onMove then opts.onMove() end
         if opts.onEnd then opts.onEnd() end
     end
@@ -24569,8 +24615,13 @@ function drag.makeDraggable(
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
             local vp = getViewportSize()
-            cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
-            cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
+            cachedMinX, cachedMaxX, cachedMinY, cachedMaxY = dragBounds(
+                vp.X / cachedScale,
+                vp.Y / cachedScale,
+                target.Size.X.Offset,
+                target.Size.Y.Offset,
+                isUnclamped()
+            )
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
             startX = target.Position.X.Offset
             startY = target.Position.Y.Offset

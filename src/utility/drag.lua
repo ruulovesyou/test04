@@ -10,7 +10,17 @@ local function getViewportSize(): Vector2
     return runtime.getViewportSize()
 end
 
-function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?)
+local GRAB_X = 48
+local GRAB_Y = 36
+
+local function dragBounds(vw: number, vh: number, width: number, height: number, unclamped: boolean): (number, number, number, number)
+    if unclamped then
+        return math.min(0, GRAB_X - width), math.max(0, vw - GRAB_X), 0, math.max(0, vh - GRAB_Y)
+    end
+    return 0, math.max(0, vw - width), 0, math.max(0, vh - height)
+end
+
+function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: Vector2?, unclampedFn: (() -> boolean)?)
     local min = minSize or Vector2.new(380, 280)
     local s = if scaleFn then math.max(0.5, scaleFn()) else 1
     local vp = getViewportSize()
@@ -21,8 +31,9 @@ function drag.clampWindow(target: GuiObject, scaleFn: (() -> number)?, minSize: 
     local curH = target.Size.Y.Offset
     local width = math.clamp(curW, math.min(min.X, vw), vw)
     local height = math.clamp(curH, math.min(min.Y, vh), vh)
-    local left = math.clamp(target.Position.X.Offset, 0, math.max(0, vw - width))
-    local top = math.clamp(target.Position.Y.Offset, 0, math.max(0, vh - height))
+    local minX, maxX, minY, maxY = dragBounds(vw, vh, width, height, unclampedFn ~= nil and unclampedFn() == true)
+    local left = math.clamp(target.Position.X.Offset, minX, maxX)
+    local top = math.clamp(target.Position.Y.Offset, minY, maxY)
 
     target.Size = UDim2.fromOffset(math.round(width), math.round(height))
     target.Position = UDim2.fromOffset(math.round(left), math.round(top))
@@ -31,7 +42,7 @@ end
 function drag.makeDraggable(
     handle: GuiObject,
     target: GuiObject,
-    options: { scaleFn: (() -> number)?, animations: boolean?, animationsFn: (() -> boolean)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
+    options: { scaleFn: (() -> number)?, animations: boolean?, animationsFn: (() -> boolean)?, unclamped: boolean?, unclampedFn: (() -> boolean)?, canStart: (() -> boolean)?, onStart: (() -> ())?, onGesture: ((() -> ()) -> ())?, onMove: (() -> ())?, onEnd: (() -> ())?, onCancel: (() -> ())?, userInputService: UserInputService? }?
 ): () -> ()
     local opts = options or {}
     local uis = opts.userInputService or runtime.UserInputService
@@ -39,7 +50,9 @@ function drag.makeDraggable(
     local activeInput: InputObject? = nil
     local dragStart = Vector2.zero
     local cachedScale = 1
+    local cachedMinX = 0
     local cachedMaxX = 0
+    local cachedMinY = 0
     local cachedMaxY = 0
     local startX = 0
     local startY = 0
@@ -50,11 +63,16 @@ function drag.makeDraggable(
     local connections: { RBXScriptConnection } = {}
     local activeConns: { RBXScriptConnection } = {}
 
+    local function isUnclamped(): boolean
+        if opts.unclampedFn then return opts.unclampedFn() == true end
+        return opts.unclamped == true
+    end
+
     local function updateGoal(posX: number, posY: number)
         local dx = (posX - dragStart.X) / cachedScale
         local dy = (posY - dragStart.Y) / cachedScale
-        goalX = math.clamp(startX + dx, 0, cachedMaxX)
-        goalY = math.clamp(startY + dy, 0, cachedMaxY)
+        goalX = math.clamp(startX + dx, cachedMinX, cachedMaxX)
+        goalY = math.clamp(startY + dy, cachedMinY, cachedMaxY)
     end
 
     local function stopDrag(commit: boolean?)
@@ -69,7 +87,7 @@ function drag.makeDraggable(
             return
         end
         target.Position = UDim2.fromOffset(math.round(goalX), math.round(goalY))
-        drag.clampWindow(target, opts.scaleFn)
+        drag.clampWindow(target, opts.scaleFn, nil, isUnclamped)
         if opts.onMove then opts.onMove() end
         if opts.onEnd then opts.onEnd() end
     end
@@ -89,8 +107,13 @@ function drag.makeDraggable(
             activeInput = input
             cachedScale = if opts.scaleFn then math.max(0.5, opts.scaleFn()) else 1
             local vp = getViewportSize()
-            cachedMaxX = math.max(0, (vp.X / cachedScale) - target.Size.X.Offset)
-            cachedMaxY = math.max(0, (vp.Y / cachedScale) - target.Size.Y.Offset)
+            cachedMinX, cachedMaxX, cachedMinY, cachedMaxY = dragBounds(
+                vp.X / cachedScale,
+                vp.Y / cachedScale,
+                target.Size.X.Offset,
+                target.Size.Y.Offset,
+                isUnclamped()
+            )
             dragStart = Vector2.new(input.Position.X, input.Position.Y)
             startX = target.Position.X.Offset
             startY = target.Position.Y.Offset

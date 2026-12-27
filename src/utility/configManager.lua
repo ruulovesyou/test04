@@ -164,6 +164,9 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.animations) == "boolean" then
         ws.animations = raw.animations
     end
+    if typeof(raw.unclamped) == "boolean" then
+        ws.unclamped = raw.unclamped
+    end
     if typeof(raw.touch) == "boolean" then
         ws.touch = raw.touch
     end
@@ -704,6 +707,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         autoScale = win._autoScale == true,
         density = win._density or "Standard",
         animations = win._animations ~= false,
+        unclamped = win._unclamped == true,
         touch = win._touch == true,
         touchExplicit = win._touchExplicit == true,
         collapsed = win._collapsed == true,
@@ -1321,6 +1325,7 @@ function configManager:_resetWorkspace()
     win:SetCollapsed(false)
     win:SetTouch(false)
     if win.SetAnimations then win:SetAnimations(true) elseif win._setMotion then win:_setMotion(true) else win._animations = true end
+    if win.SetUnclamped then win:SetUnclamped(false) else win._unclamped = false end
     local defW = win._defaultW or 980
     local defH = win._defaultH or 640
     win._baseW = defW

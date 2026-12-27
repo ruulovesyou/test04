@@ -89,6 +89,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local logoInput = props.Logo or props.logo or props.Icon or props.icon or "layout-grid"
     local isCustomLogo = icons.isCustomAsset(logoInput)
     local explicitScale = props.Scale or props.scale
+    local unclamped = (props.Unclamped or props.unclamped) == true
     local textSize = math.clamp(tonumber(props.TextSize or props.textSize) or 14, 11, 20)
     local preferredParent = props.Parent or props.parent
     local securityCtx = security.resolveContext(props, framework)
@@ -1069,6 +1070,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _baseW = baseW,
         _baseH = baseH,
         _autoScale = autoScale,
+        _unclamped = unclamped,
         _scale = startScale,
         _textSize = textSize,
         _reopenBtn = reopen,
@@ -1336,20 +1338,23 @@ function window.new(framework: any, props: { [string]: any }?)
         onCancel = function() self._stopGesture = nil end,
         scaleFn = function() return self._scale end,
         animationsFn = function() return self._animations end,
+        unclampedFn = function() return self._unclamped == true end,
         canStart = function() return not self._stopGesture and instance.isInteractive(brand) and popMgr:CanInteract(brand) end,
         onEnd = function()
             self._stopGesture = nil
             self._windowDock = nil
             self._freePosition = nil
-            local viewport = runtime.getViewportSize()
-            local function snap(x, limit)
-                for _, stop in ipairs({0, limit, limit / 2}) do
-                    if math.abs(stop - x) <= 10 then return math.round(stop) end
+            if not self._unclamped then
+                local viewport = runtime.getViewportSize()
+                local function snap(x, limit)
+                    for _, stop in ipairs({0, limit, limit / 2}) do
+                        if math.abs(stop - x) <= 10 then return math.round(stop) end
+                    end
+                    return x
                 end
-                return x
+                main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
+                    snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
             end
-            main.Position = UDim2.fromOffset(snap(main.Position.X.Offset, viewport.X / self._scale - main.Size.X.Offset),
-                snap(main.Position.Y.Offset, viewport.Y / self._scale - main.Size.Y.Offset))
             if self._configManager then self._configManager:MarkDirty() end
         end,
     }
@@ -1781,7 +1786,7 @@ function window.new(framework: any, props: { [string]: any }?)
         end,
         onRecovered = function()
             if not self._destroyed then
-                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+                drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), function() return self._unclamped == true end)
                 if self._popover then self._popover:Reflow() end
             end
         end,
@@ -2269,6 +2274,9 @@ function window:_applyProfileValues(profileData, opts)
     if typeof(ws.animations) == "boolean" then
         self:SetAnimations(ws.animations)
     end
+    if typeof(ws.unclamped) == "boolean" then
+        self:SetUnclamped(ws.unclamped)
+    end
     if typeof(ws.touch) == "boolean" then
         local isExplicit = if typeof(ws.touchExplicit) == "boolean" then ws.touchExplicit else false
         self:SetTouch(ws.touch, not isExplicit)
@@ -2288,7 +2296,7 @@ function window:_applyProfileValues(profileData, opts)
     if typeof(ws.position) == "table" and typeof(ws.position[1]) == "number" and typeof(ws.position[2]) == "number" then
         self._mainFrame.Position = UDim2.fromOffset(ws.position[1], ws.position[2])
     end
-    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+    drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), function() return self._unclamped == true end)
 
     if typeof(ws.favorites) == "table" then
         local newPins: { [string]: boolean } = {}
@@ -2904,6 +2912,16 @@ function window:SetAnimations(enabled: boolean)
 end
 window._setMotion = window.SetAnimations
 
+function window:SetUnclamped(enabled: boolean)
+    local nextVal = enabled == true
+    if self._unclamped == nextVal then return end
+    self._unclamped = nextVal
+    if not nextVal and self._mainFrame then
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), nil)
+    end
+    if self._configManager then self._configManager:MarkDirty() end
+end
+
 function window:_scaleCenter(): Vector2
     local frame = self._mainFrame
     return Vector2.new(
@@ -2987,7 +3005,7 @@ function window:Undock(): boolean
     self._mainFrame.Position = self._freePosition
     self._freePosition = nil
     self._windowDock = nil
-    drag.clampWindow(self._mainFrame, function() return self._scale end)
+    drag.clampWindow(self._mainFrame, function() return self._scale end, nil, function() return self._unclamped == true end)
     if self._configManager then self._configManager:MarkDirty() end
     return true
 end
@@ -3013,7 +3031,7 @@ function window:SetVisible(visible: boolean)
         self._windowRoot.Parent = self._gui
         self._mainFrame.Visible = true
         if self._alignResizeGrip then self._alignResizeGrip() end
-        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
+        drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280), function() return self._unclamped == true end)
         if wasHidden then
             for _, tab in ipairs(self._tabs) do
                 if tab._page.Visible then tab:Reflow() end

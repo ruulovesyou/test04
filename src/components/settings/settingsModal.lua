@@ -604,12 +604,16 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local syncAnim = addInPlaceSwitch("Animations", function() return win._animations end, function(v)
             win:SetAnimations(v)
         end)
+        local syncUnclamped = addInPlaceSwitch("Free drag", function() return win._unclamped == true end, function(v)
+            if win.SetUnclamped then win:SetUnclamped(v) else win._unclamped = v end
+        end)
         local syncTouch = addInPlaceSwitch("Mobile Mode", function() return win._touch end, function(v) win:SetTouch(v) end)
         syncUiControls = function(animated: boolean?)
             densityBtn.Text = win._density
             syncScaleVisual(animated == true)
             syncCollapse(animated)
             syncAnim(animated)
+            syncUnclamped(animated)
             syncTouch(animated)
         end
         instance.own(uiPage, tb:onChange(function()
@@ -1563,6 +1567,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     win:SetCollapsed(false)
                     win:SetTouch(false)
                     win:SetAnimations(true)
+                    if win.SetUnclamped then win:SetUnclamped(false) else win._unclamped = false end
                     syncAllUiSettings(true)
                 end
                 win:Notify("Defaults restored")
