@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "23334225b30496470387fd3f8e2d1c8e14190a89ee27f174dddbf1dbf54b9bdc",
+  "showcaseSha256": "7658bae30ffd49f4e8e47ef3cbf9ec8a6ceb7407a3b43cc32c6b5ab888299a01",
   "version": "20.5",
-  "bundleSha256": "6e8201918cb716127c52eccde197c0848fb41deb42069c0d2f54ec4bdcebe57b",
+  "bundleSha256": "48f0807c8e5c2097f7d465adf6999614ffbbc875d6d4c1831fce8bf8544be948",
   "modules": [
     {
       "id": "src/api/factory",
@@ -415,13 +415,14 @@
     },
     {
       "id": "src/components/settings/settingsModal",
-      "sha256": "e52996c4523de7e9a1ff9aa29298ccc966151b56fd125bf0fbe8b7492eba5fbe",
+      "sha256": "619eb8af3f7983db9757229eda353145405a5cf222b2d83b80721b8cd29cc6a9",
       "requires": [
         "src/themes",
         "src/utility/componentStyle",
         "src/utility/icons",
         "src/utility/instance",
-        "src/utility/runtime"
+        "src/utility/runtime",
+        "src/utility/themeTools"
       ]
     },
     {
@@ -499,7 +500,7 @@
     },
     {
       "id": "src/themes",
-      "sha256": "11f7922582794d7f462769857d9d719b4760bdaf28d48e4742d8c04d4b6c967c",
+      "sha256": "2b6d9cf0dfbc50eda64dac4aeda8ea6b439a67740ae2156f357a72eb762aa50d",
       "requires": [
         "src/themes/graphite",
         "src/themes/midnight",

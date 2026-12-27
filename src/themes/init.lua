@@ -24,6 +24,10 @@ local lowerLookup: { [string]: any } = {}
 for name, pal in pairs(themes) do
     lowerLookup[string.lower(name)] = pal
 end
+lowerLookup["carbon"] = original
+lowerLookup["blue hour"] = midnight
+lowerLookup["bluehour"] = midnight
+lowerLookup["chalk"] = porcelain
 
 local function computeIsLight(main: any): boolean
     if typeof(main) ~= "Color3" then

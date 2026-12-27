@@ -250,6 +250,9 @@ check("All 6 themes distinct and live state synchronized", function()
         seenMain[keyMain], seenPanel[keyPanel], seenAccent[keyAccent] = true, true, true
     end
     assertEq(SubUI.Themes.get("obsidian").name, "Obsidian", "Case-insensitive theme lookup")
+    assertEq(SubUI.Themes.get("Carbon").name, "Original", "Carbon alias resolves to Original")
+    assertEq(SubUI.Themes.get("Blue hour").name, "Midnight", "Blue hour alias resolves to Midnight")
+    assertEq(SubUI.Themes.get("Chalk").name, "Porcelain", "Chalk alias resolves to Porcelain")
     assertEq(SubUI.Themes.get("nonexistent").name, "Original", "Invalid theme falls back to Original")
     local win = SubUI:CreateWindow({ Name = "Theme Sync Lab", Theme = "midnight", Animations = false })
     assertEq(win._themeName, "Midnight", "Initial _themeName stores resolved theme name")

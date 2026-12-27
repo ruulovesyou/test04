@@ -18078,6 +18078,7 @@ local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
 local cs = require(utility.componentStyle)
+local themeTools = require(utility.themeTools)
 local themes = require(script.Parent.Parent.Parent.themes)
 
 local settingsModal = {}
@@ -18259,6 +18260,12 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         end
         instance.own(themesPage, tb:onChange(updateThemeSelectionVisual))
 
+        local THEME_TAGS: { [string]: string } = {
+            Original = "Carbon",
+            Midnight = "Blue hour",
+            Porcelain = "Chalk",
+        }
+
         for idx, tName in ipairs(themes.list()) do
             local pal = themes.get(tName)
             local isSel = (win._themeName == tName)
@@ -18288,8 +18295,11 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     Parent = tRow,
                 })
                 instance.corner(dot, 5)
+                local dotStroke = instance.stroke(dot, tb:get("border"), 1, 0.35)
+                tb:bind(dotStroke, "Color", "border")
             end
 
+            local tag = THEME_TAGS[tName]
             local lbl = instance.create("TextLabel", {
                 Text = tName,
                 Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium,
@@ -18300,11 +18310,30 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 BackgroundTransparency = 1,
                 Position = UDim2.fromOffset(54, 0),
-                Size = UDim2.new(1, -54, 1, 0),
+                Size = UDim2.new(1, if tag then -124 else -54, 1, 0),
                 ZIndex = 65,
                 Parent = tRow,
             }) :: TextLabel
             tb:bind(lbl, "TextColor3", "text")
+
+            if tag then
+                local tagLbl = instance.create("TextLabel", {
+                    Name = "PaletteTag",
+                    Text = tag,
+                    Font = Enum.Font.Gotham,
+                    TextSize = 10,
+                    TextColor3 = tb:get("muted"),
+                    TextXAlignment = Enum.TextXAlignment.Right,
+                    TextYAlignment = Enum.TextYAlignment.Center,
+                    BackgroundTransparency = 1,
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(1, 0, 0.5, 0),
+                    Size = UDim2.fromOffset(66, 16),
+                    ZIndex = 65,
+                    Parent = tRow,
+                }) :: TextLabel
+                tb:bind(tagLbl, "TextColor3", "muted")
+            end
 
             themeRows[tName] = { row = tRow, label = lbl }
 
@@ -18566,10 +18595,21 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             local r = makeSettingRow(labelText)
             local cur = getVal()
 
+            local function switchColors(v: boolean): (Color3, Color3)
+                local track = if v then tb:get("accent") else tb:get("overlayTrack")
+                local cInk = tb:get("ink")
+                local cText = tb:get("text")
+                local thumb = if (themeTools.contrastRatio(track, cInk) or 0) >= (themeTools.contrastRatio(track, cText) or 0)
+                    then cInk
+                    else cText
+                return track, thumb
+            end
+            local initTrack, initKnob = switchColors(cur)
+
             local sw = instance.create("TextButton", {
                 Text = "",
                 AutoButtonColor = false,
-                BackgroundColor3 = if cur then tb:get("accent") else tb:get("hover"),
+                BackgroundColor3 = initTrack,
                 Size = UDim2.fromOffset(34, 18),
                 Position = UDim2.new(1, -34, 0.5, -9),
                 ZIndex = 65,
@@ -18578,7 +18618,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             instance.corner(sw, 9)
 
             local knob = instance.create("Frame", {
-                BackgroundColor3 = if cur then tb:get("ink") else tb:get("muted"),
+                BackgroundColor3 = initKnob,
                 Size = UDim2.fromOffset(12, 12),
                 Position = UDim2.fromOffset(if cur then 19 else 3, 3),
                 BorderSizePixel = 0,
@@ -18588,12 +18628,13 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             instance.corner(knob, 6)
 
             local function paintSw(v: boolean, anim: boolean)
-                runtime.tween(sw, runtime.Presets.Toggle, {
-                    BackgroundColor3 = if v then tb:get("accent") else tb:get("hover"),
+                local track, thumb = switchColors(v)
+                runtime.tween(sw, runtime.Presets.Button, {
+                    BackgroundColor3 = track,
                 }, anim)
-                runtime.tween(knob, runtime.Presets.Toggle, {
+                runtime.tween(knob, runtime.Presets.Button, {
                     Position = UDim2.fromOffset(if v then 19 else 3, 3),
-                    BackgroundColor3 = if v then tb:get("ink") else tb:get("muted"),
+                    BackgroundColor3 = thumb,
                 }, anim)
             end
 
@@ -20501,6 +20542,10 @@ local lowerLookup: { [string]: any } = {}
 for name, pal in pairs(themes) do
     lowerLookup[string.lower(name)] = pal
 end
+lowerLookup["carbon"] = original
+lowerLookup["blue hour"] = midnight
+lowerLookup["bluehour"] = midnight
+lowerLookup["chalk"] = porcelain
 
 local function computeIsLight(main: any): boolean
     if typeof(main) ~= "Color3" then
