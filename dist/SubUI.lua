@@ -11871,7 +11871,7 @@ function window.new(framework: any, props: { [string]: any }?)
     local PILL_TOUCH_H = 44
     local titleBounds = runtime.getTextSize(winTitle, 12, Enum.Font.GothamBold, Vector2.new(400, PILL_H))
     local pillTextW = if titleBounds and titleBounds.X > 0 then titleBounds.X else (#winTitle * 7.2)
-    local pillW = math.clamp(math.ceil(pillTextW + 12 + 15 + 8 + 8 + 13 + 12), 110, 220)
+    local pillW = math.clamp(math.ceil(pillTextW + 14 + 14 + 10 + 10 + 12 + 14), 116, 240)
 
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
@@ -11887,17 +11887,20 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = screenGui,
     }) :: TextButton
 
-    -- Layered soft black drop shadow (ZeroAsset-safe: 5px blur spread, 5px downward offset, ~55% peak opacity)
+    -- Soft ambient drop shadow (ZeroAsset-safe: 6x 1px Gaussian-like steps, ~30% peak, 2px offset)
     local shadowLayers = {
-        { name = "ShadowOuter", spread = 5, tr = 0.88, z = 87 },
-        { name = "ShadowMid", spread = 3, tr = 0.78, z = 88 },
-        { name = "ShadowCore", spread = 1, tr = 0.65, z = 89 },
+        { name = "Shadow1", spread = 6, tr = 0.975, z = 84 },
+        { name = "Shadow2", spread = 5, tr = 0.965, z = 85 },
+        { name = "Shadow3", spread = 4, tr = 0.955, z = 86 },
+        { name = "Shadow4", spread = 3, tr = 0.94, z = 87 },
+        { name = "Shadow5", spread = 2, tr = 0.92, z = 88 },
+        { name = "Shadow6", spread = 1, tr = 0.90, z = 89 },
     }
     for _, layer in ipairs(shadowLayers) do
         local sh = instance.create("Frame", {
             Name = layer.name,
             AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.new(0.5, 0, 0.5, 5),
+            Position = UDim2.new(0.5, 0, 0.5, 2),
             Size = UDim2.new(1, layer.spread * 2, 0, PILL_H + layer.spread * 2),
             BackgroundColor3 = Color3.new(0, 0, 0),
             BackgroundTransparency = layer.tr,
@@ -11935,8 +11938,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local reopenLead = icons.create(logoInput, {
         Name = "LeadIcon",
         AnchorPoint = Vector2.new(0, 0.5),
-        Size = UDim2.fromOffset(15, 15),
-        Position = UDim2.new(0, 12, 0.5, 0),
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.new(0, 14, 0.5, 0),
         ZIndex = 91,
         Parent = reopenSurface,
     })
@@ -11953,8 +11956,8 @@ function window.new(framework: any, props: { [string]: any }?)
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 35, 0.5, 0),
-        Size = UDim2.new(1, -68, 1, 0),
+        Position = UDim2.new(0, 38, 0.5, 0),
+        Size = UDim2.new(1, -74, 1, 0),
         ZIndex = 91,
         Parent = reopenSurface,
     })
@@ -11963,8 +11966,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local reopenMax = icons.create("maximize-2", {
         Name = "RestoreIcon",
         AnchorPoint = Vector2.new(1, 0.5),
-        Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.new(1, -12, 0.5, 0),
+        Size = UDim2.fromOffset(12, 12),
+        Position = UDim2.new(1, -14, 0.5, 0),
         ZIndex = 91,
         Parent = reopenSurface,
     })

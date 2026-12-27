@@ -48,20 +48,22 @@ check("reopen pill adaptive sizing, centered persistence, drag dead-zone, and cl
     local fresh = SubUI:CreateWindow({Name="Longer Window Title Name", Animations=false, ToggleKey=Enum.KeyCode.P})
     local btn = fresh._reopenBtn
     local surface = fresh._reopenSurface
-    assert(btn.Size.X.Offset >= 110 and btn.Size.X.Offset <= 220, "adaptive width bounds")
+    assert(btn.Size.X.Offset >= 116 and btn.Size.X.Offset <= 240, "adaptive width bounds")
     assertEq(btn.Size.Y.Offset, 32, "height 32px")
     assert(surface ~= nil and surface.Size.Y.Offset == 32, "shadow capsule surface 32px")
     assertEq(btn:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on ReopenPill")
     assertEq(surface:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on Surface")
     assertEq(btn.BackgroundTransparency, 1, "ReopenPill shell stays transparent")
-    local outer = nil
+    local shadowCount, outer = 0, nil
     for _, child in ipairs(btn:GetChildren()) do
-        if child:IsA("Frame") and child.Position.Y.Offset == 5 and child.Size.X.Offset == 10 then
-            outer = child
-            break
+        if child:IsA("Frame") and child ~= surface and child.Position.Y.Offset == 2 then
+            shadowCount += 1
+            if child.Size.X.Offset == 12 then
+                outer = child
+            end
         end
     end
-    assert(outer ~= nil, "5px blur/offset shadow")
+    assert(shadowCount == 6 and outer ~= nil and outer.BackgroundTransparency >= 0.95, "soft 6-layer ambient shadow")
     fresh:SetTouch(true)
     assertEq(btn.Size.Y.Offset, 44, "44px touch target on mobile")
     assertEq(surface.Size.Y.Offset, 32, "visual pill remains 32px on mobile")
