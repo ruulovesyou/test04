@@ -69,6 +69,7 @@ end
 function panelManager:_setDropPreview(panel: any, visible: boolean)
     local zone = panel and panel._dropZone
     if not zone then return end
+    if visible and panel._syncDropZone then panel._syncDropZone() end
     zone.Visible = visible
     if visible and not panel._dropTweened then
         panel._dropTweened = true
@@ -599,6 +600,11 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         end
         if floatWin.Size.X.Offset ~= w or floatWin.Size.Y.Offset ~= h then floatWin.Size = UDim2.fromOffset(w,h) end
         if floatWin.Position.X.Offset ~= x or floatWin.Position.Y.Offset ~= y then floatWin.Position = UDim2.fromOffset(x,y) end
+        if dropZone.Visible then
+            panelObj._syncDropZone()
+        end
+    end
+    panelObj._syncDropZone = function()
         local slotPos = mgr:_overlayPoint(win._mainFrame.AbsolutePosition) + originalOffset
         if dropZone.Position.X.Offset ~= slotPos.X or dropZone.Position.Y.Offset ~= slotPos.Y then
             dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)

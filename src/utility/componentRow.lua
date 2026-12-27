@@ -394,7 +394,8 @@ function componentRow.create(
 
         if not forceStacked then
             local accessoryW = (extraHeaderOrder - 1) * 20
-                + (if hasSettings then style.Layout.AccessoryHit + style.Layout.AccessoryToControlGap else 0)
+                + (if hasSettings then style.Layout.AccessoryHit else 0)
+                + (if controlGapFrame then style.Layout.AccessoryToControlGap else 0)
             local inlineW = if adaptiveField then (if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW))
                 else (savedInlineSize or controlSlot.Size).X.Offset
             local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
@@ -619,8 +620,24 @@ function componentRow.create(
         return statusDot :: Frame
     end
 
+    local function ensureControlGap()
+        if controlGapFrame then return controlGapFrame end
+        controlGapFrame = instance.create("Frame", {
+            Name = "ControlGap",
+            Size = UDim2.fromOffset(style.Layout.AccessoryToControlGap, 1),
+            BackgroundTransparency = 1,
+            LayoutOrder = 19,
+            Visible = not currentlyStacked,
+            Parent = rightCluster,
+        }) :: Frame
+        return controlGapFrame
+    end
+
     local function addHeaderButton(iconName: string, btnName: string, onClick: () -> ()): TextButton
         extraHeaderOrder += 1
+        if not forceStacked then
+            ensureControlGap()
+        end
         local b = instance.create("TextButton", {
             Name = btnName,
             Text = "",

@@ -397,27 +397,52 @@ function searchPortal.attach(win: any, initScope: any)
         setSearchVisible(true)
     end
 
+    local lastQ: string? = nil
+    local lastKind: string? = nil
+    local lastTabCount = 0
+    local lastEntryCount = 0
+    local lastCmdCount = 0
+
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
         searchClearBtn.Visible = rawText ~= ""
         if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
         q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
 
-        table.clear(matches)
         offset = 0
 
         if q:sub(1, 1) == ">" then
-            q = q:sub(2):gsub("^%s+", "")
-            for _, command in ipairs(win._commands) do
-                if command.label:lower():find(q, 1, true) then
-
-                    table.insert(matches, command)
+            local cmdQ = q:sub(2):gsub("^%s+", "")
+            local cmdCount = #win._commands
+            local canNarrow = lastKind == "cmd" and lastCmdCount == cmdCount and lastQ ~= nil and lastQ ~= "" and cmdQ:sub(1, #lastQ) == lastQ
+            if canNarrow then
+                local writeIdx = 0
+                for _, command in ipairs(matches) do
+                    if command._searchText and command._searchText:find(cmdQ, 1, true) then
+                        writeIdx += 1
+                        matches[writeIdx] = command
+                    end
+                end
+                for i = #matches, writeIdx + 1, -1 do matches[i] = nil end
+            else
+                table.clear(matches)
+                for _, command in ipairs(win._commands) do
+                    if command._searchLabel ~= command.label then
+                        command._searchLabel = command.label
+                        command._searchText = command.label:lower()
+                    end
+                    if command._searchText:find(cmdQ, 1, true) then
+                        table.insert(matches, command)
+                    end
                 end
             end
+            q = cmdQ
+            lastQ, lastKind, lastCmdCount = cmdQ, "cmd", cmdCount
         elseif q == "" then
+            table.clear(matches)
+            lastQ, lastKind = nil, nil
             if showRecentsOnEmpty and #win._recentSearches > 0 then
                 for _, entry in ipairs(win._recentSearches) do
-
                     table.insert(matches, entry)
                 end
             else
@@ -425,32 +450,60 @@ function searchPortal.attach(win: any, initScope: any)
                 return
             end
         else
-            for _, t in ipairs(win._tabs) do
-                local catName = if t._category then t._category._name else ""
-                local hay = (t._name .. " " .. catName):lower()
-                if hay:find(q, 1, true) then
-
-                    table.insert(matches, {
-                        label = t._name,
-                        tab = t,
-                        kind = "tab",
-                    })
-                end
-            end
-            for _, entry in ipairs(win._controlEntries) do
-                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
-                    local catName = if entry.tab._category then entry.tab._category._name else ""
-                    local tabName, groupName = entry.tab._name, entry.group._title
-                    if entry.searchLabel ~= entry.label or entry.searchTab ~= tabName or entry.searchGroup ~= groupName or entry.searchCategory ~= catName then
-                        entry.searchLabel, entry.searchTab, entry.searchGroup, entry.searchCategory = entry.label, tabName, groupName, catName
-                        entry.searchText = (entry.label .. " " .. tabName .. " " .. groupName .. " " .. catName):lower()
+            local tabCount, entryCount = #win._tabs, #win._controlEntries
+            local canNarrow = lastKind == "all" and lastTabCount == tabCount and lastEntryCount == entryCount
+                and lastQ ~= nil and lastQ ~= "" and q:sub(1, #lastQ) == lastQ
+            if canNarrow then
+                local writeIdx = 0
+                for _, m in ipairs(matches) do
+                    if m.kind == "tab" then
+                        local t = m.tab
+                        local catName = if t._category then t._category._name else ""
+                        if t._searchName ~= t._name or t._searchCat ~= catName then
+                            t._searchName, t._searchCat = t._name, catName
+                            t._searchText = (t._name .. " " .. catName):lower()
+                        end
+                        if t._searchText:find(q, 1, true) then
+                            writeIdx += 1
+                            matches[writeIdx] = m
+                        end
+                    elseif m.row and m.row.Parent and m.row.Visible ~= false and m.searchText and m.searchText:find(q, 1, true) then
+                        writeIdx += 1
+                        matches[writeIdx] = m
                     end
-                    if entry.searchText:find(q, 1, true) then
-
+                end
+                for i = #matches, writeIdx + 1, -1 do matches[i] = nil end
+            else
+                table.clear(matches)
+                for _, t in ipairs(win._tabs) do
+                    local catName = if t._category then t._category._name else ""
+                    if t._searchName ~= t._name or t._searchCat ~= catName then
+                        t._searchName, t._searchCat = t._name, catName
+                        t._searchText = (t._name .. " " .. catName):lower()
+                    end
+                    if t._searchText:find(q, 1, true) then
+                        table.insert(matches, {
+                            label = t._name,
+                            tab = t,
+                            kind = "tab",
+                        })
+                    end
+                end
+                for _, entry in ipairs(win._controlEntries) do
+                    if entry.row and entry.row.Parent and entry.row.Visible ~= false then
+                        local catName = if entry.tab._category then entry.tab._category._name else ""
+                        local tabName, groupName = entry.tab._name, entry.group._title
+                        if entry.searchLabel ~= entry.label or entry.searchTab ~= tabName or entry.searchGroup ~= groupName or entry.searchCategory ~= catName then
+                            entry.searchLabel, entry.searchTab, entry.searchGroup, entry.searchCategory = entry.label, tabName, groupName, catName
+                            entry.searchText = (entry.label .. " " .. tabName .. " " .. groupName .. " " .. catName):lower()
+                        end
+                        if entry.searchText:find(q, 1, true) then
                             table.insert(matches, entry)
+                        end
                     end
                 end
             end
+            lastQ, lastKind, lastTabCount, lastEntryCount = q, "all", tabCount, entryCount
         end
 
         renderPage()

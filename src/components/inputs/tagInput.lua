@@ -32,14 +32,25 @@ function tagInput.new(group: any, p: any)
     instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
     local box = instance.create("TextBox", {
         Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", Font = Enum.Font.Gotham, TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1,
         Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
         PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
     })
     instance.corner(box, 6)
-    instance.padding(box, 0, 6, 0, 6)
+    instance.padding(box, 0, 8, 0, 8)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
     tb:bind(box, "PlaceholderColor3", "muted")
+    local chipsHost = instance.create("Frame", {
+        Name = "TagChips", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = 2, Visible = false, Parent = row.controlSlot,
+    })
+    local chipLayout = instance.list(chipsHost, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 4),
+    })
+    pcall(function() (chipLayout :: any).Wraps = true end)
     local self = { _row = row.row, _rowMeta = row, _flag = flag, _textBox = box, _window = win }
     function self:Get() return table.clone(reg:get(flag)) end
     function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
@@ -50,23 +61,26 @@ function tagInput.new(group: any, p: any)
     end
     local rows = {}
     local function paint(values)
+        chipsHost.Visible = #values > 0
         for i, value in ipairs(values) do
             if not rows[i] then
                 local item = instance.create("TextButton", {
-                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 12,
-                    TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 11,
+                    TextTruncate = Enum.TextTruncate.AtEnd, AutomaticSize = Enum.AutomaticSize.X,
+                    Size = UDim2.fromOffset(0, 22), Parent = chipsHost,
                 })
                 rows[i] = item
                 instance.corner(item, 5)
+                instance.padding(item, 0, 8, 0, 8)
                 tb:bind(item, "BackgroundColor3", "hover")
                 tb:bind(item, "TextColor3", "text")
                 item.MouseButton1Click:Connect(function()
                     if instance.isInteractive(item) and (not win._popover or win._popover:CanInteract(item)) then self:RemoveTag(self:Get()[i]) end
                 end)
             end
-            if rows[i].Visible and rows[i].Text == "×  " .. value then continue end
+            if rows[i].Visible and rows[i].Text == "× " .. value then continue end
             rows[i].Visible = true
-            rows[i].Text = "×  " .. value
+            rows[i].Text = "× " .. value
             runtime.tween(rows[i], runtime.Presets.Component, {BackgroundTransparency = 0.3}, win._animations)
         end
         for i = #rows, #values + 17, -1 do rows[i]:Destroy(); rows[i] = nil end
@@ -74,6 +88,7 @@ function tagInput.new(group: any, p: any)
     end
     local feedback = instance.create("TextLabel", {
         Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1, Font=Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
         Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=10000, Parent=row.controlSlot,
     })
     tb:bind(feedback,"TextColor3","statusError")

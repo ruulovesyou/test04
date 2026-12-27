@@ -6223,6 +6223,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         hoverSurface = false,
         adaptiveField = false,
     })
+    rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
     rowMeta.controlSlot.Size = UDim2.fromOffset(totalCtrlW, 24)
     local row = rowMeta.row
     local headHost = rowMeta.topRow
@@ -6263,10 +6264,32 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         ClipsDescendants = true,
         Parent = rowMeta.controlSlot,
     }) :: Frame
-    instance.corner(swatchHost, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+    local swatchRadius = cs.resolveRadius(resolved.swatchRadius, style.Radii.Input)
+    instance.corner(swatchHost, swatchRadius)
+    local swatchChecker: GuiObject? = nil
     if resolved.swatchAlpha == "checker" then
-        local chk = cs.createCheckerboard(swatchHost, 6, 4, 1)
-        instance.corner(chk, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+        local checkerHost: Instance = swatchHost
+        local okCg, cg = pcall(function()
+            return instance.create("CanvasGroup", {
+                Name = "CheckerClip",
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                ZIndex = 1,
+                Parent = swatchHost,
+            })
+        end)
+        if okCg and cg then
+            instance.corner(cg, swatchRadius)
+            checkerHost = cg
+            swatchChecker = cg
+        end
+        local chk = cs.createCheckerboard(checkerHost, 6, 4, 1)
+        if not swatchChecker then
+            instance.corner(chk, swatchRadius)
+            swatchChecker = chk
+        end
+        swatchChecker.Visible = opacityEnabled and defaultAlpha < 0.999
     end
 
     local swatch = instance.create("TextButton", {
@@ -6366,7 +6389,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
 
     local function syncClosedVisuals(col: Color3)
         swatch.BackgroundColor3 = col
-        swatch.BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0
+        local alphaTrans = if opacityEnabled then (1 - currentAlpha) else 0
+        swatch.BackgroundTransparency = alphaTrans
+        if swatchChecker then
+            swatchChecker.Visible = opacityEnabled and currentAlpha < 0.999
+        end
         if hexValueLbl then
             hexValueLbl.Text = toHex(col)
         end
@@ -8577,14 +8604,25 @@ function tagInput.new(group: any, p: any)
     instance.list(row.controlSlot, { Padding = UDim.new(0, 3) })
     local box = instance.create("TextBox", {
         Name = "TagEntry", Size = UDim2.new(1, 0, 0, 28), Text = "", Font = Enum.Font.Gotham, TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1,
         Active = true, TextEditable = true, Interactable = true, ClearTextOnFocus = false,
         PlaceholderText = p.Placeholder or "Add a tag with Enter", BorderSizePixel = 0, Parent = row.controlSlot,
     })
     instance.corner(box, 6)
-    instance.padding(box, 0, 6, 0, 6)
+    instance.padding(box, 0, 8, 0, 8)
     tb:bind(box, "BackgroundColor3", "input")
     tb:bind(box, "TextColor3", "text")
     tb:bind(box, "PlaceholderColor3", "muted")
+    local chipsHost = instance.create("Frame", {
+        Name = "TagChips", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = 2, Visible = false, Parent = row.controlSlot,
+    })
+    local chipLayout = instance.list(chipsHost, {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 4),
+    })
+    pcall(function() (chipLayout :: any).Wraps = true end)
     local self = { _row = row.row, _rowMeta = row, _flag = flag, _textBox = box, _window = win }
     function self:Get() return table.clone(reg:get(flag)) end
     function self:Set(values, silent) reg:set(flag, values, {silentCallback = silent}) end
@@ -8595,23 +8633,26 @@ function tagInput.new(group: any, p: any)
     end
     local rows = {}
     local function paint(values)
+        chipsHost.Visible = #values > 0
         for i, value in ipairs(values) do
             if not rows[i] then
                 local item = instance.create("TextButton", {
-                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 12,
-                    TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 24), Parent = row.controlSlot,
+                    Name = "Tag", LayoutOrder = i, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 11,
+                    TextTruncate = Enum.TextTruncate.AtEnd, AutomaticSize = Enum.AutomaticSize.X,
+                    Size = UDim2.fromOffset(0, 22), Parent = chipsHost,
                 })
                 rows[i] = item
                 instance.corner(item, 5)
+                instance.padding(item, 0, 8, 0, 8)
                 tb:bind(item, "BackgroundColor3", "hover")
                 tb:bind(item, "TextColor3", "text")
                 item.MouseButton1Click:Connect(function()
                     if instance.isInteractive(item) and (not win._popover or win._popover:CanInteract(item)) then self:RemoveTag(self:Get()[i]) end
                 end)
             end
-            if rows[i].Visible and rows[i].Text == "×  " .. value then continue end
+            if rows[i].Visible and rows[i].Text == "× " .. value then continue end
             rows[i].Visible = true
-            rows[i].Text = "×  " .. value
+            rows[i].Text = "× " .. value
             runtime.tween(rows[i], runtime.Presets.Component, {BackgroundTransparency = 0.3}, win._animations)
         end
         for i = #rows, #values + 17, -1 do rows[i]:Destroy(); rows[i] = nil end
@@ -8619,6 +8660,7 @@ function tagInput.new(group: any, p: any)
     end
     local feedback = instance.create("TextLabel", {
         Name="ValidationError", Text="", Visible=false, BackgroundTransparency=1, Font=Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
         Size=UDim2.new(1,0,0,16), TextSize=11, LayoutOrder=10000, Parent=row.controlSlot,
     })
     tb:bind(feedback,"TextColor3","statusError")
@@ -10101,27 +10143,52 @@ function searchPortal.attach(win: any, initScope: any)
         setSearchVisible(true)
     end
 
+    local lastQ: string? = nil
+    local lastKind: string? = nil
+    local lastTabCount = 0
+    local lastEntryCount = 0
+    local lastCmdCount = 0
+
     local function paintSearch(showRecentsOnEmpty: boolean?)
         local rawText = searchBox.Text
         searchClearBtn.Visible = rawText ~= ""
         if not editing or not searchBox:IsFocused() or not main.Visible or win._destroyed then return end
         q = rawText:gsub("^%s+", ""):gsub("%s+$", ""):lower()
 
-        table.clear(matches)
         offset = 0
 
         if q:sub(1, 1) == ">" then
-            q = q:sub(2):gsub("^%s+", "")
-            for _, command in ipairs(win._commands) do
-                if command.label:lower():find(q, 1, true) then
-
-                    table.insert(matches, command)
+            local cmdQ = q:sub(2):gsub("^%s+", "")
+            local cmdCount = #win._commands
+            local canNarrow = lastKind == "cmd" and lastCmdCount == cmdCount and lastQ ~= nil and lastQ ~= "" and cmdQ:sub(1, #lastQ) == lastQ
+            if canNarrow then
+                local writeIdx = 0
+                for _, command in ipairs(matches) do
+                    if command._searchText and command._searchText:find(cmdQ, 1, true) then
+                        writeIdx += 1
+                        matches[writeIdx] = command
+                    end
+                end
+                for i = #matches, writeIdx + 1, -1 do matches[i] = nil end
+            else
+                table.clear(matches)
+                for _, command in ipairs(win._commands) do
+                    if command._searchLabel ~= command.label then
+                        command._searchLabel = command.label
+                        command._searchText = command.label:lower()
+                    end
+                    if command._searchText:find(cmdQ, 1, true) then
+                        table.insert(matches, command)
+                    end
                 end
             end
+            q = cmdQ
+            lastQ, lastKind, lastCmdCount = cmdQ, "cmd", cmdCount
         elseif q == "" then
+            table.clear(matches)
+            lastQ, lastKind = nil, nil
             if showRecentsOnEmpty and #win._recentSearches > 0 then
                 for _, entry in ipairs(win._recentSearches) do
-
                     table.insert(matches, entry)
                 end
             else
@@ -10129,32 +10196,60 @@ function searchPortal.attach(win: any, initScope: any)
                 return
             end
         else
-            for _, t in ipairs(win._tabs) do
-                local catName = if t._category then t._category._name else ""
-                local hay = (t._name .. " " .. catName):lower()
-                if hay:find(q, 1, true) then
-
-                    table.insert(matches, {
-                        label = t._name,
-                        tab = t,
-                        kind = "tab",
-                    })
-                end
-            end
-            for _, entry in ipairs(win._controlEntries) do
-                if entry.row and entry.row.Parent and entry.row.Visible ~= false then
-                    local catName = if entry.tab._category then entry.tab._category._name else ""
-                    local tabName, groupName = entry.tab._name, entry.group._title
-                    if entry.searchLabel ~= entry.label or entry.searchTab ~= tabName or entry.searchGroup ~= groupName or entry.searchCategory ~= catName then
-                        entry.searchLabel, entry.searchTab, entry.searchGroup, entry.searchCategory = entry.label, tabName, groupName, catName
-                        entry.searchText = (entry.label .. " " .. tabName .. " " .. groupName .. " " .. catName):lower()
+            local tabCount, entryCount = #win._tabs, #win._controlEntries
+            local canNarrow = lastKind == "all" and lastTabCount == tabCount and lastEntryCount == entryCount
+                and lastQ ~= nil and lastQ ~= "" and q:sub(1, #lastQ) == lastQ
+            if canNarrow then
+                local writeIdx = 0
+                for _, m in ipairs(matches) do
+                    if m.kind == "tab" then
+                        local t = m.tab
+                        local catName = if t._category then t._category._name else ""
+                        if t._searchName ~= t._name or t._searchCat ~= catName then
+                            t._searchName, t._searchCat = t._name, catName
+                            t._searchText = (t._name .. " " .. catName):lower()
+                        end
+                        if t._searchText:find(q, 1, true) then
+                            writeIdx += 1
+                            matches[writeIdx] = m
+                        end
+                    elseif m.row and m.row.Parent and m.row.Visible ~= false and m.searchText and m.searchText:find(q, 1, true) then
+                        writeIdx += 1
+                        matches[writeIdx] = m
                     end
-                    if entry.searchText:find(q, 1, true) then
-
+                end
+                for i = #matches, writeIdx + 1, -1 do matches[i] = nil end
+            else
+                table.clear(matches)
+                for _, t in ipairs(win._tabs) do
+                    local catName = if t._category then t._category._name else ""
+                    if t._searchName ~= t._name or t._searchCat ~= catName then
+                        t._searchName, t._searchCat = t._name, catName
+                        t._searchText = (t._name .. " " .. catName):lower()
+                    end
+                    if t._searchText:find(q, 1, true) then
+                        table.insert(matches, {
+                            label = t._name,
+                            tab = t,
+                            kind = "tab",
+                        })
+                    end
+                end
+                for _, entry in ipairs(win._controlEntries) do
+                    if entry.row and entry.row.Parent and entry.row.Visible ~= false then
+                        local catName = if entry.tab._category then entry.tab._category._name else ""
+                        local tabName, groupName = entry.tab._name, entry.group._title
+                        if entry.searchLabel ~= entry.label or entry.searchTab ~= tabName or entry.searchGroup ~= groupName or entry.searchCategory ~= catName then
+                            entry.searchLabel, entry.searchTab, entry.searchGroup, entry.searchCategory = entry.label, tabName, groupName, catName
+                            entry.searchText = (entry.label .. " " .. tabName .. " " .. groupName .. " " .. catName):lower()
+                        end
+                        if entry.searchText:find(q, 1, true) then
                             table.insert(matches, entry)
+                        end
                     end
                 end
             end
+            lastQ, lastKind, lastTabCount, lastEntryCount = q, "all", tabCount, entryCount
         end
 
         renderPage()
@@ -11604,7 +11699,7 @@ function window.new(framework: any, props: { [string]: any }?)
     -- The hitbox stays fixed while UIScale changes only the visible radius.
     local resizeCurve, redrawCurve
     local opacityKey = "GroupTransparency"
-    local curveStroke, curveGap = 1.5, 3
+    local curveStroke, curveGap = 1.5, -4
     if Path2DControlPoint then
         local group
         local ok = pcall(function()
@@ -11616,21 +11711,6 @@ function window.new(framework: any, props: { [string]: any }?)
                 Color3 = tb:get("muted"), Thickness = curveStroke, Visible = true,
                 Closed = false, ZIndex = 102, Parent = group,
             })
-            local glyph = instance.create("TextLabel", {
-                Name = "ResizeCurveGlyph",
-                Text = "◜",
-                Font = Enum.Font.GothamBold,
-                TextSize = 17,
-                TextColor3 = tb:get("muted"),
-                TextTransparency = 0,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(20, 20),
-                Position = UDim2.fromOffset(4, 4),
-                Rotation = 180,
-                ZIndex = 103,
-                Parent = group,
-            })
-            tb:bind(glyph, "TextColor3", "muted")
             local function cap()
                 local dot = instance.create("Frame", {
                     AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(curveStroke / 28, curveStroke / 28),
@@ -11909,14 +11989,14 @@ function window.new(framework: any, props: { [string]: any }?)
     self._clampRestore = clampRestore
     local lastRadius
     local function alignResizeGrip()
-        if not resizeGrip.Parent then return end
+        if self._batchingScale or not resizeGrip.Parent then return end
         local visible = not self._touch and main.Visible
         if resizeGrip.Visible ~= visible then resizeGrip.Visible = visible end
         if not visible then return end
         local p, size, origin = main.AbsolutePosition, main.AbsoluteSize, overlayRoot.AbsolutePosition
         local radius = style.Radii.MainWindow * uiScale.Scale
-        local curveRadius = radius + curveGap + curveStroke / 2
-        local inset = radius - curveRadius / math.sqrt(2) + 14
+        local curveRadius = math.max(6, radius + curveGap - curveStroke / 2)
+        local inset = math.max(14, radius - curveRadius / math.sqrt(2) + 14)
         if redrawCurve and radius ~= lastRadius then
             lastRadius = radius
             redrawCurve(curveRadius)
@@ -12040,7 +12120,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if grip == resizeGrip then draggingGrip = false; syncGripOpacity() end
             end,
             onResize = function()
-                if next(self._panelManager._panels) then self._panelManager:Reflow() end
+                -- Defer full detached panel reflow until resize completes.
             end,
             onEnd = function()
                 self._stopGesture = nil
@@ -12048,6 +12128,25 @@ function window.new(framework: any, props: { [string]: any }?)
                 if self._destroyed then return end
                 if resizeX ~= false then self._baseW = math.max(380, main.Size.X.Offset) end
                 if resizeY ~= false then self._baseH = math.max(280, main.Size.Y.Offset) end
+                if self._windowDock then
+                    local edge = self._windowDock
+                    local vpNow = runtime.getViewportSize()
+                    local sc = math.max(0.5, self._scale or 1)
+                    local vw, vh = vpNow.X / sc, vpNow.Y / sc
+                    local w, h = main.Size.X.Offset, main.Size.Y.Offset
+                    local px, py = main.Position.X.Offset, main.Position.Y.Offset
+                    local aligned = if edge == "Left" then math.abs(px) <= 1
+                        elseif edge == "Right" then math.abs(px - (vw - w)) <= 1
+                        elseif edge == "Top" then math.abs(py) <= 1
+                        elseif edge == "Bottom" then math.abs(py - (vh - h)) <= 1
+                        elseif edge == "Center" then math.abs(px - (vw - w) / 2) <= 1 and math.abs(py - (vh - h) / 2) <= 1
+                        else false
+                    if not aligned then
+                        self._windowDock = nil
+                        self._freePosition = nil
+                    end
+                end
+                if next(self._panelManager._panels) then self._panelManager:Reflow() end
                 if self._configManager then self._configManager:MarkDirty() end
             end,
         }))
@@ -12812,7 +12911,10 @@ function window:_applyProfileValues(profileData, opts)
         self:SetAnimations(ws.animations)
     end
     if typeof(ws.touch) == "boolean" then
-        self:SetTouch(ws.touch)
+        local isExplicit = if typeof(ws.touchExplicit) == "boolean" then ws.touchExplicit else false
+        self:SetTouch(ws.touch, not isExplicit)
+    elseif not self._touchExplicit and self._inputModality then
+        self:SetTouch(self._inputModality:Get() == "Touch", true)
     end
     if typeof(ws.collapsed) == "boolean" then
         self:SetCollapsed(ws.collapsed)
@@ -13343,11 +13445,14 @@ function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boole
         y = if edge == "Top" then 0 elseif edge == "Bottom" then vh - h else math.round((vh - h) / 2)
     end
     self._scale, self._autoScale = nextScale, scale == nil
-    -- Set scale before logical geometry so both roots render from one settled scale.
+    -- Batch scale and logical geometry writes so resize grip alignment fires once.
+    self._batchingScale = true
     if math.abs(self._uiScale.Scale - nextScale) > 0.00001 then self._uiScale.Scale = nextScale end
     self._syncScaleGeometry(nextScale)
     if frame.Size.X.Offset ~= w or frame.Size.Y.Offset ~= h then frame.Size = UDim2.fromOffset(w, h) end
     if frame.Position.X.Offset ~= x or frame.Position.Y.Offset ~= y then frame.Position = UDim2.fromOffset(x, y) end
+    self._batchingScale = false
+    if self._alignResizeGrip then self._alignResizeGrip() end
     if self._syncScaleVisual then self._syncScaleVisual(false) end
     return true
 end
@@ -13414,6 +13519,7 @@ function window:SetVisible(visible: boolean)
         self._reopenBtn.Visible = false
         self._windowRoot.Parent = self._gui
         self._mainFrame.Visible = true
+        if self._alignResizeGrip then self._alignResizeGrip() end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         if wasHidden then
             for _, tab in ipairs(self._tabs) do
@@ -16982,6 +17088,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local hitW = math.max(38, switchW + 4)
     local hitH = math.max(24, switchH + 4)
+    rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
     rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
 
     local switchHit = instance.create("TextButton", {
@@ -20941,7 +21048,8 @@ function componentRow.create(
 
         if not forceStacked then
             local accessoryW = (extraHeaderOrder - 1) * 20
-                + (if hasSettings then style.Layout.AccessoryHit + style.Layout.AccessoryToControlGap else 0)
+                + (if hasSettings then style.Layout.AccessoryHit else 0)
+                + (if controlGapFrame then style.Layout.AccessoryToControlGap else 0)
             local inlineW = if adaptiveField then (if p.SettingsField then style.Layout.SettingsFieldWidth else math.clamp(math.round(availW * fieldScale), fieldMinW, fieldMaxW))
                 else (savedInlineSize or controlSlot.Size).X.Offset
             local remaining = availW - favColumnW - accessoryW - inlineW - style.Layout.NameToControlGap
@@ -21166,8 +21274,24 @@ function componentRow.create(
         return statusDot :: Frame
     end
 
+    local function ensureControlGap()
+        if controlGapFrame then return controlGapFrame end
+        controlGapFrame = instance.create("Frame", {
+            Name = "ControlGap",
+            Size = UDim2.fromOffset(style.Layout.AccessoryToControlGap, 1),
+            BackgroundTransparency = 1,
+            LayoutOrder = 19,
+            Visible = not currentlyStacked,
+            Parent = rightCluster,
+        }) :: Frame
+        return controlGapFrame
+    end
+
     local function addHeaderButton(iconName: string, btnName: string, onClick: () -> ()): TextButton
         extraHeaderOrder += 1
+        if not forceStacked then
+            ensureControlGap()
+        end
         local b = instance.create("TextButton", {
             Name = btnName,
             Text = "",
@@ -22441,6 +22565,9 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.touch) == "boolean" then
         ws.touch = raw.touch
     end
+    if typeof(raw.touchExplicit) == "boolean" then
+        ws.touchExplicit = raw.touchExplicit
+    end
     if typeof(raw.collapsed) == "boolean" then
         ws.collapsed = raw.collapsed
     end
@@ -22935,6 +23062,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         density = win._density or "Standard",
         animations = win._animations ~= false,
         touch = win._touch == true,
+        touchExplicit = win._touchExplicit == true,
         collapsed = win._collapsed == true,
         restorePosition = if restorePos then { math.round(restorePos.X.Offset), math.round(restorePos.Y.Offset) } else nil,
         position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
@@ -28699,6 +28827,7 @@ end
 function panelManager:_setDropPreview(panel: any, visible: boolean)
     local zone = panel and panel._dropZone
     if not zone then return end
+    if visible and panel._syncDropZone then panel._syncDropZone() end
     zone.Visible = visible
     if visible and not panel._dropTweened then
         panel._dropTweened = true
@@ -29229,6 +29358,11 @@ function panelManager:DetachGroup(group: any, opts: { Title: string?, Size: Vect
         end
         if floatWin.Size.X.Offset ~= w or floatWin.Size.Y.Offset ~= h then floatWin.Size = UDim2.fromOffset(w,h) end
         if floatWin.Position.X.Offset ~= x or floatWin.Position.Y.Offset ~= y then floatWin.Position = UDim2.fromOffset(x,y) end
+        if dropZone.Visible then
+            panelObj._syncDropZone()
+        end
+    end
+    panelObj._syncDropZone = function()
         local slotPos = mgr:_overlayPoint(win._mainFrame.AbsolutePosition) + originalOffset
         if dropZone.Position.X.Offset ~= slotPos.X or dropZone.Position.Y.Offset ~= slotPos.Y then
             dropZone.Position = UDim2.fromOffset(slotPos.X, slotPos.Y)
@@ -33332,7 +33466,7 @@ local style = {
     Radii = {
         Window = 7,
         MainWindow = 16,
-        Workspace = 28,
+        Workspace = 12,
         Panel = 6,
         Overlay = 8,
         SettingsPopup = 12,

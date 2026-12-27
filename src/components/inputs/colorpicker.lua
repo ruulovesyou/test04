@@ -108,6 +108,7 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         hoverSurface = false,
         adaptiveField = false,
     })
+    rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
     rowMeta.controlSlot.Size = UDim2.fromOffset(totalCtrlW, 24)
     local row = rowMeta.row
     local headHost = rowMeta.topRow
@@ -148,10 +149,32 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
         ClipsDescendants = true,
         Parent = rowMeta.controlSlot,
     }) :: Frame
-    instance.corner(swatchHost, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+    local swatchRadius = cs.resolveRadius(resolved.swatchRadius, style.Radii.Input)
+    instance.corner(swatchHost, swatchRadius)
+    local swatchChecker: GuiObject? = nil
     if resolved.swatchAlpha == "checker" then
-        local chk = cs.createCheckerboard(swatchHost, 6, 4, 1)
-        instance.corner(chk, cs.resolveRadius(resolved.swatchRadius, style.Radii.Input))
+        local checkerHost: Instance = swatchHost
+        local okCg, cg = pcall(function()
+            return instance.create("CanvasGroup", {
+                Name = "CheckerClip",
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                ZIndex = 1,
+                Parent = swatchHost,
+            })
+        end)
+        if okCg and cg then
+            instance.corner(cg, swatchRadius)
+            checkerHost = cg
+            swatchChecker = cg
+        end
+        local chk = cs.createCheckerboard(checkerHost, 6, 4, 1)
+        if not swatchChecker then
+            instance.corner(chk, swatchRadius)
+            swatchChecker = chk
+        end
+        swatchChecker.Visible = opacityEnabled and defaultAlpha < 0.999
     end
 
     local swatch = instance.create("TextButton", {
@@ -251,7 +274,11 @@ function colorpicker.new(parentGroup: any, props: { [string]: any }?)
 
     local function syncClosedVisuals(col: Color3)
         swatch.BackgroundColor3 = col
-        swatch.BackgroundTransparency = if opacityEnabled then (1 - currentAlpha) else 0
+        local alphaTrans = if opacityEnabled then (1 - currentAlpha) else 0
+        swatch.BackgroundTransparency = alphaTrans
+        if swatchChecker then
+            swatchChecker.Visible = opacityEnabled and currentAlpha < 0.999
+        end
         if hexValueLbl then
             hexValueLbl.Text = toHex(col)
         end

@@ -71,6 +71,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local hitW = math.max(38, switchW + 4)
     local hitH = math.max(24, switchH + 4)
+    rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
     rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
 
     local switchHit = instance.create("TextButton", {

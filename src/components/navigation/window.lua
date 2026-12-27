@@ -817,7 +817,7 @@ function window.new(framework: any, props: { [string]: any }?)
     -- The hitbox stays fixed while UIScale changes only the visible radius.
     local resizeCurve, redrawCurve
     local opacityKey = "GroupTransparency"
-    local curveStroke, curveGap = 1.5, 3
+    local curveStroke, curveGap = 1.5, -4
     if Path2DControlPoint then
         local group
         local ok = pcall(function()
@@ -829,21 +829,6 @@ function window.new(framework: any, props: { [string]: any }?)
                 Color3 = tb:get("muted"), Thickness = curveStroke, Visible = true,
                 Closed = false, ZIndex = 102, Parent = group,
             })
-            local glyph = instance.create("TextLabel", {
-                Name = "ResizeCurveGlyph",
-                Text = "◜",
-                Font = Enum.Font.GothamBold,
-                TextSize = 17,
-                TextColor3 = tb:get("muted"),
-                TextTransparency = 0,
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(20, 20),
-                Position = UDim2.fromOffset(4, 4),
-                Rotation = 180,
-                ZIndex = 103,
-                Parent = group,
-            })
-            tb:bind(glyph, "TextColor3", "muted")
             local function cap()
                 local dot = instance.create("Frame", {
                     AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(curveStroke / 28, curveStroke / 28),
@@ -1122,14 +1107,14 @@ function window.new(framework: any, props: { [string]: any }?)
     self._clampRestore = clampRestore
     local lastRadius
     local function alignResizeGrip()
-        if not resizeGrip.Parent then return end
+        if self._batchingScale or not resizeGrip.Parent then return end
         local visible = not self._touch and main.Visible
         if resizeGrip.Visible ~= visible then resizeGrip.Visible = visible end
         if not visible then return end
         local p, size, origin = main.AbsolutePosition, main.AbsoluteSize, overlayRoot.AbsolutePosition
         local radius = style.Radii.MainWindow * uiScale.Scale
-        local curveRadius = radius + curveGap + curveStroke / 2
-        local inset = radius - curveRadius / math.sqrt(2) + 14
+        local curveRadius = math.max(6, radius + curveGap - curveStroke / 2)
+        local inset = math.max(14, radius - curveRadius / math.sqrt(2) + 14)
         if redrawCurve and radius ~= lastRadius then
             lastRadius = radius
             redrawCurve(curveRadius)
@@ -1253,7 +1238,7 @@ function window.new(framework: any, props: { [string]: any }?)
                 if grip == resizeGrip then draggingGrip = false; syncGripOpacity() end
             end,
             onResize = function()
-                if next(self._panelManager._panels) then self._panelManager:Reflow() end
+                -- Defer full detached panel reflow until resize completes.
             end,
             onEnd = function()
                 self._stopGesture = nil
@@ -1261,6 +1246,25 @@ function window.new(framework: any, props: { [string]: any }?)
                 if self._destroyed then return end
                 if resizeX ~= false then self._baseW = math.max(380, main.Size.X.Offset) end
                 if resizeY ~= false then self._baseH = math.max(280, main.Size.Y.Offset) end
+                if self._windowDock then
+                    local edge = self._windowDock
+                    local vpNow = runtime.getViewportSize()
+                    local sc = math.max(0.5, self._scale or 1)
+                    local vw, vh = vpNow.X / sc, vpNow.Y / sc
+                    local w, h = main.Size.X.Offset, main.Size.Y.Offset
+                    local px, py = main.Position.X.Offset, main.Position.Y.Offset
+                    local aligned = if edge == "Left" then math.abs(px) <= 1
+                        elseif edge == "Right" then math.abs(px - (vw - w)) <= 1
+                        elseif edge == "Top" then math.abs(py) <= 1
+                        elseif edge == "Bottom" then math.abs(py - (vh - h)) <= 1
+                        elseif edge == "Center" then math.abs(px - (vw - w) / 2) <= 1 and math.abs(py - (vh - h) / 2) <= 1
+                        else false
+                    if not aligned then
+                        self._windowDock = nil
+                        self._freePosition = nil
+                    end
+                end
+                if next(self._panelManager._panels) then self._panelManager:Reflow() end
                 if self._configManager then self._configManager:MarkDirty() end
             end,
         }))
@@ -2025,7 +2029,10 @@ function window:_applyProfileValues(profileData, opts)
         self:SetAnimations(ws.animations)
     end
     if typeof(ws.touch) == "boolean" then
-        self:SetTouch(ws.touch)
+        local isExplicit = if typeof(ws.touchExplicit) == "boolean" then ws.touchExplicit else false
+        self:SetTouch(ws.touch, not isExplicit)
+    elseif not self._touchExplicit and self._inputModality then
+        self:SetTouch(self._inputModality:Get() == "Touch", true)
     end
     if typeof(ws.collapsed) == "boolean" then
         self:SetCollapsed(ws.collapsed)
@@ -2556,11 +2563,14 @@ function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boole
         y = if edge == "Top" then 0 elseif edge == "Bottom" then vh - h else math.round((vh - h) / 2)
     end
     self._scale, self._autoScale = nextScale, scale == nil
-    -- Set scale before logical geometry so both roots render from one settled scale.
+    -- Batch scale and logical geometry writes so resize grip alignment fires once.
+    self._batchingScale = true
     if math.abs(self._uiScale.Scale - nextScale) > 0.00001 then self._uiScale.Scale = nextScale end
     self._syncScaleGeometry(nextScale)
     if frame.Size.X.Offset ~= w or frame.Size.Y.Offset ~= h then frame.Size = UDim2.fromOffset(w, h) end
     if frame.Position.X.Offset ~= x or frame.Position.Y.Offset ~= y then frame.Position = UDim2.fromOffset(x, y) end
+    self._batchingScale = false
+    if self._alignResizeGrip then self._alignResizeGrip() end
     if self._syncScaleVisual then self._syncScaleVisual(false) end
     return true
 end
@@ -2627,6 +2637,7 @@ function window:SetVisible(visible: boolean)
         self._reopenBtn.Visible = false
         self._windowRoot.Parent = self._gui
         self._mainFrame.Visible = true
+        if self._alignResizeGrip then self._alignResizeGrip() end
         drag.clampWindow(self._mainFrame, function() return self._scale end, Vector2.new(380, 280))
         if wasHidden then
             for _, tab in ipairs(self._tabs) do

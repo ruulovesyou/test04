@@ -167,6 +167,9 @@ local function validateWorkspace(raw: any): { [string]: any }
     if typeof(raw.touch) == "boolean" then
         ws.touch = raw.touch
     end
+    if typeof(raw.touchExplicit) == "boolean" then
+        ws.touchExplicit = raw.touchExplicit
+    end
     if typeof(raw.collapsed) == "boolean" then
         ws.collapsed = raw.collapsed
     end
@@ -661,6 +664,7 @@ function configManager:_captureWorkspaceState(): { [string]: any }
         density = win._density or "Standard",
         animations = win._animations ~= false,
         touch = win._touch == true,
+        touchExplicit = win._touchExplicit == true,
         collapsed = win._collapsed == true,
         restorePosition = if restorePos then { math.round(restorePos.X.Offset), math.round(restorePos.Y.Offset) } else nil,
         position = { math.round(mainPos.X.Offset), math.round(mainPos.Y.Offset) },
