@@ -7,6 +7,12 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Touch targets, keyboard access, Porcelain contrast, and readable text",
+          "Description": "Raised computeAutoScale floor from 0.52 to 0.58 and added responsive tab heights (44/40px on touch or scale < 0.72), converted topbar/Updates/Settings clicks to instance.connectClick with topbar focus group registration and versionMenu overlay push/pop, darkened Porcelain statusActive (#146C34) and statusError (#B91C1C) for WCAG contrast, preserved manual scale on SetTouch(false), and bumped style.Text.Description and Updates modal micro-text to 11px with LatestVersion truncation."
+        },
+        {
           "Type": "Fixed",
           "Scope": "Core",
           "Title": "Motion fade cache, asset allowlist, markdown parser, and theme init cleanup",

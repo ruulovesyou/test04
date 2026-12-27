@@ -169,7 +169,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 tBtn.BackgroundColor3 = if sel then tb:get("selected") else tb:get("hover")
                 tBtn.TextColor3 = if sel then tb:get("text") else tb:get("muted")
             end))
-            tBtn.MouseButton1Click:Connect(function()
+            instance.connectClick(tBtn, function()
                 switchSettingsTab(name, true)
             end)
         end
@@ -276,7 +276,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     runtime.tween(tRow, runtime.Presets.Fast, { BackgroundTransparency = 1 }, win._animations)
                 end
             end)
-            tRow.MouseButton1Click:Connect(function()
+            instance.connectClick(tRow, function()
                 win:SetTheme(tName)
                 if updateThemeSelectionVisual then updateThemeSelectionVisual() end
             end)
@@ -481,7 +481,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end)
 
-        autoPill.MouseButton1Click:Connect(function()
+        instance.connectClick(autoPill, function()
             stopScaleDrag()
             win:SetScale(if win._autoScale then win._scale else nil)
         end)
@@ -567,7 +567,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 }, anim)
             end
 
-            sw.MouseButton1Click:Connect(function()
+            instance.connectClick(sw, function()
                 local nextV = not getVal()
                 setVal(nextV)
                 paintSw(nextV, win._animations)
@@ -594,7 +594,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.corner(densityBtn, 6)
         tb:bind(densityBtn, "TextColor3", "text")
         instance.attachHover(densityBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
-        densityBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(densityBtn, function()
             local nextD = if win._density == "Standard" then "Compact" else "Standard"
             win:SetDensity(nextD)
             densityBtn.Text = nextD
@@ -1389,7 +1389,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                         }, win._animations)
                     end
                 end)
-                row.MouseButton1Click:Connect(function()
+                instance.connectClick(row, function()
                     selectedConfig = cfgName
                     updateRowSelectionVisuals(true)
                 end)
@@ -1409,7 +1409,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                         runtime.tween(dotsIcon, runtime.Presets.Fast, { ImageColor3 = tb:get("muted") }, win._animations)
                     end
                 end)
-                dotsBtn.MouseButton1Click:Connect(function()
+                instance.connectClick(dotsBtn, function()
                     openRowContextMenu(dotsBtn, cfgName)
                 end)
 
@@ -1434,8 +1434,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             wasEmpty = isEmpty
         end
 
-        createBtn.MouseButton1Click:Connect(openCreateModal)
-        refreshBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(createBtn, openCreateModal)
+        instance.connectClick(refreshBtn, function()
             if cfgMgr and cfgMgr.RefreshConfigs then
                 local ok, err = cfgMgr:RefreshConfigs()
                 rebuildConfigsList(true)
@@ -1447,7 +1447,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end)
 
-        alSwitch.MouseButton1Click:Connect(function()
+        instance.connectClick(alSwitch, function()
             local configs = getConfigNames()
             if #configs == 0 or not cfgMgr then return end
             local al = getAutoloadState()
@@ -1460,7 +1460,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end)
 
-        alDropBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(alDropBtn, function()
             local configs = getConfigNames()
             if #configs == 0 or not cfgMgr then return end
             local al = getAutoloadState()
@@ -1550,7 +1550,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         resetBtn.MouseLeave:Connect(function()
             runtime.tween(resetBtn, runtime.Presets.Fast, { TextColor3 = tb:get("muted") }, win._animations)
         end)
-        resetBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(resetBtn, function()
             popMgr:Confirm("Reset defaults", "Restore settings to their default values?", function()
                 if cfgMgr then
                     cfgMgr:ResetDefaults()
@@ -1585,7 +1585,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.corner(doneBtn, 6)
         tb:bind(doneBtn, "TextColor3", "ink")
         tb:bind(doneBtn, "BackgroundColor3", "accent")
-        doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
+        instance.connectClick(doneBtn, function() popMgr:Close() end)
     end, function()
         if win._syncScaleVisual == syncScale then win._syncScaleVisual = nil end
         if finishScaleDrag then finishScaleDrag(true) end

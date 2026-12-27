@@ -147,7 +147,8 @@ check("Phases 1-4 component, layout, and lifecycle integration", function()
         assertEq(grip.Active, true, "Desktop Mode restores edge resize input")
     end
     assertEq(win._resizeGrip.Active, true, "Desktop Mode restores the external corner resize input")
-    assertEq(win._autoScale, true, "Disabling Mobile Mode restores adaptive scale")
+    assertEq(win._autoScale, false, "Disabling Mobile Mode preserves manual scale")
+    assert(math.abs(win._scale - 0.8) < 0.001, "Disabling Mobile Mode preserves manual scale value")
     assertEq(win._resizeGrip.Visible, true, "External resize grip returns after Mobile Mode")
 
     -- Pillar 4/5: xpcall callback diagnostic capture

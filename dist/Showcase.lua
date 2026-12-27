@@ -10444,6 +10444,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Size = UDim2.new(1, 0, 0, if isSubTab then 32 else 36),
         Parent = navHost,
     }) :: TextButton
+    local function syncNavTargetSize()
+        local compact = window._touch == true or (window._scale or 1) < 0.72
+        local targetH = if compact then (if isSubTab then 40 else 44) else (if isSubTab then 32 else 36)
+        if navBtn.Size.Y.Offset ~= targetH then
+            navBtn.Size = UDim2.new(1, 0, 0, targetH)
+        end
+    end
+    syncNavTargetSize()
+    if window._layoutSignal then
+        instance.own(navBtn, window._layoutSignal:Connect(syncNavTargetSize))
+    end
     instance.corner(navBtn, style.Radii.SidebarItem)
     local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 12 else 11)
 
@@ -10999,7 +11010,7 @@ local function computeAutoScale(baseW: number, baseH: number): number
     if vp.X < baseW + 48 or vp.Y < baseH + 72 then
         local fitX = (vp.X - 28) / math.max(1, baseW)
         local fitY = (vp.Y - 56) / math.max(1, baseH)
-        return math.clamp(math.min(fitX, fitY), 0.52, 0.96)
+        return math.clamp(math.min(fitX, fitY), 0.58, 0.96)
     elseif vp.X >= 2200 and vp.Y >= 1200 then
         return 1.12
     end
@@ -12304,18 +12315,19 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     self._edgeResizeGrips = edgeGrips
 
-    collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
-    settingsBtn.MouseButton1Click:Connect(function()
+    self._topbarButtons = { collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }
+    instance.connectClick(collapseBtn, function() self:SetCollapsed(not self._collapsed) end)
+    instance.connectClick(settingsBtn, function()
         popMgr:OpenSettings(settingsBtn)
     end)
-    updateBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(updateBtn, function()
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
         end, self._updatesData)
     end)
 
-    minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
-    hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
+    instance.connectClick(minBtn, function() self:SetVisible(false) end)
+    instance.connectClick(hideBtn, function() self:SetVisible(false) end)
 
     -- Draggable ReopenPill with tap-vs-drag threshold, frameThrottle, and active-only connections
     local pillMoved = false
@@ -13699,7 +13711,7 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
     end
     if self._alignResizeGrip then self._alignResizeGrip() end
     if wasTouch and not self._touch then
-        self:_applyScale(nil, nil, true)
+        self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._popover:Reflow()
     end
     self._layoutSignal:Fire()
@@ -13784,6 +13796,7 @@ function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boole
     self._batchingScale = false
     if self._alignResizeGrip then self._alignResizeGrip() end
     if self._syncScaleVisual then self._syncScaleVisual(false) end
+    if self._layoutSignal then self._layoutSignal:Fire() end
     return true
 end
 
@@ -14037,6 +14050,9 @@ function window:EnableKeyboardNavigation()
     local nav = self:_ensureFocusNavigator()
     if not self._keyboardNavigation then
         self._keyboardNavigation = true
+        if self._topbarButtons then
+            nav:RegisterGroup(self._scope:child("navigation-topbar"), self._topbarButtons, "topbar")
+        end
         for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
         nav._onSwitchTab = function(delta)
             for index, t in ipairs(self._tabs) do
@@ -18237,7 +18253,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 tBtn.BackgroundColor3 = if sel then tb:get("selected") else tb:get("hover")
                 tBtn.TextColor3 = if sel then tb:get("text") else tb:get("muted")
             end))
-            tBtn.MouseButton1Click:Connect(function()
+            instance.connectClick(tBtn, function()
                 switchSettingsTab(name, true)
             end)
         end
@@ -18344,7 +18360,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                     runtime.tween(tRow, runtime.Presets.Fast, { BackgroundTransparency = 1 }, win._animations)
                 end
             end)
-            tRow.MouseButton1Click:Connect(function()
+            instance.connectClick(tRow, function()
                 win:SetTheme(tName)
                 if updateThemeSelectionVisual then updateThemeSelectionVisual() end
             end)
@@ -18549,7 +18565,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end)
 
-        autoPill.MouseButton1Click:Connect(function()
+        instance.connectClick(autoPill, function()
             stopScaleDrag()
             win:SetScale(if win._autoScale then win._scale else nil)
         end)
@@ -18635,7 +18651,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                 }, anim)
             end
 
-            sw.MouseButton1Click:Connect(function()
+            instance.connectClick(sw, function()
                 local nextV = not getVal()
                 setVal(nextV)
                 paintSw(nextV, win._animations)
@@ -18662,7 +18678,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.corner(densityBtn, 6)
         tb:bind(densityBtn, "TextColor3", "text")
         instance.attachHover(densityBtn, tb, "hover", "selected", nil, runtime, function() return win._animations end)
-        densityBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(densityBtn, function()
             local nextD = if win._density == "Standard" then "Compact" else "Standard"
             win:SetDensity(nextD)
             densityBtn.Text = nextD
@@ -19457,7 +19473,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                         }, win._animations)
                     end
                 end)
-                row.MouseButton1Click:Connect(function()
+                instance.connectClick(row, function()
                     selectedConfig = cfgName
                     updateRowSelectionVisuals(true)
                 end)
@@ -19477,7 +19493,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
                         runtime.tween(dotsIcon, runtime.Presets.Fast, { ImageColor3 = tb:get("muted") }, win._animations)
                     end
                 end)
-                dotsBtn.MouseButton1Click:Connect(function()
+                instance.connectClick(dotsBtn, function()
                     openRowContextMenu(dotsBtn, cfgName)
                 end)
 
@@ -19502,8 +19518,8 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             wasEmpty = isEmpty
         end
 
-        createBtn.MouseButton1Click:Connect(openCreateModal)
-        refreshBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(createBtn, openCreateModal)
+        instance.connectClick(refreshBtn, function()
             if cfgMgr and cfgMgr.RefreshConfigs then
                 local ok, err = cfgMgr:RefreshConfigs()
                 rebuildConfigsList(true)
@@ -19515,7 +19531,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end)
 
-        alSwitch.MouseButton1Click:Connect(function()
+        instance.connectClick(alSwitch, function()
             local configs = getConfigNames()
             if #configs == 0 or not cfgMgr then return end
             local al = getAutoloadState()
@@ -19528,7 +19544,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             end
         end)
 
-        alDropBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(alDropBtn, function()
             local configs = getConfigNames()
             if #configs == 0 or not cfgMgr then return end
             local al = getAutoloadState()
@@ -19618,7 +19634,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         resetBtn.MouseLeave:Connect(function()
             runtime.tween(resetBtn, runtime.Presets.Fast, { TextColor3 = tb:get("muted") }, win._animations)
         end)
-        resetBtn.MouseButton1Click:Connect(function()
+        instance.connectClick(resetBtn, function()
             popMgr:Confirm("Reset defaults", "Restore settings to their default values?", function()
                 if cfgMgr then
                     cfgMgr:ResetDefaults()
@@ -19653,7 +19669,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         instance.corner(doneBtn, 6)
         tb:bind(doneBtn, "TextColor3", "ink")
         tb:bind(doneBtn, "BackgroundColor3", "accent")
-        doneBtn.MouseButton1Click:Connect(function() popMgr:Close() end)
+        instance.connectClick(doneBtn, function() popMgr:Close() end)
     end, function()
         if win._syncScaleVisual == syncScale then win._syncScaleVisual = nil end
         if finishScaleDrag then finishScaleDrag(true) end
@@ -19927,7 +19943,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         local close = instance.create("TextButton", { Name = "CloseBtn", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), Size = UDim2.fromOffset(24, 24), ZIndex = 66, Parent = header })
         local closeIcon = icons.create("x", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(15, 15), ZIndex = 67, Parent = close })
         if closeIcon then tb:bind(closeIcon, "ImageColor3", "muted") end
-        close.MouseButton1Click:Connect(function() popMgr:Close() end)
+        instance.connectClick(close, function() popMgr:Close() end)
         close.MouseEnter:Connect(function()
             if closeIcon then runtime.tween(closeIcon, headerTween, { ImageColor3 = tb:get("text") }, win._animations) end
         end)
@@ -19936,7 +19952,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         end)
         local dateIcon = icons.create("calendar", { Name = "ReleaseDateIcon", Position = UDim2.fromOffset(0, 48), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = header })
         if dateIcon then tb:bind(dateIcon, "ImageColor3", "muted") end
-        local date = instance.create("TextLabel", { Name = "ReleaseDate", Text = "", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(17, 47), Size = UDim2.new(1, -17, 0, 13), ZIndex = 65, Parent = header })
+        local date = instance.create("TextLabel", { Name = "ReleaseDate", Text = "", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Position = UDim2.fromOffset(17, 47), Size = UDim2.new(1, -17, 0, 13), ZIndex = 65, Parent = header })
         tb:bind(date, "TextColor3", "muted")
         local releaseTitle = instance.create("TextLabel", { Name = "ReleaseTitle", Text = "", Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 25), Size = UDim2.new(1, -56, 0, 18), ZIndex = 65, Parent = header })
         tb:bind(releaseTitle, "TextColor3", "text")
@@ -19959,7 +19975,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         })
         local filterButtons = {}
         for idx, category in ipairs(categories) do
-            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextYAlignment = Enum.TextYAlignment.Center, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), LayoutOrder = idx, ZIndex = 66, Parent = filters })
+            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextYAlignment = Enum.TextYAlignment.Center, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), LayoutOrder = idx, ZIndex = 66, Parent = filters })
             instance.padding(button, 0, 8, 0, 8)
             instance.corner(button, 4)
             tb:bind(button, "BackgroundColor3", "selected")
@@ -19975,16 +19991,16 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
 
         local footer = instance.create("Frame", { Name = "Footer", Position = UDim2.new(0, 0, 1, -28), Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 65, Parent = body })
         local verSummary = if localVer ~= "" then "v" .. localVer else "v—"
-        local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = verSummary, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(0.48, 0, 1, 0), ZIndex = 66, Parent = footer })
+        local latest = instance.create("TextLabel", { Name = "LatestVersion", Text = verSummary, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, BackgroundTransparency = 1, Size = UDim2.new(0.48, 0, 1, 0), ZIndex = 66, Parent = footer })
         tb:bind(latest, "TextColor3", "muted")
-        local read = instance.create("TextButton", { Name = "MarkReadBtn", Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -65, 0, 1), Size = UDim2.fromOffset(92, 26), ZIndex = 66, Parent = footer })
+        local read = instance.create("TextButton", { Name = "MarkReadBtn", Text = if selectedVersion ~= "" and readState[selectedVersion] then "Read" else "Mark as read", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), BackgroundTransparency = 1, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -65, 0, 1), Size = UDim2.fromOffset(92, 26), ZIndex = 66, Parent = footer })
         tb:bind(read, "TextColor3", "muted")
-        local done = instance.create("TextButton", { Name = "DoneBtn", Text = "Close", Font = Enum.Font.GothamMedium, TextSize = 10, TextColor3 = tb:get("text"), BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.2, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(56, 26), ZIndex = 66, Parent = footer })
+        local done = instance.create("TextButton", { Name = "DoneBtn", Text = "Close", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), BackgroundColor3 = tb:get("hover"), BackgroundTransparency = 0.2, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(56, 26), ZIndex = 66, Parent = footer })
         instance.corner(done, 5)
         tb:bind(done, "TextColor3", "text")
         tb:bind(done, "BackgroundColor3", "hover")
-        done.MouseButton1Click:Connect(function() popMgr:Close() end)
-        read.MouseButton1Click:Connect(function()
+        instance.connectClick(done, function() popMgr:Close() end)
+        instance.connectClick(read, function()
             if selectedVersion ~= "" then manager.markRead(selectedVersion) end
             readState[selectedVersion] = true
             read.Text = "Read"
@@ -20046,7 +20062,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                         local entryTitle = instance.create("TextLabel", { Name = "EntryTitle", Text = titleStr .. "  [" .. scopeStr .. "]", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = tb:get("text"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
                         tb:bind(entryTitle, "TextColor3", "text")
                         if descStr ~= "" then
-                            local desc = instance.create("TextLabel", { Name = "EntryDescription", Text = descStr, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
+                            local desc = instance.create("TextLabel", { Name = "EntryDescription", Text = descStr, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 66, Parent = words })
                             tb:bind(desc, "TextColor3", "muted")
                         end
                         byChange[change] = row
@@ -20055,7 +20071,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 end
             end
             if #rows == 0 then
-                local empty = instance.create("TextLabel", { Name = "EmptyState", Text = if q ~= "" then ("No matches for \"" .. searchQuery .. "\".") else "No release notes available.", Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0, 18), ZIndex = 65, Parent = list })
+                local empty = instance.create("TextLabel", { Name = "EmptyState", Text = if q ~= "" then ("No matches for \"" .. searchQuery .. "\".") else "No release notes available.", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0, 18), ZIndex = 65, Parent = list })
                 tb:bind(empty, "TextColor3", "muted")
                 emptyLabel = empty
             end
@@ -20093,11 +20109,21 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         instance.own(body, tb:onChange(function()
             versionButton.TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError")
         end))
+        local versionMenuPushed = false
         local function closeVersionMenu()
-            if versionMenu then versionMenu:Destroy(); versionMenu = nil end
+            local menu = versionMenu
+            versionMenu = nil
+            local wasPushed = versionMenuPushed
+            versionMenuPushed = false
+            if menu then
+                if wasPushed and win._focusNavigator then
+                    win._focusNavigator:PopOverlay(menu)
+                end
+                menu:Destroy()
+            end
             rotateChevron(false)
         end
-        versionButton.MouseButton1Click:Connect(function()
+        instance.connectClick(versionButton, function()
             if versionMenu then closeVersionMenu(); return end
             if #data.Releases == 0 then return end
             local scale = math.max(0.5, win._scale or 1)
@@ -20140,7 +20166,11 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 instance.padding(item, 0, 6, 0, 6)
                 item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.35 end)
                 item.MouseLeave:Connect(function() item.BackgroundTransparency = restingTrans end)
-                item.MouseButton1Click:Connect(function() closeVersionMenu(); selectRelease(release) end)
+                instance.connectClick(item, function() closeVersionMenu(); selectRelease(release) end)
+            end
+            if win._focusNavigator then
+                win._focusNavigator:PushOverlay(versionMenu, closeVersionMenu)
+                versionMenuPushed = true
             end
             runtime.tween(versionMenu, runtime.makeTweenInfo(0.15, "Quad", "Out"), {
                 Position = UDim2.fromOffset(math.round(x), math.round(y)),
@@ -20148,7 +20178,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
             }, win._animations)
             rotateChevron(true)
         end)
-        for category, button in pairs(filterButtons) do button.MouseButton1Click:Connect(function() closeVersionMenu(); selectedCategory = category; render() end) end
+        for category, button in pairs(filterButtons) do instance.connectClick(button, function() closeVersionMenu(); selectedCategory = category; render() end) end
         date.Text = formatReleaseDate(selectedRelease.Date)
         releaseTitle.Text = selectedRelease.Summary
         render()
@@ -20745,9 +20775,9 @@ return {
     text = fromHex("#22221E"),
     muted = fromHex("#5B5A55"),
     accent = fromHex("#373732"),
-    statusActive = fromHex("#16A34A"),
+    statusActive = fromHex("#146C34"),
     statusWarning = fromHex("#B45309"),
-    statusError = fromHex("#DC2626"),
+    statusError = fromHex("#B91C1C"),
     roleDeveloper = fromHex("#7C3AED"),
     rolePremium = fromHex("#B45309"),
     ink = fromHex("#FFFFFF"),
@@ -34054,7 +34084,7 @@ local style = {
         TabTitle = 12,
         GroupTitle = 13,
         ComponentTitle = 11,
-        Description = 10,
+        Description = 11,
         ComponentValue = 11,
         NotificationTitle = 12,
         Tooltip = 11,

@@ -114,7 +114,14 @@ assert(main.Size==size and not win._stopGesture)
 for _,handle in ipairs(handles) do assert(not handle.Visible and not handle.Active) end
 win:SetTouch(false)
 for _,handle in ipairs(handles) do assert(handle.Visible and handle.Active) end
-assert(win._autoScale)
+win:SetScale(nil)
+win:SetTouch(true)
+win:SetTouch(false)
+assert(win._autoScale, "auto-scale stays adaptive after touch exit")
+win:SetScale(0.8)
+win:SetTouch(true)
+win:SetTouch(false)
+assert(not win._autoScale and math.abs(win._scale - 0.8) < 0.001, "manual scale preserved after touch exit")
 local runtime=SubUI.Utility.Runtime
 runtime.setAdaptiveFPS(false)
 assert(renderStepped:Count()==0,"disabled FPS sampler")

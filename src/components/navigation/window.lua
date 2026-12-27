@@ -50,7 +50,7 @@ local function computeAutoScale(baseW: number, baseH: number): number
     if vp.X < baseW + 48 or vp.Y < baseH + 72 then
         local fitX = (vp.X - 28) / math.max(1, baseW)
         local fitY = (vp.Y - 56) / math.max(1, baseH)
-        return math.clamp(math.min(fitX, fitY), 0.52, 0.96)
+        return math.clamp(math.min(fitX, fitY), 0.58, 0.96)
     elseif vp.X >= 2200 and vp.Y >= 1200 then
         return 1.12
     end
@@ -1355,18 +1355,19 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     self._edgeResizeGrips = edgeGrips
 
-    collapseBtn.MouseButton1Click:Connect(function() self:SetCollapsed(not self._collapsed) end)
-    settingsBtn.MouseButton1Click:Connect(function()
+    self._topbarButtons = { collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }
+    instance.connectClick(collapseBtn, function() self:SetCollapsed(not self._collapsed) end)
+    instance.connectClick(settingsBtn, function()
         popMgr:OpenSettings(settingsBtn)
     end)
-    updateBtn.MouseButton1Click:Connect(function()
+    instance.connectClick(updateBtn, function()
         popMgr:OpenUpdates(updateBtn, tostring(framework.Version or "18.0"), function()
             updateDot.Visible = false
         end, self._updatesData)
     end)
 
-    minBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
-    hideBtn.MouseButton1Click:Connect(function() self:SetVisible(false) end)
+    instance.connectClick(minBtn, function() self:SetVisible(false) end)
+    instance.connectClick(hideBtn, function() self:SetVisible(false) end)
 
     -- Draggable ReopenPill with tap-vs-drag threshold, frameThrottle, and active-only connections
     local pillMoved = false
@@ -2750,7 +2751,7 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
     end
     if self._alignResizeGrip then self._alignResizeGrip() end
     if wasTouch and not self._touch then
-        self:_applyScale(nil, nil, true)
+        self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._popover:Reflow()
     end
     self._layoutSignal:Fire()
@@ -2835,6 +2836,7 @@ function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boole
     self._batchingScale = false
     if self._alignResizeGrip then self._alignResizeGrip() end
     if self._syncScaleVisual then self._syncScaleVisual(false) end
+    if self._layoutSignal then self._layoutSignal:Fire() end
     return true
 end
 
@@ -3088,6 +3090,9 @@ function window:EnableKeyboardNavigation()
     local nav = self:_ensureFocusNavigator()
     if not self._keyboardNavigation then
         self._keyboardNavigation = true
+        if self._topbarButtons then
+            nav:RegisterGroup(self._scope:child("navigation-topbar"), self._topbarButtons, "topbar")
+        end
         for _, t in ipairs(self._tabs) do self:_registerNavigationTab(t) end
         nav._onSwitchTab = function(delta)
             for index, t in ipairs(self._tabs) do

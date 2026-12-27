@@ -35,6 +35,17 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         Size = UDim2.new(1, 0, 0, if isSubTab then 32 else 36),
         Parent = navHost,
     }) :: TextButton
+    local function syncNavTargetSize()
+        local compact = window._touch == true or (window._scale or 1) < 0.72
+        local targetH = if compact then (if isSubTab then 40 else 44) else (if isSubTab then 32 else 36)
+        if navBtn.Size.Y.Offset ~= targetH then
+            navBtn.Size = UDim2.new(1, 0, 0, targetH)
+        end
+    end
+    syncNavTargetSize()
+    if window._layoutSignal then
+        instance.own(navBtn, window._layoutSignal:Connect(syncNavTargetSize))
+    end
     instance.corner(navBtn, style.Radii.SidebarItem)
     local navPad = instance.padding(navBtn, 0, 10, 0, if isSubTab then 12 else 11)
 
