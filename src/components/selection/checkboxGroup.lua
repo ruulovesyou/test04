@@ -66,10 +66,16 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         Parent = rowMeta.controlSlot,
     }) :: Frame
+    if p.Chips then
+        local leftPad = if p.HideAccessories == true then 0 else (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap)
+        instance.padding(listFrame, 0, 0, 0, leftPad)
+    end
     instance.list(listFrame, {
         FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
         Wraps = p.Chips == true,
-        Padding = UDim.new(0, 5),
+        Padding = UDim.new(0, 6),
     })
 
     local buttons: { [string]: TextButton } = {}
@@ -86,7 +92,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local function buildOptions()
-        for _, opt in ipairs(options) do
+        for idx, opt in ipairs(options) do
             local chipH = if win._touch then 34 else 26
             local btn = instance.create("TextButton", {
                 Name = "Check_" .. opt.Id,
@@ -94,9 +100,11 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 AutomaticSize = if p.Chips then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
                 Font = Enum.Font.GothamMedium,
                 TextXAlignment = if p.Chips then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Center,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
+                LayoutOrder = idx,
                 AutoButtonColor = false,
                 BorderSizePixel = 0,
                 Parent = listFrame,

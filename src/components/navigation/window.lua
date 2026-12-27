@@ -409,7 +409,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "Favorites_NavButton",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
+        BackgroundColor3 = tb:get("hover"),
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 36),
         LayoutOrder = 0,
@@ -435,7 +435,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "FavIcon",
         Size = UDim2.fromOffset(16, 16),
         Position = UDim2.new(0, 2, 0.5, -8),
-        ImageColor3 = Color3.fromRGB(160, 160, 160),
+        ImageColor3 = tb:get("muted"),
         Parent = favBtn,
     })
 
@@ -444,7 +444,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = "Favorites",
         Font = Enum.Font.GothamMedium,
         TextSize = textSize,
-        TextColor3 = Color3.fromRGB(160, 160, 160),
+        TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(29, 0),
@@ -502,7 +502,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "Avatar",
         Size = UDim2.fromOffset(36, 36),
         Position = UDim2.new(0, 0, 0.5, -18),
-        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
+        BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = profile,
@@ -876,7 +876,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = "",
         AutoButtonColor = false,
         AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = style.Alpha.Overlay,
         Size = UDim2.fromOffset(124, 34),
         Position = UDim2.new(0.5, 0, 0, 18),
@@ -1051,7 +1051,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _keybinds = {} :: { any },
         _pendingSelectedTab = nil :: string?,
         _pendingCategories = {} :: { [string]: boolean },
-        _themeName = initialTheme,
+        _themeName = if typeof(initialTheme) == "table" then "Custom" else initialPalette.name,
         _density = "Standard",
         _collapsed = false,
         _touch = false,
@@ -2018,7 +2018,12 @@ function window:_applyProfileValues(profileData, opts)
     if ws.customTheme then
         local palette = table.clone(themes.get(ws.customTheme.base))
         for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
+        if typeof(palette.main) == "Color3" and (not ws.customTheme.tokens or ws.customTheme.tokens.isLight == nil) then
+            local lum = 0.299 * palette.main.R + 0.587 * palette.main.G + 0.114 * palette.main.B
+            palette.isLight = lum > 0.55
+        end
         self._themeRevision = (self._themeRevision or 0) + 1
+        self._themeName = "Custom"
         self._savedTheme, self._customTheme = ws.customTheme, palette
         self._themeBinder:apply(palette, false)
     end
@@ -2253,10 +2258,11 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
+        Visible = false,
         Parent = catFrame,
     })
     instance.padding(subList, 4, 2, 4, 16)
-    instance.list(subList, { Padding = UDim.new(0, 2) })
+    local subListLayout = instance.list(subList, { Padding = UDim.new(0, 2) })
 
 
     local catObj: any = {
@@ -2287,15 +2293,60 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         }, self._animations)
     end
 
-    local function updateCatVisual(animated: boolean)
-        local open = catObj._open and not self._collapsed
+    local animToken = 0
+    local savedScrollY: number? = nil
+    local lastOpen = false
+
+    local function measureSubListHeight(): number
         local visibleCount = 0
-        for _, sub in ipairs(catObj._tabs) do
-            if not sub._btn or sub._btn.Visible then
+        local totalChildH = 0
+        for _, child in ipairs(subList:GetChildren()) do
+            if child:IsA("GuiObject") and child.Visible then
                 visibleCount += 1
+                local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
+                local h = if child.AbsoluteSize.Y > 0 then (child.AbsoluteSize.Y / scale) else child.Size.Y.Offset
+                totalChildH += math.max(0, h)
             end
         end
-        local targetH = if open then (34 + (if visibleCount > 0 then 6 + (visibleCount * 34) else 0)) else 34
+        if visibleCount == 0 then
+            return 0
+        end
+        local pad = 8
+        local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
+        local layoutY = if subListLayout and subListLayout.AbsoluteContentSize and subListLayout.AbsoluteContentSize.Y > 0
+            then (subListLayout.AbsoluteContentSize.Y / scale)
+            else 0
+        local measured = if layoutY > 0 then layoutY else (totalChildH + math.max(0, visibleCount - 1) * 2)
+        return math.ceil(measured + pad)
+    end
+
+    local function clampRestoreScroll(targetY: number)
+        local nav = self._sidebarNav
+        if not nav then return end
+        local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
+        local canvasH = (nav.AbsoluteCanvasSize and nav.AbsoluteCanvasSize.Y) or 0
+        local viewH = (nav.AbsoluteSize and nav.AbsoluteSize.Y) or 0
+        local maxY = math.max(0, (canvasH - viewH) / scale)
+        nav.CanvasPosition = Vector2.new(nav.CanvasPosition.X, math.clamp(targetY, 0, maxY))
+    end
+
+    local function updateCatVisual(animated: boolean)
+        local open = catObj._open and not self._collapsed
+        local openChanged = (open ~= lastOpen)
+        lastOpen = open
+        animToken += 1
+        local myToken = animToken
+
+        local nav = self._sidebarNav
+        if openChanged and not open and nav then
+            savedScrollY = nav.CanvasPosition.Y
+        end
+
+        if open then
+            subList.Visible = not self._collapsed
+        end
+
+        local targetH = if open then (34 + measureSubListHeight()) else 34
         local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -2304,6 +2355,7 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         local fg = if open then tb:get("text") else tb:get("muted")
 
         local anim = animated and self._animations
+        runtime.cancelTweens(catFrame, { Size = true })
         runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
         runtime.tween(catBtn, TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             BackgroundColor3 = headerBg,
@@ -2312,6 +2364,51 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         runtime.tween(catLabel, info, { TextColor3 = fg }, anim)
         if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, anim) end
         if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, anim) end
+
+        if not open then
+            if anim then
+                runtime._afterMotion(catFrame, info.Time, function()
+                    if animToken == myToken and not (catObj._open and not self._collapsed) and subList.Parent then
+                        subList.Visible = false
+                    end
+                end)
+            else
+                subList.Visible = false
+            end
+        elseif openChanged and savedScrollY ~= nil then
+            local restoreY = savedScrollY
+            if anim then
+                runtime._afterMotion(catFrame, info.Time, function()
+                    if animToken == myToken and catObj._open and not self._collapsed then
+                        clampRestoreScroll(restoreY)
+                    end
+                end)
+            else
+                clampRestoreScroll(restoreY)
+            end
+        end
+    end
+
+    if subListLayout and typeof(subListLayout.GetPropertyChangedSignal) == "function" then
+        self._scope:add(subListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            if catObj._open and not self._collapsed then
+                updateCatVisual(false)
+            end
+        end))
+    end
+    if (subList :: any).ChildAdded then
+        self._scope:add(subList.ChildAdded:Connect(function()
+            if catObj._open and not self._collapsed then
+                updateCatVisual(false)
+            end
+        end))
+    end
+    if (subList :: any).ChildRemoved then
+        self._scope:add(subList.ChildRemoved:Connect(function()
+            if catObj._open and not self._collapsed then
+                updateCatVisual(false)
+            end
+        end))
     end
 
     catObj._updateVisual = updateCatVisual

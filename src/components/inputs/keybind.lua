@@ -1,12 +1,11 @@
 --!strict
 -- src/components/inputs/keybind.lua
--- SubUI V19 upgraded Keybind (inline 35% control, short key names, inline recording with dots+pulse, clear button, mode dropdown)
+-- SubUI Keybind: single seamless 30px rounded pill (8px radius), centered key + right mode dropdown with Clear Binding
 
 local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -14,6 +13,13 @@ local dropdown = require(script.Parent.Parent.selection.dropdown)
 
 local keybind = {}
 keybind.__index = keybind
+
+local PILL_HEIGHT = 30
+local PILL_RADIUS = 8
+local MODE_WIDTH = 66
+local CLEAR_OPTION = "Clear Binding"
+local MODE_OPTIONS = { "Press", "Toggle", "Hold", CLEAR_OPTION }
+local STATE_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
 
 local SHORT_NAMES: { [string]: string } = {
     LeftControl = "Ctrl",
@@ -58,7 +64,6 @@ local function formatShortKey(rawKey: string?, useShort: boolean): string
     if not useShort then
         return rawKey
     end
-    -- Preserve already formatted combos like "Ctrl + K"
     if rawKey:find("+", 1, true) then
         local parts = {}
         for part in rawKey:gmatch("[^+]+") do
@@ -72,7 +77,6 @@ end
 
 local function splitCombo(comboStr: string): ({ string }, string)
     local mods: { string } = {}
-    local primary = ""
     if comboStr == "" then
         return mods, ""
     end
@@ -83,6 +87,7 @@ local function splitCombo(comboStr: string): ({ string }, string)
             table.insert(parts, trimmed)
         end
     end
+    local primary = ""
     for i = 1, #parts do
         if i < #parts then
             table.insert(mods, parts[i])
@@ -136,7 +141,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local useShortNames = (resolved.keyNames ~= "full")
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local tweenInfo = cs.makeTweenInfo(resolved)
+    local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
 
     registry:register({
         persist = props.Persist ~= false and props.persist ~= false,
@@ -149,117 +154,120 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    local ctrlH = if resolved.height == "compact" then 26 else 28
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        controlHeight = ctrlH,
+        controlHeight = PILL_HEIGHT,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
-        controlMinWidth = 104,
-        controlMaxWidth = 148,
+        controlMinWidth = if showModeMenu then 116 else 68,
+        controlMaxWidth = 160,
     })
     local row = rowMeta.row
     local headHost = rowMeta.topRow
 
-    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
-    local cluster = instance.create("Frame", {
+    -- Single seamless rounded pill housing both independent click zones
+    local pill = instance.create("Frame", {
         Name = "KeybindCluster",
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, ctrlH),
+        BackgroundColor3 = tb:get("input"),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Size = UDim2.new(1, 0, 0, PILL_HEIGHT),
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.fromScale(0, 0.5),
         Parent = rowMeta.controlSlot,
     }) :: Frame
-
-    local showClear = not cs.isNone(resolved.clear)
-    local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
-    local modeW = if showModeMenu then 52 else 0
-    local clearW = if showClear then 22 else 0
-    local gap = 3
-    local rightAccessoriesW = (if showClear then (clearW + gap) else 0) + (if showModeMenu then (modeW + gap) else 0)
+    instance.corner(pill, PILL_RADIUS)
+    tb:bind(pill, "BackgroundColor3", "input")
 
     local initKey = registry:get(flag) or defaultKey
+    local modeZoneW = if showModeMenu then MODE_WIDTH else 0
+
     local keyDisplay = instance.create("TextButton", {
         Name = "KeyButton",
         Text = formatShortKey(initKey.key, useShortNames),
         TextColor3 = tb:get("text"),
         Font = cs.resolveFont(resolved.keyWeight),
-        TextSize = cs.resolveTextSize(resolved.keySize, 11),
+        TextSize = cs.resolveTextSize(resolved.keySize, 12),
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Size = UDim2.new(1, -rightAccessoriesW, 1, 0),
+        Size = UDim2.new(1, -modeZoneW, 1, 0),
         Position = UDim2.fromOffset(0, 0),
-        Parent = cluster,
+        Parent = pill,
     }) :: TextButton
-    instance.corner(keyDisplay, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-    instance.padding(keyDisplay, 0, 6, 0, 6)
+    instance.padding(keyDisplay, 0, 6, 0, 10)
     tb:bind(keyDisplay, "TextColor3", "text")
 
-    local keyScale = instance.create("UIScale", {
-        Name = "KeyScale",
-        Scale = 1,
-        Parent = keyDisplay,
-    }) :: UIScale
-
-    local recordDots
-
-    local clearBtn: TextButton? = nil
-    if showClear then
-        clearBtn = instance.create("TextButton", {
-            Name = "ClearBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(clearW, ctrlH),
-            Position = UDim2.new(1, -(clearW + (if showModeMenu then (modeW + gap) else 0)), 0, 0),
-            Parent = cluster,
-        }) :: TextButton
-        instance.corner(clearBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        local xIc = icons._render("Accessory", "x", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(10, 10),
-            Parent = clearBtn,
-        })
-        if xIc then
-            tb:bind(xIc, "ImageColor3", "muted")
-        end
-        instance.attachHover(clearBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
-            return window._animations
-        end)
-    end
-
     local modeBtn: TextButton? = nil
+    local modeLabel: TextLabel? = nil
+    local modeChevron: GuiObject? = nil
     if showModeMenu then
         modeBtn = instance.create("TextButton", {
             Name = "ModeBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(modeZoneW, PILL_HEIGHT),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            Parent = pill,
+        }) :: TextButton
+        instance.padding(modeBtn :: TextButton, 0, 10, 0, 4)
+
+        modeLabel = instance.create("TextLabel", {
+            Name = "ModeLabel",
             Text = tostring(initKey.mode or defaultMode),
             TextColor3 = tb:get("muted"),
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            TextYAlignment = Enum.TextYAlignment.Center,
             TextTruncate = Enum.TextTruncate.AtEnd,
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(modeW, ctrlH),
-            Position = UDim2.new(1, -modeW, 0, 0),
-            Parent = cluster,
-        }) :: TextButton
-        instance.corner(modeBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        instance.padding(modeBtn :: TextButton, 0, 4, 0, 4)
-        tb:bind(modeBtn :: TextButton, "TextColor3", "muted")
-        instance.attachHover(modeBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
-            return window._animations
-        end)
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -15, 1, 0),
+            Position = UDim2.fromOffset(0, 0),
+            Parent = modeBtn,
+        }) :: TextLabel
+        tb:bind(modeLabel :: TextLabel, "TextColor3", "muted")
+
+        modeChevron = icons._render("Accessory", "chevron-down", {
+            Name = "Chevron",
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.fromOffset(11, 11),
+            ImageColor3 = tb:get("muted"),
+            Parent = modeBtn,
+        })
+        if modeChevron then
+            tb:bind(modeChevron, "ImageColor3", "muted")
+        end
     end
 
-    -- Hover-revealed description (11px dim text)
+    -- Centered recording state text (replaces all pill content; no dots, ellipsis, or pulsing)
+    local recordLabel = instance.create("TextLabel", {
+        Name = "RecordLabel",
+        Text = "Press a key",
+        TextColor3 = tb:get("accent"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromOffset(0, 0),
+        Visible = false,
+        Parent = pill,
+    }) :: TextLabel
+    tb:bind(recordLabel, "TextColor3", "accent")
+
+    -- Hover-revealed description beneath row
     local descClip: Frame? = nil
     local descLabel: TextLabel? = nil
     local descToken = 0
@@ -297,13 +305,16 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local capturing = false
-    local pulseToken = 0
     local toggleState = false
-    local fieldHovered = false
-    local fieldFocused = false
+    local keyHovered = false
+    local modeHovered = false
+    local pressed = false
     local captureConn: RBXScriptConnection? = nil
-    local pulseCancel: (() -> ())? = nil
+    local captureVisCleanup: (() -> ())? = nil
     local onActivated = props.OnActivated or props.onActivated
+    local lastBg: Color3? = nil
+    local lastKeyCol: Color3? = nil
+    local lastModeCol: Color3? = nil
 
     local self = setmetatable({
         _window = window,
@@ -314,9 +325,12 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         _head = headHost,
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
+        _pill = pill,
         _keyDisplay = keyDisplay,
-        _clearBtn = clearBtn,
+        _clearBtn = nil,
         _modeBtn = modeBtn,
+        _modeLabel = modeLabel,
+        _recordLabel = recordLabel,
         _style = resolved,
         _props = props,
         _callback = props.Callback or props.callback or function() end,
@@ -329,41 +343,66 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    local function paintKeyField(animated: boolean)
-        local isLight = cs.isLightTheme(tb)
-        local baseCol = cs.resolveColor(tb, resolved.keyColor, "input", 0)
-        local targetCol = baseCol
+    local function paintPill(animated: boolean)
+        local baseBg = tb:get("input")
+        local hoverBg = tb:get("hover")
+        local accentCol = tb:get("accent")
+        local textCol = tb:get("text")
+        local mutedCol = tb:get("muted")
+        local targetBg: Color3
         if capturing then
-            targetCol = cs.resolveColor(tb, resolved.recordColor, "selected", 0.08)
-        elseif fieldFocused and resolved.focus == "surface" then
-            targetCol = cs.resolveColor(tb, resolved.focusColor, "selected", 0.04)
-        elseif fieldHovered and resolved.hover == "field" then
-            targetCol = cs.shiftColor(baseCol, 0.08, isLight)
+            targetBg = baseBg:Lerp(accentCol, 0.14)
+        elseif pressed then
+            targetBg = hoverBg:Lerp(accentCol, 0.10)
+        elseif keyHovered or modeHovered then
+            targetBg = baseBg:Lerp(hoverBg, 0.72)
+        else
+            targetBg = baseBg
         end
-        runtime.tween(keyDisplay, tweenInfo, {
-            BackgroundColor3 = targetCol,
-            BackgroundTransparency = 0,
-        }, animated and window._animations)
+        local targetKeyCol = textCol
+        local targetModeCol = if modeHovered then textCol else mutedCol
+
+        local anim = animated and window._animations
+        if targetBg ~= lastBg then
+            lastBg = targetBg
+            runtime.tween(pill, STATE_TWEEN, { BackgroundColor3 = targetBg }, anim)
+        end
+        if targetKeyCol ~= lastKeyCol then
+            lastKeyCol = targetKeyCol
+            runtime.tween(keyDisplay, STATE_TWEEN, { TextColor3 = targetKeyCol }, anim)
+        end
+        if modeLabel and targetModeCol ~= lastModeCol then
+            lastModeCol = targetModeCol
+            runtime.tween(modeLabel, STATE_TWEEN, { TextColor3 = targetModeCol }, anim)
+            if modeChevron then
+                runtime.tween(modeChevron, STATE_TWEEN, { ImageColor3 = targetModeCol }, anim)
+            end
+        end
+    end
+
+    local function setRecordingVisual(active: boolean)
+        keyDisplay.Visible = not active
+        if modeBtn then modeBtn.Visible = not active end
+        recordLabel.Visible = active
+        if active then
+            recordLabel.Text = "Press a key"
+            recordLabel.TextColor3 = tb:get("accent")
+        end
     end
 
     local function syncTextFromRegistry()
         local cur = registry:get(flag) or defaultKey
-        if not capturing then
-            keyDisplay.Text = formatShortKey(cur.key, useShortNames)
-            keyDisplay.TextXAlignment = Enum.TextXAlignment.Center
-        end
-        if modeBtn then
-            modeBtn.Text = tostring(cur.mode or defaultMode)
+        keyDisplay.Text = formatShortKey(cur.key, useShortNames)
+        if modeLabel then
+            modeLabel.Text = tostring(cur.mode or defaultMode)
         end
     end
 
-    local captureVisCleanup: (() -> ())? = nil
     local function stopCapture()
         if not capturing and not captureConn then
             return
         end
         capturing = false
-        pulseToken += 1
         window._capturingKey = false
         window._cancelKeyCapture = nil
         if captureVisCleanup then
@@ -374,15 +413,9 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             captureConn:Disconnect()
             captureConn = nil
         end
-        if recordDots then
-            recordDots.stop()
-        end
-        if pulseCancel then
-            pulseCancel()
-            pulseCancel = nil
-        end
+        setRecordingVisual(false)
         syncTextFromRegistry()
-        paintKeyField(true)
+        paintPill(true)
     end
 
     local function startCapture()
@@ -398,37 +431,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         capturing = true
         window._capturingKey = true
         captureVisCleanup = instance.watchGestureVisibility(row, stopCapture)
-        keyDisplay.Text = "Press a key..."
-        if not recordDots and resolved.recordIndicator == "dots" then
-            recordDots = cs.createAnimatedDots(keyDisplay, tb, "text", 3)
-            recordDots.frame.AnchorPoint = Vector2.new(1, 0.5)
-            recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
-        end
-        keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
-        if recordDots then
-            recordDots.start()
-        end
-        paintKeyField(true)
-
-        if resolved.recordMotion == "pulse" then
-            pulseToken += 1
-            local myPulse = pulseToken
-            local high = true
-            local function tickPulse()
-                if not window._animations or not capturing or pulseToken ~= myPulse or not keyDisplay.Parent then
-                    return
-                end
-                runtime.tween(keyDisplay, runtime.makeTweenInfo(0.45, "Sine", "InOut"), {
-                    BackgroundTransparency = if high then 0.2 else 0,
-                }, window._animations)
-                high = not high
-                pulseCancel = window._scope:delay(0.48, function()
-                    pulseCancel = nil
-                    tickPulse()
-                end)
-            end
-            tickPulse()
-        end
+        setRecordingVisual(true)
+        paintPill(true)
 
         local uis = runtime.UserInputService
         if uis then
@@ -446,7 +450,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                         return
                     end
                     local rawName = inp.KeyCode.Name
-                    -- If pure modifier pressed alone, wait for another key or accept if modifiers disabled
                     local isOnlyMod = MODIFIER_KEYS[rawName] ~= nil
                     if isOnlyMod and resolved.modifiers == "enabled" then
                         return
@@ -464,17 +467,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     stopCapture()
                     registry:set(flag, { key = comboStr, mode = cur.mode or defaultMode })
                 elseif isMouse then
-                    -- Check if click is outside keyDisplay: outside MouseButton1 cancels capture
                     local pos = inp.Position
-                    local absPos = keyDisplay.AbsolutePosition
-                    local absSize = keyDisplay.AbsoluteSize
+                    local absPos = pill.AbsolutePosition
+                    local absSize = pill.AbsoluteSize
                     local inside = pos and absSize.X > 0 and pos.X >= absPos.X and pos.X <= absPos.X + absSize.X
                         and pos.Y >= absPos.Y and pos.Y <= absPos.Y + absSize.Y
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 and not inside then
                         stopCapture()
                         return
                     end
-                    -- The field click toggles capture exactly once, on release.
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or processed then return end
                     if resolved.mouse ~= "none" and resolved.mouse ~= false then
                         local cur = registry:get(flag) or defaultKey
@@ -496,48 +497,73 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     keyDisplay.MouseButton1Click:Connect(startCapture)
     keyDisplay.MouseEnter:Connect(function()
         if not instance.isInteractive(row) then return end
-        fieldHovered = true
-        paintKeyField(true)
+        keyHovered = true
+        paintPill(true)
     end)
     keyDisplay.MouseLeave:Connect(function()
-        fieldHovered = false
-        paintKeyField(true)
+        keyHovered = false
+        pressed = false
+        paintPill(true)
     end)
-
-    if resolved.press == "scale" then
-        cs.attachPressScale(keyDisplay, keyScale, function() return window._animations end, 0.96)
+    if (keyDisplay :: any).MouseButton1Down then
+        keyDisplay.MouseButton1Down:Connect(function()
+            if not instance.isInteractive(row) then return end
+            pressed = true
+            paintPill(true)
+        end)
     end
-    cs.attachFocusFeedback(keyDisplay, function(isFocused)
-        fieldFocused = isFocused
-        paintKeyField(true)
-    end)
-
-    if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            stopCapture()
-            local cur = registry:get(flag) or defaultKey
-            registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+    if (keyDisplay :: any).MouseButton1Up then
+        keyDisplay.MouseButton1Up:Connect(function()
+            pressed = false
+            paintPill(true)
         end)
     end
 
     if modeBtn then
-        modeBtn.MouseButton1Click:Connect(function()
+        local mb = modeBtn :: TextButton
+        mb.MouseEnter:Connect(function()
+            if not instance.isInteractive(row) then return end
+            modeHovered = true
+            paintPill(true)
+        end)
+        mb.MouseLeave:Connect(function()
+            modeHovered = false
+            pressed = false
+            paintPill(true)
+        end)
+        if (mb :: any).MouseButton1Down then
+            mb.MouseButton1Down:Connect(function()
+                if not instance.isInteractive(row) then return end
+                pressed = true
+                paintPill(true)
+            end)
+        end
+        if (mb :: any).MouseButton1Up then
+            mb.MouseButton1Up:Connect(function()
+                pressed = false
+                paintPill(true)
+            end)
+        end
+        mb.MouseButton1Click:Connect(function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             stopCapture()
             dropdown.openSingleMenu(
                 window,
-                modeBtn :: TextButton,
+                mb,
                 "Activation mode",
                 "key_mode_" .. flag,
-                { "Press", "Toggle", "Hold" },
+                MODE_OPTIONS,
                 function()
                     local cur = registry:get(flag) or defaultKey
                     return tostring(cur.mode or defaultMode)
                 end,
                 function(opt)
                     local cur = registry:get(flag) or defaultKey
-                    registry:set(flag, { key = cur.key or "", mode = opt })
+                    if opt == CLEAR_OPTION then
+                        registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+                    else
+                        registry:set(flag, { key = cur.key or "", mode = opt })
+                    end
                 end,
                 false
             )
@@ -558,13 +584,13 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                 local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(16, math.ceil(b.Y * 1.15) + 4)
                 clipRef.Visible = true
-                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
-                runtime.tween(lblRef, tweenInfo, { TextTransparency = 0 }, anim)
+                runtime.tween(clipRef, STATE_TWEEN, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+                runtime.tween(lblRef, STATE_TWEEN, { TextTransparency = 0 }, anim)
             else
-                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, anim)
+                runtime.tween(clipRef, STATE_TWEEN, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                runtime.tween(lblRef, STATE_TWEEN, { TextTransparency = 1 }, anim)
                 if anim then
-                    runtime._afterMotion(clipRef, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
+                    runtime._afterMotion(clipRef, STATE_TWEEN.Time, function()
                         if descToken == myTok and clipRef.Parent then
                             clipRef.Visible = false
                         end
@@ -598,7 +624,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         return true
     end
 
-    -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
     local held = false
     local function releaseHold()
         if not held then return end
@@ -654,15 +679,24 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end))
 
     instance.own(row, tb:onChange(function()
-        paintKeyField(false)
+        lastBg, lastKeyCol, lastModeCol = nil, nil, nil
+        if capturing then
+            recordLabel.TextColor3 = tb:get("accent")
+        end
+        paintPill(false)
     end))
 
     syncTextFromRegistry()
-    paintKeyField(false)
+    paintPill(false)
     return self
 end
 
-function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?) self._window:Set(self._flag, if typeof(val)=="EnumItem" then val.Name else val, silent) end
-function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
+function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?)
+    self._window:Set(self._flag, if typeof(val) == "EnumItem" then val.Name else val, silent)
+end
+
+function keybind:Get(): { key: string, mode: string }
+    return self._window._registry:get(self._flag)
+end
 
 return keybind

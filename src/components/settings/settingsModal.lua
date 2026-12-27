@@ -584,6 +584,9 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             syncAnim(animated)
             syncTouch(animated)
         end
+        instance.own(uiPage, tb:onChange(function()
+            if syncUiControls then syncUiControls(false) end
+        end))
         end
 
         -- TAB 3: CONFIGS

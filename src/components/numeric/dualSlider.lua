@@ -222,7 +222,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         rail.BackgroundColor3 = tb:get("rail")
         fill.BackgroundColor3 = cs.resolveColor(tb, nil, "muted", if isLight then -0.08 else -0.05)
         local restThumb = cs.resolveColor(tb, nil, "text", if isLight then 0.08 else -0.06)
-        local brightThumb = if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255)
+        local brightThumb = cs.shiftColor(tb:get("text"), 0.16, isLight)
         runtime.tween(handleMin, tweenInfo, { BackgroundColor3 = if activeIndex == 1 then brightThumb else restThumb }, animated and window._animations)
         runtime.tween(handleMax, tweenInfo, { BackgroundColor3 = if activeIndex == 2 then brightThumb else restThumb }, animated and window._animations)
         handleMin.ZIndex = if activeIndex == 1 then 4 else 3

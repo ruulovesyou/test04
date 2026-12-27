@@ -357,7 +357,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         local fillCol = cs.resolveColor(tb, resolved.fillColor, "muted", if isLight then -0.08 else -0.05)
         local restThumb = cs.resolveColor(tb, resolved.thumbColorOverride, "text", if isLight then 0.08 else -0.06)
         local brightThumb = if dragging and resolved.press == "bright"
-            then (if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255))
+            then cs.shiftColor(tb:get("text"), 0.16, isLight)
             else restThumb
 
         rail.BackgroundColor3 = railCol

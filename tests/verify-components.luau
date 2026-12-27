@@ -350,9 +350,10 @@ local grp = tab:CreateGroup("All Ten")
 print("[2/12] Testing Toggle component...")
 local togCount = 0
 local togPlain = grp:CreateToggle({Flag="t_plain",Title="Plain Toggle",Default=false, Callback=function() togCount += 1 end})
-assertEq(togPlain._switchTrack.Size.X.Offset, 34, "Toggle switch width = 34px")
-assertEq(togPlain._switchTrack.Size.Y.Offset, 19, "Toggle switch height = 19px")
-assertEq(togPlain._knob.Size.X.Offset, 13, "Toggle thumb diameter = 13px")
+assertEq(togPlain._switchTrack.Size.X.Offset, 42, "Toggle switch width = 42px")
+assertEq(togPlain._switchTrack.Size.Y.Offset, 24, "Toggle switch height = 24px")
+assertEq(togPlain._knob.Size.X.Offset, 18, "Toggle thumb diameter = 18px")
+assertEq(togPlain._knob.Position.X.Offset, 3, "Toggle thumb inner padding = 3px")
 assertEq(childRole(togPlain._row, "RowIcon"), nil, "No leading icon by default")
 assertEq(childRole(togPlain._row, "DescriptionClip"), nil, "No description layout space when absent")
 togPlain:Set(true)
@@ -513,14 +514,27 @@ print("[7/12] Testing Keybind component...")
 local kb = grp:CreateKeybind({Flag="kb_act",Title="Trigger"})
 assertEq(kb._keyDisplay.Text, "-", "Unbound keybind displays dash '-'")
 assertEq(kb:Get().mode, "Press", "New keybind defaults to Press mode")
-assertEq(kb._clearBtn ~= nil and kb._clearBtn.Visible == true, true, "Clear button always visible")
+assertEq(kb._pill.Size.Y.Offset, 30, "Keybind pill height = 30px")
+assertEq(kb._clearBtn, nil, "No separate clear button rendered")
 assertEq(kb._modeBtn ~= nil, true, "Activation mode dropdown button present")
 kb:Set({ key = "LeftControl + K", mode = "Press" })
 assertEq(kb._keyDisplay.Text, "Ctrl + K", "Short modifier combo formatting")
 kb:Set({ key = "MouseButton1", mode = "Press" })
 assertEq(kb._keyDisplay.Text, "M1", "Short mouse button formatting")
-kb._clearBtn.__events.MouseButton1Click:Fire()
-assertEq(kb._keyDisplay.Text, "-", "Clear button unbinds to dash")
+kb._keyDisplay.__events.MouseButton1Click:Fire()
+assertEq(kb._recordLabel.Visible and kb._recordLabel.Text == "Press a key", true, "Recording shows centered 'Press a key'")
+assertEq(kb._keyDisplay.Visible, false, "Recording hides key label")
+kb._modeBtn.__events.MouseButton1Click:Fire()
+assertEq(kb._recordLabel.Visible, false, "Opening mode menu cancels recording")
+local modeMenu = win._popover._popBody
+local clearOpt = nil
+for _, ch in ipairs(modeMenu:GetDescendants()) do
+    if ch:IsA("TextButton") and ch.Text == "Clear Binding" then clearOpt = ch; break end
+    if ch:IsA("TextLabel") and ch.Text == "Clear Binding" and ch.Parent and ch.Parent:IsA("TextButton") then clearOpt = ch.Parent; break end
+end
+assertEq(clearOpt ~= nil, true, "Clear Binding option inside mode dropdown")
+if clearOpt then clearOpt.__events.MouseButton1Click:Fire() end
+assertEq(kb._keyDisplay.Text, "-", "Clear Binding in mode dropdown unbinds to dash")
 
 -- 8. Color Picker
 print("[8/12] Testing Color Picker component...")

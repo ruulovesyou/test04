@@ -17,12 +17,12 @@ tooltip.__index = tooltip
 local function resolveLightTooltipColors(tb: any): (Color3, Color3)
     local isLight = cs.isLightTheme(tb)
     if isLight then
-        return Color3.fromRGB(28, 28, 32), Color3.fromRGB(245, 245, 247)
+        return tb:get("text"), tb:get("main")
     end
     local accent = tb:get("accent")
-    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
-    local ink = tb:get("ink")
-    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
+    local text = tb:get("text")
+    local surface = accent:Lerp(text, 0.55)
+    local darkText = tb:get("ink")
     return surface, darkText
 end
 

@@ -20,10 +20,30 @@ local themes: { [string]: any } = {
     Porcelain = porcelain,
 }
 
+local lowerLookup: { [string]: any } = {}
+for name, pal in pairs(themes) do
+    lowerLookup[string.lower(name)] = pal
+end
+
+local function computeIsLight(main: any): boolean
+    if typeof(main) ~= "Color3" then
+        return false
+    end
+    local function lin(v: number): number
+        return if v <= 0.03928 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
+    end
+    local lum = 0.2126 * lin(main.R) + 0.7152 * lin(main.G) + 0.0722 * lin(main.B)
+    return lum > 0.45
+end
+
 local themeManager = {}
 
 function themeManager.get(name: string): { [string]: any }
-    return table.clone(themes[name] or themes.Original)
+    local found = themes[name]
+    if not found and typeof(name) == "string" then
+        found = lowerLookup[string.lower(name)]
+    end
+    return table.clone(found or themes.Original)
 end
 
 function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [string]: any }
@@ -33,6 +53,9 @@ function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [st
         local base = table.clone(themes.Original)
         for k, v in pairs(themeOrName) do
             base[k] = v
+        end
+        if themeOrName.isLight == nil and typeof(themeOrName.main) == "Color3" then
+            base.isLight = computeIsLight(themeOrName.main)
         end
         return base
     end

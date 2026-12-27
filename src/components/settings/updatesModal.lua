@@ -187,10 +187,17 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(searchBox, "TextColor3", "text")
         tb:bind(searchBox, "PlaceholderColor3", "muted")
 
-        local filters = instance.create("ScrollingFrame", { Name = "CategoryFilters", Position = UDim2.fromOffset(0, 106), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 65, Parent = body })
+        local filters = instance.create("ScrollingFrame", { Name = "CategoryFilters", Position = UDim2.fromOffset(0, 106), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 65, Parent = body })
+        instance.list(filters, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 6),
+        })
         local filterButtons = {}
-        for _, category in ipairs(categories) do
-            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(50, 24), ZIndex = 66, Parent = filters })
+        for idx, category in ipairs(categories) do
+            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextYAlignment = Enum.TextYAlignment.Center, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), LayoutOrder = idx, ZIndex = 66, Parent = filters })
+            instance.padding(button, 0, 8, 0, 8)
             instance.corner(button, 4)
             tb:bind(button, "BackgroundColor3", "selected")
             filterButtons[category] = button
@@ -288,20 +295,14 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 tb:bind(empty, "TextColor3", "muted")
                 emptyLabel = empty
             end
-            local fx = 0
-            for _, cat in ipairs(categories) do
+            for idx, cat in ipairs(categories) do
                 local button = filterButtons[cat]
                 local active = cat == selectedCategory
-                local label = cat .. " (" .. tostring(counts[cat] or 0) .. ")"
-                local w = math.max(42, #label * 6 + 12)
-                button.Text = label
-                button.Position = UDim2.fromOffset(fx, 0)
-                button.Size = UDim2.fromOffset(w, 24)
+                button.Text = cat .. " (" .. tostring(counts[cat] or 0) .. ")"
+                button.LayoutOrder = idx
                 button.BackgroundTransparency = if active then 0.35 else 1
                 tb:bind(button, "TextColor3", if active then "text" else "muted")
-                fx += w + 4
             end
-            filters.CanvasSize = UDim2.fromOffset(fx, 0)
         end
 
         searchBox:GetPropertyChangedSignal("Text"):Connect(function()

@@ -185,15 +185,40 @@ function group:CreateNote(text: string)
 end
 
 function group:SetFolded(folded: boolean)
+    if self._folded == folded and self._container.Visible == (not folded) then
+        return
+    end
+    local page = self._tab and self._tab._page
+    if folded and page and page:IsA("ScrollingFrame") then
+        self._savedScrollY = page.CanvasPosition.Y
+    end
     self._folded = folded
     self._container.Visible = not folded
+    if self._panel then
+        self._panel.ClipsDescendants = folded
+    end
     if self._chevron then
+        runtime.cancelTweens(self._chevron, { Rotation = true })
         runtime.tween(
             self._chevron,
             runtime.Presets.Toggle,
             { Rotation = if folded then -90 else 0 },
             self._window._animations
         )
+    end
+    if self._tab and typeof(self._tab.Reflow) == "function" and self._tab._groups and #self._tab._groups > 0 then
+        self._tab:Reflow()
+    end
+    if not folded and page and page:IsA("ScrollingFrame") and self._savedScrollY ~= nil then
+        local targetY = self._savedScrollY
+        task.defer(function()
+            if not page.Parent or self._folded then return end
+            local scale = math.max(0.5, (self._window._uiScale and self._window._uiScale.Scale) or self._window._scale or 1)
+            local canvasH = (page.AbsoluteCanvasSize and page.AbsoluteCanvasSize.Y) or 0
+            local viewH = (page.AbsoluteSize and page.AbsoluteSize.Y) or 0
+            local maxY = math.max(0, (canvasH - viewH) / scale)
+            page.CanvasPosition = Vector2.new(page.CanvasPosition.X, math.clamp(targetY, 0, maxY))
+        end)
     end
 end
 

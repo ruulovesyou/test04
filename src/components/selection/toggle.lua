@@ -1,12 +1,11 @@
 --!strict
 -- src/components/selection/toggle.lua
--- SubUI V19 Toggle using shared componentRow (Name -> Favorite -> Settings -> 34x19 switch) & componentSettings popup
+-- SubUI Toggle: minimalist 42x24 rounded pill switch with 18px thumb (3px padding), themeBinder-adaptive contrast
 
 local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -22,6 +21,46 @@ toggle.LegacySettingsDefaults = {
     cornerRadius = 10,
     nestedPrefix = "toggle_nested_",
 }
+
+local SWITCH_W = 42
+local SWITCH_H = 24
+local THUMB_D = 18
+local THUMB_PAD = 3
+local THUMB_ON_X = SWITCH_W - THUMB_D - THUMB_PAD
+local SWITCH_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
+
+local function relativeLuminance(c: Color3): number
+    local function lin(v: number): number
+        return if v <= 0.03928 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
+    end
+    return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+end
+
+local function contrastRatio(a: Color3, b: Color3): number
+    local la = relativeLuminance(a)
+    local lb = relativeLuminance(b)
+    local hi = math.max(la, lb)
+    local lo = math.min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+end
+
+local function pickContrastingThumb(track: Color3, tb: any): Color3
+    local cInk = tb:get("ink")
+    local cText = tb:get("text")
+    local cMain = tb:get("main")
+    local best = cText
+    local bestRatio = contrastRatio(track, cText)
+    local rInk = contrastRatio(track, cInk)
+    if rInk > bestRatio then
+        best = cInk
+        bestRatio = rInk
+    end
+    local rMain = contrastRatio(track, cMain)
+    if rMain > bestRatio then
+        best = cMain
+    end
+    return best
+end
 
 function toggle.new(parentGroup: any, props: { [string]: any }?)
     props = props or {}
@@ -51,17 +90,12 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
-    local switchH = if resolved.size == "compact" then 17 elseif resolved.size == "large" then 21 else 19
-    local thumbD = if resolved.size == "compact" then 11 elseif resolved.size == "large" then 15 else 13
-    local thumbPad = math.floor((switchH - thumbD) / 2)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = SWITCH_H,
         adaptiveField = false,
     })
 
@@ -69,17 +103,15 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         rowMeta.addStatusDot()
     end
 
-    local hitW = math.max(38, switchW + 4)
-    local hitH = math.max(24, switchH + 4)
     rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
-    rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
+    rowMeta.controlSlot.Size = UDim2.fromOffset(SWITCH_W, SWITCH_H)
 
     local switchHit = instance.create("TextButton", {
         Name = "SwitchHit",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(hitW, hitH),
+        Size = UDim2.fromOffset(SWITCH_W, SWITCH_H),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Parent = rowMeta.controlSlot,
@@ -87,24 +119,24 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local switch = instance.create("Frame", {
         Name = "Switch",
-        BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(switchW, switchH),
+        BackgroundColor3 = tb:get("overlayTrack"),
+        Size = UDim2.fromOffset(SWITCH_W, SWITCH_H),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         BorderSizePixel = 0,
         Parent = switchHit,
     }) :: Frame
-    instance.corner(switch, math.ceil(switchH / 2))
+    instance.corner(switch, math.floor(SWITCH_H / 2))
 
     local knob = instance.create("Frame", {
         Name = "Knob",
-        BackgroundColor3 = tb:get("text"),
-        Size = UDim2.fromOffset(thumbD, thumbD),
-        Position = UDim2.fromOffset(thumbPad, thumbPad),
+        BackgroundColor3 = pickContrastingThumb(tb:get("overlayTrack"), tb),
+        Size = UDim2.fromOffset(THUMB_D, THUMB_D),
+        Position = UDim2.fromOffset(THUMB_PAD, THUMB_PAD),
         BorderSizePixel = 0,
         Parent = switch,
     }) :: Frame
-    instance.corner(knob, math.ceil(thumbD / 2))
+    instance.corner(knob, math.floor(THUMB_D / 2))
 
     -- Expandable description beneath topRow
     local expandBtn: TextButton? = nil
@@ -177,13 +209,13 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 runtime.cancelTweens(descLabel, { TextTransparency = true })
                 if descExpanded then
                     descClip.Visible = true
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
+                    runtime.tween(descClip, SWITCH_TWEEN, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
+                    runtime.tween(descLabel, SWITCH_TWEEN, { TextTransparency = 0 }, anim)
                 else
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
+                    runtime.tween(descClip, SWITCH_TWEEN, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                    runtime.tween(descLabel, SWITCH_TWEEN, { TextTransparency = 1 }, anim)
                     if anim then
-                        runtime._afterMotion(descClip, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
+                        runtime._afterMotion(descClip, SWITCH_TWEEN.Time, function()
                             if descToken == myToken and not descExpanded and descClip and descClip.Parent then
                                 descClip.Visible = false
                             end
@@ -224,20 +256,9 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    local function resolveSwitchPalette(val: boolean): (Color3, Color3)
-        local isLight = cs.isLightTheme(tb)
-        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "hover", 0.06)
-        local onTrack = if resolved.contrast == "high"
-            then tb:get("accent")
-            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.14 else 0.18)
-        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if isLight then "main" else "text", 0)
-        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, if isLight then "main" else "text", if isLight then 0 else -0.22)
-        return if val then onTrack else offTrack, if val then thumbOn else thumbOff
-    end
-
     local category = if hasStatusDot and not props._mirror then parentGroup._tab._category else nil
     local counted = false
-    local function syncCategory(active)
+    local function syncCategory(active: boolean)
         if category and category._syncActiveDot and active ~= counted then
             counted = active
             category._syncActiveDot(if active then 1 else -1)
@@ -245,22 +266,72 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     end
     if category then instance.own(rowMeta.row, function() syncCategory(false) end) end
 
-    local function updateVisual(val: boolean, animate: boolean?)
-        local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
-        local targetBg, targetKnob = resolveSwitchPalette(val)
+    local hovered = false
+    local pressed = false
+    local lastTrack: Color3? = nil
+    local lastKnob: Color3? = nil
+    local lastX: number? = nil
 
-        runtime.tween(knob, runtime.Presets.Toggle, {
-            Position = UDim2.fromOffset(targetX, thumbPad),
-            BackgroundColor3 = targetKnob,
-        }, anim)
-        runtime.tween(switch, tweenInfo, {
-            BackgroundColor3 = targetBg,
-        }, anim)
-        if hasStatusDot and rowMeta.setStatusActive then
-            rowMeta.setStatusActive(val)
-            syncCategory(val == true)
+    local function resolveSwitchColors(val: boolean): (Color3, Color3)
+        local baseTrack = if val then tb:get("accent") else tb:get("overlayTrack")
+        local track = baseTrack
+        if pressed then
+            track = baseTrack:Lerp(tb:get("ink"), 0.14)
+        elseif hovered then
+            track = baseTrack:Lerp(tb:get("text"), 0.08)
         end
+        local thumb = pickContrastingThumb(track, tb)
+        return track, thumb
+    end
+
+    local function updateVisual(val: boolean, animate: boolean?)
+        local on = (val == true)
+        local anim = if animate ~= nil then (animate and window._animations) else false
+        local targetX = if on then THUMB_ON_X else THUMB_PAD
+        local targetBg, targetKnob = resolveSwitchColors(on)
+
+        if targetX ~= lastX or targetKnob ~= lastKnob then
+            lastX = targetX
+            lastKnob = targetKnob
+            runtime.tween(knob, SWITCH_TWEEN, {
+                Position = UDim2.fromOffset(targetX, THUMB_PAD),
+                BackgroundColor3 = targetKnob,
+            }, anim)
+        end
+        if targetBg ~= lastTrack then
+            lastTrack = targetBg
+            runtime.tween(switch, SWITCH_TWEEN, {
+                BackgroundColor3 = targetBg,
+            }, anim)
+        end
+        if hasStatusDot and rowMeta.setStatusActive then
+            rowMeta.setStatusActive(on)
+            syncCategory(on)
+        end
+    end
+
+    switchHit.MouseEnter:Connect(function()
+        if not instance.isInteractive(rowMeta.row) then return end
+        hovered = true
+        updateVisual(registry:get(flag), true)
+    end)
+    switchHit.MouseLeave:Connect(function()
+        hovered = false
+        pressed = false
+        updateVisual(registry:get(flag), true)
+    end)
+    if typeof((switchHit :: any).MouseButton1Down) == "RBXScriptSignal" or (switchHit :: any).MouseButton1Down then
+        switchHit.MouseButton1Down:Connect(function()
+            if not instance.isInteractive(rowMeta.row) then return end
+            pressed = true
+            updateVisual(registry:get(flag), true)
+        end)
+    end
+    if typeof((switchHit :: any).MouseButton1Up) == "RBXScriptSignal" or (switchHit :: any).MouseButton1Up then
+        switchHit.MouseButton1Up:Connect(function()
+            pressed = false
+            updateVisual(registry:get(flag), true)
+        end)
     end
 
     instance.connectClick(switchHit, function()
@@ -278,6 +349,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     end))
 
     instance.own(rowMeta.row, tb:onChange(function()
+        lastTrack, lastKnob = nil, nil
         updateVisual(registry:get(flag), false)
     end))
 

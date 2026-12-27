@@ -5463,12 +5463,12 @@ tooltip.__index = tooltip
 local function resolveLightTooltipColors(tb: any): (Color3, Color3)
     local isLight = cs.isLightTheme(tb)
     if isLight then
-        return Color3.fromRGB(28, 28, 32), Color3.fromRGB(245, 245, 247)
+        return tb:get("text"), tb:get("main")
     end
     local accent = tb:get("accent")
-    local surface = accent:Lerp(Color3.fromRGB(232, 232, 232), 0.55)
-    local ink = tb:get("ink")
-    local darkText = if ink then ink:Lerp(Color3.fromRGB(20, 20, 20), 0.5) else Color3.fromRGB(24, 24, 24)
+    local text = tb:get("text")
+    local surface = accent:Lerp(text, 0.55)
+    local darkText = tb:get("ink")
     return surface, darkText
 end
 
@@ -7901,13 +7901,12 @@ end
 __getNode("src/components/inputs/keybind")
 __modules["src/components/inputs/keybind"] = function(script, require)
 -- src/components/inputs/keybind.lua
--- SubUI V19 upgraded Keybind (inline 35% control, short key names, inline recording with dots+pulse, clear button, mode dropdown)
+-- SubUI Keybind: single seamless 30px rounded pill (8px radius), centered key + right mode dropdown with Clear Binding
 
 local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -7915,6 +7914,13 @@ local dropdown = require(script.Parent.Parent.selection.dropdown)
 
 local keybind = {}
 keybind.__index = keybind
+
+local PILL_HEIGHT = 30
+local PILL_RADIUS = 8
+local MODE_WIDTH = 66
+local CLEAR_OPTION = "Clear Binding"
+local MODE_OPTIONS = { "Press", "Toggle", "Hold", CLEAR_OPTION }
+local STATE_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
 
 local SHORT_NAMES: { [string]: string } = {
     LeftControl = "Ctrl",
@@ -7959,7 +7965,6 @@ local function formatShortKey(rawKey: string?, useShort: boolean): string
     if not useShort then
         return rawKey
     end
-    -- Preserve already formatted combos like "Ctrl + K"
     if rawKey:find("+", 1, true) then
         local parts = {}
         for part in rawKey:gmatch("[^+]+") do
@@ -7973,7 +7978,6 @@ end
 
 local function splitCombo(comboStr: string): ({ string }, string)
     local mods: { string } = {}
-    local primary = ""
     if comboStr == "" then
         return mods, ""
     end
@@ -7984,6 +7988,7 @@ local function splitCombo(comboStr: string): ({ string }, string)
             table.insert(parts, trimmed)
         end
     end
+    local primary = ""
     for i = 1, #parts do
         if i < #parts then
             table.insert(mods, parts[i])
@@ -8037,7 +8042,7 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     local useShortNames = (resolved.keyNames ~= "full")
     local settingsSpec = props.Settings or props.settings or props.SubSettings or props.subSettings
     local hasSettings = (settingsSpec ~= nil and settingsSpec ~= false) and not (parentGroup._isSettingsPopup == true or props.HideAccessories == true)
-    local tweenInfo = cs.makeTweenInfo(resolved)
+    local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
 
     registry:register({
         persist = props.Persist ~= false and props.persist ~= false,
@@ -8050,117 +8055,120 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    local ctrlH = if resolved.height == "compact" then 26 else 28
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
-        controlHeight = ctrlH,
+        controlHeight = PILL_HEIGHT,
         controlWidthScale = if typeof(resolved.width) == "number" then resolved.width else nil,
-        controlMinWidth = 104,
-        controlMaxWidth = 148,
+        controlMinWidth = if showModeMenu then 116 else 68,
+        controlMaxWidth = 160,
     })
     local row = rowMeta.row
     local headHost = rowMeta.topRow
 
-    -- Right compact cluster: [KeyDisplay | Clear (always) | Mode dropdown]
-    local cluster = instance.create("Frame", {
+    -- Single seamless rounded pill housing both independent click zones
+    local pill = instance.create("Frame", {
         Name = "KeybindCluster",
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, ctrlH),
+        BackgroundColor3 = tb:get("input"),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Size = UDim2.new(1, 0, 0, PILL_HEIGHT),
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.fromScale(0, 0.5),
         Parent = rowMeta.controlSlot,
     }) :: Frame
-
-    local showClear = not cs.isNone(resolved.clear)
-    local showModeMenu = (resolved.modeDisplay ~= "none" and resolved.modeDisplay ~= false)
-    local modeW = if showModeMenu then 52 else 0
-    local clearW = if showClear then 22 else 0
-    local gap = 3
-    local rightAccessoriesW = (if showClear then (clearW + gap) else 0) + (if showModeMenu then (modeW + gap) else 0)
+    instance.corner(pill, PILL_RADIUS)
+    tb:bind(pill, "BackgroundColor3", "input")
 
     local initKey = registry:get(flag) or defaultKey
+    local modeZoneW = if showModeMenu then MODE_WIDTH else 0
+
     local keyDisplay = instance.create("TextButton", {
         Name = "KeyButton",
         Text = formatShortKey(initKey.key, useShortNames),
         TextColor3 = tb:get("text"),
         Font = cs.resolveFont(resolved.keyWeight),
-        TextSize = cs.resolveTextSize(resolved.keySize, 11),
+        TextSize = cs.resolveTextSize(resolved.keySize, 12),
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         AutoButtonColor = false,
-        BackgroundColor3 = tb:get("input"),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Size = UDim2.new(1, -rightAccessoriesW, 1, 0),
+        Size = UDim2.new(1, -modeZoneW, 1, 0),
         Position = UDim2.fromOffset(0, 0),
-        Parent = cluster,
+        Parent = pill,
     }) :: TextButton
-    instance.corner(keyDisplay, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-    instance.padding(keyDisplay, 0, 6, 0, 6)
+    instance.padding(keyDisplay, 0, 6, 0, 10)
     tb:bind(keyDisplay, "TextColor3", "text")
 
-    local keyScale = instance.create("UIScale", {
-        Name = "KeyScale",
-        Scale = 1,
-        Parent = keyDisplay,
-    }) :: UIScale
-
-    local recordDots
-
-    local clearBtn: TextButton? = nil
-    if showClear then
-        clearBtn = instance.create("TextButton", {
-            Name = "ClearBtn",
-            Text = "",
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(clearW, ctrlH),
-            Position = UDim2.new(1, -(clearW + (if showModeMenu then (modeW + gap) else 0)), 0, 0),
-            Parent = cluster,
-        }) :: TextButton
-        instance.corner(clearBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        local xIc = icons._render("Accessory", "x", {
-            Name = "Icon",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(10, 10),
-            Parent = clearBtn,
-        })
-        if xIc then
-            tb:bind(xIc, "ImageColor3", "muted")
-        end
-        instance.attachHover(clearBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
-            return window._animations
-        end)
-    end
-
     local modeBtn: TextButton? = nil
+    local modeLabel: TextLabel? = nil
+    local modeChevron: GuiObject? = nil
     if showModeMenu then
         modeBtn = instance.create("TextButton", {
             Name = "ModeBtn",
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(modeZoneW, PILL_HEIGHT),
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            Parent = pill,
+        }) :: TextButton
+        instance.padding(modeBtn :: TextButton, 0, 10, 0, 4)
+
+        modeLabel = instance.create("TextLabel", {
+            Name = "ModeLabel",
             Text = tostring(initKey.mode or defaultMode),
             TextColor3 = tb:get("muted"),
-            Font = Enum.Font.Gotham,
-            TextSize = 10,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            TextYAlignment = Enum.TextYAlignment.Center,
             TextTruncate = Enum.TextTruncate.AtEnd,
-            AutoButtonColor = false,
-            BackgroundColor3 = tb:get("input"),
-            BorderSizePixel = 0,
-            Size = UDim2.fromOffset(modeW, ctrlH),
-            Position = UDim2.new(1, -modeW, 0, 0),
-            Parent = cluster,
-        }) :: TextButton
-        instance.corner(modeBtn :: TextButton, cs.resolveRadius(resolved.keyRadius, style.Radii.Input))
-        instance.padding(modeBtn :: TextButton, 0, 4, 0, 4)
-        tb:bind(modeBtn :: TextButton, "TextColor3", "muted")
-        instance.attachHover(modeBtn :: TextButton, tb, "input", "hover", nil, runtime, function()
-            return window._animations
-        end)
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -15, 1, 0),
+            Position = UDim2.fromOffset(0, 0),
+            Parent = modeBtn,
+        }) :: TextLabel
+        tb:bind(modeLabel :: TextLabel, "TextColor3", "muted")
+
+        modeChevron = icons._render("Accessory", "chevron-down", {
+            Name = "Chevron",
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            Size = UDim2.fromOffset(11, 11),
+            ImageColor3 = tb:get("muted"),
+            Parent = modeBtn,
+        })
+        if modeChevron then
+            tb:bind(modeChevron, "ImageColor3", "muted")
+        end
     end
 
-    -- Hover-revealed description (11px dim text)
+    -- Centered recording state text (replaces all pill content; no dots, ellipsis, or pulsing)
+    local recordLabel = instance.create("TextLabel", {
+        Name = "RecordLabel",
+        Text = "Press a key",
+        TextColor3 = tb:get("accent"),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromOffset(0, 0),
+        Visible = false,
+        Parent = pill,
+    }) :: TextLabel
+    tb:bind(recordLabel, "TextColor3", "accent")
+
+    -- Hover-revealed description beneath row
     local descClip: Frame? = nil
     local descLabel: TextLabel? = nil
     local descToken = 0
@@ -8198,13 +8206,16 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local capturing = false
-    local pulseToken = 0
     local toggleState = false
-    local fieldHovered = false
-    local fieldFocused = false
+    local keyHovered = false
+    local modeHovered = false
+    local pressed = false
     local captureConn: RBXScriptConnection? = nil
-    local pulseCancel: (() -> ())? = nil
+    local captureVisCleanup: (() -> ())? = nil
     local onActivated = props.OnActivated or props.onActivated
+    local lastBg: Color3? = nil
+    local lastKeyCol: Color3? = nil
+    local lastModeCol: Color3? = nil
 
     local self = setmetatable({
         _window = window,
@@ -8215,9 +8226,12 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         _head = headHost,
         _gearBtn = rowMeta.gearBtn,
         _settingsSpec = settingsSpec,
+        _pill = pill,
         _keyDisplay = keyDisplay,
-        _clearBtn = clearBtn,
+        _clearBtn = nil,
         _modeBtn = modeBtn,
+        _modeLabel = modeLabel,
+        _recordLabel = recordLabel,
         _style = resolved,
         _props = props,
         _callback = props.Callback or props.callback or function() end,
@@ -8230,41 +8244,66 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    local function paintKeyField(animated: boolean)
-        local isLight = cs.isLightTheme(tb)
-        local baseCol = cs.resolveColor(tb, resolved.keyColor, "input", 0)
-        local targetCol = baseCol
+    local function paintPill(animated: boolean)
+        local baseBg = tb:get("input")
+        local hoverBg = tb:get("hover")
+        local accentCol = tb:get("accent")
+        local textCol = tb:get("text")
+        local mutedCol = tb:get("muted")
+        local targetBg: Color3
         if capturing then
-            targetCol = cs.resolveColor(tb, resolved.recordColor, "selected", 0.08)
-        elseif fieldFocused and resolved.focus == "surface" then
-            targetCol = cs.resolveColor(tb, resolved.focusColor, "selected", 0.04)
-        elseif fieldHovered and resolved.hover == "field" then
-            targetCol = cs.shiftColor(baseCol, 0.08, isLight)
+            targetBg = baseBg:Lerp(accentCol, 0.14)
+        elseif pressed then
+            targetBg = hoverBg:Lerp(accentCol, 0.10)
+        elseif keyHovered or modeHovered then
+            targetBg = baseBg:Lerp(hoverBg, 0.72)
+        else
+            targetBg = baseBg
         end
-        runtime.tween(keyDisplay, tweenInfo, {
-            BackgroundColor3 = targetCol,
-            BackgroundTransparency = 0,
-        }, animated and window._animations)
+        local targetKeyCol = textCol
+        local targetModeCol = if modeHovered then textCol else mutedCol
+
+        local anim = animated and window._animations
+        if targetBg ~= lastBg then
+            lastBg = targetBg
+            runtime.tween(pill, STATE_TWEEN, { BackgroundColor3 = targetBg }, anim)
+        end
+        if targetKeyCol ~= lastKeyCol then
+            lastKeyCol = targetKeyCol
+            runtime.tween(keyDisplay, STATE_TWEEN, { TextColor3 = targetKeyCol }, anim)
+        end
+        if modeLabel and targetModeCol ~= lastModeCol then
+            lastModeCol = targetModeCol
+            runtime.tween(modeLabel, STATE_TWEEN, { TextColor3 = targetModeCol }, anim)
+            if modeChevron then
+                runtime.tween(modeChevron, STATE_TWEEN, { ImageColor3 = targetModeCol }, anim)
+            end
+        end
+    end
+
+    local function setRecordingVisual(active: boolean)
+        keyDisplay.Visible = not active
+        if modeBtn then modeBtn.Visible = not active end
+        recordLabel.Visible = active
+        if active then
+            recordLabel.Text = "Press a key"
+            recordLabel.TextColor3 = tb:get("accent")
+        end
     end
 
     local function syncTextFromRegistry()
         local cur = registry:get(flag) or defaultKey
-        if not capturing then
-            keyDisplay.Text = formatShortKey(cur.key, useShortNames)
-            keyDisplay.TextXAlignment = Enum.TextXAlignment.Center
-        end
-        if modeBtn then
-            modeBtn.Text = tostring(cur.mode or defaultMode)
+        keyDisplay.Text = formatShortKey(cur.key, useShortNames)
+        if modeLabel then
+            modeLabel.Text = tostring(cur.mode or defaultMode)
         end
     end
 
-    local captureVisCleanup: (() -> ())? = nil
     local function stopCapture()
         if not capturing and not captureConn then
             return
         end
         capturing = false
-        pulseToken += 1
         window._capturingKey = false
         window._cancelKeyCapture = nil
         if captureVisCleanup then
@@ -8275,15 +8314,9 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
             captureConn:Disconnect()
             captureConn = nil
         end
-        if recordDots then
-            recordDots.stop()
-        end
-        if pulseCancel then
-            pulseCancel()
-            pulseCancel = nil
-        end
+        setRecordingVisual(false)
         syncTextFromRegistry()
-        paintKeyField(true)
+        paintPill(true)
     end
 
     local function startCapture()
@@ -8299,37 +8332,8 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         capturing = true
         window._capturingKey = true
         captureVisCleanup = instance.watchGestureVisibility(row, stopCapture)
-        keyDisplay.Text = "Press a key..."
-        if not recordDots and resolved.recordIndicator == "dots" then
-            recordDots = cs.createAnimatedDots(keyDisplay, tb, "text", 3)
-            recordDots.frame.AnchorPoint = Vector2.new(1, 0.5)
-            recordDots.frame.Position = UDim2.new(1, -2, 0.5, 0)
-        end
-        keyDisplay.TextXAlignment = if recordDots then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
-        if recordDots then
-            recordDots.start()
-        end
-        paintKeyField(true)
-
-        if resolved.recordMotion == "pulse" then
-            pulseToken += 1
-            local myPulse = pulseToken
-            local high = true
-            local function tickPulse()
-                if not window._animations or not capturing or pulseToken ~= myPulse or not keyDisplay.Parent then
-                    return
-                end
-                runtime.tween(keyDisplay, runtime.makeTweenInfo(0.45, "Sine", "InOut"), {
-                    BackgroundTransparency = if high then 0.2 else 0,
-                }, window._animations)
-                high = not high
-                pulseCancel = window._scope:delay(0.48, function()
-                    pulseCancel = nil
-                    tickPulse()
-                end)
-            end
-            tickPulse()
-        end
+        setRecordingVisual(true)
+        paintPill(true)
 
         local uis = runtime.UserInputService
         if uis then
@@ -8347,7 +8351,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                         return
                     end
                     local rawName = inp.KeyCode.Name
-                    -- If pure modifier pressed alone, wait for another key or accept if modifiers disabled
                     local isOnlyMod = MODIFIER_KEYS[rawName] ~= nil
                     if isOnlyMod and resolved.modifiers == "enabled" then
                         return
@@ -8365,17 +8368,15 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                     stopCapture()
                     registry:set(flag, { key = comboStr, mode = cur.mode or defaultMode })
                 elseif isMouse then
-                    -- Check if click is outside keyDisplay: outside MouseButton1 cancels capture
                     local pos = inp.Position
-                    local absPos = keyDisplay.AbsolutePosition
-                    local absSize = keyDisplay.AbsoluteSize
+                    local absPos = pill.AbsolutePosition
+                    local absSize = pill.AbsoluteSize
                     local inside = pos and absSize.X > 0 and pos.X >= absPos.X and pos.X <= absPos.X + absSize.X
                         and pos.Y >= absPos.Y and pos.Y <= absPos.Y + absSize.Y
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 and not inside then
                         stopCapture()
                         return
                     end
-                    -- The field click toggles capture exactly once, on release.
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or processed then return end
                     if resolved.mouse ~= "none" and resolved.mouse ~= false then
                         local cur = registry:get(flag) or defaultKey
@@ -8397,48 +8398,73 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     keyDisplay.MouseButton1Click:Connect(startCapture)
     keyDisplay.MouseEnter:Connect(function()
         if not instance.isInteractive(row) then return end
-        fieldHovered = true
-        paintKeyField(true)
+        keyHovered = true
+        paintPill(true)
     end)
     keyDisplay.MouseLeave:Connect(function()
-        fieldHovered = false
-        paintKeyField(true)
+        keyHovered = false
+        pressed = false
+        paintPill(true)
     end)
-
-    if resolved.press == "scale" then
-        cs.attachPressScale(keyDisplay, keyScale, function() return window._animations end, 0.96)
+    if (keyDisplay :: any).MouseButton1Down then
+        keyDisplay.MouseButton1Down:Connect(function()
+            if not instance.isInteractive(row) then return end
+            pressed = true
+            paintPill(true)
+        end)
     end
-    cs.attachFocusFeedback(keyDisplay, function(isFocused)
-        fieldFocused = isFocused
-        paintKeyField(true)
-    end)
-
-    if clearBtn then
-        clearBtn.MouseButton1Click:Connect(function()
-            if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
-            stopCapture()
-            local cur = registry:get(flag) or defaultKey
-            registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+    if (keyDisplay :: any).MouseButton1Up then
+        keyDisplay.MouseButton1Up:Connect(function()
+            pressed = false
+            paintPill(true)
         end)
     end
 
     if modeBtn then
-        modeBtn.MouseButton1Click:Connect(function()
+        local mb = modeBtn :: TextButton
+        mb.MouseEnter:Connect(function()
+            if not instance.isInteractive(row) then return end
+            modeHovered = true
+            paintPill(true)
+        end)
+        mb.MouseLeave:Connect(function()
+            modeHovered = false
+            pressed = false
+            paintPill(true)
+        end)
+        if (mb :: any).MouseButton1Down then
+            mb.MouseButton1Down:Connect(function()
+                if not instance.isInteractive(row) then return end
+                pressed = true
+                paintPill(true)
+            end)
+        end
+        if (mb :: any).MouseButton1Up then
+            mb.MouseButton1Up:Connect(function()
+                pressed = false
+                paintPill(true)
+            end)
+        end
+        mb.MouseButton1Click:Connect(function()
             if not instance.isInteractive(row) or not window._popover:CanInteract(row) then return end
             stopCapture()
             dropdown.openSingleMenu(
                 window,
-                modeBtn :: TextButton,
+                mb,
                 "Activation mode",
                 "key_mode_" .. flag,
-                { "Press", "Toggle", "Hold" },
+                MODE_OPTIONS,
                 function()
                     local cur = registry:get(flag) or defaultKey
                     return tostring(cur.mode or defaultMode)
                 end,
                 function(opt)
                     local cur = registry:get(flag) or defaultKey
-                    registry:set(flag, { key = cur.key or "", mode = opt })
+                    if opt == CLEAR_OPTION then
+                        registry:set(flag, { key = "", mode = cur.mode or defaultMode })
+                    else
+                        registry:set(flag, { key = cur.key or "", mode = opt })
+                    end
                 end,
                 false
             )
@@ -8459,13 +8485,13 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
                 local b = runtime.getTextSize(tostring(props.Description or props.description or ""), lblRef.TextSize, Enum.Font.Gotham, Vector2.new(availW, 1000))
                 local targetH = math.max(16, math.ceil(b.Y * 1.15) + 4)
                 clipRef.Visible = true
-                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
-                runtime.tween(lblRef, tweenInfo, { TextTransparency = 0 }, anim)
+                runtime.tween(clipRef, STATE_TWEEN, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
+                runtime.tween(lblRef, STATE_TWEEN, { TextTransparency = 0 }, anim)
             else
-                runtime.tween(clipRef, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                runtime.tween(lblRef, tweenInfo, { TextTransparency = 1 }, anim)
+                runtime.tween(clipRef, STATE_TWEEN, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                runtime.tween(lblRef, STATE_TWEEN, { TextTransparency = 1 }, anim)
                 if anim then
-                    runtime._afterMotion(clipRef, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
+                    runtime._afterMotion(clipRef, STATE_TWEEN.Time, function()
                         if descToken == myTok and clipRef.Parent then
                             clipRef.Visible = false
                         end
@@ -8499,7 +8525,6 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
         return true
     end
 
-    -- Route keybind triggers through the single window-level InputBegan/InputEnded dispatcher
     local held = false
     local function releaseHold()
         if not held then return end
@@ -8555,16 +8580,25 @@ function keybind.new(parentGroup: any, props: { [string]: any }?)
     end))
 
     instance.own(row, tb:onChange(function()
-        paintKeyField(false)
+        lastBg, lastKeyCol, lastModeCol = nil, nil, nil
+        if capturing then
+            recordLabel.TextColor3 = tb:get("accent")
+        end
+        paintPill(false)
     end))
 
     syncTextFromRegistry()
-    paintKeyField(false)
+    paintPill(false)
     return self
 end
 
-function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?) self._window:Set(self._flag, if typeof(val)=="EnumItem" then val.Name else val, silent) end
-function keybind:Get(): { key: string, mode: string } return self._window._registry:get(self._flag) end
+function keybind:Set(val: { key: string, mode: string } | string, silent: boolean?)
+    self._window:Set(self._flag, if typeof(val) == "EnumItem" then val.Name else val, silent)
+end
+
+function keybind:Get(): { key: string, mode: string }
+    return self._window._registry:get(self._flag)
+end
 
 return keybind
 end
@@ -9084,15 +9118,40 @@ function group:CreateNote(text: string)
 end
 
 function group:SetFolded(folded: boolean)
+    if self._folded == folded and self._container.Visible == (not folded) then
+        return
+    end
+    local page = self._tab and self._tab._page
+    if folded and page and page:IsA("ScrollingFrame") then
+        self._savedScrollY = page.CanvasPosition.Y
+    end
     self._folded = folded
     self._container.Visible = not folded
+    if self._panel then
+        self._panel.ClipsDescendants = folded
+    end
     if self._chevron then
+        runtime.cancelTweens(self._chevron, { Rotation = true })
         runtime.tween(
             self._chevron,
             runtime.Presets.Toggle,
             { Rotation = if folded then -90 else 0 },
             self._window._animations
         )
+    end
+    if self._tab and typeof(self._tab.Reflow) == "function" and self._tab._groups and #self._tab._groups > 0 then
+        self._tab:Reflow()
+    end
+    if not folded and page and page:IsA("ScrollingFrame") and self._savedScrollY ~= nil then
+        local targetY = self._savedScrollY
+        task.defer(function()
+            if not page.Parent or self._folded then return end
+            local scale = math.max(0.5, (self._window._uiScale and self._window._uiScale.Scale) or self._window._scale or 1)
+            local canvasH = (page.AbsoluteCanvasSize and page.AbsoluteCanvasSize.Y) or 0
+            local viewH = (page.AbsoluteSize and page.AbsoluteSize.Y) or 0
+            local maxY = math.max(0, (canvasH - viewH) / scale)
+            page.CanvasPosition = Vector2.new(page.CanvasPosition.X, math.clamp(targetY, 0, maxY))
+        end)
     end
 end
 
@@ -11291,7 +11350,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "Favorites_NavButton",
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = Color3.fromRGB(48, 48, 48),
+        BackgroundColor3 = tb:get("hover"),
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 36),
         LayoutOrder = 0,
@@ -11317,7 +11376,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "FavIcon",
         Size = UDim2.fromOffset(16, 16),
         Position = UDim2.new(0, 2, 0.5, -8),
-        ImageColor3 = Color3.fromRGB(160, 160, 160),
+        ImageColor3 = tb:get("muted"),
         Parent = favBtn,
     })
 
@@ -11326,7 +11385,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = "Favorites",
         Font = Enum.Font.GothamMedium,
         TextSize = textSize,
-        TextColor3 = Color3.fromRGB(160, 160, 160),
+        TextColor3 = tb:get("muted"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(29, 0),
@@ -11384,7 +11443,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Name = "Avatar",
         Size = UDim2.fromOffset(36, 36),
         Position = UDim2.new(0, 0, 0.5, -18),
-        BackgroundColor3 = Color3.fromRGB(38, 38, 38),
+        BackgroundColor3 = tb:get("input"),
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = profile,
@@ -11758,7 +11817,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Text = "",
         AutoButtonColor = false,
         AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+        BackgroundColor3 = tb:get("pop"),
         BackgroundTransparency = style.Alpha.Overlay,
         Size = UDim2.fromOffset(124, 34),
         Position = UDim2.new(0.5, 0, 0, 18),
@@ -11933,7 +11992,7 @@ function window.new(framework: any, props: { [string]: any }?)
         _keybinds = {} :: { any },
         _pendingSelectedTab = nil :: string?,
         _pendingCategories = {} :: { [string]: boolean },
-        _themeName = initialTheme,
+        _themeName = if typeof(initialTheme) == "table" then "Custom" else initialPalette.name,
         _density = "Standard",
         _collapsed = false,
         _touch = false,
@@ -12900,7 +12959,12 @@ function window:_applyProfileValues(profileData, opts)
     if ws.customTheme then
         local palette = table.clone(themes.get(ws.customTheme.base))
         for key, hex in pairs(ws.customTheme.tokens) do palette[key] = color.fromHex(hex) end
+        if typeof(palette.main) == "Color3" and (not ws.customTheme.tokens or ws.customTheme.tokens.isLight == nil) then
+            local lum = 0.299 * palette.main.R + 0.587 * palette.main.G + 0.114 * palette.main.B
+            palette.isLight = lum > 0.55
+        end
         self._themeRevision = (self._themeRevision or 0) + 1
+        self._themeName = "Custom"
         self._savedTheme, self._customTheme = ws.customTheme, palette
         self._themeBinder:apply(palette, false)
     end
@@ -13135,10 +13199,11 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
+        Visible = false,
         Parent = catFrame,
     })
     instance.padding(subList, 4, 2, 4, 16)
-    instance.list(subList, { Padding = UDim.new(0, 2) })
+    local subListLayout = instance.list(subList, { Padding = UDim.new(0, 2) })
 
 
     local catObj: any = {
@@ -13169,15 +13234,60 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         }, self._animations)
     end
 
-    local function updateCatVisual(animated: boolean)
-        local open = catObj._open and not self._collapsed
+    local animToken = 0
+    local savedScrollY: number? = nil
+    local lastOpen = false
+
+    local function measureSubListHeight(): number
         local visibleCount = 0
-        for _, sub in ipairs(catObj._tabs) do
-            if not sub._btn or sub._btn.Visible then
+        local totalChildH = 0
+        for _, child in ipairs(subList:GetChildren()) do
+            if child:IsA("GuiObject") and child.Visible then
                 visibleCount += 1
+                local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
+                local h = if child.AbsoluteSize.Y > 0 then (child.AbsoluteSize.Y / scale) else child.Size.Y.Offset
+                totalChildH += math.max(0, h)
             end
         end
-        local targetH = if open then (34 + (if visibleCount > 0 then 6 + (visibleCount * 34) else 0)) else 34
+        if visibleCount == 0 then
+            return 0
+        end
+        local pad = 8
+        local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
+        local layoutY = if subListLayout and subListLayout.AbsoluteContentSize and subListLayout.AbsoluteContentSize.Y > 0
+            then (subListLayout.AbsoluteContentSize.Y / scale)
+            else 0
+        local measured = if layoutY > 0 then layoutY else (totalChildH + math.max(0, visibleCount - 1) * 2)
+        return math.ceil(measured + pad)
+    end
+
+    local function clampRestoreScroll(targetY: number)
+        local nav = self._sidebarNav
+        if not nav then return end
+        local scale = math.max(0.5, (self._uiScale and self._uiScale.Scale) or self._scale or 1)
+        local canvasH = (nav.AbsoluteCanvasSize and nav.AbsoluteCanvasSize.Y) or 0
+        local viewH = (nav.AbsoluteSize and nav.AbsoluteSize.Y) or 0
+        local maxY = math.max(0, (canvasH - viewH) / scale)
+        nav.CanvasPosition = Vector2.new(nav.CanvasPosition.X, math.clamp(targetY, 0, maxY))
+    end
+
+    local function updateCatVisual(animated: boolean)
+        local open = catObj._open and not self._collapsed
+        local openChanged = (open ~= lastOpen)
+        lastOpen = open
+        animToken += 1
+        local myToken = animToken
+
+        local nav = self._sidebarNav
+        if openChanged and not open and nav then
+            savedScrollY = nav.CanvasPosition.Y
+        end
+
+        if open then
+            subList.Visible = not self._collapsed
+        end
+
+        local targetH = if open then (34 + measureSubListHeight()) else 34
         local info = runtime.Presets.Spring
 
         catLabel.Font = if open then Enum.Font.GothamBold else Enum.Font.GothamMedium
@@ -13186,6 +13296,7 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         local fg = if open then tb:get("text") else tb:get("muted")
 
         local anim = animated and self._animations
+        runtime.cancelTweens(catFrame, { Size = true })
         runtime.tween(catFrame, info, { Size = UDim2.new(1, 0, 0, targetH) }, anim)
         runtime.tween(catBtn, TweenInfo.new(style.Timing.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             BackgroundColor3 = headerBg,
@@ -13194,6 +13305,51 @@ function window:CreateCategory(name: any, iconInput: (string | number)?)
         runtime.tween(catLabel, info, { TextColor3 = fg }, anim)
         if catIcon and not isCustomIcon then runtime.tween(catIcon, info, { ImageColor3 = fg }, anim) end
         if catChev then runtime.tween(catChev, info, { Rotation = if open then 90 else 0, ImageColor3 = fg }, anim) end
+
+        if not open then
+            if anim then
+                runtime._afterMotion(catFrame, info.Time, function()
+                    if animToken == myToken and not (catObj._open and not self._collapsed) and subList.Parent then
+                        subList.Visible = false
+                    end
+                end)
+            else
+                subList.Visible = false
+            end
+        elseif openChanged and savedScrollY ~= nil then
+            local restoreY = savedScrollY
+            if anim then
+                runtime._afterMotion(catFrame, info.Time, function()
+                    if animToken == myToken and catObj._open and not self._collapsed then
+                        clampRestoreScroll(restoreY)
+                    end
+                end)
+            else
+                clampRestoreScroll(restoreY)
+            end
+        end
+    end
+
+    if subListLayout and typeof(subListLayout.GetPropertyChangedSignal) == "function" then
+        self._scope:add(subListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            if catObj._open and not self._collapsed then
+                updateCatVisual(false)
+            end
+        end))
+    end
+    if (subList :: any).ChildAdded then
+        self._scope:add(subList.ChildAdded:Connect(function()
+            if catObj._open and not self._collapsed then
+                updateCatVisual(false)
+            end
+        end))
+    end
+    if (subList :: any).ChildRemoved then
+        self._scope:add(subList.ChildRemoved:Connect(function()
+            if catObj._open and not self._collapsed then
+                updateCatVisual(false)
+            end
+        end))
     end
 
     catObj._updateVisual = updateCatVisual
@@ -14103,7 +14259,7 @@ function dualSlider.new(parentGroup: any, props: { [string]: any }?)
         rail.BackgroundColor3 = tb:get("rail")
         fill.BackgroundColor3 = cs.resolveColor(tb, nil, "muted", if isLight then -0.08 else -0.05)
         local restThumb = cs.resolveColor(tb, nil, "text", if isLight then 0.08 else -0.06)
-        local brightThumb = if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255)
+        local brightThumb = cs.shiftColor(tb:get("text"), 0.16, isLight)
         runtime.tween(handleMin, tweenInfo, { BackgroundColor3 = if activeIndex == 1 then brightThumb else restThumb }, animated and window._animations)
         runtime.tween(handleMax, tweenInfo, { BackgroundColor3 = if activeIndex == 2 then brightThumb else restThumb }, animated and window._animations)
         handleMin.ZIndex = if activeIndex == 1 then 4 else 3
@@ -14649,7 +14805,7 @@ function slider.new(parentGroup: any, props: { [string]: any }?)
         local fillCol = cs.resolveColor(tb, resolved.fillColor, "muted", if isLight then -0.08 else -0.05)
         local restThumb = cs.resolveColor(tb, resolved.thumbColorOverride, "text", if isLight then 0.08 else -0.06)
         local brightThumb = if dragging and resolved.press == "bright"
-            then (if isLight then Color3.fromRGB(20, 20, 20) else Color3.fromRGB(255, 255, 255))
+            then cs.shiftColor(tb:get("text"), 0.16, isLight)
             else restThumb
 
         rail.BackgroundColor3 = railCol
@@ -15170,10 +15326,16 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         Parent = rowMeta.controlSlot,
     }) :: Frame
+    if p.Chips then
+        local leftPad = if p.HideAccessories == true then 0 else (style.Layout.AccessoryHit + style.Layout.FavoriteToNameGap)
+        instance.padding(listFrame, 0, 0, 0, leftPad)
+    end
     instance.list(listFrame, {
         FillDirection = if p.Chips then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
         Wraps = p.Chips == true,
-        Padding = UDim.new(0, 5),
+        Padding = UDim.new(0, 6),
     })
 
     local buttons: { [string]: TextButton } = {}
@@ -15190,7 +15352,7 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
     end
 
     local function buildOptions()
-        for _, opt in ipairs(options) do
+        for idx, opt in ipairs(options) do
             local chipH = if win._touch then 34 else 26
             local btn = instance.create("TextButton", {
                 Name = "Check_" .. opt.Id,
@@ -15198,9 +15360,11 @@ function checkboxGroup.new(parentGroup: any, props: { [string]: any }?)
                 AutomaticSize = if p.Chips then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
                 Font = Enum.Font.GothamMedium,
                 TextXAlignment = if p.Chips then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Center,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = opt.Title,
                 TextSize = style.Text.ComponentName,
+                LayoutOrder = idx,
                 AutoButtonColor = false,
                 BorderSizePixel = 0,
                 Parent = listFrame,
@@ -17017,13 +17181,12 @@ end
 __getNode("src/components/selection/toggle")
 __modules["src/components/selection/toggle"] = function(script, require)
 -- src/components/selection/toggle.lua
--- SubUI V19 Toggle using shared componentRow (Name -> Favorite -> Settings -> 34x19 switch) & componentSettings popup
+-- SubUI Toggle: minimalist 42x24 rounded pill switch with 18px thumb (3px padding), themeBinder-adaptive contrast
 
 local utility = script.Parent.Parent.Parent.utility
 local instance = require(utility.instance)
 local runtime = require(utility.runtime)
 local icons = require(utility.icons)
-local style = require(utility.style)
 local cs = require(utility.componentStyle)
 local componentRow = require(utility.componentRow)
 local componentSettings = require(script.Parent.Parent.settings.componentSettings)
@@ -17039,6 +17202,46 @@ toggle.LegacySettingsDefaults = {
     cornerRadius = 10,
     nestedPrefix = "toggle_nested_",
 }
+
+local SWITCH_W = 42
+local SWITCH_H = 24
+local THUMB_D = 18
+local THUMB_PAD = 3
+local THUMB_ON_X = SWITCH_W - THUMB_D - THUMB_PAD
+local SWITCH_TWEEN = runtime.makeTweenInfo(0.16, "Quad", "Out")
+
+local function relativeLuminance(c: Color3): number
+    local function lin(v: number): number
+        return if v <= 0.03928 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
+    end
+    return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+end
+
+local function contrastRatio(a: Color3, b: Color3): number
+    local la = relativeLuminance(a)
+    local lb = relativeLuminance(b)
+    local hi = math.max(la, lb)
+    local lo = math.min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+end
+
+local function pickContrastingThumb(track: Color3, tb: any): Color3
+    local cInk = tb:get("ink")
+    local cText = tb:get("text")
+    local cMain = tb:get("main")
+    local best = cText
+    local bestRatio = contrastRatio(track, cText)
+    local rInk = contrastRatio(track, cInk)
+    if rInk > bestRatio then
+        best = cInk
+        bestRatio = rInk
+    end
+    local rMain = contrastRatio(track, cMain)
+    if rMain > bestRatio then
+        best = cMain
+    end
+    return best
+end
 
 function toggle.new(parentGroup: any, props: { [string]: any }?)
     props = props or {}
@@ -17068,17 +17271,12 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         componentSettings.registerItems(registry, flag, settingsSpec)
     end
 
-    local switchW = if resolved.size == "compact" then 30 elseif resolved.size == "large" then 38 else 34
-    local switchH = if resolved.size == "compact" then 17 elseif resolved.size == "large" then 21 else 19
-    local thumbD = if resolved.size == "compact" then 11 elseif resolved.size == "large" then 15 else 13
-    local thumbPad = math.floor((switchH - thumbD) / 2)
-    local tweenInfo = cs.makeTweenInfo(resolved)
-
     local rowMeta = componentRow.create(window, parentGroup._container, props, {
         flag = flag,
         title = titleText,
         hasSettings = hasSettings,
         hideAccessories = (parentGroup._isSettingsPopup == true or props.HideAccessories == true),
+        controlHeight = SWITCH_H,
         adaptiveField = false,
     })
 
@@ -17086,17 +17284,15 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         rowMeta.addStatusDot()
     end
 
-    local hitW = math.max(38, switchW + 4)
-    local hitH = math.max(24, switchH + 4)
     rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
-    rowMeta.controlSlot.Size = UDim2.fromOffset(hitW, hitH)
+    rowMeta.controlSlot.Size = UDim2.fromOffset(SWITCH_W, SWITCH_H)
 
     local switchHit = instance.create("TextButton", {
         Name = "SwitchHit",
         Text = "",
         AutoButtonColor = false,
         BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(hitW, hitH),
+        Size = UDim2.fromOffset(SWITCH_W, SWITCH_H),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Parent = rowMeta.controlSlot,
@@ -17104,24 +17300,24 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
 
     local switch = instance.create("Frame", {
         Name = "Switch",
-        BackgroundColor3 = tb:get("input"),
-        Size = UDim2.fromOffset(switchW, switchH),
+        BackgroundColor3 = tb:get("overlayTrack"),
+        Size = UDim2.fromOffset(SWITCH_W, SWITCH_H),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         BorderSizePixel = 0,
         Parent = switchHit,
     }) :: Frame
-    instance.corner(switch, math.ceil(switchH / 2))
+    instance.corner(switch, math.floor(SWITCH_H / 2))
 
     local knob = instance.create("Frame", {
         Name = "Knob",
-        BackgroundColor3 = tb:get("text"),
-        Size = UDim2.fromOffset(thumbD, thumbD),
-        Position = UDim2.fromOffset(thumbPad, thumbPad),
+        BackgroundColor3 = pickContrastingThumb(tb:get("overlayTrack"), tb),
+        Size = UDim2.fromOffset(THUMB_D, THUMB_D),
+        Position = UDim2.fromOffset(THUMB_PAD, THUMB_PAD),
         BorderSizePixel = 0,
         Parent = switch,
     }) :: Frame
-    instance.corner(knob, math.ceil(thumbD / 2))
+    instance.corner(knob, math.floor(THUMB_D / 2))
 
     -- Expandable description beneath topRow
     local expandBtn: TextButton? = nil
@@ -17194,13 +17390,13 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 runtime.cancelTweens(descLabel, { TextTransparency = true })
                 if descExpanded then
                     descClip.Visible = true
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 0 }, anim)
+                    runtime.tween(descClip, SWITCH_TWEEN, { Size = UDim2.new(1, 0, 0, measureDescHeight()) }, anim)
+                    runtime.tween(descLabel, SWITCH_TWEEN, { TextTransparency = 0 }, anim)
                 else
-                    runtime.tween(descClip, tweenInfo, { Size = UDim2.new(1, 0, 0, 0) }, anim)
-                    runtime.tween(descLabel, tweenInfo, { TextTransparency = 1 }, anim)
+                    runtime.tween(descClip, SWITCH_TWEEN, { Size = UDim2.new(1, 0, 0, 0) }, anim)
+                    runtime.tween(descLabel, SWITCH_TWEEN, { TextTransparency = 1 }, anim)
                     if anim then
-                        runtime._afterMotion(descClip, runtime.adaptDuration(cs.resolveDuration(resolved)), function()
+                        runtime._afterMotion(descClip, SWITCH_TWEEN.Time, function()
                             if descToken == myToken and not descExpanded and descClip and descClip.Parent then
                                 descClip.Visible = false
                             end
@@ -17241,20 +17437,9 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         end)
     end
 
-    local function resolveSwitchPalette(val: boolean): (Color3, Color3)
-        local isLight = cs.isLightTheme(tb)
-        local offTrack = cs.resolveColor(tb, resolved.offTrackColor, "hover", 0.06)
-        local onTrack = if resolved.contrast == "high"
-            then tb:get("accent")
-            else cs.resolveColor(tb, resolved.onTrackColor, "selectionChip", if isLight then 0.14 else 0.18)
-        local thumbOn = cs.resolveColor(tb, resolved.thumbColor, if isLight then "main" else "text", 0)
-        local thumbOff = cs.resolveColor(tb, resolved.thumbOffColor, if isLight then "main" else "text", if isLight then 0 else -0.22)
-        return if val then onTrack else offTrack, if val then thumbOn else thumbOff
-    end
-
     local category = if hasStatusDot and not props._mirror then parentGroup._tab._category else nil
     local counted = false
-    local function syncCategory(active)
+    local function syncCategory(active: boolean)
         if category and category._syncActiveDot and active ~= counted then
             counted = active
             category._syncActiveDot(if active then 1 else -1)
@@ -17262,22 +17447,72 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     end
     if category then instance.own(rowMeta.row, function() syncCategory(false) end) end
 
-    local function updateVisual(val: boolean, animate: boolean?)
-        local anim = if animate ~= nil then (animate and window._animations) else false
-        local targetX = if val then (switchW - thumbD - thumbPad) else thumbPad
-        local targetBg, targetKnob = resolveSwitchPalette(val)
+    local hovered = false
+    local pressed = false
+    local lastTrack: Color3? = nil
+    local lastKnob: Color3? = nil
+    local lastX: number? = nil
 
-        runtime.tween(knob, runtime.Presets.Toggle, {
-            Position = UDim2.fromOffset(targetX, thumbPad),
-            BackgroundColor3 = targetKnob,
-        }, anim)
-        runtime.tween(switch, tweenInfo, {
-            BackgroundColor3 = targetBg,
-        }, anim)
-        if hasStatusDot and rowMeta.setStatusActive then
-            rowMeta.setStatusActive(val)
-            syncCategory(val == true)
+    local function resolveSwitchColors(val: boolean): (Color3, Color3)
+        local baseTrack = if val then tb:get("accent") else tb:get("overlayTrack")
+        local track = baseTrack
+        if pressed then
+            track = baseTrack:Lerp(tb:get("ink"), 0.14)
+        elseif hovered then
+            track = baseTrack:Lerp(tb:get("text"), 0.08)
         end
+        local thumb = pickContrastingThumb(track, tb)
+        return track, thumb
+    end
+
+    local function updateVisual(val: boolean, animate: boolean?)
+        local on = (val == true)
+        local anim = if animate ~= nil then (animate and window._animations) else false
+        local targetX = if on then THUMB_ON_X else THUMB_PAD
+        local targetBg, targetKnob = resolveSwitchColors(on)
+
+        if targetX ~= lastX or targetKnob ~= lastKnob then
+            lastX = targetX
+            lastKnob = targetKnob
+            runtime.tween(knob, SWITCH_TWEEN, {
+                Position = UDim2.fromOffset(targetX, THUMB_PAD),
+                BackgroundColor3 = targetKnob,
+            }, anim)
+        end
+        if targetBg ~= lastTrack then
+            lastTrack = targetBg
+            runtime.tween(switch, SWITCH_TWEEN, {
+                BackgroundColor3 = targetBg,
+            }, anim)
+        end
+        if hasStatusDot and rowMeta.setStatusActive then
+            rowMeta.setStatusActive(on)
+            syncCategory(on)
+        end
+    end
+
+    switchHit.MouseEnter:Connect(function()
+        if not instance.isInteractive(rowMeta.row) then return end
+        hovered = true
+        updateVisual(registry:get(flag), true)
+    end)
+    switchHit.MouseLeave:Connect(function()
+        hovered = false
+        pressed = false
+        updateVisual(registry:get(flag), true)
+    end)
+    if typeof((switchHit :: any).MouseButton1Down) == "RBXScriptSignal" or (switchHit :: any).MouseButton1Down then
+        switchHit.MouseButton1Down:Connect(function()
+            if not instance.isInteractive(rowMeta.row) then return end
+            pressed = true
+            updateVisual(registry:get(flag), true)
+        end)
+    end
+    if typeof((switchHit :: any).MouseButton1Up) == "RBXScriptSignal" or (switchHit :: any).MouseButton1Up then
+        switchHit.MouseButton1Up:Connect(function()
+            pressed = false
+            updateVisual(registry:get(flag), true)
+        end)
     end
 
     instance.connectClick(switchHit, function()
@@ -17295,6 +17530,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
     end))
 
     instance.own(rowMeta.row, tb:onChange(function()
+        lastTrack, lastKnob = nil, nil
         updateVisual(registry:get(flag), false)
     end))
 
@@ -18257,6 +18493,9 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             syncAnim(animated)
             syncTouch(animated)
         end
+        instance.own(uiPage, tb:onChange(function()
+            if syncUiControls then syncUiControls(false) end
+        end))
         end
 
         -- TAB 3: CONFIGS
@@ -19524,10 +19763,17 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         tb:bind(searchBox, "TextColor3", "text")
         tb:bind(searchBox, "PlaceholderColor3", "muted")
 
-        local filters = instance.create("ScrollingFrame", { Name = "CategoryFilters", Position = UDim2.fromOffset(0, 106), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 65, Parent = body })
+        local filters = instance.create("ScrollingFrame", { Name = "CategoryFilters", Position = UDim2.fromOffset(0, 106), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 65, Parent = body })
+        instance.list(filters, {
+            FillDirection = Enum.FillDirection.Horizontal,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 6),
+        })
         local filterButtons = {}
-        for _, category in ipairs(categories) do
-            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(50, 24), ZIndex = 66, Parent = filters })
+        for idx, category in ipairs(categories) do
+            local button = instance.create("TextButton", { Name = "Filter_" .. category, Text = category, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = tb:get("muted"), TextYAlignment = Enum.TextYAlignment.Center, BackgroundColor3 = tb:get("selected"), BackgroundTransparency = 1, AutoButtonColor = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), LayoutOrder = idx, ZIndex = 66, Parent = filters })
+            instance.padding(button, 0, 8, 0, 8)
             instance.corner(button, 4)
             tb:bind(button, "BackgroundColor3", "selected")
             filterButtons[category] = button
@@ -19625,20 +19871,14 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 tb:bind(empty, "TextColor3", "muted")
                 emptyLabel = empty
             end
-            local fx = 0
-            for _, cat in ipairs(categories) do
+            for idx, cat in ipairs(categories) do
                 local button = filterButtons[cat]
                 local active = cat == selectedCategory
-                local label = cat .. " (" .. tostring(counts[cat] or 0) .. ")"
-                local w = math.max(42, #label * 6 + 12)
-                button.Text = label
-                button.Position = UDim2.fromOffset(fx, 0)
-                button.Size = UDim2.fromOffset(w, 24)
+                button.Text = cat .. " (" .. tostring(counts[cat] or 0) .. ")"
+                button.LayoutOrder = idx
                 button.BackgroundTransparency = if active then 0.35 else 1
                 tb:bind(button, "TextColor3", if active then "text" else "muted")
-                fx += w + 4
             end
-            filters.CanvasSize = UDim2.fromOffset(fx, 0)
         end
 
         searchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -20051,36 +20291,36 @@ local fromHex = (require(script.Parent.color)).fromHex
 return {
     name = "Graphite",
     isLight = false,
-    outer = fromHex("#181818"),
-    main = fromHex("#202020"),
-    sidebar = fromHex("#232323"),
-    panel = fromHex("#2A2A2A"),
-    notificationAction = fromHex("#343434"),
-    notificationActionPrimary = fromHex("#3E3E3E"),
-    notificationActionHover = fromHex("#4A4A4A"),
-    notificationActionText = fromHex("#CCCCCC"),
-    notificationActionPrimaryText = fromHex("#EEEEEE"),
-    row = fromHex("#343434"),
-    input = fromHex("#3A3A3A"),
-    hover = fromHex("#434343"),
-    selected = fromHex("#3E3E3E"),
-    border = fromHex("#454545"),
-    text = fromHex("#EFEFEF"),
-    muted = fromHex("#A8A8A8"),
-    accent = fromHex("#D8D8D8"),
+    outer = fromHex("#161614"),
+    main = fromHex("#212124"),
+    sidebar = fromHex("#1B1B1E"),
+    panel = fromHex("#2B2B2F"),
+    notificationAction = fromHex("#36363B"),
+    notificationActionPrimary = fromHex("#453F2B"),
+    notificationActionHover = fromHex("#4E4832"),
+    notificationActionText = fromHex("#DEDCD2"),
+    notificationActionPrimaryText = fromHex("#F7F5EE"),
+    row = fromHex("#34343A"),
+    input = fromHex("#3D3D44"),
+    hover = fromHex("#474750"),
+    selected = fromHex("#46412D"),
+    border = fromHex("#4E4E56"),
+    text = fromHex("#F5F4F0"),
+    muted = fromHex("#B4B3A9"),
+    accent = fromHex("#F0B429"),
     statusActive = fromHex("#4ADE80"),
-    statusWarning = fromHex("#F5BE4B"),
+    statusWarning = fromHex("#F59E0B"),
     statusError = fromHex("#F87171"),
-    roleDeveloper = fromHex("#C0A0EF"),
-    rolePremium = fromHex("#E7C36B"),
-    ink = fromHex("#1C1C1C"),
-    pop = fromHex("#2C2C2C"),
-    filledSection = fromHex("#2E2E2E"),
-    overlayTrack = fromHex("#484848"),
-    selectionChip = fromHex("#484848"),
-    hairline = fromHex("#363636"),
-    fill = fromHex("#D0D0D0"),
-    rail = fromHex("#2E2E2E"),
+    roleDeveloper = fromHex("#C4B5FD"),
+    rolePremium = fromHex("#FCD34D"),
+    ink = fromHex("#1A170D"),
+    pop = fromHex("#303036"),
+    filledSection = fromHex("#26262A"),
+    overlayTrack = fromHex("#4F4F58"),
+    selectionChip = fromHex("#544A2B"),
+    hairline = fromHex("#38383F"),
+    fill = fromHex("#F0B429"),
+    rail = fromHex("#2E2E34"),
 }
 end
 
@@ -20107,10 +20347,30 @@ local themes: { [string]: any } = {
     Porcelain = porcelain,
 }
 
+local lowerLookup: { [string]: any } = {}
+for name, pal in pairs(themes) do
+    lowerLookup[string.lower(name)] = pal
+end
+
+local function computeIsLight(main: any): boolean
+    if typeof(main) ~= "Color3" then
+        return false
+    end
+    local function lin(v: number): number
+        return if v <= 0.03928 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
+    end
+    local lum = 0.2126 * lin(main.R) + 0.7152 * lin(main.G) + 0.0722 * lin(main.B)
+    return lum > 0.45
+end
+
 local themeManager = {}
 
 function themeManager.get(name: string): { [string]: any }
-    return table.clone(themes[name] or themes.Original)
+    local found = themes[name]
+    if not found and typeof(name) == "string" then
+        found = lowerLookup[string.lower(name)]
+    end
+    return table.clone(found or themes.Original)
 end
 
 function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [string]: any }
@@ -20120,6 +20380,9 @@ function themeManager.resolve(themeOrName: (string | { [string]: any })?): { [st
         local base = table.clone(themes.Original)
         for k, v in pairs(themeOrName) do
             base[k] = v
+        end
+        if themeOrName.isLight == nil and typeof(themeOrName.main) == "Color3" then
+            base.isLight = computeIsLight(themeOrName.main)
         end
         return base
     end
@@ -20146,36 +20409,36 @@ local fromHex = (require(script.Parent.color)).fromHex
 return {
     name = "Midnight",
     isLight = false,
-    outer = fromHex("#0e1117"),
-    main = fromHex("#20242C"),
-    sidebar = fromHex("#20252E"),
-    panel = fromHex("#2A2F38"),
-    notificationAction = fromHex("#333A45"),
-    notificationActionPrimary = fromHex("#3D4655"),
-    notificationActionHover = fromHex("#4A5360"),
-    notificationActionText = fromHex("#D6DCE5"),
-    notificationActionPrimaryText = fromHex("#F0F3F8"),
-    row = fromHex("#333A45"),
-    input = fromHex("#3A404B"),
-    hover = fromHex("#434B59"),
-    selected = fromHex("#3D4655"),
-    border = fromHex("#3a4454"),
-    text = fromHex("#ECF1F9"),
-    muted = fromHex("#A7B2C2"),
-    accent = fromHex("#c3cbd8"),
+    outer = fromHex("#090E1A"),
+    main = fromHex("#101829"),
+    sidebar = fromHex("#0C1322"),
+    panel = fromHex("#172238"),
+    notificationAction = fromHex("#21304D"),
+    notificationActionPrimary = fromHex("#253D66"),
+    notificationActionHover = fromHex("#2F4B7C"),
+    notificationActionText = fromHex("#CFDDF5"),
+    notificationActionPrimaryText = fromHex("#EFF5FF"),
+    row = fromHex("#1E2C47"),
+    input = fromHex("#253555"),
+    hover = fromHex("#2F4369"),
+    selected = fromHex("#26416E"),
+    border = fromHex("#344B75"),
+    text = fromHex("#EEF4FF"),
+    muted = fromHex("#9DB3D6"),
+    accent = fromHex("#60A5FA"),
     statusActive = fromHex("#4ADE80"),
-    statusWarning = fromHex("#F5BE4B"),
+    statusWarning = fromHex("#FBBF24"),
     statusError = fromHex("#F87171"),
-    roleDeveloper = fromHex("#C0A0EF"),
-    rolePremium = fromHex("#E7C36B"),
-    ink = fromHex("#141820"),
-    pop = fromHex("#2C313B"),
-    filledSection = fromHex("#252c38"),
-    overlayTrack = fromHex("#3c4657"),
-    selectionChip = fromHex("#3c4657"),
-    hairline = fromHex("#2c3442"),
-    fill = fromHex("#b5becb"),
-    rail = fromHex("#202631"),
+    roleDeveloper = fromHex("#C4B5FD"),
+    rolePremium = fromHex("#F3C969"),
+    ink = fromHex("#0A1324"),
+    pop = fromHex("#1B2842"),
+    filledSection = fromHex("#131D32"),
+    overlayTrack = fromHex("#374E78"),
+    selectionChip = fromHex("#2B497A"),
+    hairline = fromHex("#243554"),
+    fill = fromHex("#60A5FA"),
+    rail = fromHex("#18253D"),
 }
 end
 
@@ -20188,36 +20451,36 @@ local fromHex = (require(script.Parent.color)).fromHex
 return {
     name = "Obsidian",
     isLight = false,
-    outer = fromHex("#080808"),
-    main = fromHex("#202020"),
-    sidebar = fromHex("#202020"),
-    panel = fromHex("#2A2A2A"),
-    notificationAction = fromHex("#333333"),
-    notificationActionPrimary = fromHex("#3D3D3D"),
-    notificationActionHover = fromHex("#484848"),
-    notificationActionText = fromHex("#CCCCCC"),
-    notificationActionPrimaryText = fromHex("#EEEEEE"),
-    row = fromHex("#333333"),
-    input = fromHex("#3A3A3A"),
-    hover = fromHex("#434343"),
-    selected = fromHex("#3D3D3D"),
-    border = fromHex("#303030"),
-    text = fromHex("#ECECEC"),
-    muted = fromHex("#A7A7A7"),
-    accent = fromHex("#D4D4D4"),
+    outer = fromHex("#050508"),
+    main = fromHex("#0B0B11"),
+    sidebar = fromHex("#07070C"),
+    panel = fromHex("#13131C"),
+    notificationAction = fromHex("#1F1F2E"),
+    notificationActionPrimary = fromHex("#2E2845"),
+    notificationActionHover = fromHex("#393357"),
+    notificationActionText = fromHex("#D5D2EA"),
+    notificationActionPrimaryText = fromHex("#F4F2FC"),
+    row = fromHex("#1B1B27"),
+    input = fromHex("#222232"),
+    hover = fromHex("#2D2D42"),
+    selected = fromHex("#31294E"),
+    border = fromHex("#32324A"),
+    text = fromHex("#F3F2FA"),
+    muted = fromHex("#A6A4BE"),
+    accent = fromHex("#A78BFA"),
     statusActive = fromHex("#4ADE80"),
-    statusWarning = fromHex("#F5BE4B"),
+    statusWarning = fromHex("#FBBF24"),
     statusError = fromHex("#F87171"),
-    roleDeveloper = fromHex("#C0A0EF"),
-    rolePremium = fromHex("#E7C36B"),
-    ink = fromHex("#0B0B0B"),
-    pop = fromHex("#2C2C2C"),
-    filledSection = fromHex("#1F1F1F"),
-    overlayTrack = fromHex("#383838"),
-    selectionChip = fromHex("#383838"),
-    hairline = fromHex("#252525"),
-    fill = fromHex("#CFCFCF"),
-    rail = fromHex("#1E1E1E"),
+    roleDeveloper = fromHex("#C4B5FD"),
+    rolePremium = fromHex("#F3C969"),
+    ink = fromHex("#0F0C1C"),
+    pop = fromHex("#181824"),
+    filledSection = fromHex("#101018"),
+    overlayTrack = fromHex("#363550"),
+    selectionChip = fromHex("#382F5C"),
+    hairline = fromHex("#1F1F2F"),
+    fill = fromHex("#A78BFA"),
+    rail = fromHex("#191926"),
 }
 end
 
@@ -20231,36 +20494,36 @@ local fromHex = (require(script.Parent.color)).fromHex
 return {
     name = "Original",
     isLight = false,
-    outer = fromHex("#101010"),
-    main = fromHex("#191919"),
-    sidebar = fromHex("#121212"),
-    panel = fromHex("#222222"),
-    notificationAction = fromHex("#303030"),
-    notificationActionPrimary = fromHex("#373737"),
-    notificationActionHover = fromHex("#484848"),
-    notificationActionText = fromHex("#CCCCCC"),
-    notificationActionPrimaryText = fromHex("#EEEEEE"),
-    row = fromHex("#333333"),
-    input = fromHex("#3A3A3A"),
-    hover = fromHex("#434343"),
-    selected = fromHex("#3D3D3D"),
-    border = fromHex("#353535"),
-    text = fromHex("#EEEEEE"),
-    muted = fromHex("#A7A7A7"),
-    accent = fromHex("#DDDDDD"),
+    outer = fromHex("#0D0D0F"),
+    main = fromHex("#161619"),
+    sidebar = fromHex("#101013"),
+    panel = fromHex("#1E1E22"),
+    notificationAction = fromHex("#2A2A30"),
+    notificationActionPrimary = fromHex("#35353C"),
+    notificationActionHover = fromHex("#43434C"),
+    notificationActionText = fromHex("#D4D4DC"),
+    notificationActionPrimaryText = fromHex("#F4F4F6"),
+    row = fromHex("#27272C"),
+    input = fromHex("#2F2F36"),
+    hover = fromHex("#393942"),
+    selected = fromHex("#34343D"),
+    border = fromHex("#3A3A44"),
+    text = fromHex("#F4F4F6"),
+    muted = fromHex("#A9A9B5"),
+    accent = fromHex("#E4E4EA"),
     statusActive = fromHex("#4ADE80"),
     statusWarning = fromHex("#F5BE4B"),
     statusError = fromHex("#F87171"),
     roleDeveloper = fromHex("#C0A0EF"),
     rolePremium = fromHex("#E7C36B"),
-    ink = fromHex("#171717"),
-    pop = fromHex("#2C2C2C"),
-    filledSection = fromHex("#252525"),
-    overlayTrack = fromHex("#414141"),
-    selectionChip = fromHex("#414141"),
-    hairline = fromHex("#2A2A2A"),
-    fill = fromHex("#DDDDDD"),
-    rail = fromHex("#262626"),
+    ink = fromHex("#111114"),
+    pop = fromHex("#232328"),
+    filledSection = fromHex("#1A1A1E"),
+    overlayTrack = fromHex("#3F3F49"),
+    selectionChip = fromHex("#3D3D48"),
+    hairline = fromHex("#28282E"),
+    fill = fromHex("#E4E4EA"),
+    rail = fromHex("#25252B"),
 }
 end
 
@@ -20273,36 +20536,36 @@ local fromHex = (require(script.Parent.color)).fromHex
 return {
     name = "Porcelain",
     isLight = true,
-    outer = fromHex("#dcdcdc"),
-    main = fromHex("#F2F2F2"),
-    sidebar = fromHex("#EAEAEA"),
-    panel = fromHex("#E3E3E3"),
-    notificationAction = fromHex("#D8D8D8"),
-    notificationActionPrimary = fromHex("#C8C8C8"),
-    notificationActionHover = fromHex("#BFBFBF"),
-    notificationActionText = fromHex("#404040"),
-    notificationActionPrimaryText = fromHex("#181818"),
-    row = fromHex("#D8D8D8"),
-    input = fromHex("#DCDCDC"),
-    hover = fromHex("#D2D2D2"),
-    selected = fromHex("#C8C8C8"),
-    border = fromHex("#bfbfbf"),
-    text = fromHex("#181818"),
-    muted = fromHex("#5C5C5C"),
-    accent = fromHex("#3a3a3a"),
-    statusActive = fromHex("#22C55E"),
+    outer = fromHex("#DCE2EA"),
+    main = fromHex("#F4F6F9"),
+    sidebar = fromHex("#E9EEF4"),
+    panel = fromHex("#FFFFFF"),
+    notificationAction = fromHex("#E2E8F0"),
+    notificationActionPrimary = fromHex("#DBEAFE"),
+    notificationActionHover = fromHex("#CBD5E1"),
+    notificationActionText = fromHex("#334155"),
+    notificationActionPrimaryText = fromHex("#1E3A8A"),
+    row = fromHex("#ECF0F5"),
+    input = fromHex("#E3E8EF"),
+    hover = fromHex("#D8E0EA"),
+    selected = fromHex("#DBEAFE"),
+    border = fromHex("#C5CEDB"),
+    text = fromHex("#111827"),
+    muted = fromHex("#526071"),
+    accent = fromHex("#2563EB"),
+    statusActive = fromHex("#16A34A"),
     statusWarning = fromHex("#B45309"),
     statusError = fromHex("#DC2626"),
     roleDeveloper = fromHex("#7C3AED"),
     rolePremium = fromHex("#B45309"),
-    ink = fromHex("#f2f2f2"),
-    pop = fromHex("#EFEFEF"),
-    filledSection = fromHex("#e2e2e2"),
-    overlayTrack = fromHex("#c5c5c5"),
-    selectionChip = fromHex("#c5c5c5"),
-    hairline = fromHex("#d2d2d2"),
-    fill = fromHex("#404040"),
-    rail = fromHex("#cfcfcf"),
+    ink = fromHex("#FFFFFF"),
+    pop = fromHex("#FFFFFF"),
+    filledSection = fromHex("#EDF1F6"),
+    overlayTrack = fromHex("#CBD5E1"),
+    selectionChip = fromHex("#BFDBFE"),
+    hairline = fromHex("#D8DFE9"),
+    fill = fromHex("#2563EB"),
+    rail = fromHex("#D5DDE8"),
 }
 end
 
@@ -20315,36 +20578,36 @@ local fromHex = (require(script.Parent.color)).fromHex
 return {
     name = "Titanium",
     isLight = false,
-    outer = fromHex("#16191a"),
-    main = fromHex("#202426"),
-    sidebar = fromHex("#24292B"),
-    panel = fromHex("#2A2F31"),
-    notificationAction = fromHex("#353B3E"),
-    notificationActionPrimary = fromHex("#41484C"),
-    notificationActionHover = fromHex("#4B5357"),
-    notificationActionText = fromHex("#D5DDE0"),
-    notificationActionPrimaryText = fromHex("#EFF3F4"),
-    row = fromHex("#353B3E"),
-    input = fromHex("#3A3F42"),
-    hover = fromHex("#434A4D"),
-    selected = fromHex("#41484C"),
-    border = fromHex("#485054"),
-    text = fromHex("#ECF1F3"),
-    muted = fromHex("#A7B4B9"),
-    accent = fromHex("#c8d1d5"),
+    outer = fromHex("#0F1517"),
+    main = fromHex("#172023"),
+    sidebar = fromHex("#121A1D"),
+    panel = fromHex("#1F2B2F"),
+    notificationAction = fromHex("#29393E"),
+    notificationActionPrimary = fromHex("#214747"),
+    notificationActionHover = fromHex("#2E5959"),
+    notificationActionText = fromHex("#CEE3E6"),
+    notificationActionPrimaryText = fromHex("#EDFAFA"),
+    row = fromHex("#27363B"),
+    input = fromHex("#304147"),
+    hover = fromHex("#3B4F56"),
+    selected = fromHex("#254A4A"),
+    border = fromHex("#40575E"),
+    text = fromHex("#EDF7F8"),
+    muted = fromHex("#A0BDC2"),
+    accent = fromHex("#2DD4BF"),
     statusActive = fromHex("#4ADE80"),
-    statusWarning = fromHex("#F5BE4B"),
+    statusWarning = fromHex("#FBBF24"),
     statusError = fromHex("#F87171"),
-    roleDeveloper = fromHex("#C0A0EF"),
-    rolePremium = fromHex("#E7C36B"),
-    ink = fromHex("#202426"),
-    pop = fromHex("#2C3133"),
-    filledSection = fromHex("#31373a"),
-    overlayTrack = fromHex("#4b5357"),
-    selectionChip = fromHex("#4b5357"),
-    hairline = fromHex("#394043"),
-    fill = fromHex("#c8d1d5"),
-    rail = fromHex("#2e3336"),
+    roleDeveloper = fromHex("#C4B5FD"),
+    rolePremium = fromHex("#F3C969"),
+    ink = fromHex("#0C191A"),
+    pop = fromHex("#233136"),
+    filledSection = fromHex("#1B262A"),
+    overlayTrack = fromHex("#425A62"),
+    selectionChip = fromHex("#295454"),
+    hairline = fromHex("#2C3D43"),
+    fill = fromHex("#2DD4BF"),
+    rail = fromHex("#212F34"),
 }
 end
 
