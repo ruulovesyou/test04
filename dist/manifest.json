@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "bd190a19404c3d1af203c85a34099c3f6a60e6eb15f9ee1d6c89556742c84ee8",
+  "showcaseSha256": "f2205ae5743dd7b816e729346062f33f96a7fb46f68637a6a0060313a05eb1e1",
   "version": "20.5",
-  "bundleSha256": "af8c9d2a7ffa1ec55dff1fca8c940f040b0de759f5eeed439938b43f9ab6475d",
+  "bundleSha256": "fc1fe4f2b5bfa4fba6cafced5e17aeb4aaf5d42e81dbaa8b3b1cb0499de7e7b4",
   "modules": [
     {
       "id": "src/api/factory",
@@ -242,7 +242,7 @@
     },
     {
       "id": "src/components/navigation/searchPortal",
-      "sha256": "d377070299de39f41694b6f457e4db9ab3394da538f36739463a981fc3fc4200",
+      "sha256": "c0242575e15bb81797f276417deefeaa3a3cd97d271bcd305659f9236b2dd52f",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -253,7 +253,7 @@
     },
     {
       "id": "src/components/navigation/tab",
-      "sha256": "0b93531167249620725f97499792c652758fe2805d9a987afe6ede0618b1c41b",
+      "sha256": "4a2af625163aacce1b72c04e993ccaf5db20c3f1564267a8330e25c90ae18dad",
       "requires": [
         "src/api/factory",
         "src/components/layout/group",
@@ -266,7 +266,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "5ae22b6944e1a21eca49fe3197a746756af58b94e382f4274fd5bd30bdc9b51b",
+      "sha256": "b987eb593fd2dc786f2935a2326866c45522416d7d5a366d43966c29505d2480",
       "requires": [
         "src/components/feedback/notification",
         "src/components/feedback/popover",
@@ -284,6 +284,7 @@
         "src/utility/icons",
         "src/utility/inputModality",
         "src/utility/instance",
+        "src/utility/layoutEngine",
         "src/utility/lifecycle",
         "src/utility/panelManager",
         "src/utility/positionEngine",
@@ -590,7 +591,7 @@
     },
     {
       "id": "src/utility/focusNavigator",
-      "sha256": "3f7ddca8fd53f6cbbdcb390660bb34b9d14f5f05c1f026f84e1025533d98b205",
+      "sha256": "a1aef3024f14120150483f93c0f125667423174c4fdf22eaf409680860fa9553",
       "requires": [
         "src/utility/instance",
         "src/utility/runtime",
@@ -709,7 +710,7 @@
     },
     {
       "id": "src/utility/runtime",
-      "sha256": "cf2f24b87430397b06b9353e033a2f8d76969e5d56a515e503bcafbbf14b5cc3",
+      "sha256": "293b46bea8af7fe8e7d27d451fbb159032b7c013b339527c67aae96bbf413afe",
       "requires": [
         "src/utility/security",
         "src/utility/trustEngine"

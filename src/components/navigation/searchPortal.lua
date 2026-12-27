@@ -563,6 +563,9 @@ function searchPortal.attach(win: any, initScope: any)
 
     return {
         Dismiss = function() dismiss(false) end,
+        Reflow = function()
+            if searchPop.Visible then placeSearch(desiredHeight) end
+        end,
         Refresh = function()
             if editing and searchBox:IsFocused() then paintSearch(true) else setSearchVisible(false) end
         end,

@@ -70,7 +70,14 @@ function focusNavigator.new(window: any, scope: any, modality: any, themeBinder:
         end
     end
 
-    -- Bind ContextActionService sinking when Gamepad modality is active
+    if window and window._layoutSignal and typeof(window._layoutSignal.Connect) == "function" then
+        local layoutConn = window._layoutSignal:Connect(function()
+            if self._ringVisible then self:_syncRingBounds() end
+        end)
+        if scope and typeof(scope.add) == "function" then
+            scope:add(layoutConn)
+        end
+    end
     local function syncGamepadSink()
         local isGamepad = modality and modality:Get() == "Gamepad"
         local isVisible = window and window._mainFrame and window._mainFrame.Visible ~= false

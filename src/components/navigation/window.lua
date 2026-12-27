@@ -20,6 +20,7 @@ local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
 
+local layoutEngine = require(utility.layoutEngine)
 local focusNavigator = require(utility.focusNavigator)
 local uiDiagnostics = require(utility.uiDiagnostics)
 local themeTools = require(utility.themeTools)
@@ -40,22 +41,43 @@ local SIDEBAR_EXPANDED = style.Layout.SidebarExpanded
 local SIDEBAR_COLLAPSED = style.Layout.SidebarCollapsed
 local TOPBAR_HEIGHT = style.Layout.TopbarHeight
 local RIGHT_CONTROLS_W = style.Layout.RightControlsWidth
+local COLLAPSE_BREAKPOINT = 740
 
 local function getViewportSize(): Vector2
     return runtime.getViewportSize()
 end
 
-local function computeAutoScale(baseW: number, baseH: number): number
-    local vp = getViewportSize()
-    if vp.X < baseW + 48 or vp.Y < baseH + 72 then
-        local fitX = (vp.X - 28) / math.max(1, baseW)
-        local fitY = (vp.Y - 56) / math.max(1, baseH)
-        return math.clamp(math.min(fitX, fitY), 0.58, 0.96)
-    elseif vp.X >= 2200 and vp.Y >= 1200 then
-        return 1.12
+local function getUsableViewport(screenGui: ScreenGui?, vpOverride: Vector2?, insetOverride: Vector2?): Vector2
+    local vp = vpOverride or getViewportSize()
+    local inset = insetOverride
+    if not inset then
+        local tl, br = runtime.getGuiInset()
+        local ignoreTop = false
+        if screenGui then
+            local ok, ign = pcall(function() return screenGui.IgnoreGuiInset end)
+            ignoreTop = ok and ign == true
+        end
+        inset = Vector2.new(
+            math.max(0, (if ignoreTop then 0 else tl.X) + br.X),
+            math.max(0, (if ignoreTop then 0 else tl.Y) + br.Y)
+        )
     end
-    return 1.0
+    return Vector2.new(math.max(1, vp.X - inset.X), math.max(1, vp.Y - inset.Y))
 end
+
+-- Hybrid proportional Auto scale:
+-- Reference: 1920x1080 -> 1.00. Uses both usable viewport dimensions (geometric mean,
+-- exponent 0.45) with a 16:9 width cap so ultrawides (e.g. 3440x1080) never inflate
+-- height, bounded continuously to [0.85, 1.30] with zero step discontinuities.
+local function computeAutoScale(baseW: number, baseH: number, vpOverride: Vector2?, insetOverride: Vector2?, screenGui: ScreenGui?): number
+    local usable = getUsableViewport(screenGui, vpOverride, insetOverride)
+    local ref = runtime.AUTO_SCALE_REF
+    local effW = math.min(usable.X, usable.Y * runtime.AUTO_SCALE_ASPECT_CAP)
+    local ratio = math.sqrt((effW / ref.X) * (usable.Y / ref.Y))
+    local raw = math.max(0.01, ratio) ^ runtime.AUTO_SCALE_EXP
+    return math.clamp(math.round(raw * 100) / 100, runtime.MIN_AUTO_SCALE, runtime.MAX_AUTO_SCALE)
+end
+window.computeAutoScale = computeAutoScale
 
 function window.new(framework: any, props: { [string]: any }?)
     props = props or {}
@@ -217,6 +239,7 @@ function window.new(framework: any, props: { [string]: any }?)
     })
     tb:bind(brandLabel, "TextColor3", "text")
 
+    local topBtnDefs: { { btn: TextButton, baseXScale: number, baseXOffset: number } } = {}
     local function makeTopIconBtn(name: string, iconName: string, pos: UDim2): (TextButton, ImageLabel?)
         local btn = instance.create("TextButton", {
             Name = name,
@@ -224,12 +247,14 @@ function window.new(framework: any, props: { [string]: any }?)
             AutoButtonColor = false,
             BackgroundColor3 = tb:get("hover"),
             BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0, 0.5),
             Size = UDim2.fromOffset(30, 30),
-            Position = pos,
+            Position = UDim2.new(pos.X.Scale, pos.X.Offset, 0.5, 0),
             ZIndex = 12,
             Parent = top,
         }) :: TextButton
         instance.corner(btn, style.Radii.Control)
+        table.insert(topBtnDefs, { btn = btn, baseXScale = pos.X.Scale, baseXOffset = pos.X.Offset })
 
         local ic = icons.create(iconName, {
             Name = "Icon",
@@ -968,7 +993,9 @@ function window.new(framework: any, props: { [string]: any }?)
         local headerW = math.clamp(main.Size.X.Offset - reserved, SIDEBAR_COLLAPSED, math.max(side, SIDEBAR_COLLAPSED))
         if brand.Size.X.Offset ~= headerW then
             brand.Size = UDim2.fromOffset(headerW, TOPBAR_HEIGHT)
-            collapseBtn.Position = UDim2.new(0, headerW + 8, 0.5, -15)
+            local collapsePad = if collapseBtn.Size.X.Offset > 30 then -2 else 0
+            if topBtnDefs[1] then topBtnDefs[1].baseXOffset = headerW + 8 end
+            collapseBtn.Position = UDim2.new(0, headerW + 8 + collapsePad, 0.5, 0)
             searchWrap.Position = UDim2.fromOffset(headerW + 44, 8)
             searchWrap.Size = UDim2.new(1, -(headerW + 44 + RIGHT_CONTROLS_W), 0, 30)
         end
@@ -1069,6 +1096,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _themeName = if typeof(initialTheme) == "table" then "Custom" else initialPalette.name,
         _density = "Standard",
         _collapsed = false,
+        _collapsedAuto = false,
+        _sidebarWideState = nil :: boolean?,
         _touch = false,
         _animations = props.Animations ~= false and props.animations ~= false,
         Unloaded = false,
@@ -1211,6 +1240,18 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._camConn then self._camConn:Disconnect(); self._camConn = nil end
     end)
     local lastViewport = vp
+    local function syncResponsiveCollapse(vpX: number)
+        local shouldStayWide = layoutEngine.atBreakpoint(vpX, COLLAPSE_BREAKPOINT, self._sidebarWideState)
+        if shouldStayWide == self._sidebarWideState then return end
+        self._sidebarWideState = shouldStayWide
+        if not shouldStayWide and not self._collapsed then
+            self._collapsedAuto = true
+            self:SetCollapsed(true, true)
+        elseif shouldStayWide and self._collapsedAuto then
+            self._collapsedAuto = false
+            self:SetCollapsed(false, true)
+        end
+    end
     local function onViewportChanged()
         if self._destroyed then return end
         local viewport = runtime.tryViewportSize()
@@ -1219,10 +1260,18 @@ function window.new(framework: any, props: { [string]: any }?)
         if self._stopPillDrag then self._stopPillDrag(false) end
         clampRestore(true)
         if self._stopGesture then self._stopGesture() end
+        syncResponsiveCollapse(viewport.X)
         self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
+        if self._tabs then
+            for _, t in ipairs(self._tabs) do
+                if t._selected and t.Reflow then t:Reflow(); break end
+            end
+        end
         self._panelManager:Reflow()
         self._notification:ReflowViewport()
         self._popover:Reflow()
+        if self._searchPortal and self._searchPortal.Reflow then self._searchPortal:Reflow() end
+        if self._focusNavigator and self._focusNavigator._syncRingBounds then self._focusNavigator:_syncRingBounds() end
     end
     local function bindCamera(cam: Camera?)
         if self._vpConn then self._vpConn:Disconnect(); self._vpConn = nil end
@@ -1238,9 +1287,7 @@ function window.new(framework: any, props: { [string]: any }?)
         end)
     end
 
-    if vp.X < 740 then
-        self:SetCollapsed(true)
-    end
+    syncResponsiveCollapse(vp.X)
 
     local function beginGesture(stop)
         self._stopGesture = stop
@@ -1356,6 +1403,7 @@ function window.new(framework: any, props: { [string]: any }?)
     self._edgeResizeGrips = edgeGrips
 
     self._topbarButtons = { collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }
+    self._topBtnDefs = topBtnDefs
     instance.connectClick(collapseBtn, function() self:SetCollapsed(not self._collapsed) end)
     instance.connectClick(settingsBtn, function()
         popMgr:OpenSettings(settingsBtn)
@@ -1622,27 +1670,31 @@ function window.new(framework: any, props: { [string]: any }?)
         end
         local uis = runtime.UserInputService :: any
         if typeof(uis.GetPropertyChangedSignal) == "function" then
-            pcall(function()
-                initScope:add(uis:GetPropertyChangedSignal("OnScreenKeyboardVisible"):Connect(function()
-                    if not uis.OnScreenKeyboardVisible then return end
-                    local box = runtime.focusedBox()
-                    if not box or not box:IsDescendantOf(self._gui) then return end
-                    local kbSize = uis.OnScreenKeyboardSize
-                    if not kbSize or kbSize.Y <= 0 then return end
-                    local kbTop = runtime.getViewportSize().Y - kbSize.Y
-                    local boxBottom = box.AbsolutePosition.Y + box.AbsoluteSize.Y + 12
-                    if boxBottom > kbTop then
-                        local cur: Instance? = box.Parent
-                        while cur and cur ~= self._gui do
-                            if cur:IsA("ScrollingFrame") then
-                                local sf = cur :: ScrollingFrame
-                                sf.CanvasPosition = Vector2.new(sf.CanvasPosition.X, math.max(0, sf.CanvasPosition.Y + (boxBottom - kbTop)))
-                                break
-                            end
-                            cur = cur.Parent
+            local function scrollFocusedAboveKeyboard()
+                if not uis.OnScreenKeyboardVisible then return end
+                local box = runtime.focusedBox()
+                if not box or not box:IsDescendantOf(self._gui) then return end
+                local kbSize = uis.OnScreenKeyboardSize
+                if not kbSize or kbSize.Y <= 0 then return end
+                local kbTop = runtime.getViewportSize().Y - kbSize.Y
+                local boxBottom = box.AbsolutePosition.Y + box.AbsoluteSize.Y + 12
+                if boxBottom > kbTop then
+                    local cur: Instance? = box.Parent
+                    while cur and cur ~= self._gui do
+                        if cur:IsA("ScrollingFrame") then
+                            local sf = cur :: ScrollingFrame
+                            sf.CanvasPosition = Vector2.new(sf.CanvasPosition.X, math.max(0, sf.CanvasPosition.Y + (boxBottom - kbTop)))
+                            break
                         end
+                        cur = cur.Parent
                     end
-                end))
+                end
+            end
+            pcall(function()
+                initScope:add(uis:GetPropertyChangedSignal("OnScreenKeyboardVisible"):Connect(scrollFocusedAboveKeyboard))
+            end)
+            pcall(function()
+                initScope:add(uis:GetPropertyChangedSignal("OnScreenKeyboardSize"):Connect(scrollFocusedAboveKeyboard))
             end)
         end
     end
@@ -1779,7 +1831,8 @@ end
 function window:_rowHeight(base: number?): number
     local b = base or style.Layout.RowHeight
     if self._touch then
-        return math.max(46, b + 8)
+        local s = math.max(runtime.MIN_SCALE, self._scale or 1)
+        return math.max(46, b + 8, math.ceil(44 / s))
     elseif self._density == "Compact" then
         return math.max(style.Layout.CompactRowHeight, b - 2)
     end
@@ -2672,7 +2725,10 @@ function window:_expandCategory(targetCat: any)
     if self._configManager then self._configManager:MarkDirty() end
 end
 
-function window:SetCollapsed(collapsed: boolean)
+function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
+    if not fromResponsive then
+        self._collapsedAuto = false
+    end
     self._collapsed = collapsed
     local sideW = if collapsed then SIDEBAR_COLLAPSED else SIDEBAR_EXPANDED
     local info = runtime.Presets.Spring
@@ -2750,6 +2806,14 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
         grip.Active = not self._touch
     end
     if self._alignResizeGrip then self._alignResizeGrip() end
+    local topSz = if self._touch then 34 else 30
+    local padShift = if self._touch then -2 else 0
+    for _, def in ipairs(self._topBtnDefs or {}) do
+        if def.btn.Size.X.Offset ~= topSz or def.btn.Size.Y.Offset ~= topSz then
+            def.btn.Size = UDim2.fromOffset(topSz, topSz)
+            def.btn.Position = UDim2.new(def.baseXScale, def.baseXOffset + padShift, 0.5, 0)
+        end
+    end
     if wasTouch and not self._touch then
         self:_applyScale(if self._autoScale then nil else self._scale, nil, true)
         self._popover:Reflow()
@@ -2806,7 +2870,7 @@ end
 -- Only a slider gesture supplies a fixed screen center. Viewport changes
 -- constrain the rendered size without overwriting the user's preferred size.
 function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boolean?)
-    local nextScale = if scale == nil then computeAutoScale(self._baseW, self._baseH)
+    local nextScale = if scale == nil then computeAutoScale(self._baseW, self._baseH, nil, nil, self._gui)
         else math.clamp(scale, runtime.MIN_SCALE, runtime.MAX_SCALE)
     local modeChanged = self._autoScale ~= (scale == nil)
     local changed = math.abs(self._scale - nextScale) > 0.0001
@@ -2816,7 +2880,7 @@ function window:_applyScale(scale: number?, center: Vector2?, fitViewport: boole
     end
     local anchor = center or self:_scaleCenter()
     local frame = self._mainFrame
-    local vp = runtime.getViewportSize()
+    local vp = getUsableViewport(self._gui)
     local vw, vh = math.max(1, math.floor(vp.X / nextScale)), math.max(1, math.floor(vp.Y / nextScale))
     local w, h = math.min(self._baseW, vw), math.min(self._baseH, vh)
     local x = math.clamp(math.round(anchor.X / nextScale - w / 2), 0, vw - w)

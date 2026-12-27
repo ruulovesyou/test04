@@ -37,7 +37,14 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     }) :: TextButton
     local function syncNavTargetSize()
         local compact = window._touch == true or (window._scale or 1) < 0.72
-        local targetH = if compact then (if isSubTab then 40 else 44) else (if isSubTab then 32 else 36)
+        local targetH: number
+        if compact then
+            local s = math.max(runtime.MIN_SCALE, window._scale or 1)
+            local minPx = if isSubTab then 40 else 44
+            targetH = math.max(minPx, math.ceil(minPx / s))
+        else
+            targetH = if isSubTab then 32 else 36
+        end
         if navBtn.Size.Y.Offset ~= targetH then
             navBtn.Size = UDim2.new(1, 0, 0, targetH)
         end
