@@ -41,33 +41,24 @@ function favoritesView.render(win: any)
 
         local pageHeader = instance.create("Frame", {
             Name = "PageHeader",
-            Size = UDim2.new(1, 0, 0, 38),
+            Size = UDim2.new(1, 0, 0, 22),
             BackgroundTransparency = 1,
             LayoutOrder = 0,
             Parent = win._favPage,
         })
-        local crumb = instance.create("TextLabel", {
-            Text = "Workspace",
-            Font = Enum.Font.Gotham,
-            TextSize = style.Text.Description,
-            TextColor3 = tb:get("muted"),
-            TextXAlignment = Enum.TextXAlignment.Left,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 14),
-            Parent = pageHeader,
-        })
-        tb:bind(crumb, "TextColor3", "muted")
         local pgTitle = instance.create("TextLabel", {
+            Name = "PageTitle",
             Text = "Favorites",
             Font = Enum.Font.GothamBold,
-            TextSize = style.Text.PopupTitle,
+            TextSize = style.Text.PageTitle,
             TextColor3 = tb:get("text"),
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 15),
-            Size = UDim2.new(1, 0, 0, 20),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.new(1, 0, 0, 22),
             Parent = pageHeader,
         })
+        style.applySemiBold(pgTitle :: TextLabel)
         tb:bind(pgTitle, "TextColor3", "text")
 
 

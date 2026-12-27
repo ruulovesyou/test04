@@ -114,28 +114,30 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     instance.padding(page, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding, style.Layout.PagePadding)
     instance.list(page, { Padding = UDim.new(0, 12) })
 
-    -- Clear Page Heading & Navigation Hierarchy
-    local catPrefix = if categoryParent then categoryParent._name else "Workspace"
+    -- Clear Page Heading & Navigation Hierarchy (show breadcrumb only inside a category)
+    local hasCategory = categoryParent ~= nil
     local pageHeader = instance.create("Frame", {
         Name = "PageHeader",
-        Size = UDim2.new(1, 0, 0, 38),
+        Size = UDim2.new(1, 0, 0, if hasCategory then 38 else 22),
         BackgroundTransparency = 1,
         LayoutOrder = 0,
         Parent = page,
     })
 
-    local crumbLabel = instance.create("TextLabel", {
-        Name = "Breadcrumb",
-        Text = catPrefix,
-        Font = Enum.Font.GothamMedium,
-        TextSize = style.Text.Meta,
-        TextColor3 = tb:get("muted"),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 14),
-        Parent = pageHeader,
-    })
-    tb:bind(crumbLabel, "TextColor3", "muted")
+    if hasCategory then
+        local crumbLabel = instance.create("TextLabel", {
+            Name = "Breadcrumb",
+            Text = categoryParent._name,
+            Font = Enum.Font.GothamMedium,
+            TextSize = style.Text.Meta,
+            TextColor3 = tb:get("muted"),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 14),
+            Parent = pageHeader,
+        })
+        tb:bind(crumbLabel, "TextColor3", "muted")
+    end
 
     local titleLabel = instance.create("TextLabel", {
         Name = "PageTitle",
@@ -145,7 +147,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         TextColor3 = tb:get("text"),
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 15),
+        Position = UDim2.fromOffset(0, if hasCategory then 15 else 0),
         Size = UDim2.new(1, 0, 0, 22),
         Parent = pageHeader,
     })

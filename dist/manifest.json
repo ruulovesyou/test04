@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "e0cff6a9b221ab270488b6f4f8272874c2e7c539d774a8ed4fa7390c8757db75",
+  "showcaseSha256": "a26ef5d184d0a18caf5e2bb1562eccf36b0452a18af4c606ca11f87303ebd861",
   "version": "20.5",
-  "bundleSha256": "c3f5b8cf72f4feb8d075437f4eaa4159d765397532d31967f71e5618b647e554",
+  "bundleSha256": "c6c20531e35116c60b8de695d326791d4c2960d23a38ac29972942488980c9f2",
   "modules": [
     {
       "id": "src/api/factory",
@@ -232,7 +232,7 @@
     },
     {
       "id": "src/components/navigation/favoritesView",
-      "sha256": "ea6ba39d9452df254a17c46164f64dc7c96f7604aac54660df8cda23ecb57b7b",
+      "sha256": "a5d5413ada4f14af0cc29e3f87785ad82e00eda68705458d00f765cf3f139ec0",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -253,7 +253,7 @@
     },
     {
       "id": "src/components/navigation/tab",
-      "sha256": "4a2af625163aacce1b72c04e993ccaf5db20c3f1564267a8330e25c90ae18dad",
+      "sha256": "6df57de1523703d09b288b2490ca6c40d0931feb42a88adbe380c7fbafa31bf9",
       "requires": [
         "src/api/factory",
         "src/components/layout/group",
@@ -348,7 +348,7 @@
     },
     {
       "id": "src/components/selection/dropdown",
-      "sha256": "0a9dd43d68777f80ae77d4f01c109a4388bef31cf47fd9f0a6872e4942a289a5",
+      "sha256": "6cdd2505b4962d3d80a04534fd69b9e149435a6630c673eb2e7bd752139f8a32",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
@@ -397,7 +397,7 @@
     },
     {
       "id": "src/components/settings/componentSettings",
-      "sha256": "8ac0c49943f4a3f9477aee4f83e8c29689e3e2fb022a6b88dc89b36f416dc1ba",
+      "sha256": "fe72d64ed43618cc79170fe0a80792b46f12788aba29af46b33a27ba06d0680e",
       "requires": [
         "src/components/actions/button",
         "src/components/inputs/colorpicker",
@@ -555,7 +555,7 @@
     },
     {
       "id": "src/utility/componentRow",
-      "sha256": "d933508ef67193db67706a05464ec05995cbbe2f5f146744ae41aa168c706ec4",
+      "sha256": "8dc1ff3095e349305b84978284aec1585ae092160768bebe4678dd2be14cbae3",
       "requires": [
         "src/utility/componentStyle",
         "src/utility/icons",
