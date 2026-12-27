@@ -17444,10 +17444,6 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
         adaptiveField = false,
     })
 
-    if hasStatusDot and rowMeta.addStatusDot then
-        rowMeta.addStatusDot()
-    end
-
     rowMeta.controlSlot.AutomaticSize = Enum.AutomaticSize.None
     rowMeta.controlSlot.Size = UDim2.fromOffset(SWITCH_W, SWITCH_H)
 
@@ -17649,8 +17645,7 @@ function toggle.new(parentGroup: any, props: { [string]: any }?)
                 BackgroundColor3 = targetBg,
             }, anim)
         end
-        if hasStatusDot and rowMeta.setStatusActive then
-            rowMeta.setStatusActive(on)
+        if hasStatusDot then
             syncCategory(on)
         end
     end

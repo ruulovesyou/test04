@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "7658bae30ffd49f4e8e47ef3cbf9ec8a6ceb7407a3b43cc32c6b5ab888299a01",
+  "showcaseSha256": "0e8ebb67b3e1a27e74bb405547ceab45b9a453c4196e9c87d5c57f77583a7c09",
   "version": "20.5",
-  "bundleSha256": "48f0807c8e5c2097f7d465adf6999614ffbbc875d6d4c1831fce8bf8544be948",
+  "bundleSha256": "694d4be50dfce0e759fcaf4796abb55ec7c1978ac56104baf65e2b0cd1e04ef2",
   "modules": [
     {
       "id": "src/api/factory",
@@ -382,7 +382,7 @@
     },
     {
       "id": "src/components/selection/toggle",
-      "sha256": "c658a340c1903e9c7eb32eacb8a2894347165e3323bdcd030dd8fc1b16a3ccfb",
+      "sha256": "1046baadd7010ce75557ae4117987e4476275f6c2bd85c250c2a40ff8b0fb72a",
       "requires": [
         "src/components/settings/componentSettings",
         "src/utility/componentRow",
