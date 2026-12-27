@@ -47,9 +47,28 @@ end)
 check("reopen pill adaptive sizing, centered persistence, drag dead-zone, and click suppression",function()
     local fresh = SubUI:CreateWindow({Name="Longer Window Title Name", Animations=false, ToggleKey=Enum.KeyCode.P})
     local btn = fresh._reopenBtn
+    local surface = fresh._reopenSurface
     assert(btn.Size.X.Offset >= 110 and btn.Size.X.Offset <= 220, "adaptive width bounds")
-    assertEq(btn.Size.Y.Offset, 36, "height 36px")
+    assertEq(btn.Size.Y.Offset, 32, "height 32px")
+    assert(surface ~= nil and surface.Size.Y.Offset == 32, "shadow capsule surface 32px")
+    assertEq(btn:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on ReopenPill")
+    assertEq(surface:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on Surface")
+    local outer = nil
+    for _, child in ipairs(btn:GetChildren()) do
+        if child:IsA("Frame") and child.Position.Y.Offset == 5 and child.Size.X.Offset == 10 then
+            outer = child
+            break
+        end
+    end
+    assert(outer ~= nil, "5px blur/offset shadow")
+    fresh:SetTouch(true)
+    assertEq(btn.Size.Y.Offset, 44, "44px touch target on mobile")
+    assertEq(surface.Size.Y.Offset, 32, "visual pill remains 32px on mobile")
+    fresh:SetTouch(false)
+    assertEq(btn.Size.Y.Offset, 32, "desktop returns to 32px")
     assertEq(btn.Position.X.Scale, 0.5, "starts centered")
+    fresh:SetTheme("Porcelain")
+    assertEq(surface.BackgroundColor3, SubUI.Themes.get("Porcelain").pop, "shadow capsule follows theme pop")
     fresh:SetVisible(false)
     assertEq(btn.Position.X.Scale, 0.5, "stays centered after hide")
     local dragInput = {UserInputType=Enum.UserInputType.MouseButton1,Position=Vector2.new(100,18)}

@@ -11867,29 +11867,65 @@ function window.new(framework: any, props: { [string]: any }?)
     end
     instance.setRole(resizeGrip, "ResizeCurve", resizeCurve)
 
-    local titleBounds = runtime.getTextSize(winTitle, 12, Enum.Font.GothamBold, Vector2.new(400, 36))
+    local PILL_H = 32
+    local PILL_RADIUS = 16
+    local PILL_TOUCH_H = 44
+    local titleBounds = runtime.getTextSize(winTitle, 12, Enum.Font.GothamBold, Vector2.new(400, PILL_H))
     local pillTextW = if titleBounds and titleBounds.X > 0 then titleBounds.X else (#winTitle * 7.2)
     local pillW = math.clamp(math.ceil(pillTextW + 12 + 15 + 8 + 8 + 13 + 12), 110, 220)
-    local pillH = 36
 
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
         Text = "",
         AutoButtonColor = false,
         AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = tb:get("pop"),
-        BackgroundTransparency = style.Alpha.Overlay,
-        Size = UDim2.fromOffset(pillW, pillH),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(pillW, PILL_H),
         Position = UDim2.new(0.5, 0, 0, 18),
         Visible = false,
         ZIndex = 90,
         Parent = screenGui,
     }) :: TextButton
-    instance.corner(reopen, math.floor(pillH / 2))
-    local reopenStroke = instance.stroke(reopen, tb:get("border"), 1, 0)
-    instance.shadow(reopen, 22, style.Alpha.Shadow, screenGui)
-    tb:bind(reopen, "BackgroundColor3", "pop")
-    tb:bind(reopenStroke, "Color", "border")
+
+    -- Layered soft black drop shadow (ZeroAsset-safe: 5px blur spread, 5px downward offset, ~55% peak opacity)
+    local shadowLayers = {
+        { name = "ShadowOuter", spread = 5, tr = 0.88, z = 87 },
+        { name = "ShadowMid", spread = 3, tr = 0.78, z = 88 },
+        { name = "ShadowCore", spread = 1, tr = 0.65, z = 89 },
+    }
+    for _, layer in ipairs(shadowLayers) do
+        local sh = instance.create("Frame", {
+            Name = layer.name,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0.5, 0, 0.5, 5),
+            Size = UDim2.new(1, layer.spread * 2, 0, PILL_H + layer.spread * 2),
+            BackgroundColor3 = Color3.new(0, 0, 0),
+            BackgroundTransparency = layer.tr,
+            BorderSizePixel = 0,
+            Active = false,
+            ZIndex = layer.z,
+            Parent = reopen,
+        }) :: Frame
+        pcall(function() (sh :: any).Interactable = false end)
+        instance.corner(sh, PILL_RADIUS + layer.spread)
+    end
+
+    local reopenSurface = instance.create("Frame", {
+        Name = "Surface",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.new(1, 0, 0, PILL_H),
+        BackgroundColor3 = tb:get("pop"),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        Active = false,
+        ZIndex = 90,
+        Parent = reopen,
+    }) :: Frame
+    pcall(function() (reopenSurface :: any).Interactable = false end)
+    instance.corner(reopenSurface, PILL_RADIUS)
+    tb:bind(reopenSurface, "BackgroundColor3", "pop")
 
     local reopenScale = instance.create("UIScale", {
         Name = "ReopenScale",
@@ -11903,9 +11939,9 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.fromOffset(15, 15),
         Position = UDim2.new(0, 12, 0.5, 0),
         ZIndex = 91,
-        Parent = reopen,
+        Parent = reopenSurface,
     })
-    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "accent") end
+    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "text") end
 
     local reopenLabel = instance.create("TextLabel", {
         Name = "Title",
@@ -11921,7 +11957,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Position = UDim2.new(0, 35, 0.5, 0),
         Size = UDim2.new(1, -68, 1, 0),
         ZIndex = 91,
-        Parent = reopen,
+        Parent = reopenSurface,
     })
     tb:bind(reopenLabel, "TextColor3", "text")
 
@@ -11931,7 +11967,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Size = UDim2.fromOffset(13, 13),
         Position = UDim2.new(1, -12, 0.5, 0),
         ZIndex = 91,
-        Parent = reopen,
+        Parent = reopenSurface,
     })
     if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
 
@@ -12006,6 +12042,10 @@ function window.new(framework: any, props: { [string]: any }?)
         _scale = startScale,
         _textSize = textSize,
         _reopenBtn = reopen,
+        _reopenSurface = reopenSurface,
+        _reopenPillW = pillW,
+        _reopenPillH = PILL_H,
+        _reopenTouchH = PILL_TOUCH_H,
         _reopenScale = reopenScale,
         _reopenCentered = true,
         _reopenRelPos = nil :: { rx: number, ry: number }?,
@@ -12413,7 +12453,7 @@ function window.new(framework: any, props: { [string]: any }?)
             targetScale = 1
         end
         local anim = animated and self._animations
-        runtime.tween(reopen, runtime.Presets.Button, { BackgroundColor3 = targetBg }, anim)
+        runtime.tween(reopenSurface, runtime.Presets.Button, { BackgroundColor3 = targetBg }, anim)
         if reopenMax then
             runtime.tween(reopenMax, runtime.Presets.Button, { ImageColor3 = targetIconCol }, anim)
         end
@@ -13776,6 +13816,14 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
         grip.Active = not self._touch
     end
     if self._alignResizeGrip then self._alignResizeGrip() end
+    if self._reopenBtn then
+        local targetPillH = if self._touch then (self._reopenTouchH or 44) else (self._reopenPillH or 32)
+        local curW = self._reopenPillW or self._reopenBtn.Size.X.Offset
+        if self._reopenBtn.Size.Y.Offset ~= targetPillH then
+            self._reopenBtn.Size = UDim2.fromOffset(curW, targetPillH)
+            if self._clampRestore then self._clampRestore(true) end
+        end
+    end
     local topSz = if self._touch then 34 else 30
     local padShift = if self._touch then -2 else 0
     for _, def in ipairs(self._topBtnDefs or {}) do
