@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "a0a14b61db61893254e25c46e3b3e862ac5971a885fb88ccc4958f2bccd8998e",
+  "showcaseSha256": "92323f5f5947ed896d75a1a2ceaf769065c617581ec4582d7a1492f8b0208bdb",
   "version": "20.5",
-  "bundleSha256": "b74fb85dba258b9908eb361d74e7fd70170468f13b6ff46b1e02618118cd7d50",
+  "bundleSha256": "a95455ce58c36be42bfdc45d7d83b5d2ea12f4437b94a8c17805b333d9c3e5c7",
   "modules": [
     {
       "id": "src/api/factory",
@@ -108,7 +108,7 @@
     },
     {
       "id": "src/components/feedback/popover",
-      "sha256": "ba0fdf8f68ec5897c8d34db2a46685b520a2968c9b4b7299818069f0ef172454",
+      "sha256": "831eca272231fc299f2f88649bf97c12961ae7c1ebef6e9ddd2fdfc52b165c1e",
       "requires": [
         "src/components/settings/settingsModal",
         "src/components/settings/updatesModal",
@@ -271,7 +271,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "7009067113fd9804e50e4ad45d2587fc5edcbe7db8553f469cc119fe5c503126",
+      "sha256": "ba4e5fbb01a7b6ce1e83447d4e4d6c9ad72934ffbb7e48de10d45d229b97b7be",
       "requires": [
         "src/assets/mountainData",
         "src/components/feedback/notification",
@@ -423,7 +423,7 @@
     },
     {
       "id": "src/components/settings/settingsModal",
-      "sha256": "ec52703b6cd2bd16edb3dab179776199dd7a27a2dc68239dd8f66ed30559334b",
+      "sha256": "b32aec04fe64c05c8fa9752c2466dc9df78aa3dae5d31ab43835885da847643b",
       "requires": [
         "src/themes",
         "src/utility/componentStyle",
@@ -443,7 +443,7 @@
     },
     {
       "id": "src/components/settings/updatesModal",
-      "sha256": "643ef3c2f0de5c0ac1e066835e1a21069ab473702e1d50a69e764e37545648a8",
+      "sha256": "35dc50b853be3eab73b51c4a2535773eda090a9a53942fb1e2a2521b5c4dc563",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -501,7 +501,7 @@
     },
     {
       "id": "src/themes/graphite",
-      "sha256": "0fa8ec8cdec6d8af61b0fe3e1a0f1b55c5787c9c1084d3fa22dd96c6916f396d",
+      "sha256": "84878fbdadf4a6d43b89bf27b11f70988090ea7bff16283b19c47574ccc60563",
       "requires": [
         "src/themes/color"
       ]
@@ -520,35 +520,35 @@
     },
     {
       "id": "src/themes/midnight",
-      "sha256": "def1c353dfc40b31dd1b82367c144bf569c36ab486ebfe21799e79fd16c723ee",
+      "sha256": "32a5dc5a539b2476e069ff3972c5e4725a79a90399df4c993f00b88a70bf2954",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/obsidian",
-      "sha256": "4755d012c18f44a64de2d6f7979e5aeef789d6c089a5b2a35dbb04d9a8cb70c9",
+      "sha256": "a7948e437b5863ef0457fb5a4b621eb352228684cb226ce2485c72ab60603ac5",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/original",
-      "sha256": "e741508a674c7c2b224fcb1bfc14b435a385ea18839e122dba0e19f127e57965",
+      "sha256": "af5e05ad602eea39f0fc6727ed4ca2a87c513ff06d19fcaa5b9f88c3dca5b778",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/porcelain",
-      "sha256": "c57bb8380486f7c1b46c37f788b8cb6807f55c9c8b1c5a38d93fd74a2cf2213f",
+      "sha256": "8166d1de10934a5752cb80b2c7511b7288258b80f1b319dad3983dfb79f6120e",
       "requires": [
         "src/themes/color"
       ]
     },
     {
       "id": "src/themes/titanium",
-      "sha256": "16e2ddb78a2ca0dc91f3f61d3f96ea5a19e2f0dfac90468fb11522758a636464",
+      "sha256": "f5647acec5e3c7ed14e2d1e6a59e9ebebd75cba2d3b063c71b362e4a352ba82c",
       "requires": [
         "src/themes/color"
       ]

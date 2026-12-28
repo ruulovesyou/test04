@@ -29,6 +29,7 @@ export type OpenOptions = {
     easingStyle: any?,
     easingDirection: any?,
     surfaceToken: string?,
+    borderToken: string?,
     padding: number?,
     scaleFade: boolean?,
     rawBody: boolean?,
@@ -842,6 +843,10 @@ function popover:Open(
     pcall(function() clickBlocker.InputSink = Enum.InputSink.All end)
     instance.shadow(pop, 28, style.Alpha.Shadow, self._root)
     tb:bind(pop, "BackgroundColor3", surfaceToken)
+    if opts.borderToken then
+        local popStroke = instance.stroke(pop, tb:get(opts.borderToken), 1, 0)
+        tb:bind(popStroke, "Color", opts.borderToken)
+    end
 
     local popScale = instance.create("UIScale", {
         Name = "PopScale",

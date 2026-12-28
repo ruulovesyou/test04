@@ -36,7 +36,8 @@ box:CaptureFocus()
 pumpTasks(0.3)
 assert(popup.Visible and box:IsFocused(), "stale focus loss")
 win:SetCollapsed(true)
-assert(win._searchWrap.Position.X.Offset==win._collapseBtn.Position.X.Offset+36)
+assert(win._collapseBtn.Parent==win._brand and win._collapseBtn.AnchorPoint.X==0.5)
+assert(win._searchWrap.Position.X.Offset==win._brand.Size.X.Offset+10)
 win:SetVisible(false)
 assert(not box:IsFocused() and not popup.Visible)
 win:SetVisible(true)
@@ -79,6 +80,12 @@ camera.ViewportSize = Vector2.new(360,240)
 win._popover:Reflow()
 assert(settingsPop.Size.X.Offset * win._scale <= 360 and settingsPop.Size.Y.Offset * win._scale <= 240,"settings popover exceeds small viewport")
 assert(settingsScroll.Size.Y.Offset <= math.min(210,math.max(56,body.AbsoluteSize.Y / win._uiScale.Scale - 80))+0.01,"settings content exceeds available viewport")
+local stStroke = assert(settingsPop:FindFirstChildOfClass("UIStroke"), "settings modal border stroke")
+assert(stStroke.Color == SubUI.Themes.get("Original").border, "settings border matches Original")
+win:SetTheme("Porcelain")
+assert(stStroke.Color == SubUI.Themes.get("Porcelain").border, "settings border syncs Porcelain")
+win:SetTheme("Original")
+assert(stStroke.Color == SubUI.Themes.get("Original").border, "settings border syncs back to Original")
 camera.ViewportSize = oldViewport
 win._popover:Close()
 assert(uisChanged:Count()==changed and uisEnded:Count()==ended,"settings listeners")
@@ -161,3 +168,26 @@ assert(renderStepped:Count()==1)
 win:Destroy()
 assert(renderStepped:Count()==0)
 print("PASS eight handles, mobile interruption and sampler cleanup")
+do
+    local roleChecks = {
+        { role = "Developer", token = "roleDeveloper" },
+        { role = "Premium", token = "rolePremium" },
+        { role = "Tester", token = "statusActive" },
+        { role = "Free", token = "roleFree" },
+    }
+    local seenOrig = {}
+    for _, rc in ipairs(roleChecks) do
+        local rw = SubUI:CreateWindow({ Name = "RoleCheck_" .. rc.role, Role = rc.role, Theme = "Original", Animations = false })
+        local spec = rw:GetRole()
+        local origExp = SubUI.Themes.get("Original")[rc.token]
+        assert(spec and spec.color == origExp, rc.role .. " uses Original " .. rc.token)
+        assert(not seenOrig[origExp], "distinct role color for " .. rc.role)
+        seenOrig[origExp] = true
+        rw:SetTheme("Porcelain")
+        assert(rw:GetRole().color == SubUI.Themes.get("Porcelain")[rc.token], rc.role .. " live-syncs Porcelain")
+        rw:SetTheme("Original")
+        assert(rw:GetRole().color == origExp, rc.role .. " live-syncs back to Original")
+        rw:Destroy()
+    end
+    print("PASS role colors and live theme sync")
+end

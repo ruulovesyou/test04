@@ -165,8 +165,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             instance.corner(tBtn, 6)
             tabBtns[idx] = tBtn
             instance.own(tBtn, tb:onChange(function()
+                runtime.cancelTweens(tBtn)
                 local sel = (popMgr._settingsTab == name)
                 tBtn.BackgroundColor3 = if sel then tb:get("selected") else tb:get("hover")
+                tBtn.BackgroundTransparency = if sel then 0 else 1
                 tBtn.TextColor3 = if sel then tb:get("text") else tb:get("muted")
             end))
             instance.connectClick(tBtn, function()
@@ -181,6 +183,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
 
         updateThemeSelectionVisual = function()
             for tName, item in pairs(themeRows) do
+                runtime.cancelTweens(item.row)
                 local isSel = (win._themeName == tName)
                 item.label.Font = if isSel then Enum.Font.GothamBold else Enum.Font.GothamMedium
                 item.row.BackgroundColor3 = if isSel then tb:get("selected") else tb:get("hover")
@@ -1604,6 +1607,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         gap = 0,
         placement = "right_aligned",
         cornerRadius = 14,
+        borderToken = "border",
     })
 end
 

@@ -7,6 +7,24 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Move sidebar toggle into Brand header with pure-code panel-left icon",
+          "Description": "Moved CollapseBtn inside the Brand header (right-aligned beside the title when expanded, centered replacing the logo when collapsed), freed horizontal space for the search bar, and replaced chevrons with a pure-code panel-left icon (rounded border, divider line, and open/closed sidebar pane fill) that works in ZeroAsset/SecureMode across all 6 themes."
+        },
+        {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "Add dedicated Open button inside minimized ReopenPill",
+          "Description": "Added a dedicated clickable Open button (with maximize icon, theme-bound surface/border/hover states) on the right side of the minimized ReopenPill that always reopens immediately without drag conflicts, while keeping single-tap on the pill body as a shortcut."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Sync contour mountain width with sidebar collapse",
+          "Description": "Switched MountainImage to ScaleType.Stretch with full ContentArea width (UDim2.new(1, 0, 0, h)) while keeping strip height capped at 55% of pane height so collapsing the sidebar expands the mountains edge-to-edge without leaving an empty left gap."
+        },
+        {
           "Type": "Added",
           "Scope": "UI",
           "Title": "Embedded contour mountain background inside src/",

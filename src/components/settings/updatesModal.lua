@@ -425,7 +425,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     end, function()
         if feedConn then feedConn:Disconnect(); feedConn = nil end
         if stateConn then stateConn:Disconnect(); stateConn = nil end
-    end, { rawBody = true, hideHeader = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, placement = "right_aligned", cornerRadius = 12, surfaceToken = "pop", padding = 16 })
+    end, { rawBody = true, hideHeader = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, placement = "right_aligned", cornerRadius = 12, surfaceToken = "pop", borderToken = "border", padding = 16 })
 
     if opened ~= true then
         return

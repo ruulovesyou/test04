@@ -28,6 +28,7 @@ return {
     statusError = fromHex("#F87171"),
     roleDeveloper = fromHex("#C0A0EF"),
     rolePremium = fromHex("#E7C36B"),
+    roleFree = fromHex("#8AAAD6"),
     ink = fromHex("#18181A"),
     pop = fromHex("#2B2B2F"),
     filledSection = fromHex("#222225"),

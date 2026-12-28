@@ -238,7 +238,7 @@ function window.new(framework: any, props: { [string]: any }?)
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(if brandIcon then (logoPx + 10) else 0, 0),
-        Size = UDim2.new(1, if brandIcon then -(logoPx + 10) else 0, 1, 0),
+        Size = UDim2.new(1, -(if brandIcon then (logoPx + 10) else 0) - 34, 1, 0),
         ZIndex = 12,
         Parent = brandInner,
     })
@@ -276,12 +276,63 @@ function window.new(framework: any, props: { [string]: any }?)
         return btn, ic
     end
 
-    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "chevrons-left", UDim2.new(0, SIDEBAR_EXPANDED + 8, 0.5, -15))
+    -- Pure-code panel-left toggle inside Brand header (ZeroAsset-safe, works identically in all 6 themes)
+    local collapseBtn = instance.create("TextButton", {
+        Name = "CollapseBtn",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Size = UDim2.fromOffset(30, 30),
+        Position = UDim2.new(1, -10, 0.5, 0),
+        ZIndex = 13,
+        Parent = brand,
+    }) :: TextButton
+    instance.corner(collapseBtn, style.Radii.Control)
+
+    local collapseIcon = instance.create("Frame", {
+        Name = "PanelLeftIcon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(16, 14),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 14,
+        Parent = collapseBtn,
+    }) :: Frame
+    instance.corner(collapseIcon, 3)
+    local collapseStroke = instance.stroke(collapseIcon, tb:get("muted"), 1.4, 0)
+    local collapsePaneFill = instance.create("Frame", {
+        Name = "PaneFill",
+        Position = UDim2.fromOffset(1, 1),
+        Size = UDim2.new(0, 4, 1, -2),
+        BackgroundColor3 = tb:get("muted"),
+        BackgroundTransparency = 0.72,
+        BorderSizePixel = 0,
+        ZIndex = 14,
+        Parent = collapseIcon,
+    }) :: Frame
+    instance.corner(collapsePaneFill, 2)
+    local collapseDivider = instance.create("Frame", {
+        Name = "Divider",
+        Position = UDim2.fromOffset(5, 1),
+        Size = UDim2.new(0, 1.4, 1, -2),
+        BackgroundColor3 = tb:get("muted"),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        ZIndex = 15,
+        Parent = collapseIcon,
+    }) :: Frame
+    tb:bind(collapseStroke, "Color", "muted")
+    tb:bind(collapsePaneFill, "BackgroundColor3", "muted")
+    tb:bind(collapseDivider, "BackgroundColor3", "muted")
+    instance.setRole(collapseBtn, "Icon", collapseIcon)
 
     local searchWrap = instance.create("Frame", {
         Name = "SearchWrap",
-        Position = UDim2.new(0, SIDEBAR_EXPANDED + 44, 0, 8),
-        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 44 + RIGHT_CONTROLS_W), 0, 30),
+        Position = UDim2.new(0, SIDEBAR_EXPANDED + 10, 0, 8),
+        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 10 + RIGHT_CONTROLS_W), 0, 30),
         BackgroundColor3 = initialPalette.main,
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
@@ -487,11 +538,11 @@ function window.new(framework: any, props: { [string]: any }?)
     local profileName = if localPlayer then (localPlayer.DisplayName or localPlayer.Name) else "[Guest]"
     local profileUserId = if localPlayer then localPlayer.UserId else 0
 
-    local ROLE_STYLES: { [string]: { label: string, color: Color3, icon: string } } = {
-        developer = { label = "Developer", color = tb:get("roleDeveloper"), icon = "code-xml" },
-        premium = { label = "Premium", color = tb:get("rolePremium"), icon = "crown" },
-        tester = { label = "Tester", color = tb:get("statusActive"), icon = "flask-conical" },
-        free = { label = "Free", color = tb:get("muted"), icon = "user-round" },
+    local ROLE_STYLES: { [string]: { label: string, token: string, icon: string } } = {
+        developer = { label = "Developer", token = "roleDeveloper", icon = "code-xml" },
+        premium = { label = "Premium", token = "rolePremium", icon = "crown" },
+        tester = { label = "Tester", token = "statusActive", icon = "flask-conical" },
+        free = { label = "Free", token = "roleFree", icon = "user-round" },
     }
     local ROLE_ALIASES: { [string]: string } = {
         dev = "developer",
@@ -501,18 +552,35 @@ function window.new(framework: any, props: { [string]: any }?)
         pro = "premium",
         qa = "tester",
     }
-    local function resolveRoleSpec(input: any): { label: string, color: Color3, icon: string }
+    local function resolveRoleColor(token: string, customColor: Color3?): Color3
+        if customColor then return customColor end
+        local pal = tb:palette()
+        if pal and pal[token] then return pal[token] end
+        if initialPalette[token] then return initialPalette[token] end
+        return if pal and pal.muted then pal.muted else tb:get("muted")
+    end
+    local function resolveRoleSpec(input: any): { label: string, token: string, customColor: Color3?, color: Color3, icon: string }
         if typeof(input) == "table" then
             local base = ROLE_STYLES[string.lower(tostring(input.Base or input.base or "free"))] or ROLE_STYLES.free
+            local customCol = if typeof(input.Color or input.color) == "Color3" then (input.Color or input.color) else nil
             return {
                 label = tostring(input.Label or input.label or input.Title or input.title or base.label),
-                color = if typeof(input.Color or input.color) == "Color3" then (input.Color or input.color) else base.color,
+                token = base.token,
+                customColor = customCol,
+                color = resolveRoleColor(base.token, customCol),
                 icon = tostring(input.Icon or input.icon or base.icon),
             }
         end
         local key = string.lower(tostring(input or "free"))
         key = ROLE_ALIASES[key] or key
-        return ROLE_STYLES[key] or ROLE_STYLES.free
+        local base = ROLE_STYLES[key] or ROLE_STYLES.free
+        return {
+            label = base.label,
+            token = base.token,
+            customColor = nil,
+            color = resolveRoleColor(base.token, nil),
+            icon = base.icon,
+        }
     end
     local rawRole: any = props.Role or props.role or props.Plan or props.plan or "Free"
     local roleMap = props.RolesByUserId or props.UserRoles or {}
@@ -707,19 +775,27 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = roleRow,
     })
 
-    local function applyRoleSpec(specInput: any)
-        roleSpec = resolveRoleSpec(specInput)
-        roleLabel.Text = roleSpec.label
-        roleLabel.TextColor3 = roleSpec.color
+    local function applyRoleColor()
+        local c = resolveRoleColor(roleSpec.token, roleSpec.customColor)
+        roleSpec.color = c
+        roleLabel.TextColor3 = c
         if roleIcon then
-            icons.setIcon(roleIcon, roleSpec.icon)
             if roleIcon:IsA("TextLabel") then
-                roleIcon.TextColor3 = roleSpec.color
+                roleIcon.TextColor3 = c
             elseif roleIcon:IsA("ImageLabel") then
-                roleIcon.ImageColor3 = roleSpec.color
+                roleIcon.ImageColor3 = c
             end
         end
     end
+    local function applyRoleSpec(specInput: any)
+        roleSpec = resolveRoleSpec(specInput)
+        roleLabel.Text = roleSpec.label
+        if roleIcon then
+            icons.setIcon(roleIcon, roleSpec.icon)
+        end
+        applyRoleColor()
+    end
+    initScope:add(tb:onChange(applyRoleColor))
 
     local function applyPrivacyState(masked: boolean)
         privacyOn = masked
@@ -857,7 +933,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BorderSizePixel = 0,
         Active = false,
         Selectable = false,
-        ScaleType = Enum.ScaleType.Fit,
+        ScaleType = Enum.ScaleType.Stretch,
         Image = mountainAsset,
         ImageColor3 = initialPalette.muted,
         ImageTransparency = if initialPalette.isLight == true then 0.52 else 0.35,
@@ -962,9 +1038,11 @@ function window.new(framework: any, props: { [string]: any }?)
     local PILL_H = 32
     local PILL_RADIUS = 16
     local PILL_TOUCH_H = 44
+    local OPEN_BTN_W = 58
+    local OPEN_BTN_H = 22
     local titleBounds = runtime.getTextSize(winTitle, 12, Enum.Font.GothamBold, Vector2.new(400, PILL_H))
     local pillTextW = if titleBounds and titleBounds.X > 0 then titleBounds.X else (#winTitle * 7.2)
-    local pillW = math.clamp(math.ceil(pillTextW + 14 + 14 + 10 + 10 + 12 + 14), 116, 240)
+    local pillW = math.clamp(math.ceil(pillTextW + 14 + 14 + 10 + 12 + OPEN_BTN_W + 14), 176, 300)
 
     local reopen = instance.create("TextButton", {
         Name = if secureMode then runtime.randomName(12) else "ReopenPill",
@@ -1044,27 +1122,62 @@ function window.new(framework: any, props: { [string]: any }?)
         Font = Enum.Font.GothamBold,
         TextSize = 12,
         TextColor3 = tb:get("text"),
-        TextXAlignment = Enum.TextXAlignment.Center,
+        TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 38, 0.5, 0),
-        Size = UDim2.new(1, -74, 1, 0),
+        Position = UDim2.new(0, 36, 0.5, 0),
+        Size = UDim2.new(1, -(36 + OPEN_BTN_W + 14), 1, 0),
         ZIndex = 91,
         Parent = reopenSurface,
     })
     tb:bind(reopenLabel, "TextColor3", "text")
 
+    local reopenOpenBtn = instance.create("TextButton", {
+        Name = "OpenButton",
+        Text = "",
+        AutoButtonColor = false,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -5, 0.5, 0),
+        Size = UDim2.fromOffset(OPEN_BTN_W, OPEN_BTN_H),
+        BackgroundColor3 = tb:get("input"),
+        BorderSizePixel = 0,
+        ZIndex = 92,
+        Parent = reopen,
+    }) :: TextButton
+    instance.corner(reopenOpenBtn, 11)
+    local reopenOpenStroke = instance.stroke(reopenOpenBtn, tb:get("border"), 1, 0)
+    tb:bind(reopenOpenBtn, "BackgroundColor3", "input")
+    tb:bind(reopenOpenStroke, "Color", "border")
+
     local reopenMax = icons.create("maximize-2", {
         Name = "RestoreIcon",
-        AnchorPoint = Vector2.new(1, 0.5),
-        Size = UDim2.fromOffset(12, 12),
-        Position = UDim2.new(1, -14, 0.5, 0),
-        ZIndex = 91,
-        Parent = reopenSurface,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Size = UDim2.fromOffset(11, 11),
+        Position = UDim2.new(0, 8, 0.5, 0),
+        ZIndex = 93,
+        Parent = reopenOpenBtn,
     })
-    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
+    if reopenMax then tb:bind(reopenMax, "ImageColor3", "text") end
+
+    local reopenOpenText = instance.create("TextLabel", {
+        Name = "Label",
+        Text = "Open",
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextColor3 = tb:get("text"),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 23, 0.5, 0),
+        Size = UDim2.new(1, -27, 1, 0),
+        ZIndex = 93,
+        Parent = reopenOpenBtn,
+    })
+    tb:bind(reopenOpenText, "TextColor3", "text")
+    instance.setRole(reopen, "OpenButton", reopenOpenBtn)
 
     local overlayRoot = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
@@ -1090,15 +1203,12 @@ function window.new(framework: any, props: { [string]: any }?)
     -- the narrow layout where a fully expanded brand would cover the input.
     local function alignHeader()
         local side = sidebar.Size.X.Offset
-        local reserved = RIGHT_CONTROLS_W + 44 + 100 -- collapse control and minimum search width
+        local reserved = RIGHT_CONTROLS_W + 10 + 100 -- spacing and minimum search width
         local headerW = math.clamp(main.Size.X.Offset - reserved, SIDEBAR_COLLAPSED, math.max(side, SIDEBAR_COLLAPSED))
         if brand.Size.X.Offset ~= headerW then
             brand.Size = UDim2.fromOffset(headerW, TOPBAR_HEIGHT)
-            local collapsePad = if collapseBtn.Size.X.Offset > 30 then -2 else 0
-            if topBtnDefs[1] then topBtnDefs[1].baseXOffset = headerW + 8 end
-            collapseBtn.Position = UDim2.new(0, headerW + 8 + collapsePad, 0.5, 0)
-            searchWrap.Position = UDim2.fromOffset(headerW + 44, 8)
-            searchWrap.Size = UDim2.new(1, -(headerW + 44 + RIGHT_CONTROLS_W), 0, 30)
+            searchWrap.Position = UDim2.fromOffset(headerW + 10, 8)
+            searchWrap.Size = UDim2.new(1, -(headerW + 10 + RIGHT_CONTROLS_W), 0, 30)
         end
         if contentArea.Position.X.Offset ~= side then
             contentArea.Position = UDim2.fromOffset(side, 0)
@@ -1106,17 +1216,9 @@ function window.new(framework: any, props: { [string]: any }?)
         end
         local paneW = math.max(0, main.Size.X.Offset - side)
         local paneH = math.max(0, main.Size.Y.Offset - TOPBAR_HEIGHT)
-        local stripW = paneW
-        local stripH = stripW / MOUNTAIN_ASPECT
-        local maxH = paneH * MOUNTAIN_MAX_HEIGHT_RATIO
-        if stripH > maxH then
-            stripH = maxH
-            stripW = stripH * MOUNTAIN_ASPECT
-        end
-        local nextW = math.round(stripW)
-        local nextH = math.round(stripH)
-        if mountainImage.Size.X.Offset ~= nextW or mountainImage.Size.Y.Offset ~= nextH then
-            mountainImage.Size = UDim2.fromOffset(nextW, nextH)
+        local nextH = math.round(math.min(paneW / MOUNTAIN_ASPECT, paneH * MOUNTAIN_MAX_HEIGHT_RATIO))
+        if mountainImage.Size.X.Scale ~= 1 or mountainImage.Size.Y.Offset ~= nextH then
+            mountainImage.Size = UDim2.new(1, 0, 0, nextH)
         end
     end
     brand.ClipsDescendants = true
@@ -1168,6 +1270,9 @@ function window.new(framework: any, props: { [string]: any }?)
         _brandLabel = brandLabel,
         _collapseBtn = collapseBtn,
         _collapseIcon = collapseIcon,
+        _collapseStroke = collapseStroke,
+        _collapsePaneFill = collapsePaneFill,
+        _collapseDivider = collapseDivider,
         _searchWrap = searchWrap,
         _searchIcon = searchIcon,
         _searchBox = searchBox,
@@ -1180,7 +1285,10 @@ function window.new(framework: any, props: { [string]: any }?)
         _sidebar = sidebar,
         _applyRole = applyRoleSpec,
         _profileUserId = profileUserId,
-        _getRoleSpec = function() return roleSpec end,
+        _getRoleSpec = function()
+            roleSpec.color = resolveRoleColor(roleSpec.token, roleSpec.customColor)
+            return roleSpec
+        end,
         _sidebarNav = nav,
         _favBtn = favBtn,
         _favActiveBar = favActiveBar,
@@ -1248,6 +1356,17 @@ function window.new(framework: any, props: { [string]: any }?)
             return self._animations
         end)
     end
+    local collapseHovered = false
+    local function paintCollapseIcon(animated: boolean)
+        local col = if collapseHovered then tb:get("text") else tb:get("muted")
+        local anim = animated and self._animations
+        runtime.tween(collapseStroke, runtime.Presets.Button, { Color = col }, anim)
+        runtime.tween(collapsePaneFill, runtime.Presets.Button, { BackgroundColor3 = col }, anim)
+        runtime.tween(collapseDivider, runtime.Presets.Button, { BackgroundColor3 = col }, anim)
+    end
+    collapseBtn.MouseEnter:Connect(function() collapseHovered = true; paintCollapseIcon(true) end)
+    collapseBtn.MouseLeave:Connect(function() collapseHovered = false; paintCollapseIcon(true) end)
+    initScope:add(tb:onChange(function() paintCollapseIcon(false) end))
 
     local popMgr = initScope:add(popover.new(self))
     local tipMgr = initScope:add(tooltip.new(self))
@@ -1567,13 +1686,20 @@ function window.new(framework: any, props: { [string]: any }?)
         local anim = animated and self._animations
         runtime.tween(reopenSurface, runtime.Presets.Button, { BackgroundColor3 = targetBg }, anim)
         if reopenMax then
-            runtime.tween(reopenMax, runtime.Presets.Button, { ImageColor3 = targetIconCol }, anim)
+            runtime.tween(reopenMax, runtime.Presets.Button, { ImageColor3 = if pillHovered or pillPressed or pillDragging then tb:get("text") else targetIconCol }, anim)
         end
         if reopen.Visible then
             runtime.tween(reopenScale, runtime.Presets.Button, { Scale = targetScale }, anim)
         end
     end
     initScope:add(tb:onChange(function() paintReopen(false) end))
+
+    instance.attachHover(reopenOpenBtn, tb, "input", "selected", nil, runtime, function()
+        return self._animations
+    end)
+    instance.connectClick(reopenOpenBtn, function()
+        self:SetVisible(true)
+    end)
 
     reopen.MouseEnter:Connect(function()
         pillHovered = true
@@ -2867,8 +2993,14 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
         self._brandPad.PaddingLeft = UDim.new(0, 0)
         self._brandPad.PaddingRight = UDim.new(0, 0)
         if self._brandIcon then
-            self._brandIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-            self._brandIcon.Position = UDim2.fromScale(0.5, 0.5)
+            self._brandIcon.Visible = false
+        end
+        if self._collapseBtn then
+            self._collapseBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+            self._collapseBtn.Position = UDim2.fromScale(0.5, 0.5)
+        end
+        if self._collapsePaneFill then
+            self._collapsePaneFill.BackgroundTransparency = 1
         end
         self._favPad.PaddingLeft = UDim.new(0, 0)
         self._favPad.PaddingRight = UDim.new(0, 0)
@@ -2880,8 +3012,16 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
         self._brandPad.PaddingLeft = UDim.new(0, 14)
         self._brandPad.PaddingRight = UDim.new(0, 12)
         if self._brandIcon then
+            self._brandIcon.Visible = true
             self._brandIcon.AnchorPoint = Vector2.new(0, 0)
             self._brandIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._logoPx / 2))
+        end
+        if self._collapseBtn then
+            self._collapseBtn.AnchorPoint = Vector2.new(1, 0.5)
+            self._collapseBtn.Position = UDim2.new(1, -10, 0.5, 0)
+        end
+        if self._collapsePaneFill then
+            self._collapsePaneFill.BackgroundTransparency = 0.72
         end
         self._favPad.PaddingLeft = UDim.new(0, 11)
         self._favPad.PaddingRight = UDim.new(0, 10)
@@ -2889,10 +3029,6 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
             self._favIcon.AnchorPoint = Vector2.new(0, 0)
             self._favIcon.Position = UDim2.new(0, 2, 0.5, -8)
         end
-    end
-
-    if self._collapseIcon then
-        icons.setIcon(self._collapseIcon, if collapsed then "chevrons-right" else "chevrons-left")
     end
 
     for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
@@ -2941,6 +3077,9 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
     end
     local topSz = if self._touch then 34 else 30
     local padShift = if self._touch then -2 else 0
+    if self._collapseBtn and (self._collapseBtn.Size.X.Offset ~= topSz or self._collapseBtn.Size.Y.Offset ~= topSz) then
+        self._collapseBtn.Size = UDim2.fromOffset(topSz, topSz)
+    end
     for _, def in ipairs(self._topBtnDefs or {}) do
         if def.btn.Size.X.Offset ~= topSz or def.btn.Size.Y.Offset ~= topSz then
             def.btn.Size = UDim2.fromOffset(topSz, topSz)

@@ -38,7 +38,7 @@ check("cancel restores button, without committing movement",function()
     local start = btn.Position
     local input = {UserInputType=Enum.UserInputType.Touch,Position=Vector2.new(200,80)}
     btn.InputBegan:Fire(input)
-    input.Position=Vector2.new(95,22)
+    input.Position=Vector2.new(295,22)
     uisChanged:Fire(input)
     assert(btn.Position.X.Offset~=start.X.Offset)
     services.UserInputService.WindowFocusReleased:Fire()
@@ -48,7 +48,7 @@ check("reopen pill adaptive sizing, centered persistence, drag dead-zone, and cl
     local fresh = SubUI:CreateWindow({Name="Longer Window Title Name", Animations=false, ToggleKey=Enum.KeyCode.P})
     local btn = fresh._reopenBtn
     local surface = fresh._reopenSurface
-    assert(btn.Size.X.Offset >= 116 and btn.Size.X.Offset <= 240, "adaptive width bounds")
+    assert(btn.Size.X.Offset >= 176 and btn.Size.X.Offset <= 300, "adaptive width bounds")
     assertEq(btn.Size.Y.Offset, 32, "height 32px")
     assert(surface ~= nil and surface.Size.Y.Offset == 32, "shadow capsule surface 32px")
     assertEq(btn:FindFirstChildOfClass("UIStroke"), nil, "no UIStroke on ReopenPill")

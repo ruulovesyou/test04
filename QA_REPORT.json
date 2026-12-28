@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T14:12:53.593Z",
+  "generatedAt": "2026-12-28T14:31:16.948Z",
   "project": "SubUI V20.5",
   "environment": {
     "node": "v26.15.1",
@@ -23,161 +23,161 @@
       "category": "static_analysis",
       "status": "passed",
       "details": "Scanned 75 files, confirmed defects=0",
-      "durationMs": 442
+      "durationMs": 323
     },
     {
       "name": "Core Unit Suite (verify.luau)",
       "category": "unit_testing",
       "status": "passed",
       "details": "node.exe tests\\run-fixture.mjs core (exit 0)",
-      "durationMs": 609
+      "durationMs": 537
     },
     {
       "name": "Overlay & Theme Contract (verify-overlay-contract.ps1)",
       "category": "layout_validation",
       "status": "passed",
       "details": "powershell -ExecutionPolicy Bypass -File tests\\verify-overlay-contract.ps1 (exit 0)",
-      "durationMs": 1492
+      "durationMs": 1848
     },
     {
       "name": "SecureMode V2 Suite (run-security.mjs)",
       "category": "security_runtime",
       "status": "passed",
       "details": "node.exe tests\\run-security.mjs (exit 0)",
-      "durationMs": 1898
+      "durationMs": 1868
     },
     {
       "name": "Component & Gen2 Suite (run-components.mjs)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "node.exe tests\\run-components.mjs (exit 0)",
-      "durationMs": 419
+      "durationMs": 377
     },
     {
       "name": "Persistence & Regression Suite (run-persistence.mjs)",
       "category": "persistence_validation",
       "status": "passed",
       "details": "node.exe tests\\run-persistence.mjs (exit 0)",
-      "durationMs": 804
+      "durationMs": 703
     },
     {
       "name": "Live Update Suite (verify-updates.luau)",
       "category": "api_compatibility",
       "status": "passed",
       "details": "All 6 live update groups passed",
-      "durationMs": 282
+      "durationMs": 247
     },
     {
       "name": "SecureMode V3 Zero-Trust Suite (verify-v3-zerotrust.luau)",
       "category": "security_runtime",
       "status": "passed",
       "details": "All 5 Zero-Trust groups passed",
-      "durationMs": 216
+      "durationMs": 209
     },
     {
       "name": "Performance Benchmark (run-bench.mjs)",
       "category": "performance_benchmarking",
       "status": "passed",
       "details": "node.exe tests\\run-bench.mjs (exit 0)",
-      "durationMs": 5281
+      "durationMs": 4680
     },
     {
       "name": "Theme Token & Contrast Regression (6 themes)",
       "category": "visual_regression",
       "status": "passed",
       "details": "Checked 6 themes x 21 tokens + WCAG contrast",
-      "durationMs": 340
+      "durationMs": 289
     },
     {
       "name": "Public Legacy & Gen2 API Compatibility",
       "category": "api_compatibility",
       "status": "passed",
       "details": "Checked root, window, and Gen2 tab APIs",
-      "durationMs": 340
+      "durationMs": 289
     },
     {
       "name": "Component Interaction Matrix (13 component groups x 3 profiles x 6 themes)",
       "category": "interaction_testing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 340
+      "durationMs": 289
     },
     {
       "name": "Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings)",
       "category": "input_fuzzing",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 340
+      "durationMs": 289
     },
     {
       "name": "Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160)",
       "category": "layout_validation",
       "status": "passed",
       "details": "Issues=0",
-      "durationMs": 340
+      "durationMs": 289
     },
     {
       "name": "Stress Testing (60 cycles + 3x200 controls)",
       "category": "stress_testing",
       "status": "passed",
-      "details": "Completed in 1951.05ms",
-      "durationMs": 340
+      "details": "Completed in 1631.96ms",
+      "durationMs": 289
     },
     {
       "name": "Memory & Connection Leak Detection",
       "category": "memory_leak_detection",
       "status": "passed",
-      "details": "Heap delta=67.0KB, plateau=1.0KB, leaks=0",
-      "durationMs": 340
+      "details": "Heap delta=67.0KB, plateau=0.0KB, leaks=0",
+      "durationMs": 289
     },
     {
       "name": "Dependency graph",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/verify-bundle.mjs (exit 0)",
-      "durationMs": 109
+      "durationMs": 83
     },
     {
       "name": "Hash and version parity",
       "category": "integration",
       "status": "passed",
       "details": "node.exe bundle.mjs --check (exit 0)",
-      "durationMs": 505
+      "durationMs": 236
     },
     {
       "name": "V20 headless features (8 suites)",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0)",
-      "durationMs": 3222
+      "durationMs": 2228
     },
     {
       "name": "Recovery and example",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/run-recovery.mjs (exit 0)",
-      "durationMs": 10743
+      "durationMs": 9567
     },
     {
       "name": "Guide examples and source index",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/check-docs.mjs (exit 0)",
-      "durationMs": 524
+      "durationMs": 421
     },
     {
       "name": "Standalone showcase execution",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/run-standalone.mjs (exit 0)",
-      "durationMs": 464
+      "durationMs": 337
     },
     {
       "name": "Luau syntax",
       "category": "integration",
       "status": "passed",
       "details": "node.exe tests/check-syntax.mjs (exit 0)",
-      "durationMs": 4176
+      "durationMs": 2579
     },
     {
       "name": "Live graphical rendering and native input",
@@ -210,19 +210,19 @@
   ],
   "benchmarks": {
     "Protected": {
-      "initMs": 8.29,
-      "initP95Ms": 11.622,
-      "ctrl100Ms": 141.363,
-      "ctrl100P95Ms": 208.119,
-      "themes6Ms": 36.501,
-      "dyn100Ms": 4.727,
-      "destroyMs": 18.286,
-      "destroyP95Ms": 22.577,
-      "memDelta50CycKB": -41
+      "initMs": 7.143,
+      "initP95Ms": 10.168,
+      "ctrl100Ms": 125.703,
+      "ctrl100P95Ms": 176.747,
+      "themes6Ms": 31.205,
+      "dyn100Ms": 4.837,
+      "destroyMs": 15.695,
+      "destroyP95Ms": 24.883,
+      "memDelta50CycKB": -44
     },
     "qaStress": {
-      "dense3CyclePlateauDeltaKB": 1,
-      "stress60CyclesAnd200CtrlMs": 1951.05,
+      "dense3CyclePlateauDeltaKB": 0,
+      "stress60CyclesAnd200CtrlMs": 1631.96,
       "stressHeapDeltaKB": 67
     }
   },
@@ -234,14 +234,14 @@
       "classification": "suspected_issue",
       "component": "window",
       "file": "src/components/navigation/window.lua",
-      "line": 832,
+      "line": 908,
       "summary": "Hardcoded Roblox asset URI outside icons/security modules",
       "reproductionSteps": [
-        "Inspect src/components/navigation/window.lua:832"
+        "Inspect src/components/navigation/window.lua:908"
       ],
       "expected": "Zero hardcoded external asset IDs in UI components",
       "actual": "elseif not zeroAssetMode and string.match(rawMountainAsset, \"^rbxassetid://%d+$\") then",
-      "evidence": "src/components/navigation/window.lua:832: elseif not zeroAssetMode and string.match(rawMountainAsset, \"^rbxassetid://%d+$\") then",
+      "evidence": "src/components/navigation/window.lua:908: elseif not zeroAssetMode and string.match(rawMountainAsset, \"^rbxassetid://%d+$\") then",
       "recommendedFix": "Use pure-code icons/shapes or route through icons.lua ZeroAsset fallback",
       "confidence": "medium",
       "occurrences": 1
@@ -273,13 +273,13 @@
       "component": "popover",
       "file": "src/components/feedback/popover.lua",
       "line": 1,
-      "summary": "Large module (1998 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (2003 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/feedback/popover.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1998 lines",
-      "evidence": "src/components/feedback/popover.lua has 1998 lines",
+      "actual": "2003 lines",
+      "evidence": "src/components/feedback/popover.lua has 2003 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -311,13 +311,13 @@
       "component": "window",
       "file": "src/components/navigation/window.lua",
       "line": 1,
-      "summary": "Large module (3475 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (3614 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/navigation/window.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "3475 lines",
-      "evidence": "src/components/navigation/window.lua has 3475 lines",
+      "actual": "3614 lines",
+      "evidence": "src/components/navigation/window.lua has 3614 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
@@ -349,13 +349,13 @@
       "component": "settingsModal",
       "file": "src/components/settings/settingsModal.lua",
       "line": 1,
-      "summary": "Large module (1611 lines exceeds 800-line maintainability guideline)",
+      "summary": "Large module (1615 lines exceeds 800-line maintainability guideline)",
       "reproductionSteps": [
         "Count lines in src/components/settings/settingsModal.lua"
       ],
       "expected": "<= 800 lines per focused module (advisory)",
-      "actual": "1611 lines",
-      "evidence": "src/components/settings/settingsModal.lua has 1611 lines",
+      "actual": "1615 lines",
+      "evidence": "src/components/settings/settingsModal.lua has 1615 lines",
       "recommendedFix": "Consider splitting cohesive helpers into dedicated utility submodules when refactoring",
       "confidence": "low",
       "occurrences": 1
