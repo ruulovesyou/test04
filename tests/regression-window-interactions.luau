@@ -35,6 +35,19 @@ box:ReleaseFocus(false)
 box:CaptureFocus()
 pumpTasks(0.3)
 assert(popup.Visible and box:IsFocused(), "stale focus loss")
+assert(win._sidebar.Size.X.Offset == 168, "compact expanded sidebar width")
+assert(tab._navLabel.TextTruncate == Enum.TextTruncate.AtEnd, "sidebar tab label truncates with ellipsis")
+local usernameConstraint = win._identityHolder:FindFirstChildOfClass("Frame")
+local foundUserCap = false
+for _, ch in ipairs(usernameConstraint:GetChildren()) do
+    if ch:IsA("Frame") then
+        for _, sub in ipairs(ch:GetChildren()) do
+            local cap = sub:FindFirstChildOfClass("UISizeConstraint")
+            if cap and cap.MaxSize.X == 88 then foundUserCap = true end
+        end
+    end
+end
+assert(foundUserCap, "username constraint caps width to keep eye icon inside 168px sidebar")
 win:SetCollapsed(true)
 assert(win._searchWrap.Position.X.Offset==win._collapseBtn.Position.X.Offset+36)
 win:SetVisible(false)
@@ -78,7 +91,7 @@ local oldViewport = camera.ViewportSize
 camera.ViewportSize = Vector2.new(360,240)
 win._popover:Reflow()
 assert(settingsPop.Size.X.Offset * win._scale <= 360 and settingsPop.Size.Y.Offset * win._scale <= 240,"settings popover exceeds small viewport")
-assert(settingsScroll.Size.Y.Offset <= math.min(210,math.max(56,body.AbsoluteSize.Y / win._uiScale.Scale - 80))+0.01,"settings content exceeds available viewport")
+assert(settingsScroll.Size.Y.Offset <= math.min(248,math.max(56,body.AbsoluteSize.Y / win._uiScale.Scale - 80))+0.01,"settings content exceeds available viewport")
 local stStroke = assert(settingsPop:FindFirstChildOfClass("UIStroke"), "settings modal border stroke")
 assert(stStroke.Color == SubUI.Themes.get("Original").border, "settings border matches Original")
 win:SetTheme("Porcelain")

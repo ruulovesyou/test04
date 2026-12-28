@@ -1,8 +1,8 @@
 {
-  "exampleSha256": "d7b6661aa82689972e01a214ba6d48b69ed7abf06374af50c52fc849415dd781",
-  "showcaseSha256": "54cd154b6b8ff9991b1d3dba9ee5b534216c0a95f15b7babccc2301c88a4bcb5",
-  "version": "20.6",
-  "bundleSha256": "d87010878355c147eedbb70601f4fd29bfa686b94d330771c9e58b5ef45498df",
+  "exampleSha256": "eb0ae7c9ad52ef06b7b46d8b867aa6ced9320e36c3d2c2ce22dc4bbfbc15411d",
+  "showcaseSha256": "0448695ea2b26f094e1c31b76e5cdadb99f405225f3d01fd284749893b56fe5b",
+  "version": "20.7",
+  "bundleSha256": "d0e9a508a0592fb7af9a3cd0052b7c2285f7f5c980a2595059ed0947bdbf381e",
   "modules": [
     {
       "id": "src/api/factory",
@@ -271,7 +271,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "61165bd414c86ebe482646171f86306320234b79013ae5d7b7c441fb62b1c6e2",
+      "sha256": "cc336bcce21280ee51c4df0a65b9deac302b32facb60a68b511f6ee539851a45",
       "requires": [
         "src/assets/mountainData",
         "src/components/feedback/notification",
@@ -423,7 +423,7 @@
     },
     {
       "id": "src/components/settings/settingsModal",
-      "sha256": "b32aec04fe64c05c8fa9752c2466dc9df78aa3dae5d31ab43835885da847643b",
+      "sha256": "b01649c704bf855b9a642fc01227afde39ffb34df381514eba0b5461f93ff82d",
       "requires": [
         "src/themes",
         "src/utility/componentStyle",
@@ -454,7 +454,7 @@
     },
     {
       "id": "src",
-      "sha256": "e34fba9b42163d41222cd26c8f7c030cf4a886f828fe2d8d97dfd9af2585d611",
+      "sha256": "7084d887380ddc6339f539ab6af75f7b2596aa908cfa7b1f56736e0c060bb7bd",
       "requires": [
         "src/api/schemas",
         "src/components/actions/button",
@@ -725,7 +725,7 @@
     },
     {
       "id": "src/utility/security",
-      "sha256": "9b20860705475353cc47618092714806b2d93eb5451d8db8b78387d3b723da68",
+      "sha256": "698c1765fb9312f9ab49ef643c59a766092ba35f3f7a8d7fdcb6195489830c5d",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",
@@ -757,7 +757,7 @@
     },
     {
       "id": "src/utility/style",
-      "sha256": "b12159567afa828a5b4e9efecca799944359b09681592bade0a82d73d897a483",
+      "sha256": "53451841fecf612446d2cebfd6e4d65aea4ef9da599a1c94456ef11d3f1079f6",
       "requires": [
         "src/themes/color"
       ]

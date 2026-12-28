@@ -214,7 +214,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 12,
         Parent = brand,
     })
-    local brandPad = instance.padding(brandInner, 0, 12, 0, 14)
+    local brandPad = instance.padding(brandInner, 0, 8, 0, 12)
 
     local logoPx = if isCustomLogo then 20 else 18
     local brandIcon = icons.create(logoInput, {
@@ -420,7 +420,7 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 2,
         Parent = sidebar,
     })
-    instance.padding(sidebarContent, 10, 8, 8, 8)
+    instance.padding(sidebarContent, 10, 6, 8, 6)
 
 
     local nav = instance.create("ScrollingFrame", {
@@ -447,7 +447,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = nav,
     })
     instance.corner(favBtn, style.Radii.SidebarItem)
-    local favPad = instance.padding(favBtn, 0, 10, 0, 11)
+    local favPad = instance.padding(favBtn, 0, 8, 0, 11)
 
     local favActiveBar = instance.create("Frame", {
         Name = "ActiveIndicator",
@@ -544,7 +544,7 @@ function window.new(framework: any, props: { [string]: any }?)
         BackgroundTransparency = 1,
         Parent = sidebarContent,
     })
-    instance.padding(profile, 6, 4, 2, 4)
+    instance.padding(profile, 6, 2, 2, 2)
 
     local avatar = instance.create("Frame", {
         Name = "Avatar",
@@ -610,8 +610,8 @@ function window.new(framework: any, props: { [string]: any }?)
     local identityHolder = instance.create("Frame", {
         Name = "Identity",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(46, 0),
-        Size = UDim2.new(1, -46, 1, 0),
+        Position = UDim2.fromOffset(44, 0),
+        Size = UDim2.new(1, -44, 1, 0),
         ClipsDescendants = true,
         Parent = profile,
     })
@@ -660,7 +660,7 @@ function window.new(framework: any, props: { [string]: any }?)
         Parent = nameRow,
     }) :: TextLabel
     instance.create("UISizeConstraint", {
-        MaxSize = Vector2.new(112, 18),
+        MaxSize = Vector2.new(88, 18),
         Parent = nameLine,
     })
     tb:bind(nameLine, "TextColor3", "text")
@@ -2897,14 +2897,14 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
             self._favIcon.Position = UDim2.fromScale(0.5, 0.5)
         end
     else
-        self._brandPad.PaddingLeft = UDim.new(0, 14)
-        self._brandPad.PaddingRight = UDim.new(0, 12)
+        self._brandPad.PaddingLeft = UDim.new(0, 12)
+        self._brandPad.PaddingRight = UDim.new(0, 8)
         if self._brandIcon then
             self._brandIcon.AnchorPoint = Vector2.new(0, 0)
             self._brandIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._logoPx / 2))
         end
         self._favPad.PaddingLeft = UDim.new(0, 11)
-        self._favPad.PaddingRight = UDim.new(0, 10)
+        self._favPad.PaddingRight = UDim.new(0, 8)
         if self._favIcon then
             self._favIcon.AnchorPoint = Vector2.new(0, 0)
             self._favIcon.Position = UDim2.new(0, 2, 0.5, -8)

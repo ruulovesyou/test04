@@ -55,7 +55,7 @@ local style = {
 
     -- Dimensions & Layout Spacing
     Layout = {
-        SidebarExpanded = 204,
+        SidebarExpanded = 168,
         SidebarCollapsed = 56,
         TopbarHeight = 46,
         RightControlsWidth = 148,

@@ -32,7 +32,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         end
     end
 
-    popMgr:Open("Settings", anchor, "settings", 320, 344, function(body)
+    popMgr:Open("Settings", anchor, "settings", 320, 376, function(body)
         local tabBar = instance.create("Frame", {
             Name = "SettingsTabs",
             Size = UDim2.new(1, 0, 0, 30),
@@ -50,9 +50,10 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local tabBtns: { TextButton } = {}
         local tabPages: { [string]: Frame } = {}
 
+        local MAX_SETTINGS_SCROLL = 248
         local contentScroll = instance.create("ScrollingFrame", {
             Name = "SettingsScroll",
-            Size = UDim2.new(1, 0, 0, 210),
+            Size = UDim2.new(1, 0, 0, MAX_SETTINGS_SCROLL),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = 0,
@@ -70,7 +71,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local function fitSettingsScroll()
             local scale = math.max(0.5, win._uiScale.Scale)
             local available = math.max(56, body.AbsoluteSize.Y / scale - 80)
-            local height = math.min(210, available)
+            local height = math.min(MAX_SETTINGS_SCROLL, available)
             if contentScroll.Size.Y.Offset ~= height then
                 contentScroll.Size = UDim2.new(1, 0, 0, height)
             end
@@ -98,7 +99,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             else
                 local pageFrame = instance.create("Frame", {
                     Name = "Page_" .. name,
-                    Size = UDim2.new(1, -2, 0, 0),
+                    Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Visible = (name == popMgr._settingsTab),
@@ -300,7 +301,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             Parent = uiPage,
         })
         instance.corner(scaleCard, 10)
-        instance.padding(scaleCard, 8, 10, 8, 10)
+        instance.padding(scaleCard, 8, 8, 8, 8)
         tb:bind(scaleCard, "BackgroundColor3", "filledSection")
 
         local scaleTitle = instance.create("TextLabel", {
@@ -495,7 +496,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         local function makeSettingRow(labelText: string): Frame
             local r = instance.create("Frame", {
                 Name = "Setting_" .. labelText,
-                Size = UDim2.new(1, 0, 0, 34),
+                Size = UDim2.new(1, 0, 0, 32),
                 BackgroundColor3 = tb:get("hover"),
                 BackgroundTransparency = 1,
                 BorderSizePixel = 0,
@@ -505,7 +506,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             }) :: Frame
             uiOrder += 1
             instance.corner(r, 6)
-            instance.padding(r, 0, 8, 0, 8)
+            instance.padding(r, 0, 4, 0, 4)
             instance.attachRowHover(r, tb, runtime, function() return win._animations end)
 
             local lbl = instance.create("TextLabel", {
@@ -1546,7 +1547,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
             TextXAlignment = Enum.TextXAlignment.Left,
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(102, 26),
-            Position = UDim2.new(0, 2, 0.5, -13),
+            Position = UDim2.new(0, 0, 0.5, -13),
             ZIndex = 64,
             Parent = foot,
         })
@@ -1608,6 +1609,7 @@ function settingsModal.open(popMgr: any, anchor: GuiObject, initialTab: string?)
         placement = "right_aligned",
         cornerRadius = 14,
         borderToken = "border",
+        padding = 10,
     })
 end
 

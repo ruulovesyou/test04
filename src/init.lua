@@ -12,7 +12,7 @@ local window = require(script.components.navigation.window)
 local SubUI: any
 SubUI = {
     ClearProperty = require(script.api.schemas).Clear,
-    Version = "20.6",
+    Version = "20.7",
     ZeroAssetFootprint = true,
     ZeroAsset = true :: boolean?,
     Security = utility.Security,
