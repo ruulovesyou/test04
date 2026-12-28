@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "65c2184404ea2c9e3204fbfc6198077f68cbdf2851b9a9f8f6e788126c24d574",
+  "showcaseSha256": "a0a14b61db61893254e25c46e3b3e862ac5971a885fb88ccc4958f2bccd8998e",
   "version": "20.5",
-  "bundleSha256": "12b017bd0c407ffb866b6c2680adeb691e19780d5117d54358878c795d9a283a",
+  "bundleSha256": "b74fb85dba258b9908eb361d74e7fd70170468f13b6ff46b1e02618118cd7d50",
   "modules": [
     {
       "id": "src/api/factory",
@@ -28,6 +28,11 @@
     {
       "id": "src/api/schemas",
       "sha256": "051f836ddbc86727569cf2178c71b0ba918f5b800b171384dad0fb304281704e",
+      "requires": []
+    },
+    {
+      "id": "src/assets/mountainData",
+      "sha256": "0d9f39a8874f8acc76822fe91c3b56ebd7299e496acffb735e03163d9f93169f",
       "requires": []
     },
     {
@@ -266,8 +271,9 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "6b879a0ba62a3e7936c0ee55348ce77c03828b584dbb2954b219fad811f98a8a",
+      "sha256": "7009067113fd9804e50e4ad45d2587fc5edcbe7db8553f469cc119fe5c503126",
       "requires": [
+        "src/assets/mountainData",
         "src/components/feedback/notification",
         "src/components/feedback/popover",
         "src/components/feedback/tooltip",
@@ -292,6 +298,7 @@
         "src/utility/runtime",
         "src/utility/security",
         "src/utility/signal",
+        "src/utility/storage",
         "src/utility/style",
         "src/utility/themeBinder",
         "src/utility/themeTools",
@@ -750,7 +757,7 @@
     },
     {
       "id": "src/utility/style",
-      "sha256": "86e688f7470ec38233625214167efb74c4e5e86f97cf1729a5be68324c318d75",
+      "sha256": "b12159567afa828a5b4e9efecca799944359b09681592bade0a82d73d897a483",
       "requires": [
         "src/themes/color"
       ]

@@ -9,8 +9,8 @@
         {
           "Type": "Added",
           "Scope": "UI",
-          "Title": "Optional contour mountain background in main content pane",
-          "Description": "Added transparent 1817x866 alpha mask asset src/assets/subui-mountains.png, single configurable style.Assets.MountainBackground reference (empty/hidden by default until a real rbxassetid:// or local custom asset path is set), bottom-right clipped MountainLayer/MountainImage inside ContentArea with 2.10:1 aspect ratio and 55% height cap, theme-bound muted tinting with light/dark opacity, and ZIndex 3 on scrolling tab/Favorites pages so controls stay above the backdrop."
+          "Title": "Embedded contour mountain background inside src/",
+          "Description": "Embedded the 1024x488 transparent white-alpha contour mountain PNG directly in src/assets/mountainData.lua (alongside the 1817x866 master src/assets/subui-mountains.png). On executors supporting writefile and getcustomasset, SubUI writes it once to SubUI/subui-mountains.png and loads it automatically in ZeroAsset/SecureMode with zero uploads or HTTP fetches. Preserved bottom-right 2.10:1 placement, 55% height cap, muted theme tinting, light/dark opacity, and optional style.Assets.MountainBackground override."
         },
         {
           "Type": "Improved",

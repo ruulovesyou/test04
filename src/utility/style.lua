@@ -128,7 +128,7 @@ local style = {
         MaterialSurface = 0,
     },
 
-    -- Optional image assets (empty until configured with a published rbxassetid:// or local custom asset path)
+    -- Optional image override ("" uses embedded src/assets/mountainData.lua via getcustomasset automatically)
     Assets = {
         MountainBackground = "",
     },

@@ -19,6 +19,8 @@ local cs = require(utility.componentStyle)
 local positionEngine = require(utility.positionEngine)
 local lifecycle = require(utility.lifecycle)
 local configManager = require(utility.configManager)
+local storage = require(utility.storage)
+local mountainData = require(script.Parent.Parent.Parent.assets.mountainData)
 
 local layoutEngine = require(utility.layoutEngine)
 local focusNavigator = require(utility.focusNavigator)
@@ -816,7 +818,7 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.corner(bottomRightFill, style.Radii.MainWindow)
     tb:bind(bottomRightFill, "BackgroundColor3", "main")
 
-    local MOUNTAIN_ASPECT = 1817 / 866
+    local MOUNTAIN_ASPECT = mountainData.ASPECT
     local MOUNTAIN_MAX_HEIGHT_RATIO = 0.55
     local rawMountainAsset = if props.MountainBackground ~= nil
         then props.MountainBackground
@@ -830,6 +832,8 @@ function window.new(framework: any, props: { [string]: any }?)
         elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then
             mountainAsset = rawMountainAsset
         end
+    else
+        mountainAsset = mountainData.resolve(security, storage)
     end
 
     local mountainLayer = instance.create("Frame", {
