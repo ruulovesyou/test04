@@ -1,8 +1,8 @@
 {
   "exampleSha256": "eb0ae7c9ad52ef06b7b46d8b867aa6ced9320e36c3d2c2ce22dc4bbfbc15411d",
-  "showcaseSha256": "0448695ea2b26f094e1c31b76e5cdadb99f405225f3d01fd284749893b56fe5b",
+  "showcaseSha256": "894a35f46ca6b8a1c0c7316e1485eb099e1ec0a2a4413503e0c06d87065f44ee",
   "version": "20.7",
-  "bundleSha256": "d0e9a508a0592fb7af9a3cd0052b7c2285f7f5c980a2595059ed0947bdbf381e",
+  "bundleSha256": "9916ad04a3c1e226dc71524fe682c49f68e39d8aa1322a831f3eae6659f8fbf6",
   "modules": [
     {
       "id": "src/api/factory",
@@ -258,7 +258,7 @@
     },
     {
       "id": "src/components/navigation/tab",
-      "sha256": "98928a39c06b1f9a29f53b5353fc4d02e37dab4952203bc064ab34341913d6f5",
+      "sha256": "026b4d706a74e007071052d45958794ec754ccf70ba89661c3e6e90f0190f8a0",
       "requires": [
         "src/api/factory",
         "src/components/layout/group",
@@ -271,7 +271,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "cc336bcce21280ee51c4df0a65b9deac302b32facb60a68b511f6ee539851a45",
+      "sha256": "d352c86a3f18189dc3a349a084beb17b28b831b97e87d421e190ef0d6114db91",
       "requires": [
         "src/assets/mountainData",
         "src/components/feedback/notification",

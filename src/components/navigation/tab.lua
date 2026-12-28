@@ -339,16 +339,32 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     return self
 end
 
-function tab:_setCollapsed(collapsed: boolean)
+local SIDEBAR_NAV_TWEEN = TweenInfo.new(0.21, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+function tab:_setCollapsed(collapsed: boolean, animated: boolean?)
     if self._isSubTab then return end
-    self._navLabel.Visible = not collapsed
+    self._collapseRev = (self._collapseRev or 0) + 1
+    local rev = self._collapseRev
+    local anim = animated == true and self._window._animations == true
     self._activeBar.Visible = not collapsed
+    if not collapsed then
+        self._navLabel.Visible = true
+    end
+    runtime.tween(self._navLabel, SIDEBAR_NAV_TWEEN, { TextTransparency = if collapsed then 1 else 0 }, anim)
     if collapsed then
         self._navPad.PaddingLeft = UDim.new(0, 0)
         self._navPad.PaddingRight = UDim.new(0, 0)
         if self._navIcon then
             self._navIcon.AnchorPoint = Vector2.new(0.5, 0.5)
             self._navIcon.Position = UDim2.fromScale(0.5, 0.5)
+        end
+        if anim and self._window._scope and typeof(self._window._scope.delay) == "function" then
+            self._window._scope:delay(0.21, function()
+                if self._collapseRev ~= rev or not self._window._collapsed then return end
+                self._navLabel.Visible = false
+            end)
+        else
+            self._navLabel.Visible = false
         end
     else
         self._navPad.PaddingLeft = UDim.new(0, 11)

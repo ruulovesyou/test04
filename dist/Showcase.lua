@@ -11692,16 +11692,32 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
     return self
 end
 
-function tab:_setCollapsed(collapsed: boolean)
+local SIDEBAR_NAV_TWEEN = TweenInfo.new(0.21, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+function tab:_setCollapsed(collapsed: boolean, animated: boolean?)
     if self._isSubTab then return end
-    self._navLabel.Visible = not collapsed
+    self._collapseRev = (self._collapseRev or 0) + 1
+    local rev = self._collapseRev
+    local anim = animated == true and self._window._animations == true
     self._activeBar.Visible = not collapsed
+    if not collapsed then
+        self._navLabel.Visible = true
+    end
+    runtime.tween(self._navLabel, SIDEBAR_NAV_TWEEN, { TextTransparency = if collapsed then 1 else 0 }, anim)
     if collapsed then
         self._navPad.PaddingLeft = UDim.new(0, 0)
         self._navPad.PaddingRight = UDim.new(0, 0)
         if self._navIcon then
             self._navIcon.AnchorPoint = Vector2.new(0.5, 0.5)
             self._navIcon.Position = UDim2.fromScale(0.5, 0.5)
+        end
+        if anim and self._window._scope and typeof(self._window._scope.delay) == "function" then
+            self._window._scope:delay(0.21, function()
+                if self._collapseRev ~= rev or not self._window._collapsed then return end
+                self._navLabel.Visible = false
+            end)
+        else
+            self._navLabel.Visible = false
         end
     else
         self._navPad.PaddingLeft = UDim.new(0, 11)
@@ -12128,13 +12144,14 @@ function window.new(framework: any, props: { [string]: any }?)
         ZIndex = 12,
         Parent = brand,
     })
-    local brandPad = instance.padding(brandInner, 0, 8, 0, 12)
+    local brandPad = instance.padding(brandInner, 0, 0, 0, 0)
 
     local logoPx = if isCustomLogo then 20 else 18
     local brandIcon = icons.create(logoInput, {
         Name = "BrandIcon",
+        AnchorPoint = Vector2.new(0, 0.5),
         Size = UDim2.fromOffset(logoPx, logoPx),
-        Position = UDim2.new(0, 0, 0.5, -math.floor(logoPx / 2)),
+        Position = UDim2.new(0, 12, 0.5, 0),
         ZIndex = 12,
         Parent = brandInner,
     })
@@ -12142,6 +12159,7 @@ function window.new(framework: any, props: { [string]: any }?)
         tb:bind(brandIcon, "ImageColor3", "accent")
     end
 
+    local brandTitleLeft = if brandIcon then (12 + logoPx + 10) else 12
     local brandLabel = instance.create("TextLabel", {
         Name = "BrandTitle",
         Text = winTitle,
@@ -12151,8 +12169,8 @@ function window.new(framework: any, props: { [string]: any }?)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(if brandIcon then (logoPx + 10) else 0, 0),
-        Size = UDim2.new(1, if brandIcon then -(logoPx + 10) else 0, 1, 0),
+        Position = UDim2.fromOffset(brandTitleLeft, 0),
+        Size = UDim2.new(1, -(brandTitleLeft + 44), 1, 0),
         ZIndex = 12,
         Parent = brandInner,
     })
@@ -12190,12 +12208,39 @@ function window.new(framework: any, props: { [string]: any }?)
         return btn, ic
     end
 
-    local collapseBtn, collapseIcon = makeTopIconBtn("CollapseBtn", "panel-left-close", UDim2.new(0, SIDEBAR_EXPANDED + 8, 0.5, -15))
+    -- ChatGPT-style sidebar toggle hosted inside Brand so it crossfades directly over BrandIcon
+    -- when collapsed and glides to the right end of the sidebar header when expanded.
+    local collapseBtn = instance.create("TextButton", {
+        Name = "CollapseBtn",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = tb:get("hover"),
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Size = UDim2.fromOffset(32, 32),
+        Position = UDim2.new(1, -8, 0.5, 0),
+        ZIndex = 14,
+        Parent = brand,
+    }) :: TextButton
+    instance.corner(collapseBtn, style.Radii.Control)
+
+    local collapseIcon = icons.create("panel-left", {
+        Name = "Icon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(16, 16),
+        ZIndex = 15,
+        Parent = collapseBtn,
+    })
+    if collapseIcon then
+        instance.setRole(collapseBtn, "Icon", collapseIcon)
+        tb:bind(collapseIcon, "ImageColor3", "muted")
+    end
 
     local searchWrap = instance.create("Frame", {
         Name = "SearchWrap",
-        Position = UDim2.new(0, SIDEBAR_EXPANDED + 44, 0, 8),
-        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 44 + RIGHT_CONTROLS_W), 0, 30),
+        Position = UDim2.new(0, SIDEBAR_EXPANDED + 10, 0, 8),
+        Size = UDim2.new(1, -(SIDEBAR_EXPANDED + 10 + RIGHT_CONTROLS_W), 0, 30),
         BackgroundColor3 = initialPalette.main,
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
@@ -12972,10 +13017,14 @@ function window.new(framework: any, props: { [string]: any }?)
         AnchorPoint = Vector2.new(0, 0.5),
         Size = UDim2.fromOffset(14, 14),
         Position = UDim2.new(0, 14, 0.5, 0),
+        Active = false,
         ZIndex = 91,
         Parent = reopenSurface,
     })
-    if reopenLead and not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "text") end
+    if reopenLead then
+        pcall(function() (reopenLead :: any).Interactable = false end)
+        if not isCustomLogo then tb:bind(reopenLead, "ImageColor3", "text") end
+    end
 
     local reopenLabel = instance.create("TextLabel", {
         Name = "Title",
@@ -12987,12 +13036,14 @@ function window.new(framework: any, props: { [string]: any }?)
         TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
+        Active = false,
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, 38, 0.5, 0),
         Size = UDim2.new(1, -74, 1, 0),
         ZIndex = 91,
         Parent = reopenSurface,
     })
+    pcall(function() (reopenLabel :: any).Interactable = false end)
     tb:bind(reopenLabel, "TextColor3", "text")
 
     local reopenMax = icons.create("maximize-2", {
@@ -13000,10 +13051,14 @@ function window.new(framework: any, props: { [string]: any }?)
         AnchorPoint = Vector2.new(1, 0.5),
         Size = UDim2.fromOffset(12, 12),
         Position = UDim2.new(1, -14, 0.5, 0),
+        Active = false,
         ZIndex = 91,
         Parent = reopenSurface,
     })
-    if reopenMax then tb:bind(reopenMax, "ImageColor3", "muted") end
+    if reopenMax then
+        pcall(function() (reopenMax :: any).Interactable = false end)
+        tb:bind(reopenMax, "ImageColor3", "muted")
+    end
 
     local overlayRoot = instance.create("Frame", {
         Name = if securityCtx.randomizeNames then security.randomName(12) else "OverlayRoot",
@@ -13029,15 +13084,12 @@ function window.new(framework: any, props: { [string]: any }?)
     -- the narrow layout where a fully expanded brand would cover the input.
     local function alignHeader()
         local side = sidebar.Size.X.Offset
-        local reserved = RIGHT_CONTROLS_W + 44 + 100 -- collapse control and minimum search width
+        local reserved = RIGHT_CONTROLS_W + 10 + 100 -- gutter and minimum search width
         local headerW = math.clamp(main.Size.X.Offset - reserved, SIDEBAR_COLLAPSED, math.max(side, SIDEBAR_COLLAPSED))
         if brand.Size.X.Offset ~= headerW then
             brand.Size = UDim2.fromOffset(headerW, TOPBAR_HEIGHT)
-            local collapsePad = if collapseBtn.Size.X.Offset > 30 then -2 else 0
-            if topBtnDefs[1] then topBtnDefs[1].baseXOffset = headerW + 8 end
-            collapseBtn.Position = UDim2.new(0, headerW + 8 + collapsePad, 0.5, 0)
-            searchWrap.Position = UDim2.fromOffset(headerW + 44, 8)
-            searchWrap.Size = UDim2.new(1, -(headerW + 44 + RIGHT_CONTROLS_W), 0, 30)
+            searchWrap.Position = UDim2.fromOffset(headerW + 10, 8)
+            searchWrap.Size = UDim2.new(1, -(headerW + 10 + RIGHT_CONTROLS_W), 0, 30)
         end
         if contentArea.Position.X.Offset ~= side then
             contentArea.Position = UDim2.fromOffset(side, 0)
@@ -13153,6 +13205,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _density = "Standard",
         _collapsed = false,
         _collapsedAuto = false,
+        _collapseHovered = false,
+        _collapseRev = 0,
         _sidebarWideState = nil :: boolean?,
         _touch = false,
         _animations = props.Animations ~= false and props.animations ~= false,
@@ -13177,11 +13231,58 @@ function window.new(framework: any, props: { [string]: any }?)
     runtime._setMotion(self._animations, self._gui)
     runtime._setMotion(self._animations, inactiveRoot)
 
-    for _, btn in ipairs({ collapseBtn, updateBtn, settingsBtn, minBtn, hideBtn }) do
+    for _, btn in ipairs({ updateBtn, settingsBtn, minBtn, hideBtn }) do
         instance.attachHover(btn, tb, "transparent", "hover", nil, runtime, function()
             return self._animations
         end)
     end
+
+    local SIDEBAR_TOGGLE_TWEEN = TweenInfo.new(0.21, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local function setIconAlpha(inst: any, alpha: number, anim: boolean)
+        if not inst then return end
+        local prop = if inst:IsA("TextLabel") then "TextTransparency" else "ImageTransparency"
+        runtime.tween(inst, SIDEBAR_TOGGLE_TWEEN, { [prop] = alpha }, anim)
+    end
+    local function setIconColor(inst: any, color: Color3, anim: boolean)
+        if not inst then return end
+        local prop = if inst:IsA("TextLabel") then "TextColor3" else "ImageColor3"
+        runtime.tween(inst, SIDEBAR_TOGGLE_TWEEN, { [prop] = color }, anim)
+    end
+    local function paintCollapseState(animated: boolean)
+        local anim = animated and self._animations == true
+        local hovered = self._collapseHovered == true
+        local collapsedNow = self._collapsed == true
+        local showToggle = (not collapsedNow) or hovered
+        local showLogo = (not collapsedNow) or (not hovered)
+
+        runtime.tween(collapseBtn, SIDEBAR_TOGGLE_TWEEN, {
+            BackgroundColor3 = tb:get("hover"),
+            BackgroundTransparency = if hovered then 0 else 1,
+        }, anim)
+        setIconAlpha(collapseIcon, if showToggle then 0 else 1, anim)
+        setIconColor(collapseIcon, if hovered then tb:get("text") else tb:get("muted"), anim)
+        if brandIcon then
+            brandIcon.Visible = true
+            setIconAlpha(brandIcon, if showLogo then 0 else 1, anim)
+            if not isCustomLogo then
+                setIconColor(brandIcon, tb:get("accent"), anim)
+            end
+        end
+    end
+    self._paintCollapseState = paintCollapseState
+    paintCollapseState(false)
+
+    collapseBtn.MouseEnter:Connect(function()
+        self._collapseHovered = true
+        paintCollapseState(true)
+    end)
+    collapseBtn.MouseLeave:Connect(function()
+        self._collapseHovered = false
+        paintCollapseState(true)
+    end)
+    initScope:add(tb:onChange(function()
+        paintCollapseState(false)
+    end))
 
     local popMgr = initScope:add(popover.new(self))
     local tipMgr = initScope:add(tooltip.new(self))
@@ -13555,11 +13656,13 @@ function window.new(framework: any, props: { [string]: any }?)
         local function stopPillDrag(completed: boolean?)
             if not pillDragging then return end
             if completed then pillThrottle.flush() else pillThrottle.cancel() end
+            local wasMoved = pillMoved
             pillDragging = false
+            pillMoved = false
             pillPressed = false
             for _, c in ipairs(pillActiveConns) do pcall(function() c:Disconnect() end) end
             table.clear(pillActiveConns)
-            if pillMoved then
+            if wasMoved then
                 if completed then
                     pillSuppressClick = true
                     if self._configManager then self._configManager:MarkDirty() end
@@ -13569,6 +13672,11 @@ function window.new(framework: any, props: { [string]: any }?)
                     reopen.Position = pillStartPos
                     clampRestore(false)
                 end
+            elseif completed and not self._mainFrame.Visible then
+                -- Reopen directly on release so Roblox MouseButton1Click ordering cannot swallow taps.
+                paintReopen(false)
+                self:SetVisible(true)
+                return
             end
             paintReopen(true)
         end
@@ -13616,12 +13724,14 @@ function window.new(framework: any, props: { [string]: any }?)
         initScope:add(function() stopPillDrag(false) end)
     end
     reopen.MouseButton1Click:Connect(function()
-        if pillDragging or pillMoved or pillSuppressClick then
-            pillMoved = false
+        if pillSuppressClick then
             pillSuppressClick = false
             return
         end
-        self:SetVisible(true)
+        if pillDragging or pillMoved then return end
+        if not self._mainFrame.Visible then
+            self:SetVisible(true)
+        end
     end)
 
     local favHovered = false
@@ -14789,20 +14899,42 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
         self._collapsedAuto = false
     end
     self._collapsed = collapsed
+    self._collapseRev = (self._collapseRev or 0) + 1
+    local rev = self._collapseRev
     local sideW = if collapsed then SIDEBAR_COLLAPSED else SIDEBAR_EXPANDED
-    local info = runtime.Presets.Spring
+    local anim = self._animations == true
+    local info = TweenInfo.new(0.21, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-    self._brandLabel.Visible = not collapsed
-    self._identityHolder.Visible = not collapsed
-    self._favLabel.Visible = not collapsed
+    -- Keep text nodes visible during fade-out and hide them only after completion (cancelled by rev check).
+    if not collapsed then
+        self._brandLabel.Visible = true
+        self._identityHolder.Visible = true
+        self._favLabel.Visible = true
+    end
     self._favActiveBar.Visible = false
 
+    runtime.tween(self._brandLabel, info, { TextTransparency = if collapsed then 1 else 0 }, anim)
+    runtime.tween(self._favLabel, info, { TextTransparency = if collapsed then 1 else 0 }, anim)
+
+    local collapseBtnTarget = if collapsed then UDim2.new(0.5, 0, 0.5, 0) else UDim2.new(1, -8, 0.5, 0)
+    local collapseBtnAnchor = if collapsed then Vector2.new(0.5, 0.5) else Vector2.new(1, 0.5)
+    if self._collapseBtn then
+        local curAnchor = self._collapseBtn.AnchorPoint
+        if curAnchor ~= collapseBtnAnchor then
+            -- Convert current visual center to keep motion continuous when AnchorPoint flips.
+            local curW = math.max(self._brand.Size.X.Offset, SIDEBAR_COLLAPSED)
+            local btnW = self._collapseBtn.Size.X.Offset
+            local curCenterX = self._collapseBtn.Position.X.Scale * curW + self._collapseBtn.Position.X.Offset - curAnchor.X * btnW + btnW * 0.5
+            self._collapseBtn.AnchorPoint = collapseBtnAnchor
+            self._collapseBtn.Position = UDim2.new(0, math.round(curCenterX + (collapseBtnAnchor.X - 0.5) * btnW), 0.5, 0)
+        end
+        runtime.tween(self._collapseBtn, info, { Position = collapseBtnTarget }, anim)
+    end
+
     if collapsed then
-        self._brandPad.PaddingLeft = UDim.new(0, 0)
-        self._brandPad.PaddingRight = UDim.new(0, 0)
         if self._brandIcon then
-            self._brandIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-            self._brandIcon.Position = UDim2.fromScale(0.5, 0.5)
+            local iconTarget = UDim2.new(0.5, -math.floor(self._logoPx / 2), 0.5, 0)
+            runtime.tween(self._brandIcon, info, { Position = iconTarget }, anim)
         end
         self._favPad.PaddingLeft = UDim.new(0, 0)
         self._favPad.PaddingRight = UDim.new(0, 0)
@@ -14811,11 +14943,9 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
             self._favIcon.Position = UDim2.fromScale(0.5, 0.5)
         end
     else
-        self._brandPad.PaddingLeft = UDim.new(0, 12)
-        self._brandPad.PaddingRight = UDim.new(0, 8)
         if self._brandIcon then
-            self._brandIcon.AnchorPoint = Vector2.new(0, 0)
-            self._brandIcon.Position = UDim2.new(0, 0, 0.5, -math.floor(self._logoPx / 2))
+            local iconTarget = UDim2.new(0, 12, 0.5, 0)
+            runtime.tween(self._brandIcon, info, { Position = iconTarget }, anim)
         end
         self._favPad.PaddingLeft = UDim.new(0, 11)
         self._favPad.PaddingRight = UDim.new(0, 8)
@@ -14825,14 +14955,30 @@ function window:SetCollapsed(collapsed: boolean, fromResponsive: boolean?)
         end
     end
 
-    if self._collapseIcon then
-        icons.setIcon(self._collapseIcon, if collapsed then "panel-left-open" else "panel-left-close")
+    if self._paintCollapseState then
+        self._paintCollapseState(anim)
     end
 
-    for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed) end
+    for _, t in ipairs(self._tabs) do t:_setCollapsed(collapsed, anim) end
     for _, c in ipairs(self._categories) do c._setCollapsed(collapsed) end
 
-    runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, self._animations)
+    runtime.tween(self._sidebar, info, { Size = UDim2.new(0, sideW, 1, 0) }, anim)
+
+    if collapsed then
+        if anim and self._scope and typeof(self._scope.delay) == "function" then
+            self._scope:delay(0.21, function()
+                if self._collapseRev ~= rev or not self._collapsed then return end
+                self._brandLabel.Visible = false
+                self._identityHolder.Visible = false
+                self._favLabel.Visible = false
+            end)
+        else
+            self._brandLabel.Visible = false
+            self._identityHolder.Visible = false
+            self._favLabel.Visible = false
+        end
+    end
+
     self._popover:Reflow()
     if self._configManager then self._configManager:MarkDirty() end
 end
@@ -14875,6 +15021,12 @@ function window:SetTouch(enabled: boolean, fromModality: boolean?)
     end
     local topSz = if self._touch then 34 else 30
     local padShift = if self._touch then -2 else 0
+    if self._collapseBtn then
+        local cSz = if self._touch then 36 else 32
+        if self._collapseBtn.Size.X.Offset ~= cSz or self._collapseBtn.Size.Y.Offset ~= cSz then
+            self._collapseBtn.Size = UDim2.fromOffset(cSz, cSz)
+        end
+    end
     for _, def in ipairs(self._topBtnDefs or {}) do
         if def.btn.Size.X.Offset ~= topSz or def.btn.Size.Y.Offset ~= topSz then
             def.btn.Size = UDim2.fromOffset(topSz, topSz)

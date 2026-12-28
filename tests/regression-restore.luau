@@ -92,6 +92,20 @@ check("reopen pill adaptive sizing, centered persistence, drag dead-zone, and cl
     assertEq(fresh._mainFrame.Visible, false, "drag release suppresses accidental reopen")
     btn.MouseButton1Click:Fire()
     assertEq(fresh._mainFrame.Visible, true, "subsequent tap reopens window")
+    -- Real Roblox event order: MouseButton1Click fires while InputBegan is still active before InputEnded
+    fresh:SetVisible(false)
+    local tapInput = {UserInputType=Enum.UserInputType.MouseButton1,Position=Vector2.new(100,18)}
+    btn.InputBegan:Fire(tapInput)
+    tapInput.Position = Vector2.new(103,19) -- < 6px dead-zone
+    uisChanged:Fire(tapInput)
+    btn.MouseButton1Click:Fire() -- may fire before InputEnded in live Roblox
+    uisEnded:Fire(tapInput)
+    assertEq(fresh._mainFrame.Visible, true, "mouse tap < 6px reopens even when MouseButton1Click precedes InputEnded")
+    fresh:SetVisible(false)
+    local touchTap = {UserInputType=Enum.UserInputType.Touch,Position=Vector2.new(100,18)}
+    btn.InputBegan:Fire(touchTap)
+    uisEnded:Fire(touchTap)
+    assertEq(fresh._mainFrame.Visible, true, "touch tap on pill reopens window")
     fresh:Destroy()
 end)
 check("legacy restorePosition migration and relative scaling",function()

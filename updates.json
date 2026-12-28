@@ -7,6 +7,18 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Improved",
+          "Scope": "UI",
+          "Title": "ChatGPT-style sidebar toggle crossfade and synchronized transitions",
+          "Description": "Hosted CollapseBtn (Lucide panel-left) inside Brand so collapsed idle displays the main logo, collapsed hover smoothly crossfades into panel-left with a rounded hover fill, mouse leave restores the logo, and expand/collapse animate sidebar width, brand title, toggle relocation, navigation labels, and content displacement in lockstep with interruptible 210ms Quad Out transitions."
+        },
+        {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Fix ReopenPill tap-on-release reliability",
+          "Description": "Marked ReopenPill child elements non-interactive (Active/Interactable = false) and triggered SetVisible(true) directly on completed non-drag pointer release so Roblox MouseButton1Click ordering cannot swallow taps."
+        },
+        {
           "Type": "Fixed",
           "Scope": "UI",
           "Title": "Restore whole-pill ReopenPill and topbar Lucide sidebar toggle",
