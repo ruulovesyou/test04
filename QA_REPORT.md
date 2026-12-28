@@ -1,9 +1,9 @@
 # SubUI V20.5 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-27T13:14:03.242Z
+- **Generated At (UTC):** 2026-12-28T12:48:04.095Z
 - **Runtime:** Node v26.15.1 (win32) + Headless Luau
 - **Checks:** 23 passed | 0 failed | 0 blocked | 4 unverified (total 27)
-- **Findings:** 0 confirmed defect(s) | 0 suspected issue(s) | 8 informational observation(s)
+- **Findings:** 0 confirmed defect(s) | 1 suspected issue(s) | 8 informational observation(s)
 
 ## Check Matrix
 
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 2815.29ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=65.0KB, plateau=0.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1638.13ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=67.0KB, plateau=0.0KB, leaks=0 |
 | Dependency graph | `integration` | **PASSED** | node.exe tests/verify-bundle.mjs (exit 0) |
 | Hash and version parity | `integration` | **PASSED** | node.exe bundle.mjs --check (exit 0) |
 | V20 headless features (8 suites) | `integration` | **PASSED** | node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0) |
@@ -41,9 +41,9 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Protected | 9.467 | 14.733 | 211.592 | 40.617 | 24.122 | -36 |
+| Protected | 6.783 | 10.495 | 108.116 | 26.233 | 13.454 | -57 |
 
-- **60-Cycle + 200-Control Stress:** 2815.29 ms | **Heap Delta:** 65 KB
+- **60-Cycle + 200-Control Stress:** 1638.12 ms | **Heap Delta:** 67 KB
 
 ## Confirmed Defects
 
@@ -51,11 +51,19 @@ _None detected._
 
 ## Suspected Issues
 
-_None detected._
+### QA-001 [MEDIUM] Hardcoded Roblox asset URI outside icons/security modules
+- **Classification:** Suspected Issue (occurrences: 1)
+- **Component / Location:** `window` — `src/components/navigation/window.lua:830`
+- **Confidence:** medium
+- **Reproduction Steps:** Inspect src/components/navigation/window.lua:830
+- **Expected:** Zero hardcoded external asset IDs in UI components
+- **Actual:** elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then
+- **Evidence:** `src/components/navigation/window.lua:830: elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then`
+- **Recommended Fix:** Use pure-code icons/shapes or route through icons.lua ZeroAsset fallback
 
 ## Informational Maintainability Observations
 
-### QA-001 [INFO] Large module (1998 lines exceeds 800-line maintainability guideline)
+### QA-002 [INFO] Large module (1998 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `popover` — `src/components/feedback/popover.lua:1`
 - **Confidence:** low
@@ -65,27 +73,27 @@ _None detected._
 - **Evidence:** `src/components/feedback/popover.lua has 1998 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-002 [INFO] Large module (1043 lines exceeds 800-line maintainability guideline)
+### QA-003 [INFO] Large module (1050 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `colorpicker` — `src/components/inputs/colorpicker.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/inputs/colorpicker.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1043 lines
-- **Evidence:** `src/components/inputs/colorpicker.lua has 1043 lines`
+- **Actual:** 1050 lines
+- **Evidence:** `src/components/inputs/colorpicker.lua has 1050 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-003 [INFO] Large module (3380 lines exceeds 800-line maintainability guideline)
+### QA-004 [INFO] Large module (3471 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/navigation/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/navigation/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 3380 lines
-- **Evidence:** `src/components/navigation/window.lua has 3380 lines`
+- **Actual:** 3471 lines
+- **Evidence:** `src/components/navigation/window.lua has 3471 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-004 [INFO] Large module (1257 lines exceeds 800-line maintainability guideline)
+### QA-005 [INFO] Large module (1257 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `dropdown` — `src/components/selection/dropdown.lua:1`
 - **Confidence:** low
@@ -95,17 +103,17 @@ _None detected._
 - **Evidence:** `src/components/selection/dropdown.lua has 1257 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-005 [INFO] Large module (1606 lines exceeds 800-line maintainability guideline)
+### QA-006 [INFO] Large module (1611 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `settingsModal` — `src/components/settings/settingsModal.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/settings/settingsModal.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1606 lines
-- **Evidence:** `src/components/settings/settingsModal.lua has 1606 lines`
+- **Actual:** 1611 lines
+- **Evidence:** `src/components/settings/settingsModal.lua has 1611 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-006 [INFO] Large module (1071 lines exceeds 800-line maintainability guideline)
+### QA-007 [INFO] Large module (1071 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `componentStyle` — `src/utility/componentStyle.lua:1`
 - **Confidence:** low
@@ -115,17 +123,17 @@ _None detected._
 - **Evidence:** `src/utility/componentStyle.lua has 1071 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-007 [INFO] Large module (1402 lines exceeds 800-line maintainability guideline)
+### QA-008 [INFO] Large module (1407 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `configManager` — `src/utility/configManager.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/utility/configManager.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 1402 lines
-- **Evidence:** `src/utility/configManager.lua has 1402 lines`
+- **Actual:** 1407 lines
+- **Evidence:** `src/utility/configManager.lua has 1407 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-008 [INFO] Large module (1632 lines exceeds 800-line maintainability guideline)
+### QA-009 [INFO] Large module (1632 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `security` — `src/utility/security.lua:1`
 - **Confidence:** low

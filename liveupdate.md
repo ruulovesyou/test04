@@ -7,6 +7,7 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Added — Optional contour mountain background (UI):** Added transparent `1817x866` alpha mask `assets/subui-mountains.png` and single configurable `style.Assets.MountainBackground` reference (hidden until configured with an uploaded `rbxassetid://` or local `getcustomasset` path). Anchored bottom-right inside `ContentArea` (`2.10:1` aspect ratio, `55%` height cap, clipped outside scroll/layout/sidebar), tinted via theme `muted` token across dark/light themes, with `ZIndex = 3` on tab and Favorites pages.
 - **Improved — Component settings popup animation (UI):** Reduced `componentSettings.lua` open/close animation from `440ms Sine InOut` to `160ms Quad Out` to match `settingsModal.lua` and remove sluggish popup lag.
 - **Improved — External bottom-right resize curve (UI):** Moved the bottom-right `ResizeCurve` arc `3px` outside the window corner (`curveGap = 3`) with a thicker `2.2px` stroke (`curveStroke = 2.2`) and matched initial `draw(...)` radius to `alignResizeGrip()`.
 - **Fixed — Nested settings dropdown width & overflow (UI):** Sized `SettingsField` inline controls from `SettingsFieldScale` (116–136 px) instead of 48 px so labels like `Standard` stop truncating to `St...`, and let `match`-width dropdown menus match their trigger width instead of forcing 192 px and overhanging the popup.

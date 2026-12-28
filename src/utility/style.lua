@@ -128,6 +128,11 @@ local style = {
         MaterialSurface = 0,
     },
 
+    -- Optional image assets (empty until configured with a published rbxassetid:// or local custom asset path)
+    Assets = {
+        MountainBackground = "",
+    },
+
     -- Standardized 120-180ms smooth transition durations
     Timing = {
         Control = 0.16,

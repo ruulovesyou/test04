@@ -10518,6 +10518,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
+        ZIndex = 3,
         Parent = window._inactiveRoot,
     }) :: ScrollingFrame
     tb:bind(page, "ScrollBarImageColor3", "muted")
@@ -11786,6 +11787,60 @@ function window.new(framework: any, props: { [string]: any }?)
     instance.corner(bottomRightFill, style.Radii.MainWindow)
     tb:bind(bottomRightFill, "BackgroundColor3", "main")
 
+    local MOUNTAIN_ASPECT = 1817 / 866
+    local MOUNTAIN_MAX_HEIGHT_RATIO = 0.55
+    local rawMountainAsset = if props.MountainBackground ~= nil
+        then props.MountainBackground
+        elseif props.mountainBackground ~= nil then props.mountainBackground
+        else style.Assets.MountainBackground
+    local mountainAsset = ""
+    if typeof(rawMountainAsset) == "string" and rawMountainAsset ~= "" then
+        local localUri = security.resolveCustomAsset(rawMountainAsset, true)
+        if localUri then
+            mountainAsset = localUri
+        elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then
+            mountainAsset = rawMountainAsset
+        end
+    end
+
+    local mountainLayer = instance.create("Frame", {
+        Name = "MountainLayer",
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromScale(0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Active = false,
+        Selectable = false,
+        ZIndex = 2,
+        Parent = contentArea,
+    })
+    local mountainImage = instance.create("ImageLabel", {
+        Name = "MountainImage",
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.fromScale(1, 1),
+        Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = false,
+        Selectable = false,
+        ScaleType = Enum.ScaleType.Fit,
+        Image = mountainAsset,
+        ImageColor3 = initialPalette.muted,
+        ImageTransparency = if initialPalette.isLight == true then 0.52 else 0.35,
+        Visible = mountainAsset ~= "",
+        ZIndex = 2,
+        Parent = mountainLayer,
+    })
+    instance.setRole(contentArea, "MountainLayer", mountainLayer)
+    instance.setRole(mountainLayer, "MountainImage", mountainImage)
+    tb:bind(mountainImage, "ImageColor3", "muted")
+    local function applyMountainTheme(palette: { [string]: any }?)
+        mountainImage.ImageTransparency = if palette ~= nil and palette.isLight == true then 0.52 else 0.35
+    end
+    applyMountainTheme(initialPalette)
+    initScope:add(tb:onChange(applyMountainTheme))
+
     local favPage = instance.create("ScrollingFrame", {
         Name = "Favorites_Page",
         Size = UDim2.fromScale(1, 1),
@@ -11795,6 +11850,7 @@ function window.new(framework: any, props: { [string]: any }?)
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
+        ZIndex = 3,
         Parent = inactiveRoot,
     })
     tb:bind(favPage, "ScrollBarImageColor3", "muted")
@@ -12015,6 +12071,20 @@ function window.new(framework: any, props: { [string]: any }?)
             contentArea.Position = UDim2.fromOffset(side, 0)
             contentArea.Size = UDim2.new(1, -side, 1, 0)
         end
+        local paneW = math.max(0, main.Size.X.Offset - side)
+        local paneH = math.max(0, main.Size.Y.Offset - TOPBAR_HEIGHT)
+        local stripW = paneW
+        local stripH = stripW / MOUNTAIN_ASPECT
+        local maxH = paneH * MOUNTAIN_MAX_HEIGHT_RATIO
+        if stripH > maxH then
+            stripH = maxH
+            stripW = stripH * MOUNTAIN_ASPECT
+        end
+        local nextW = math.round(stripW)
+        local nextH = math.round(stripH)
+        if mountainImage.Size.X.Offset ~= nextW or mountainImage.Size.Y.Offset ~= nextH then
+            mountainImage.Size = UDim2.fromOffset(nextW, nextH)
+        end
     end
     brand.ClipsDescendants = true
     initScope:connect(sidebar:GetPropertyChangedSignal("Size"), alignHeader)
@@ -12088,6 +12158,8 @@ function window.new(framework: any, props: { [string]: any }?)
         _favActive = false,
         _identityHolder = identityHolder,
         _contentArea = contentArea,
+        _mountainLayer = mountainLayer,
+        _mountainImage = mountainImage,
         _windowRoot = windowRoot,
         _inactiveRoot = inactiveRoot,
         _themeBinder = tb,
@@ -34423,6 +34495,11 @@ local style = {
         Shadow = 0.52,
         TooltipShadow = 0.48,
         MaterialSurface = 0,
+    },
+
+    -- Optional image assets (empty until configured with a published rbxassetid:// or local custom asset path)
+    Assets = {
+        MountainBackground = "",
     },
 
     -- Standardized 120-180ms smooth transition durations

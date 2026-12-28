@@ -108,6 +108,7 @@ function tab.new(window: any, propsOrTitle: any, optionalIcon: any, categoryPare
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
+        ZIndex = 3,
         Parent = window._inactiveRoot,
     }) :: ScrollingFrame
     tb:bind(page, "ScrollBarImageColor3", "muted")

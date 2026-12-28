@@ -7,6 +7,12 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Added",
+          "Scope": "UI",
+          "Title": "Optional contour mountain background in main content pane",
+          "Description": "Added transparent 1817x866 alpha mask asset assets/subui-mountains.png, single configurable style.Assets.MountainBackground reference (empty/hidden by default until a real rbxassetid:// or local custom asset path is set), bottom-right clipped MountainLayer/MountainImage inside ContentArea with 2.10:1 aspect ratio and 55% height cap, theme-bound muted tinting with light/dark opacity, and ZIndex 3 on scrolling tab/Favorites pages so controls stay above the backdrop."
+        },
+        {
           "Type": "Improved",
           "Scope": "UI",
           "Title": "Speed up component settings popup animation",
