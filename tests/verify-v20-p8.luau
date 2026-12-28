@@ -9,7 +9,7 @@ local function assertEq(a, b, msg)
     end
 end
 
-assertEq(SubUI.Version, "20.5", "Version bumped to 20.5")
+assertEq(SubUI.Version, "20.6", "Version bumped to 20.6")
 
 local win = SubUI:CreateWindow({ Name = "V20 P8 Test", Theme = "Obsidian" })
 local tab = win:CreateTab("Dev")

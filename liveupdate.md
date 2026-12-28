@@ -1,9 +1,9 @@
-Version: 20.5
+Version: 20.6
 Date: 2026-12-18
-Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
+Title: SubUI V20.6 — Cleaner window reloads and less work for inactive tabs
 
 ## Announcements
-- **SubUI V20.5:** Cleaner window reloads and less work for inactive tabs.
+- **SubUI V20.6:** Cleaner window reloads and less work for inactive tabs.
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes

@@ -132,7 +132,16 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     local selectedCategory = "All"
     local searchQuery = ""
     local function selectorWidth(version: string): number
-        return math.clamp(48 + #version * 6, 72, 96)
+        local label = if version ~= "" then ("v" .. version) else "v—"
+        local textW = 0
+        if runtime.TextService then
+            local ok, measured = pcall(function()
+                return runtime.TextService:GetTextSize(label, 12, Enum.Font.Gotham, Vector2.new(200, 26))
+            end)
+            if ok and measured then textW = measured.X end
+        end
+        if textW <= 0 then textW = #label * 7 end
+        return math.clamp(math.ceil(textW) + 18, 48, 88)
     end
     local generation = (popMgr._updatesGeneration or 0) + 1
     popMgr._updatesGeneration = generation
@@ -158,7 +167,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
         if titleWidth <= 0 then titleWidth = #title.Text * title.TextSize * 0.62 end
         title.Size = UDim2.fromOffset(math.ceil(titleWidth), 26)
         local versionButton = instance.create("TextButton", { Name = "VersionSelector", Text = if selectedVersion ~= "" then ("v" .. selectedVersion) else "v—", Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = tb:get(if selectedVersion == data.Latest then "statusActive" else "statusError"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, math.ceil(titleWidth) + 8, 0, 12), Size = UDim2.fromOffset(selectorWidth(selectedVersion), 26), ZIndex = 65, Parent = header })
-        local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
+        local chevron = icons.create("chevron-down", { Name = "VersionChevron", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0), Size = UDim2.fromOffset(11, 11), ZIndex = 66, Parent = versionButton })
         if chevron then tb:bind(chevron, "ImageColor3", "muted") end
 
         local headerTween = runtime.makeTweenInfo(0.14, "Quad", "Out")
@@ -274,7 +283,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                             table.insert(rows, cached)
                             continue
                         end
-                        local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, -20, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
+                        local row = instance.create("Frame", { Name = "Change_" .. tostring(#rows + 1), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = #rows + 1, ZIndex = 65, Parent = list })
                         local breaking = category == "Breaking" or category == "Removed"
                         local diffToken = if breaking then "statusError" else "statusActive"
                         local diffGlyph = instance.create("TextLabel", { Text = if breaking then "−" else "+", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = tb:get(diffToken), TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 18), ZIndex = 66, Parent = row })
@@ -293,7 +302,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
                 end
             end
             if #rows == 0 then
-                local empty = instance.create("TextLabel", { Name = "EmptyState", Text = if q ~= "" then ("No matches for \"" .. searchQuery .. "\".") else "No release notes available.", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0, 18), ZIndex = 65, Parent = list })
+                local empty = instance.create("TextLabel", { Name = "EmptyState", Text = if q ~= "" then ("No matches for \"" .. searchQuery .. "\".") else "No release notes available.", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = tb:get("muted"), TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), ZIndex = 65, Parent = list })
                 tb:bind(empty, "TextColor3", "muted")
                 emptyLabel = empty
             end
@@ -425,7 +434,7 @@ function updatesModal.open(popMgr: any, anchor: GuiObject, versionStr: string, o
     end, function()
         if feedConn then feedConn:Disconnect(); feedConn = nil end
         if stateConn then stateConn:Disconnect(); stateConn = nil end
-    end, { rawBody = true, hideHeader = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, placement = "right_aligned", cornerRadius = 12, surfaceToken = "pop", borderToken = "border", padding = 16 })
+    end, { rawBody = true, hideHeader = true, dimTransparency = 0.20, duration = 0.24, animType = "scale", scaleFade = true, placement = "right_aligned", cornerRadius = 12, surfaceToken = "pop", borderToken = "border", padding = 12 })
 
     if opened ~= true then
         return

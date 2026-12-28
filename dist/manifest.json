@@ -1,8 +1,8 @@
 {
-  "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "31e65b6ddab267a82c92eb032032823b0aaa4fbb3847587878fd1dda63996d07",
-  "version": "20.5",
-  "bundleSha256": "6ef3f8a3bda809b7e89e104fd59f4c3e4e677524fe0a14eea857715ee2881f22",
+  "exampleSha256": "d7b6661aa82689972e01a214ba6d48b69ed7abf06374af50c52fc849415dd781",
+  "showcaseSha256": "54cd154b6b8ff9991b1d3dba9ee5b534216c0a95f15b7babccc2301c88a4bcb5",
+  "version": "20.6",
+  "bundleSha256": "d87010878355c147eedbb70601f4fd29bfa686b94d330771c9e58b5ef45498df",
   "modules": [
     {
       "id": "src/api/factory",
@@ -443,7 +443,7 @@
     },
     {
       "id": "src/components/settings/updatesModal",
-      "sha256": "35dc50b853be3eab73b51c4a2535773eda090a9a53942fb1e2a2521b5c4dc563",
+      "sha256": "4d1080c5854f24b1c9ab943f1d9bea244e1a49b8ece6ed24f66cc381aa67ce39",
       "requires": [
         "src/utility/icons",
         "src/utility/instance",
@@ -454,7 +454,7 @@
     },
     {
       "id": "src",
-      "sha256": "25c681ec3a8141de2b65415007ef7b6ad50a0633d82700f2bdb9be38e2bb1210",
+      "sha256": "e34fba9b42163d41222cd26c8f7c030cf4a886f828fe2d8d97dfd9af2585d611",
       "requires": [
         "src/api/schemas",
         "src/components/actions/button",
@@ -725,7 +725,7 @@
     },
     {
       "id": "src/utility/security",
-      "sha256": "313baf848bf6dd1804c7774728718557938d6a69713919ceacc8c2759bcc9321",
+      "sha256": "9b20860705475353cc47618092714806b2d93eb5451d8db8b78387d3b723da68",
       "requires": [
         "src/utility/integrityEngine",
         "src/utility/networkGuardian",

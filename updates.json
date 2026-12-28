@@ -1,9 +1,9 @@
 {
-  "Latest": "20.5",
+  "Latest": "20.6",
   "Releases": [
     {
-      "Version": "20.5",
-      "Date": "2026-12-18",
+      "Version": "20.6",
+      "Date": "2026-12-28",
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
