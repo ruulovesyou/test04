@@ -7,6 +7,7 @@ Title: SubUI V20.5 — Cleaner window reloads and less work for inactive tabs
 - **Updates Feed Live:** `updates.json` and `liveupdate.md` are synchronized by the release workflow.
 
 ## Release Notes
+- **Fixed — Whole-pill ReopenPill & topbar Lucide sidebar toggle (UI):** Removed the inner `Open` button so the whole `ReopenPill` capsule is cleanly clickable/draggable (`116–240px` width), moved `CollapseBtn` back to its original topbar position (main `BrandIcon` stays centered when collapsed), and switched the icon to Lucide `panel-left-close` / `panel-left-open`.
 - **Improved — Sidebar toggle placement & panel-left icon (UI):** Moved `CollapseBtn` inside the `Brand` header (right edge when expanded, centered replacing the logo when collapsed), shifted the search bar left to reclaim `34px`, and replaced chevrons with a pure-code `panel-left` icon with open/closed pane fill (`ZeroAsset`-safe across all 6 themes).
 - **Improved — Dedicated Open button in minimized ReopenPill (UI):** Added an interactive `Open` pill button (with `maximize-2` icon and hover fill) on the right side of `ReopenPill` that reopens immediately without drag conflicts; single-tap on the pill body still reopens as a shortcut.
 - **Fixed — Sync contour mountain width with sidebar collapse (UI):** Switched `MountainImage` to `ScaleType.Stretch` with `100%` `ContentArea` width (`UDim2.new(1, 0, 0, h)`) and height capped at `55%` of pane height so the mountains expand smoothly edge-to-edge when collapsing the sidebar instead of stalling on the right.

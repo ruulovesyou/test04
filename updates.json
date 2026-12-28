@@ -7,6 +7,12 @@
       "Summary": "Cleaner window reloads and less work for inactive tabs",
       "Changes": [
         {
+          "Type": "Fixed",
+          "Scope": "UI",
+          "Title": "Restore whole-pill ReopenPill and topbar Lucide sidebar toggle",
+          "Description": "Removed the inner Open button from ReopenPill so the whole capsule is cleanly clickable/draggable (116-240px width with centered title and subtle maximize-2 icon). Moved CollapseBtn back to its original topbar slot beside the search bar (keeping the main BrandIcon centered when collapsed) and switched it to Lucide panel-left-close / panel-left-open icons."
+        },
+        {
           "Type": "Improved",
           "Scope": "UI",
           "Title": "Move sidebar toggle into Brand header with pure-code panel-left icon",

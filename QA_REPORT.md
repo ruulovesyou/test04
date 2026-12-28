@@ -1,6 +1,6 @@
 # SubUI V20.5 Automated QA Report
 
-- **Generated At (UTC):** 2026-12-28T14:31:16.948Z
+- **Generated At (UTC):** 2026-12-28T14:41:06.518Z
 - **Runtime:** Node v26.15.1 (win32) + Headless Luau
 - **Checks:** 23 passed | 0 failed | 0 blocked | 4 unverified (total 27)
 - **Findings:** 0 confirmed defect(s) | 1 suspected issue(s) | 9 informational observation(s)
@@ -23,8 +23,8 @@
 | Component Interaction Matrix (13 component groups x 3 profiles x 6 themes) | `interaction_testing` | **PASSED** | Issues=0 |
 | Input Fuzzing (NaN, underflow/overflow, inverted range, XSS/long strings) | `input_fuzzing` | **PASSED** | Issues=0 |
 | Layout & Multi-Viewport Positioning (320x568, 1920x1080, 3840x2160) | `layout_validation` | **PASSED** | Issues=0 |
-| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1631.96ms |
-| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=67.0KB, plateau=0.0KB, leaks=0 |
+| Stress Testing (60 cycles + 3x200 controls) | `stress_testing` | **PASSED** | Completed in 1838.05ms |
+| Memory & Connection Leak Detection | `memory_leak_detection` | **PASSED** | Heap delta=66.0KB, plateau=0.0KB, leaks=0 |
 | Dependency graph | `integration` | **PASSED** | node.exe tests/verify-bundle.mjs (exit 0) |
 | Hash and version parity | `integration` | **PASSED** | node.exe bundle.mjs --check (exit 0) |
 | V20 headless features (8 suites) | `integration` | **PASSED** | node.exe tests/run-v20.mjs 1 2 3 4 5 6 7 8 (exit 0) |
@@ -41,9 +41,9 @@
 
 | Profile | Init (ms) | Init p95 (ms) | 100 Controls (ms) | 6 Themes (ms) | Destroy (ms) | 50-Cycle Heap Delta (KB) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Protected | 7.143 | 10.168 | 125.703 | 31.205 | 15.695 | -44 |
+| Protected | 8.897 | 14.851 | 138.094 | 33.664 | 16.576 | -36 |
 
-- **60-Cycle + 200-Control Stress:** 1631.96 ms | **Heap Delta:** 67 KB
+- **60-Cycle + 200-Control Stress:** 1838.05 ms | **Heap Delta:** 66 KB
 
 ## Confirmed Defects
 
@@ -53,12 +53,12 @@ _None detected._
 
 ### QA-001 [MEDIUM] Hardcoded Roblox asset URI outside icons/security modules
 - **Classification:** Suspected Issue (occurrences: 1)
-- **Component / Location:** `window` — `src/components/navigation/window.lua:908`
+- **Component / Location:** `window` — `src/components/navigation/window.lua:857`
 - **Confidence:** medium
-- **Reproduction Steps:** Inspect src/components/navigation/window.lua:908
+- **Reproduction Steps:** Inspect src/components/navigation/window.lua:857
 - **Expected:** Zero hardcoded external asset IDs in UI components
 - **Actual:** elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then
-- **Evidence:** `src/components/navigation/window.lua:908: elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then`
+- **Evidence:** `src/components/navigation/window.lua:857: elseif not zeroAssetMode and string.match(rawMountainAsset, "^rbxassetid://%d+$") then`
 - **Recommended Fix:** Use pure-code icons/shapes or route through icons.lua ZeroAsset fallback
 
 ## Informational Maintainability Observations
@@ -93,14 +93,14 @@ _None detected._
 - **Evidence:** `src/components/inputs/colorpicker.lua has 1050 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
-### QA-005 [INFO] Large module (3614 lines exceeds 800-line maintainability guideline)
+### QA-005 [INFO] Large module (3495 lines exceeds 800-line maintainability guideline)
 - **Classification:** Informational Maintainability Observation
 - **Component / Location:** `window` — `src/components/navigation/window.lua:1`
 - **Confidence:** low
 - **Reproduction Steps:** Count lines in src/components/navigation/window.lua
 - **Expected:** <= 800 lines per focused module (advisory)
-- **Actual:** 3614 lines
-- **Evidence:** `src/components/navigation/window.lua has 3614 lines`
+- **Actual:** 3495 lines
+- **Evidence:** `src/components/navigation/window.lua has 3495 lines`
 - **Recommended Fix:** Consider splitting cohesive helpers into dedicated utility submodules when refactoring
 
 ### QA-006 [INFO] Large module (1257 lines exceeds 800-line maintainability guideline)

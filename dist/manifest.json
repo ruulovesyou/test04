@@ -1,8 +1,8 @@
 {
   "exampleSha256": "388238f388c16d496ca6356b6a23e7a0f69535a4e8e56ece075b48a6c8893acd",
-  "showcaseSha256": "92323f5f5947ed896d75a1a2ceaf769065c617581ec4582d7a1492f8b0208bdb",
+  "showcaseSha256": "31e65b6ddab267a82c92eb032032823b0aaa4fbb3847587878fd1dda63996d07",
   "version": "20.5",
-  "bundleSha256": "a95455ce58c36be42bfdc45d7d83b5d2ea12f4437b94a8c17805b333d9c3e5c7",
+  "bundleSha256": "6ef3f8a3bda809b7e89e104fd59f4c3e4e677524fe0a14eea857715ee2881f22",
   "modules": [
     {
       "id": "src/api/factory",
@@ -271,7 +271,7 @@
     },
     {
       "id": "src/components/navigation/window",
-      "sha256": "ba4e5fbb01a7b6ce1e83447d4e4d6c9ad72934ffbb7e48de10d45d229b97b7be",
+      "sha256": "61165bd414c86ebe482646171f86306320234b79013ae5d7b7c441fb62b1c6e2",
       "requires": [
         "src/assets/mountainData",
         "src/components/feedback/notification",
